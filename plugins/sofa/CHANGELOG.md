@@ -1,5 +1,12 @@
 # Changelog
 
+## 15.13.0
+
+STORY-449: the view shows a needs-you list ordered by urgency, with each new need marked (FEATURE-49, CAPABILITY-02).
+
+- `sofa-state snapshot take` has the new key `needs`: the open hitl cards, the most urgent first, then the oldest, each with its level, line, station, work order, wait, and `new` when no person acknowledged it. The level of a need is the level that the verdict of its station gives.
+- The 3 views of `sofa-floor` show "Needs you" under the verdict: each card with its question, its options (the recommended option first, with its reason), where hitl asked it, and where to answer.
+
 ## 15.12.0
 
 STORY-603: the snapshot marks a stream stalled when no line landed a change in it for `stream_stall_h` hours (FEATURE-49, CAPABILITY-05).

@@ -40,8 +40,8 @@ ANSI = {"caution": "33", "serious": "38;5;208", "critical": "31", "running": "32
 REASON_WORDS = {
     "working": "working", "waiting": "waiting", "blocked": "blocked", "blocked_overdue": "blocked too long",
     "stale_heartbeat": "no heartbeat", "stopped_with_work": "stopped with open work",
-    "ask_blocks_now": "a question blocks work now", "ask_blocks_later": "a question for later",
-    "ask_overdue": "a question waits too long",
+    "ask_blocks_now": "question blocks work now", "ask_blocks_later": "question for later",
+    "ask_overdue": "question waits too long",
 }
 RUN_WORDS = {"running": "Running", "paused": "Paused at a safe point", "not running": "Not running"}
 DEFAULT_MAX_AGE = 1800  # seconds, when the snapshot carries no `health.snapshot_max_age_seconds` (STORY-444)
@@ -132,7 +132,43 @@ def view_model(snap, now, mode):
         "lines": [{"label": x.get("label"), "level": level_of(x), "state": x.get("state")} for x in lines],
         "stations": [{"station": x.get("station"), "level": level_of(x), "sessions": x.get("sessions") or 0,
                       "reasons": reason_phrases(x.get("reasons") or {})} for x in stations],
+        "needs": need_cards(snap),
     }
+
+
+CHANNEL_WORDS = {"slack": "Slack", "claude": "the hitl session"}
+
+
+def need_cards(snap):
+    """The needs-you list (STORY-449): the order, the level, the new mark, the station, the work order and the wait of
+    the key `needs`, with the words of each card from `open_asks` (STORY-458). The option that hitl recommends comes
+    first, with its reason (design record of PLAN-STORY-666, section 6, rule 5)."""
+    asks = {a.get("id"): a for a in snap.get("open_asks") or []}
+    cards = []
+    for n in snap.get("needs") or []:
+        ask = asks.get(n.get("id")) or {}
+        options = sorted(ask.get("options") or [], key=lambda o: not o.get("recommended"))
+        cards.append({"id": n.get("id"), "level": level_of(n), "new": bool(n.get("new")), "station": n.get("station"),
+                      "work_order": n.get("work_order"), "waited": n.get("waited_seconds"),
+                      "question": ask.get("question"), "options": options, "reason": ask.get("reason"),
+                      "channel": CHANNEL_WORDS.get(ask.get("channel")), "typed": ask.get("answer") == "typed"})
+    return cards
+
+
+def need_facts(c):
+    """The facts line of 1 need: its id, the new mark, its wait, its station, its work order, and where hitl asked."""
+    facts = [c["id"] or "?"] + (["NEW"] if c["new"] else [])
+    facts.append(f"waited {age_words(c['waited'])}" if c["waited"] is not None else "wait unknown")
+    facts.append(f"at the {c['station']}" if c["station"] else "no station")
+    facts += [f"work order {c['work_order']}"] if c["work_order"] else []
+    facts += [f"asked in {c['channel']}"] if c["channel"] else []
+    return facts
+
+
+def need_action(c):
+    """The action line: where to answer. An answer from the page comes with the actions of the floor."""
+    where = c["channel"] or "Slack or the hitl session"
+    return f"Answer it in {where}" + (" with your own words." if c["typed"] else ".")
 
 
 def level_of(x):
@@ -184,6 +220,18 @@ def render_text(m, color):
     for line in m["lines"]:
         out.append(f"LINE     {paint(TERMINAL_SHAPES[line['level']] + ' ' + line['level'], line['level'], color)}  "
                    f"{line['label']} ({line['state']})")
+    out.append("")
+    out.append(f"NEEDS YOU ({len(m['needs'])})" if m["needs"] else "NEEDS YOU: nothing waits for a person.")
+    for c in m["needs"]:
+        out.append(f"  {paint(TERMINAL_SHAPES[c['level']] + ' ' + c['level'], c['level'], color)}  "
+                   + " · ".join(need_facts(c)))
+        if c["question"]:
+            out.append(f"      {c['question']}")
+        for o in c["options"]:
+            mark = "★ recommended: " if o.get("recommended") else "· "
+            reason = f" ({c['reason']})" if o.get("recommended") and c["reason"] else ""
+            out.append(f"      {mark}{o.get('words')}{reason}")
+        out.append(f"      {need_action(c)}")
     out.append("")
     out.append("STATIONS")
     if not m["stations"]:
@@ -237,6 +285,12 @@ table { width:100%; border-collapse: collapse; } th, td { text-align:left; paddi
 .handoff { position:absolute; width:10px; height:10px; border-radius:50%; background: var(--ink);
   transition: transform 1s ease-in-out, opacity .4s; pointer-events:none; }
 .legend { margin-top: 16px; font-size: 13px; }
+.need { margin-top: 10px; border-left: 6px solid var(--muted); }
+.need.lvl-caution { border-left-color: var(--caution); } .need.lvl-serious { border-left-color: var(--serious); }
+.need.lvl-critical { border-left-color: var(--critical); }
+.need .question { font-size: 16px; margin: 6px 0; } .options { margin: 4px 0; padding-left: 20px; }
+.options .rec { font-weight: 600; } .new { font-size: 12px; font-weight: 700; padding: 1px 6px; border: 1px solid var(--ink);
+  border-radius: 4px; }
 @media (prefers-reduced-motion: reduce) { .lvl-working > .shape { animation: none; } .handoff { display:none; } }
 @media (max-width: 600px) { .bay { min-width: 100%; } th:nth-child(4), td:nth-child(4) { display:none; } }
 """
@@ -326,6 +380,23 @@ def render_floor(m):
     for line in m["lines"]:
         parts.append(f'<p>Line {e(line["label"])}: {level_html(line["level"], "line:" + str(line["label"]))} '
                      f'<span class="muted">({e(line["state"])})</span></p>')
+    parts.append(f'<h2>Needs you ({len(m["needs"])})</h2>' if m["needs"] else
+                 '<h2>Needs you</h2><p class="muted">Nothing waits for a person.</p>')
+    for c in m["needs"]:
+        new = '<span class="new">NEW</span> ' if c["new"] else ""
+        facts = " · ".join(e(f) for f in need_facts(c)[1:] if f != "NEW")
+        options = "".join(
+            f'<li class="{"rec" if o.get("recommended") else ""}">'
+            + ('<strong>Recommended:</strong> ' if o.get("recommended") else "") + e(o.get("words"))
+            + (f' <span class="muted">— {e(c["reason"])}</span>' if o.get("recommended") and c["reason"] else "")
+            + '</li>' for o in c["options"])
+        parts.append(f'<article class="need panel lvl-{e(c["level"].replace(" ", "-"))}" data-need="{e(c["id"])}" '
+                     f'data-new="{"yes" if c["new"] else "no"}">'
+                     f'<div>{level_html(c["level"], "need:" + str(c["id"]))} {new}<strong>{e(c["id"])}</strong> '
+                     f'<span class="muted">{facts}</span></div>'
+                     + (f'<p class="question">{e(c["question"])}</p>' if c["question"] else "")
+                     + (f'<ul class="options">{options}</ul>' if options else "")
+                     + f'<p class="muted">{e(need_action(c))}</p></article>')
     parts.append('<h2>Stations</h2><div class="panel"><table><thead><tr><th>Level</th><th>Station</th>'
                  '<th>Sessions</th><th>Why</th></tr></thead><tbody>')
     if not m["stations"]:

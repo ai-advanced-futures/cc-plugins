@@ -1467,6 +1467,8 @@ USAGE_GROUPS = {"periods": "period", "models": "model", "features": "feature", "
 # the cost data of the line (`state`).
 USAGE_CHARGE_RULES = ["fix", "story", "pr", "row", "area", "role"]
 USAGE_STATES = ["measured", "not measured"]
+# STORY-449: the keys of each entry of `needs`.
+NEED_FIELDS = ["id", "level", "line", "station", "work_order", "waited_seconds", "new"]
 # STORY-446, Done when 3: the key `bugs`: for each period of USAGE_PERIODS, the bug work orders found (the time of
 # their first history row) and addressed (the time of their last change to a state of ADDRESSED_STATES).
 BUG_NAMES = {"bugs", "periods", "period", "found", "addressed", "id", "found_at", "addressed_at"}
@@ -1517,7 +1519,7 @@ WHERE_NAMES = frozenset({
     "schema_version", "taken_at", "line", "store", "label", "queue", "rules", "rules_digest", "nulled",
     *SNAPSHOT_FIELDS, *(f for _, fields in SNAPSHOT_FIELDS.values() for f in fields),
     *FLOOR_SETS, *(f for fields in RULE_FIELDS.values() for f in fields), *ROADMAP_NAMES, *VERDICT_NAMES,
-    *USAGE_NAMES, *FACTORY_NAMES, *BUG_NAMES, *ASK_NAMES, *STALL_NAMES,
+    *USAGE_NAMES, *FACTORY_NAMES, *BUG_NAMES, *ASK_NAMES, *STALL_NAMES, "needs", *NEED_FIELDS,
 })
 
 # The place of each key that build_snapshot writes, as a tuple of names (a list adds no name): ("items", "id"),
@@ -1550,6 +1552,7 @@ SNAPSHOT_LAYOUT = frozenset({
     ("open_asks", "answer"),
     ("stalls",), ("stalls", "limit_hours"), ("stalls", "streams"),
     *(("stalls", "streams", f) for f in ("stream", "last_landed_at", "age_minutes", "state", "words")),
+    ("needs",), *(("needs", f) for f in NEED_FIELDS),
     *(("usage", k, f) for k, name in USAGE_GROUPS.items() for f in (name, *USAGE_TOTALS)),
 })
 
@@ -1891,6 +1894,45 @@ def roadmap_section(scrub, streams, roadmap):
     return section, {"no_stream": {"count": len(ids), "ids": ids}}
 
 
+def ask_needs(snap):
+    """Each open ask of SNAP with its station, its level and its work order: decision 8 and the rules A1 to A3 of
+    STORY-448, in 1 place, so the verdicts and the list `needs` (STORY-449) give the same level for each ask
+    (CONVENTION-04). The station is the role of the session that holds the item whose id is the story of the ask, else
+    of the session that holds a work order of that story (`<story>-...`), else hitl. The work order is that item."""
+    now = parse_iso(snap["taken_at"])
+    limit = snap["rules"]["health"].get("need_critical_seconds") or VERDICT_DEFAULTS["need_critical_seconds"]
+    role = {s["name"]: s["role"] or NO_ROLE for s in snap["sessions"] if s["name"]}
+    holder = {i["id"]: i["session"] for i in snap["items"] if i["id"] and i["session"] in role}
+    out = []
+    for ask in snap["open_asks"]:
+        story = ask["story"]
+        item = story if story in holder else next((i for i in holder if story and i.startswith(story + "-")), None)
+        overdue = ask["opened_at"] is not None and (now - parse_iso(ask["opened_at"])).total_seconds() > limit
+        if overdue:
+            level, reason = "critical", "ask_overdue"  # A3
+        elif ask["priority"] == ASK_NOW:
+            level, reason = "serious", "ask_blocks_now"  # A1
+        else:
+            level, reason = "caution", "ask_blocks_later"  # A2
+        out.append({"id": ask["id"], "station": role[holder[item]] if item else ASK_STATION, "level": level,
+                    "reason": reason, "work_order": item, "opened_at": ask["opened_at"],
+                    "acknowledged_at": ask.get("acknowledged_at")})
+    return out
+
+
+def needs_section(snap):
+    """The key `needs` (STORY-449): the needs-you list of the line, the open hitl cards (design record of
+    PLAN-STORY-666, section 6, rule 4), the most urgent first, then the oldest first. Each need names the line, the
+    station and the work order, and gives how long it waited and if it is new (no person acknowledged it). The words of a
+    card stay in `open_asks`, under the same id."""
+    now = parse_iso(snap["taken_at"])
+    rows = sorted(ask_needs(snap), key=lambda n: (-VERDICT_LEVELS.index(n["level"]), n["opened_at"] or "9", n["id"] or ""))
+    return [{"id": n["id"], "level": n["level"], "line": snap["line"]["label"], "station": n["station"],
+             "work_order": n["work_order"],
+             "waited_seconds": int((now - parse_iso(n["opened_at"])).total_seconds()) if n["opened_at"] else None,
+             "new": n["acknowledged_at"] is None} for n in rows]
+
+
 def verdict_section(snap, team_state):
     """The section `verdicts` of SNAP (STORY-448): 1 level for the floor, each line and each station, and 1 state for the
     floor and each line. The rules are in the spec: the levels L1 to L7 and A1 to A3, the verdicts V1 to V3, and the
@@ -1940,18 +1982,8 @@ def verdict_section(snap, team_state):
                 note(station, "critical" if overdue else "serious", "blocked_overdue" if overdue else "blocked")
         if items and older(s["last_heartbeat"], limit["heartbeat_stale_seconds"]):
             note(station, "caution", "stale_heartbeat")  # L7
-    role = {s["name"]: s["role"] or NO_ROLE for s in snap["sessions"] if s["name"]}
-    holder = {i["id"]: i["session"] for i in snap["items"] if i["id"] and i["session"] in role}
-    for ask in snap["open_asks"]:
-        story = ask["story"]  # decision 8
-        name = holder.get(story) or next((h for i, h in holder.items() if story and i.startswith(story + "-")), None)
-        station = role[name] if name else ASK_STATION
-        if older(ask["opened_at"], limit["need_critical_seconds"]):
-            note(station, "critical", "ask_overdue")  # A3
-        elif ask["priority"] == ASK_NOW:
-            note(station, "serious", "ask_blocks_now")  # A1
-        else:
-            note(station, "caution", "ask_blocks_later")  # A2
+    for need in ask_needs(snap):
+        note(need["station"], need["level"], need["reason"])  # A1 to A3
     rows = [{"station": name, "level": top(e["levels"]), "sessions": e["sessions"], "reasons": e["reasons"]}
             for name, e in sorted(stations.items())]  # V1
     if team_state == "paused":
@@ -2205,6 +2237,7 @@ def build_snapshot(con, sets, at, store, roadmap=None, landed=None):
         snap["roadmap"], snap["defects"] = roadmap_section(scrub, snap["rules"]["streams"], roadmap)
     row = con.execute("SELECT value FROM kv WHERE key = ?", (TEAM_STATE_KEY,)).fetchone()
     snap["verdicts"] = verdict_section(snap, row[0] if row else None)
+    snap["needs"] = needs_section(snap)
     # The run state (STORY-452): not running when no session is live, also when the team is paused (`/sofa:stop`
     # pauses, then stops each session), else paused when /sofa:pause holds the team, else running.
     live = any(x["state"] == "live" for x in snap["sessions"])
