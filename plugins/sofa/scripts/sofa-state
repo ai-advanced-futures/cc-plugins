@@ -78,6 +78,10 @@ CREATE TABLE IF NOT EXISTS usage_calls (
     message_id TEXT PRIMARY KEY, session TEXT, item TEXT, model TEXT, input INTEGER, output INTEGER,
     cache_read INTEGER, cache_write INTEGER, at TEXT, job TEXT);
 CREATE TABLE IF NOT EXISTS usage_files (file TEXT PRIMARY KEY, offset INTEGER);
+-- STORY-459: each step that only a person can do: the station that waits for it, the work order, the words of the
+-- step, the state (open or done), the times, and who did it.
+CREATE TABLE IF NOT EXISTS chores (
+    id TEXT PRIMARY KEY, item TEXT, station TEXT, words TEXT, state TEXT, opened_at TEXT, done_at TEXT, done_by TEXT);
 -- STORY-446: 1 row for each change of state of an item (and 1 for its first state), with the role that made it.
 CREATE TABLE IF NOT EXISTS item_history (
     id INTEGER PRIMARY KEY AUTOINCREMENT, item TEXT, old_state TEXT, new_state TEXT, at TEXT, role TEXT);
@@ -982,6 +986,53 @@ def cmd_ask_ack(con, a):
     con.commit()
 
 
+CHORE_STATES = ["open", "done"]
+_CHORE_BY = re.compile(r"human:[A-Za-z0-9][A-Za-z0-9._-]{0,63}|[a-z][a-z0-9-]{0,39}")
+
+
+def cmd_chore_open(con, a):
+    """Open 1 chore (STORY-459): a step that only a person can do. --station is the role that waits for it, --item its
+    work order, --words the step. An open chore with the same id gets the new values; a done chore opens again only
+    with a new id. Each refusal exits 2 and names the option, not the value."""
+    if not _ID.fullmatch(a.id):
+        raise UsageError("chore open: --id is not in the form of an id; no change", 2)
+    if not _ROLE.fullmatch(a.station):
+        raise UsageError("chore open: --station is not a role name; no change", 2)
+    if a.item is not None and not _ID.fullmatch(a.item):
+        raise UsageError("chore open: --item is not in the form of a work order id; no change", 2)
+    if not _ASK_TEXT.fullmatch(a.words):
+        raise UsageError(f"chore open: --words is empty, over {ASK_TEXT_MAX} characters, or holds a control character; "
+                         "no change", 2)
+    con.execute("BEGIN IMMEDIATE")
+    if a.item is not None:
+        refuse_retired(con, a, "items", a.item, "--item")
+    old = con.execute("SELECT state FROM chores WHERE id = ?", (a.id,)).fetchone()
+    if old is not None and old["state"] == "done":
+        raise UsageError(f"chore open: chore {plain(a.id)} is done; give a new id; no change", 2)
+    con.execute("INSERT INTO chores (id, item, station, words, state, opened_at) VALUES (?, ?, ?, ?, 'open', ?) "
+                "ON CONFLICT(id) DO UPDATE SET item = excluded.item, station = excluded.station, "
+                "words = excluded.words", (a.id, a.item, a.station, a.words, a.at))
+    con.commit()
+
+
+def cmd_chore_done(con, a):
+    """Mark 1 open chore done (STORY-459): the time and who did it (human:<login>, or the role that checked it)."""
+    if not _CHORE_BY.fullmatch(a.by):
+        raise UsageError("chore done: --by is not human:<login> or a role name; no change", 2)
+    con.execute("BEGIN IMMEDIATE")
+    cur = con.execute("UPDATE chores SET state = 'done', done_at = ?, done_by = ? WHERE id = ? AND state = 'open'",
+                      (a.at, a.by, a.id))
+    if cur.rowcount == 0:
+        raise UsageError(f"chore done: no open chore with id {plain(a.id)}; no change")
+    con.commit()
+
+
+def cmd_chore_list(con, a):
+    """Print each chore (a read command)."""
+    rows = con.execute("SELECT * FROM chores ORDER BY opened_at, id").fetchall()
+    emit(rows, a.json, ["id", "item", "station", "state", "opened_at", "done_at", "done_by", "words"])
+
+
 def cmd_ask_list(con, a):
     """Print all asks."""
     rows = con.execute("SELECT * FROM asks ORDER BY opened_at, id").fetchall()
@@ -1469,6 +1520,8 @@ USAGE_CHARGE_RULES = ["fix", "story", "pr", "row", "area", "role"]
 USAGE_STATES = ["measured", "not measured"]
 # STORY-449: the keys of each entry of `needs`.
 NEED_FIELDS = ["id", "level", "line", "station", "work_order", "waited_seconds", "new"]
+# STORY-459: the keys of each open chore.
+CHORE_FIELDS = ["id", "item", "station", "words", "opened_at"]
 # STORY-446, Done when 3: the key `bugs`: for each period of USAGE_PERIODS, the bug work orders found (the time of
 # their first history row) and addressed (the time of their last change to a state of ADDRESSED_STATES).
 BUG_NAMES = {"bugs", "periods", "period", "found", "addressed", "id", "found_at", "addressed_at"}
@@ -1519,7 +1572,7 @@ WHERE_NAMES = frozenset({
     "schema_version", "taken_at", "line", "store", "label", "queue", "rules", "rules_digest", "nulled",
     *SNAPSHOT_FIELDS, *(f for _, fields in SNAPSHOT_FIELDS.values() for f in fields),
     *FLOOR_SETS, *(f for fields in RULE_FIELDS.values() for f in fields), *ROADMAP_NAMES, *VERDICT_NAMES,
-    *USAGE_NAMES, *FACTORY_NAMES, *BUG_NAMES, *ASK_NAMES, *STALL_NAMES, "needs", *NEED_FIELDS,
+    *USAGE_NAMES, *FACTORY_NAMES, *BUG_NAMES, *ASK_NAMES, *STALL_NAMES, "needs", *NEED_FIELDS, "open_chores", *CHORE_FIELDS,
 })
 
 # The place of each key that build_snapshot writes, as a tuple of names (a list adds no name): ("items", "id"),
@@ -1550,6 +1603,7 @@ SNAPSHOT_LAYOUT = frozenset({
     *(("bugs", "periods", k, f) for k in ("found", "addressed") for f in ("id", "found_at", "addressed_at")),
     ("open_asks", "options"), ("open_asks", "options", "words"), ("open_asks", "options", "recommended"),
     ("open_asks", "answer"),
+    ("open_chores",), *(("open_chores", f) for f in CHORE_FIELDS),
     ("stalls",), ("stalls", "limit_hours"), ("stalls", "streams"),
     *(("stalls", "streams", f) for f in ("stream", "last_landed_at", "age_minutes", "state", "words")),
     ("needs",), *(("needs", f) for f in NEED_FIELDS),
@@ -2226,6 +2280,11 @@ def build_snapshot(con, sets, at, store, roadmap=None, landed=None):
         ask["options"] = [{"words": scrub.value(_CARD_TEXT, r["words"]), "recommended": bool(r["recommended"])}
                           for r in rows]
         ask["answer"] = None if ask["question"] is None else ASK_ANSWERS[0] if ask["options"] else ASK_ANSWERS[1]
+    # STORY-459: each open chore with the station that waits for it, the oldest first.
+    snap["open_chores"] = [{"id": scrub.value(_ID, r["id"]), "item": scrub.value(_ID, r["item"]),
+                            "station": scrub.value(_ROLE, r["station"]), "words": scrub.value(_CARD_TEXT, r["words"]),
+                            "opened_at": scrub.value(_TIME, r["opened_at"])}
+                           for r in con.execute("SELECT * FROM chores WHERE state = 'open' ORDER BY opened_at, id")]
     snap["queue"] = [scrub.value(_ID, r["item"])
                      for r in con.execute("SELECT item FROM queue ORDER BY position")]
     snap["rules"] = {name: {f: scrub.value(form, sets[name][f]) for f, form in RULE_FIELDS[name].items()
@@ -2373,6 +2432,8 @@ def hide_card_texts(con, a, snap):
             ask[field] = hide(ask.get(field))
         for option in ask.get("options") or []:
             option["words"] = hide(option["words"])
+    for chore in snap.get("open_chores") or []:
+        chore["words"] = hide(chore["words"])  # STORY-459
     return changed
 
 
@@ -2953,6 +3014,18 @@ def build_parser():
               "(the Stop hook runs it after each turn)")
     sp.add_argument("--name", required=True, help="the station (the session name)")
     sp.add_argument("--id", help="a Claude Code session id of the station to add before the scan")
+
+    c = group("chore", "the steps that only a person can do (STORY-459)")
+    sp = leaf(c, "open", cmd_chore_open, "open a chore: a step that only a person can do")
+    sp.add_argument("--id", required=True)
+    sp.add_argument("--station", required=True, help="the role that waits for the step")
+    sp.add_argument("--item", help="the work order that waits for the step")
+    sp.add_argument("--words", required=True, help="the words of the step")
+    sp = leaf(c, "done", cmd_chore_done, "mark an open chore done")
+    sp.add_argument("--id", required=True)
+    sp.add_argument("--by", required=True, help="human:<login> of the person, or the role that checked the step")
+    sp = leaf(c, "list", cmd_chore_list, "print each chore (a read command)")
+    sp.add_argument("--json", action="store_true")
 
     q = group("queue", "the item queue")
     sp = leaf(q, "set", cmd_queue_set, "replace the queue")

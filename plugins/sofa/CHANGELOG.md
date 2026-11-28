@@ -1,5 +1,13 @@
 # Changelog
 
+## 15.14.0
+
+STORY-459: each step that only a person can do is a chore record in the team store (FEATURE-52, CAPABILITY-17, PROBLEM-35).
+
+- New table `chores` and the leaves `sofa-state chore open`, `chore done` and `chore list`: the station that waits, the work order, the words of the step, open or done, the times and who did it.
+- The chores station opens a chore when it gives a person a step, and marks it done when it checked it.
+- `sofa-state snapshot take` has the new key `open_chores`: each open chore with the station that waits for it. A path or a private value in the words shows as `[hidden]`, and the snapshot names no person.
+
 ## 15.13.0
 
 STORY-449: the view shows a needs-you list ordered by urgency, with each new need marked (FEATURE-49, CAPABILITY-02).
