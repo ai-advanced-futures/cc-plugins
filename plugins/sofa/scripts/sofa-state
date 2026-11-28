@@ -83,6 +83,9 @@ CREATE TABLE IF NOT EXISTS item_history (
     id INTEGER PRIMARY KEY AUTOINCREMENT, item TEXT, old_state TEXT, new_state TEXT, at TEXT, role TEXT);
 -- STORY-447: the first acknowledgement of each need (an ask to hitl): the person, the channel and the time.
 CREATE TABLE IF NOT EXISTS need_acks (need TEXT PRIMARY KEY, by_whom TEXT, channel TEXT, at TEXT);
+-- STORY-458: each option of a question (an ask), in the order of the card, and the option that hitl recommends.
+CREATE TABLE IF NOT EXISTS ask_options (
+    ask TEXT, position INTEGER, words TEXT, recommended INTEGER, UNIQUE(ask, position));
 CREATE TABLE IF NOT EXISTS heartbeats (name TEXT, at TEXT);
 CREATE TABLE IF NOT EXISTS queue (position INTEGER PRIMARY KEY, item TEXT);
 CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT);
@@ -251,6 +254,9 @@ def open_db(path):
     add_column(con, "usage_calls", "job", "TEXT")
     # The work type of a work order (STORY-446, STORY-461).
     add_column(con, "items", "work_type", "TEXT")
+    # The words of a question, the reason of the recommendation and the channel of the card (STORY-458).
+    for column in ("question", "reason", "channel"):
+        add_column(con, "asks", column, "TEXT")
     return con
 
 
@@ -901,13 +907,48 @@ def cmd_decision_list(con, a):
 
 # --- asks ---
 
+# STORY-458: the limits of the words of a card. A text has no control character other than a new line or a tab.
+ASK_TEXT_MAX, ASK_OPTIONS_MAX = 2000, 6
+_ASK_TEXT = re.compile(r"[^\x00-\x08\x0b-\x1f\x7f]{1,2000}")
+ASK_CHANNELS = ["slack", "claude"]
+
+
+def check_ask_words(a):
+    """The refusals of the words of `ask open` (exit 2, no row): a text that is empty, too long or holds a control
+    character, more than ASK_OPTIONS_MAX options, a recommendation that names no option, a reason with no
+    recommendation. The message names the option, never the text."""
+    texts = [("--question", a.question), ("--reason", a.reason)] + [("--option", o) for o in a.option or []]
+    for name, text in texts:
+        if text is not None and not _ASK_TEXT.fullmatch(text):
+            raise UsageError(f"ask open: {name} is empty, over {ASK_TEXT_MAX} characters, or holds a control "
+                             "character; no change", 2)
+    if len(a.option or []) > ASK_OPTIONS_MAX:
+        raise UsageError(f"ask open: more than {ASK_OPTIONS_MAX} options; no change", 2)
+    if a.recommend is not None and not 1 <= a.recommend <= len(a.option or []):
+        raise UsageError("ask open: --recommend is not the number of an option (1 for the first); no change", 2)
+    if a.reason is not None and a.recommend is None:
+        raise UsageError("ask open: --reason needs --recommend; no change", 2)
+    if (a.option or a.recommend is not None) and a.question is None:
+        raise UsageError("ask open: --option and --recommend need --question; no change", 2)
+
+
 def cmd_ask_open(con, a):
-    """Open an ask to hitl."""
+    """Open an ask to hitl. With --question, the store keeps the words of the card: the question, each option in the
+    order of the card, the option that hitl recommends and its reason, and the channel (STORY-458). An ask opened
+    again with --question gets the new words and options."""
+    check_ask_words(a)
     con.execute("BEGIN IMMEDIATE")  # T1: the check and the write under 1 write lock
     refuse_retired(con, a, "items", a.story, "--story")
     con.execute("INSERT INTO asks (id, story, priority, opened_at, closed_at) VALUES (?, ?, ?, ?, NULL) "
                 "ON CONFLICT(id) DO UPDATE SET story = excluded.story, priority = excluded.priority",
                 (a.id, a.story, a.priority, a.at))
+    if a.question is not None:
+        con.execute("UPDATE asks SET question = ?, reason = ?, channel = ? WHERE id = ?",
+                    (a.question, a.reason, a.channel, a.id))
+        con.execute("DELETE FROM ask_options WHERE ask = ?", (a.id,))
+        for n, words in enumerate(a.option or [], start=1):
+            con.execute("INSERT INTO ask_options (ask, position, words, recommended) VALUES (?, ?, ?, ?)",
+                        (a.id, n, words, 1 if n == a.recommend else 0))
     con.commit()
 
 
@@ -1312,6 +1353,8 @@ _STATE = re.compile(r"[a-z][a-z _-]{0,31}")
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,79}")
 _TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
 _PR = re.compile(r"[0-9]{1,9}")
+# A text of a card in the snapshot (STORY-458): no control character other than a new line or a tab.
+_CARD_TEXT = re.compile(r"[^\x00-\x08\x0b-\x1f\x7f]{1,2000}")
 _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE)
 _LEVEL, _CONFIDENCE = set(DECISION_LEVELS), set(DECISION_CONFIDENCES)
 _REVERSIBILITY, _VISIBILITY = set(DECISION_REVERSIBILITIES), set(DECISION_VISIBILITIES)
@@ -1330,7 +1373,8 @@ SNAPSHOT_FIELDS: dict[str, tuple[str, dict]] = {
         "left_over_at": _TIME, "stage": set(STAGES)}),
     "open_asks": ("SELECT a.*, n.at AS acknowledged_at FROM asks a LEFT JOIN need_acks n ON n.need = a.id "
                   "WHERE a.closed_at IS NULL ORDER BY a.opened_at", {
-        "id": _ID, "story": _ID, "priority": _STATE, "opened_at": _TIME, "acknowledged_at": _TIME}),
+        "id": _ID, "story": _ID, "priority": _STATE, "opened_at": _TIME, "acknowledged_at": _TIME,
+        "question": _CARD_TEXT, "reason": _CARD_TEXT, "channel": {"slack", "claude"}}),
     "decisions_24h": ("SELECT * FROM decisions WHERE at >= ? ORDER BY at", {
         "id": _ID, "story": _ID, "level": _LEVEL, "confidence": _CONFIDENCE,
         "reversibility": _REVERSIBILITY, "visibility": _VISIBILITY, "at": _TIME, "vetoed_at": _TIME}),
@@ -1420,6 +1464,9 @@ USAGE_STATES = ["measured", "not measured"]
 # STORY-446, Done when 3: the key `bugs`: for each period of USAGE_PERIODS, the bug work orders found (the time of
 # their first history row) and addressed (the time of their last change to a state of ADDRESSED_STATES).
 BUG_NAMES = {"bugs", "periods", "period", "found", "addressed", "id", "found_at", "addressed_at"}
+# STORY-458: the keys that build_snapshot adds to each open ask, and the 2 words of `answer`.
+ASK_ANSWERS = ["options", "typed"]
+ASK_NAMES = {"options", "words", "recommended", "answer"}
 USAGE_GROUPS["streams"] = "stream"
 USAGE_GROUPS["roles"] = "role"
 USAGE_NAMES = {"usage", "overhead", "not_tied", "state", "charges", "rule", *USAGE_TOTALS, *USAGE_GROUPS,
@@ -1461,7 +1508,7 @@ WHERE_NAMES = frozenset({
     "schema_version", "taken_at", "line", "store", "label", "queue", "rules", "rules_digest", "nulled",
     *SNAPSHOT_FIELDS, *(f for _, fields in SNAPSHOT_FIELDS.values() for f in fields),
     *FLOOR_SETS, *(f for fields in RULE_FIELDS.values() for f in fields), *ROADMAP_NAMES, *VERDICT_NAMES,
-    *USAGE_NAMES, *FACTORY_NAMES, *BUG_NAMES,
+    *USAGE_NAMES, *FACTORY_NAMES, *BUG_NAMES, *ASK_NAMES,
 })
 
 # The place of each key that build_snapshot writes, as a tuple of names (a list adds no name): ("items", "id"),
@@ -1490,6 +1537,8 @@ SNAPSHOT_LAYOUT = frozenset({
     ("bugs",), ("bugs", "periods"), ("bugs", "periods", "period"),
     *(("bugs", "periods", k) for k in ("found", "addressed")),
     *(("bugs", "periods", k, f) for k in ("found", "addressed") for f in ("id", "found_at", "addressed_at")),
+    ("open_asks", "options"), ("open_asks", "options", "words"), ("open_asks", "options", "recommended"),
+    ("open_asks", "answer"),
     *(("usage", k, f) for k, name in USAGE_GROUPS.items() for f in (name, *USAGE_TOTALS)),
 })
 
@@ -2072,6 +2121,13 @@ def build_snapshot(con, sets, at, store, roadmap=None, landed=None):
         # `SELECT * FROM items` (D-7303). A state with no stage gives null.
         snap[section] = [{f: scrub.value(form, STATE_STAGES.get(r["state"]) if (section, f) == ("items", "stage") else r[f])
                           for f, form in fields.items()} for r in rows]
+    # STORY-458: the options of each open question, in the order of the card, and how a person answers it: with an
+    # option, or with typed words when the question has no option. An ask with no words has neither (null).
+    for ask in snap["open_asks"]:
+        rows = con.execute("SELECT words, recommended FROM ask_options WHERE ask = ? ORDER BY position", (ask["id"],))
+        ask["options"] = [{"words": scrub.value(_CARD_TEXT, r["words"]), "recommended": bool(r["recommended"])}
+                          for r in rows]
+        ask["answer"] = None if ask["question"] is None else ASK_ANSWERS[0] if ask["options"] else ASK_ANSWERS[1]
     snap["queue"] = [scrub.value(_ID, r["item"])
                      for r in con.execute("SELECT item FROM queue ORDER BY position")]
     snap["rules"] = {name: {f: scrub.value(form, sets[name][f]) for f, form in RULE_FIELDS[name].items()
@@ -2189,6 +2245,37 @@ def snapshot_strings(snap, sets):
     return [(where or "the snapshot", text) for where, text in found]
 
 
+# A path in a text of a card: a word that starts with / or ~/ and holds 1 more / (STORY-458, Done when 3).
+_TEXT_PATH = re.compile(r"(?<![\w.])(?:~|/)[^\s/]*/\S*")
+HIDDEN = "[hidden]"
+CARD_FIELDS = ["question", "reason"]
+
+
+def hide_card_texts(con, a, snap):
+    """Replace each private value of the guard (any letter case) and each path in the words of each open question with
+    [hidden], before the guard runs (STORY-458, Done when 3), so 1 question cannot stop the snapshot of the floor and no
+    such value is published. It returns the count of texts that it changed."""
+    values = sorted({v for _, v in private_values(con, a.db_path)}, key=len, reverse=True)
+    pattern = re.compile("|".join(re.escape(v) for v in values), re.IGNORECASE) if values else None
+    changed = 0
+
+    def hide(text):
+        nonlocal changed
+        if not isinstance(text, str):
+            return text
+        new = _TEXT_PATH.sub(HIDDEN, text)
+        if pattern is not None:
+            new = pattern.sub(HIDDEN, new)
+        changed += new != text
+        return new
+    for ask in snap["open_asks"]:
+        for field in CARD_FIELDS:
+            ask[field] = hide(ask.get(field))
+        for option in ask.get("options") or []:
+            option["words"] = hide(option["words"])
+    return changed
+
+
 def guard_snapshot(con, a, snap, sets):
     """Fail closed: stop when the snapshot, or a rule set of the file, holds a known private value (any letter case).
 
@@ -2241,6 +2328,7 @@ def snapshot_text(con, a):
     con.execute("BEGIN")
     try:
         snap = build_snapshot(con, sets, a.at, store, roadmap, landed)
+        hide_card_texts(con, a, snap)
         guard_snapshot(con, a, snap, sets)
         return dump(snap) + "\n"
     except RecursionError:
@@ -2723,10 +2811,15 @@ def build_parser():
     sp.add_argument("--json", action="store_true")
 
     k = group("ask", "asks to hitl")
-    sp = leaf(k, "open", cmd_ask_open, "open an ask")
+    sp = leaf(k, "open", cmd_ask_open, "open an ask; with --question, keep the words and the options of the card")
     sp.add_argument("--id", required=True)
     sp.add_argument("--story", required=True)
     sp.add_argument("--priority", required=True)
+    sp.add_argument("--question", help="the words of the question (STORY-458)")
+    sp.add_argument("--option", action="append", help="the words of 1 option; repeat it in the order of the card")
+    sp.add_argument("--recommend", type=int, help="the number of the option that hitl recommends (1 for the first)")
+    sp.add_argument("--reason", help="1 sentence: why hitl recommends that option")
+    sp.add_argument("--channel", choices=ASK_CHANNELS, help="where hitl asked the question")
     sp = leaf(k, "close", cmd_ask_close, "close an ask")
     sp.add_argument("--id", required=True)
     sp = leaf(k, "ack", cmd_ask_ack, "record the first acknowledgement of an ask by a person (STORY-447)")

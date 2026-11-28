@@ -1,5 +1,14 @@
 # Changelog
 
+## 15.11.0
+
+STORY-458: the team store keeps the words and the options of each question (FEATURE-52, CAPABILITY-15, PROBLEM-34).
+
+- `sofa-state ask open` takes `--question`, `--option` (1 for each option, in order), `--recommend <n>`, `--reason` and `--channel`. The store keeps them in 3 new columns of `asks` and the new table `ask_options`.
+- The hitl role runs `ask open` with the words of each card when it posts it, and `ask close` when it sends the answer.
+- `sofa-state snapshot take`: each open ask has its question, its options with the recommended one, the reason, the channel, and `answer` (`options`, or `typed` for a question with no option). A path or a private value in these words shows as `[hidden]`.
+- No run stops: `ask open` with no new option works as before.
+
 ## 15.10.0
 
 STORY-447: the team store records who acknowledged each need, and when (FEATURE-48, CAPABILITY-02, CONSTRAINT-01).

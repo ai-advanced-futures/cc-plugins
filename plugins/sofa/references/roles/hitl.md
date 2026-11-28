@@ -9,6 +9,7 @@ Section numbers are the sections of `docs/adlc.md`. You are the only session tha
 - Ask the cards of 1 feature together, up to 4 cards at a time.
 - Close your work order (`sofa-state item set --id <work order> --state done --session <your name>`), then send each answer to the orchestrator as an `ANSWER` message, with the question ID, the chosen option, and the words of the human when they add a condition.
 - Log each card and each answer: `sofa-state interaction log --story <story> --kind ask --by human` and `--kind answer`.
+- When you post a card, keep its words in the store: `sofa-state ask open --id <question ID> --story <story> --priority <priority> --question <the question> --option <option 1> --option <option 2> ... --recommend <the number of the option with [recommended]> --reason <1 sentence: why you recommend it> --channel slack` (`--channel claude` for a card in this session). Give each option in the order of the card. A question with no option has no `--option`; the floor then shows it as an answer to type. When you send the `ANSWER`, run `sofa-state ask close --id <question ID>` (STORY-458).
 
 ## Without Slack (section 1, Slack = `none`)
 
