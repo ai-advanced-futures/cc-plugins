@@ -1397,6 +1397,12 @@ class MapForm:
 STREAMS = {"product", "quality", "operations"}
 RULE_FIELDS: dict[str, dict] = {name: {} for name in FLOOR_SETS}
 RULE_FIELDS["health"]["snapshot_max_age_seconds"] = SNAPSHOT_MAX_AGE
+# STORY-603: the hours with no landed change after which a stream is stalled (the owner, 2026-11-15: 6). A value of the
+# wrong type or out of range stops the read of the file with exit 1 (Done when 2), so it is in STRICT_FIELDS too.
+STREAM_STALL = range(1, 721)
+STREAM_STALL_DEFAULT = 6
+RULE_FIELDS["health"]["stream_stall_h"] = STREAM_STALL
+STRICT_FIELDS = {("health", "stream_stall_h"): (STREAM_STALL, "a whole number of hours from 1 to 720")}
 RULE_FIELDS["streams"]["milestones"] = MapForm(re.compile(r"(?:PLAN-)?MILESTONE-[0-9]+"), STREAMS)
 RULE_FIELDS["streams"]["features"] = MapForm(re.compile(r"(?:PLAN-)?FEATURE-[0-9]+"), STREAMS)
 # STORY-520, Done when 3: the stream of the area of a landed change with no roadmap item (the scope of its conventional
@@ -1467,6 +1473,9 @@ BUG_NAMES = {"bugs", "periods", "period", "found", "addressed", "id", "found_at"
 # STORY-458: the keys that build_snapshot adds to each open ask, and the 2 words of `answer`.
 ASK_ANSWERS = ["options", "typed"]
 ASK_NAMES = {"options", "words", "recommended", "answer"}
+# STORY-603: the keys of `stalls`, and the 3 words of the state of a stream.
+STALL_STATES = ["moving", "stalled", "not measured"]
+STALL_NAMES = {"stalls", "limit_hours", "streams", "stream", "last_landed_at", "age_minutes", "state", "words"}
 USAGE_GROUPS["streams"] = "stream"
 USAGE_GROUPS["roles"] = "role"
 USAGE_NAMES = {"usage", "overhead", "not_tied", "state", "charges", "rule", *USAGE_TOTALS, *USAGE_GROUPS,
@@ -1508,7 +1517,7 @@ WHERE_NAMES = frozenset({
     "schema_version", "taken_at", "line", "store", "label", "queue", "rules", "rules_digest", "nulled",
     *SNAPSHOT_FIELDS, *(f for _, fields in SNAPSHOT_FIELDS.values() for f in fields),
     *FLOOR_SETS, *(f for fields in RULE_FIELDS.values() for f in fields), *ROADMAP_NAMES, *VERDICT_NAMES,
-    *USAGE_NAMES, *FACTORY_NAMES, *BUG_NAMES, *ASK_NAMES,
+    *USAGE_NAMES, *FACTORY_NAMES, *BUG_NAMES, *ASK_NAMES, *STALL_NAMES,
 })
 
 # The place of each key that build_snapshot writes, as a tuple of names (a list adds no name): ("items", "id"),
@@ -1539,6 +1548,8 @@ SNAPSHOT_LAYOUT = frozenset({
     *(("bugs", "periods", k, f) for k in ("found", "addressed") for f in ("id", "found_at", "addressed_at")),
     ("open_asks", "options"), ("open_asks", "options", "words"), ("open_asks", "options", "recommended"),
     ("open_asks", "answer"),
+    ("stalls",), ("stalls", "limit_hours"), ("stalls", "streams"),
+    *(("stalls", "streams", f) for f in ("stream", "last_landed_at", "age_minutes", "state", "words")),
     *(("usage", k, f) for k, name in USAGE_GROUPS.items() for f in (name, *USAGE_TOTALS)),
 })
 
@@ -1612,6 +1623,11 @@ def read_floor_config(path, name):
     if any(key not in keys for key in data):
         raise UsageError(f"{where}: a key is unknown; the keys of the file are "
                          f"{', '.join(keys[:-1])} and {keys[-1]}")
+    for (rule_set, field), (form, words) in STRICT_FIELDS.items():
+        if field in data[rule_set]:
+            value = data[rule_set][field]
+            if type(value) is not int or value not in form:
+                raise UsageError(f"{where}: {rule_set}.{field} is not {words}")
     return {key: data[key] for key in FLOOR_SETS}
 
 
@@ -1696,23 +1712,26 @@ LANDED_FAILED = "cannot read the landed changes"
 
 
 def read_landed(db_path):
-    """The landed changes of origin/main (STORY-520, Done when 3): {PR number: (type, area, roadmap ids)} from the
+    """The landed changes of origin/main (STORY-520, Done when 3): {PR number: (type, area, roadmap ids, time)} from the
     subjects of its last LANDED_LIMIT commits, newest first, or None as `origin_main` gives None. Only a subject of the
-    form `type(scope): text (#N)` is a landed change. The area is the first scope, or `test` for the type test. A PR
-    keeps its newest commit."""
+    form `type(scope): text (#N)` is a landed change. The area is the first scope, or `test` for the type test. The time
+    is the commit time (STORY-603). A PR keeps its newest commit."""
     found = origin_main(db_path, LANDED_FAILED)
     if found is None:
         return None
     git, commit = found
-    out = git.must("log", "--no-show-signature", f"-n{LANDED_LIMIT}", "--format=%s", commit, extra=NO_LAZY_FETCH)
+    out = git.must("log", "--no-show-signature", f"-n{LANDED_LIMIT}", "--format=%ct %s", commit, extra=NO_LAZY_FETCH)
     landed = {}
-    for line in out.split("\n"):
+    for entry in out.split("\n"):
+        stamp, _, line = entry.partition(" ")
         m = _LANDED.fullmatch(line.strip())
         if not m or m.group(3) in landed:
             continue
         kind = m.group(1).lower()
         area = "test" if kind == "test" else (m.group(2) or "").split(",")[0].strip().lower()
-        landed[m.group(3)] = (kind, area, _JOB_ITEM.findall(line))
+        when = (datetime.fromtimestamp(int(stamp), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+                if stamp.isascii() and stamp.isdigit() else None)
+        landed[m.group(3)] = (kind, area, _JOB_ITEM.findall(line), when)
     return landed
 
 
@@ -1951,6 +1970,58 @@ def verdict_section(snap, team_state):
             "lines": lines, "stations": rows}
 
 
+def stream_items(roadmap):
+    """The stream of each STORY and FEATURE id of the section `roadmap`, also with no `PLAN-` prefix."""
+    found = {}
+    for kind in ("features", "stories"):
+        for x in (roadmap or {}).get(kind) or []:
+            if x["id"] and x["stream"]:
+                found[x["id"]] = x["stream"]
+                found.setdefault(x["id"].removeprefix("PLAN-"), x["stream"])
+    return found
+
+
+def landed_stream(change, item_stream, areas):
+    """The stream of 1 landed change (STORY-603, Done when 1, with the rules of STORY-520 Done when 3): a fix type is
+    quality; else the stream of a STORY or FEATURE id of its subject; else the stream of its area."""
+    kind, area, ids, _ = change
+    if _FIX.fullmatch(kind):
+        return FIX_STREAM
+    for rid in ids:
+        if item_stream.get(rid) or item_stream.get(rid.removeprefix("PLAN-")):
+            return item_stream.get(rid) or item_stream.get(rid.removeprefix("PLAN-"))
+    return areas.get(area, AREA_OTHER)
+
+
+def stall_section(rules, roadmap, landed, at):
+    """The key `stalls` (STORY-603, Done when 3): for each stream, the time of its last landed change, its age in words,
+    and `stalled` when it is `stream_stall_h` hours old or more, or when the stream has no landed change. With no landed
+    changes (no repository or no origin/main), each state is `not measured`."""
+    limit = (rules.get("health") or {}).get("stream_stall_h") or STREAM_STALL_DEFAULT
+    areas = {**STREAM_DEFAULTS["areas"], **((rules.get("streams") or {}).get("areas") or {})}
+    item_stream = stream_items(roadmap)
+    last = {}
+    for change in (landed or {}).values():
+        stream, when = landed_stream(change, item_stream, areas), change[3]
+        if when and (stream not in last or when > last[stream]):
+            last[stream] = when
+    end = parse_iso(at)
+    out = []
+    for stream in ["product", "quality", "operations"]:
+        when = last.get(stream)
+        if landed is None:
+            state, age, words = "not measured", None, "not measured"
+        elif when is None:
+            state, age, words = "stalled", None, "Stalled: no landed change"
+        else:
+            age = max(0, int((end - parse_iso(when)).total_seconds() // 60))
+            words = f"{age // 1440} d {age % 1440 // 60} h" if age >= 2880 else f"{age // 60} h {age % 60} min"
+            state = "stalled" if age >= limit * 60 else "moving"
+            words = f"Stalled: no change for {words}" if state == "stalled" else f"Last change {words} ago"
+        out.append({"stream": stream, "last_landed_at": when, "age_minutes": age, "state": state, "words": words})
+    return {"limit_hours": limit, "streams": out}
+
+
 def charge_calls(con, scrub, rules, roadmap, landed, totals, add):
     """The keys `streams`, `roles`, `charges`, `not_tied` and `state` of the section `usage` (STORY-520).
 
@@ -1959,12 +2030,7 @@ def charge_calls(con, scrub, rules, roadmap, landed, totals, add):
     `roadmap` (or None); LANDED the result of `read_landed` (or None)."""
     areas = {**STREAM_DEFAULTS["areas"], **(rules.get("areas") or {})}
     role_map = {**STREAM_DEFAULTS["roles"], **(rules.get("roles") or {})}
-    item_stream = {}
-    for kind in ("features", "stories"):
-        for x in (roadmap or {}).get(kind) or []:
-            if x["id"] and x["stream"]:
-                item_stream[x["id"]] = x["stream"]
-                item_stream.setdefault(x["id"].removeprefix("PLAN-"), x["stream"])
+    item_stream = stream_items(roadmap)
     landed = landed or {}
     rows = {r["id"]: r["pr"] for r in con.execute("SELECT id, pr FROM items")}
     pr_items = {}
@@ -2147,6 +2213,7 @@ def build_snapshot(con, sets, at, store, roadmap=None, landed=None):
     snap["factory"] = {"run": run, "last_handoff_at": scrub.value(_TIME, last)}
     snap["usage"] = usage_section(con, scrub, at, snap["roadmap"], snap["rules"]["streams"], landed)
     snap["bugs"] = bug_section(con, scrub, at)
+    snap["stalls"] = stall_section(snap["rules"], snap["roadmap"], landed, at)
     snap["nulled"] = scrub.nulled
     return snap
 

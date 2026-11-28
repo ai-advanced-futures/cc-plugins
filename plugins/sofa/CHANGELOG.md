@@ -1,5 +1,13 @@
 # Changelog
 
+## 15.12.0
+
+STORY-603: the snapshot marks a stream stalled when no line landed a change in it for `stream_stall_h` hours (FEATURE-49, CAPABILITY-05).
+
+- `sofa-state snapshot take` has the new key `stalls`: for product, quality and operations, the time of the last landed change, its age, the state (`moving`, `stalled` or `not measured`) and the words ("Stalled: no change for 9 h 48 min").
+- New rule `health.stream_stall_h` of `.claude/sofa-floor.json` (a whole number of hours from 1 to 720; default 6). A value of the wrong type or out of range stops the read with exit 1.
+- The stream of a landed change follows STORY-520: a fix is quality, else the stream of its story, else the stream of its area.
+
 ## 15.11.0
 
 STORY-458: the team store keeps the words and the options of each question (FEATURE-52, CAPABILITY-15, PROBLEM-34).
