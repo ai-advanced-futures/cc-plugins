@@ -81,6 +81,8 @@ CREATE TABLE IF NOT EXISTS usage_files (file TEXT PRIMARY KEY, offset INTEGER);
 -- STORY-446: 1 row for each change of state of an item (and 1 for its first state), with the role that made it.
 CREATE TABLE IF NOT EXISTS item_history (
     id INTEGER PRIMARY KEY AUTOINCREMENT, item TEXT, old_state TEXT, new_state TEXT, at TEXT, role TEXT);
+-- STORY-447: the first acknowledgement of each need (an ask to hitl): the person, the channel and the time.
+CREATE TABLE IF NOT EXISTS need_acks (need TEXT PRIMARY KEY, by_whom TEXT, channel TEXT, at TEXT);
 CREATE TABLE IF NOT EXISTS heartbeats (name TEXT, at TEXT);
 CREATE TABLE IF NOT EXISTS queue (position INTEGER PRIMARY KEY, item TEXT);
 CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT);
@@ -917,6 +919,28 @@ def cmd_ask_close(con, a):
         raise UsageError(f"no open ask with id {a.id}")
 
 
+NEED_CHANNELS = ["slack", "claude", "page"]
+_PERSON = re.compile(r"human:[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+
+
+def cmd_ask_ack(con, a):
+    """Record the first acknowledgement of 1 need, an ask to hitl (STORY-447, Done when 1): the person (human:<login>),
+    the channel and the time. The first acknowledgement wins: a later one writes nothing and says when the first came.
+    The person stays in the store; the snapshot gives only the time."""
+    if not _PERSON.fullmatch(a.by):
+        raise UsageError("ask ack: --by is not human:<login> (a person of the human team); no change", 2)
+    con.execute("BEGIN IMMEDIATE")
+    if con.execute("SELECT 1 FROM asks WHERE id = ?", (a.id,)).fetchone() is None:
+        raise UsageError(f"ask ack: no ask with id {plain(a.id)}; no change")
+    old = con.execute("SELECT at FROM need_acks WHERE need = ?", (a.id,)).fetchone()
+    if old is not None:
+        con.rollback()
+        print(f"ask {a.id} was acknowledged at {old['at']}; no change")
+        return
+    con.execute("INSERT INTO need_acks (need, by_whom, channel, at) VALUES (?, ?, ?, ?)", (a.id, a.by, a.channel, a.at))
+    con.commit()
+
+
 def cmd_ask_list(con, a):
     """Print all asks."""
     rows = con.execute("SELECT * FROM asks ORDER BY opened_at, id").fetchall()
@@ -1304,8 +1328,9 @@ SNAPSHOT_FIELDS: dict[str, tuple[str, dict]] = {
         "id": _ID, "state": _STATE, "pr": _PR, "session": _NAME,
         "picked_up_at": _TIME, "released_at": _TIME, "updated_at": _TIME,
         "left_over_at": _TIME, "stage": set(STAGES)}),
-    "open_asks": ("SELECT * FROM asks WHERE closed_at IS NULL ORDER BY opened_at", {
-        "id": _ID, "story": _ID, "priority": _STATE, "opened_at": _TIME}),
+    "open_asks": ("SELECT a.*, n.at AS acknowledged_at FROM asks a LEFT JOIN need_acks n ON n.need = a.id "
+                  "WHERE a.closed_at IS NULL ORDER BY a.opened_at", {
+        "id": _ID, "story": _ID, "priority": _STATE, "opened_at": _TIME, "acknowledged_at": _TIME}),
     "decisions_24h": ("SELECT * FROM decisions WHERE at >= ? ORDER BY at", {
         "id": _ID, "story": _ID, "level": _LEVEL, "confidence": _CONFIDENCE,
         "reversibility": _REVERSIBILITY, "visibility": _VISIBILITY, "at": _TIME, "vetoed_at": _TIME}),
@@ -2097,7 +2122,8 @@ def private_values(con, db_path_arg, limit=None):
         pass
     add("a path", paths)
     logins = []
-    for (who,) in con.execute("SELECT decided_by FROM decisions UNION ALL SELECT by_whom FROM interactions"):
+    for (who,) in con.execute("SELECT decided_by FROM decisions UNION ALL SELECT by_whom FROM interactions "
+                              "UNION ALL SELECT by_whom FROM need_acks"):
         m = re.fullmatch(r"human:(.+)", who or "", re.DOTALL)
         if m:
             logins.append(m.group(1))
@@ -2703,6 +2729,10 @@ def build_parser():
     sp.add_argument("--priority", required=True)
     sp = leaf(k, "close", cmd_ask_close, "close an ask")
     sp.add_argument("--id", required=True)
+    sp = leaf(k, "ack", cmd_ask_ack, "record the first acknowledgement of an ask by a person (STORY-447)")
+    sp.add_argument("--id", required=True)
+    sp.add_argument("--by", required=True, help="human:<login> of the person")
+    sp.add_argument("--channel", required=True, choices=NEED_CHANNELS, help="where the person saw it")
     sp = leaf(k, "list", cmd_ask_list, "print all asks")
     sp.add_argument("--json", action="store_true")
 

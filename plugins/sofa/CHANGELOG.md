@@ -1,5 +1,14 @@
 # Changelog
 
+## 15.10.0
+
+STORY-447: the team store records who acknowledged each need, and when (FEATURE-48, CAPABILITY-02, CONSTRAINT-01).
+
+- New leaf `sofa-state ask ack --id <ask> --by human:<login> --channel slack|claude|page`: the first acknowledgement of a need (an ask to hitl) with the person, the channel and the time. A later one changes nothing.
+- hitl records it at the first reply or reaction of a person of the human team on a card.
+- `sofa-state snapshot take`: each open ask has `acknowledged_at`. The snapshot holds no person; the login is a private value of the snapshot guard.
+- No run stops: an old store gets the table at its next open, and an ask with no acknowledgement has `acknowledged_at` null.
+
 ## 15.9.0
 
 STORY-446: the team store keeps the history of each work order, and a bug work type (FEATURE-48, CAPABILITY-10, PROBLEM-32).
