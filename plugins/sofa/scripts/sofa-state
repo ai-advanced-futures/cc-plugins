@@ -120,8 +120,13 @@ STATE_STAGES = {"backlog": "open", "ready": "open", "in progress": "open", "in r
                 "done": "closed", "merged": "closed", "cancelled": "closed", "superseded": "closed"}
 _FIX_ROUND = re.compile(r"fix round( [0-9]+)?")
 # The work types of a work order (STORY-446 adds the column and `bug`; the 4 words are the words of STORY-461, Done
-# when 1). The station that makes the work order gives it with `item set --type`.
+# when 1). The station that makes the work order gives it with `item set --type`; else the rules W2 to W6 of STORY-461
+# give it from the id (`derived_work_types`).
 WORK_TYPES = ["feature", "bug", "issue", "operations"]
+_WT_ROADMAP = re.compile(r"(?:PLAN-)?(?:STORY|FEATURE|MILESTONE)-[0-9]+(?:[-_.:]|$)")
+_WT_ISSUE = re.compile(r"(?:issue[-_.:]|backlog\.)", re.IGNORECASE)
+_WT_BUG = re.compile(r"(?:bug|fix|hotfix)[-_.:]", re.IGNORECASE)
+_WT_PR = re.compile(r"PR-([0-9]{1,9})(?:[-_.:]|$)", re.IGNORECASE)
 # A bug is addressed when its work order reaches 1 of these states (CAPABILITY-10).
 ADDRESSED_STATES = ["done", "merged", "released"]
 _ROADMAP_ID = re.compile(r"(?:PLAN-)?(STORY|FEATURE|MILESTONE)-[0-9]+")
@@ -296,6 +301,7 @@ def cmd_session_upsert(con, a):
     con.execute("BEGIN IMMEDIATE")
     try:
         _, _, _, changed = map_old_states(con, False)
+        fill_work_types(con)
         # Row 19 of STORY-503: under the write lock, after the map and before the upsert (D-7358).
         refuse_retired(con, a, "sessions", a.name, "--name")
         refuse_retired(con, a, "items", a.item, "--item")
@@ -419,6 +425,47 @@ def map_old_states(con, unknown_to_blocked):
     return pairs, blocked, stayed, changed
 
 
+def derived_work_types(rows):
+    """The work type of each row of ROWS (each with `id`, `pr` and `work_type`), by the rules of STORY-461: W1 a stored
+    work type wins; W2 a row of a roadmap story, feature or milestone (also its work orders) is `feature`; W3 `issue-*`
+    and `backlog.*` are `issue`; W4 `bug-*`, `fix-*` and `hotfix-*` are `bug`; W5 `PR-<n>-*` has the work type of the row
+    that holds the PR n; W6 each other row is `operations`."""
+    stored = {r["id"]: r["work_type"] for r in rows}
+    holder = {}
+    for r in sorted(rows, key=lambda r: r["id"]):
+        if r["pr"] and not _WT_PR.match(r["id"]):
+            holder.setdefault(str(r["pr"]).lstrip("#"), r["id"])
+
+    def kind(rid, seen):
+        if stored.get(rid) in WORK_TYPES:
+            return stored[rid]
+        if _WT_ROADMAP.match(rid):
+            return "feature"
+        if _WT_ISSUE.match(rid):
+            return "issue"
+        if _WT_BUG.match(rid):
+            return "bug"
+        m = _WT_PR.match(rid)
+        if m and holder.get(m.group(1)) not in (None, *seen):
+            return kind(holder[m.group(1)], seen | {rid})
+        return "operations"
+    return {r["id"]: kind(r["id"], {r["id"]}) for r in rows}
+
+
+def fill_work_types(con):
+    """Give each items row with no work type (or a word that is not a work type) the work type of the rules of
+    STORY-461. It runs in the write transaction of its caller (item set, session upsert, item migrate) and does not
+    commit. It returns the count of the rows that got each work type."""
+    rows = con.execute("SELECT id, pr, work_type FROM items").fetchall()
+    kinds = derived_work_types(rows)
+    counts = {}
+    for r in rows:
+        if r["work_type"] not in WORK_TYPES:
+            con.execute("UPDATE items SET work_type = ? WHERE id = ?", (kinds[r["id"]], r["id"]))
+            counts[kinds[r["id"]]] = counts.get(kinds[r["id"]], 0) + 1
+    return counts
+
+
 def report_map(changed, own_id=None):
     """Print 1 line on stderr for each row that the map changed, except the row OWN_ID (D-7349): `<id>: <old> -> <new>`.
     The caller prints after the commit, so a refusal that rolled the map back prints nothing."""
@@ -471,7 +518,8 @@ def check_item_set(con, a):
 
 def cmd_item_set(con, a):
     """Insert or update an item. Omitted flags keep the old value. '' clears --pr, --branch, --worktree,
-    --waits-for, and --session of a roadmap row. '' for --id, --state, or --session of a work order exits 2."""
+    --waits-for, and --session of a roadmap row. '' for --id, --state, or --session of a work order exits 2. '' for
+    --type gives the row the work type of the rules of STORY-461, so no row stays with no work type."""
     if not _ID.fullmatch(a.id):
         raise UsageError(f"item id {plain(a.id)} is not in the form [A-Za-z0-9][A-Za-z0-9._:-]{{0,79}}", 2)
     if a.state is not None and a.state not in ITEM_STATES:
@@ -486,6 +534,7 @@ def cmd_item_set(con, a):
     con.execute("BEGIN IMMEDIATE")
     try:
         _, _, _, changed = map_old_states(con, False)
+        fill_work_types(con)
         # Row 19 of STORY-503: after the map and before the guards of check_item_set, so a key that the operator took
         # out gets the message of row 19, not a guard message (D-7358).
         refuse_retired(con, a, "items", a.id, "--id")
@@ -493,6 +542,7 @@ def cmd_item_set(con, a):
         check_item_set(con, a)
         old = con.execute("SELECT state FROM items WHERE id = ?", (a.id,)).fetchone()
         write_item(con, a)
+        fill_work_types(con)
         record_history(con, a, old["state"] if old else None, old is None)
         con.commit()
     except BaseException:
@@ -550,10 +600,13 @@ def write_item(con, a):
 
 def cmd_item_migrate(con, a):
     """Change each old state word of the items rows to a word of ITEM_STATES (D-7221). A word that the map does not
-    know gets `blocked`, and the output names its row. --dry-run prints the same lines and changes nothing."""
+    know gets `blocked`, and the output names its row. Each row with no work type gets the work type of STORY-461, and
+    the output gives the count of each (`work type -> <type>: <n>`). --dry-run prints the same lines and changes
+    nothing."""
     con.execute("BEGIN IMMEDIATE")
     try:
         pairs, blocked, _, _ = map_old_states(con, True)
+        filled = fill_work_types(con)
         open_rows = con.execute(f"SELECT COUNT(*) FROM items WHERE state NOT IN ({', '.join('?' for _ in CLOSED_STATES)})",
                                 CLOSED_STATES).fetchone()[0]
         if a.dry_run:
@@ -568,6 +621,9 @@ def cmd_item_migrate(con, a):
         print(f"{plain(word)} -> {new}: {count}")
     if blocked:
         print("fallback blocked: " + " ".join(f"{plain(i)} ({plain(w)})" for i, w in blocked))
+    for kind in WORK_TYPES:
+        if filled.get(kind):
+            print(f"work type -> {kind}: {filled[kind]}")
     print(f"open rows: {open_rows}")
 
 
@@ -1429,7 +1485,7 @@ SNAPSHOT_FIELDS: dict[str, tuple[str, dict]] = {
     "items": ("SELECT * FROM items ORDER BY id", {
         "id": _ID, "state": _STATE, "pr": _PR, "session": _NAME,
         "picked_up_at": _TIME, "released_at": _TIME, "updated_at": _TIME,
-        "left_over_at": _TIME, "stage": set(STAGES)}),
+        "left_over_at": _TIME, "stage": set(STAGES), "work_type": set(WORK_TYPES)}),
     "open_asks": ("SELECT a.*, n.at AS acknowledged_at FROM asks a LEFT JOIN need_acks n ON n.need = a.id "
                   "WHERE a.closed_at IS NULL ORDER BY a.opened_at", {
         "id": _ID, "story": _ID, "priority": _STATE, "opened_at": _TIME, "acknowledged_at": _TIME,
@@ -2774,7 +2830,11 @@ def build_snapshot(con, sets, at, store, roadmap=None, landed=None):
         rows = con.execute(query, (day_ago,) if "?" in query else ()).fetchall()
         # `items.stage` is no column. It comes from STATE_STAGES in Python, and not from the query: the query must stay
         # `SELECT * FROM items` (D-7303). A state with no stage gives null.
-        snap[section] = [{f: scrub.value(form, STATE_STAGES.get(r["state"]) if (section, f) == ("items", "stage") else r[f])
+        # `items.work_type` (STORY-461) is the stored work type, else the work type of the rules of STORY-461, so the
+        # snapshot of a store that no write has filled yet gives a work type for each row too.
+        kinds = derived_work_types(rows) if section == "items" else {}
+        snap[section] = [{f: scrub.value(form, STATE_STAGES.get(r["state"]) if (section, f) == ("items", "stage")
+                                         else kinds[r["id"]] if (section, f) == ("items", "work_type") else r[f])
                           for f, form in fields.items()} for r in rows]
     # STORY-458: the options of each open question, in the order of the card, and how a person answers it: with an
     # option, or with typed words when the question has no option. An ask with no words has neither (null).
@@ -3426,7 +3486,8 @@ def build_parser():
     sp.add_argument("--session")
     sp.add_argument("--reopen", action="store_true")
     sp.add_argument("--type", dest="work_type",
-                    help="the work type of a work order: feature, bug, issue or operations (an empty value clears it)")
+                    help="the work type of a work order: feature, bug, issue or operations (with no value or an "
+                         "empty value, the work type of its id: STORY-461)")
     sp.add_argument("--take-over", dest="take_over", action="store_true",
                     help="write a work order of another session; give it only when a TASK gives you that work order (a plain flag: no check of who gave it)")
     sp = leaf(i, "migrate", cmd_item_migrate, "change the old state words of the items to the new words")

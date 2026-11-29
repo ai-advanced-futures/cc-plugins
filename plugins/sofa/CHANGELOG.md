@@ -1,5 +1,15 @@
 # Changelog
 
+## 15.21.0
+
+STORY-461: each work order has a work type, also a work order with no roadmap parent (FEATURE-52).
+
+- A work order with no `--type` gets the work type of its id: a roadmap story, feature or milestone and its work orders are `feature`; `issue-*` and `backlog.*` are `issue`; `bug-*`, `fix-*` and `hotfix-*` are `bug`; `PR-<n>-*` has the work type of the row that holds the PR; each other row is `operations`. A given `--type` wins and stays.
+- `item set --type ''` now gives the work type of the id instead of no work type. Another word still exits 2.
+- `item set`, `session upsert` and `item migrate` give each existing row with no work type its work type; `item migrate` prints `work type -> <type>: <n>`.
+- Each item row of `sofa-state snapshot take` has `work_type`.
+- A `bug-*`, `fix-*` or `hotfix-*` work order now counts as a problem on the quality card, also with no `--type`.
+
 ## 15.20.0
 
 STORY-450: each KPI of the view shows its normal range, and each view shows the time and the age of its snapshot (FEATURE-49).
