@@ -257,6 +257,8 @@ def open_db(path):
     add_column(con, "items", "state_was", "TEXT")
     # A store of sofa 15.5.0 has usage_calls with no job (STORY-520).
     add_column(con, "usage_calls", "job", "TEXT")
+    # The cache write tokens of a 1-hour cache, a part of cache_write (STORY-454).
+    add_column(con, "usage_calls", "cache_write_1h", "INTEGER")
     # The work type of a work order (STORY-446, STORY-461).
     add_column(con, "items", "work_type", "TEXT")
     # The words of a question, the reason of the recommendation and the channel of the card (STORY-458).
@@ -1155,6 +1157,9 @@ def read_calls(path, offset, default_at):
             continue
         counts = {col: (v if type(v) is int and v >= 0 else 0) for col, key in USAGE_COUNTS.items()
                   for v in [usage.get(key)]}
+        hour = (usage.get("cache_creation") or {}).get("ephemeral_1h_input_tokens") \
+            if isinstance(usage.get("cache_creation"), dict) else None
+        counts["cache_write_1h"] = min(hour, counts["cache_write"]) if type(hour) is int and hour >= 0 else 0
         calls.append((mid, model if isinstance(model, str) else None, counts, log_time(d.get("timestamp"), default_at)))
     return calls, offset + end
 
@@ -1209,13 +1214,15 @@ def cmd_usage_scan(con, a):
                 new += con.execute("SELECT 1 FROM usage_calls WHERE message_id = ?", (mid,)).fetchone() is None
                 con.execute("""
                     INSERT INTO usage_calls (message_id, session, item, model, input, output, cache_read, cache_write, at,
-                                             job)
-                    VALUES (:mid, :session, :item, :model, :input, :output, :cache_read, :cache_write, :at, :job)
+                                             job, cache_write_1h)
+                    VALUES (:mid, :session, :item, :model, :input, :output, :cache_read, :cache_write, :at, :job,
+                            :cache_write_1h)
                     ON CONFLICT(message_id) DO UPDATE SET
                         input = MAX(usage_calls.input, excluded.input),
                         output = MAX(usage_calls.output, excluded.output),
                         cache_read = MAX(usage_calls.cache_read, excluded.cache_read),
-                        cache_write = MAX(usage_calls.cache_write, excluded.cache_write)
+                        cache_write = MAX(usage_calls.cache_write, excluded.cache_write),
+                        cache_write_1h = MAX(COALESCE(usage_calls.cache_write_1h, 0), excluded.cache_write_1h)
                 """, dict(mid=mid, session=a.name, item=item, model=model, at=at, job=job, **counts))
             con.execute("INSERT INTO usage_files (file, offset) VALUES (?, ?) "
                         "ON CONFLICT(file) DO UPDATE SET offset = MAX(usage_files.offset, excluded.offset)", (key, end))
@@ -1464,6 +1471,46 @@ class Between:
         return type(value) in (int, float) and self.lo <= value <= self.hi
 
 
+class PriceTable:
+    """The form of `prices.models` (STORY-454): a JSON object of model name -> object of prices in USD per million
+    tokens (`input`, `output`, `cache_read`, and the optional `long_context_threshold` in tokens and
+    `long_context_factor`). Scrubber.value keeps each good entry and counts each other entry."""
+    FIELDS = {"input": Between(0, 10000), "output": Between(0, 10000), "cache_read": Between(0, 10000)}
+    OPTIONAL = {"long_context_threshold": range(1, 100000001), "long_context_factor": Between(1, 10)}
+
+    def keep(self, name, entry):
+        if not (isinstance(name, str) and _MODEL.fullmatch(name) and isinstance(entry, dict)):
+            return None
+        if any(entry.get(k) not in form for k, form in self.FIELDS.items()):
+            return None
+        if any(k not in self.FIELDS and k not in self.OPTIONAL for k in entry):
+            return None
+        for k, form in self.OPTIONAL.items():
+            if k in entry and not (entry[k] in form if isinstance(form, Between) else
+                                   (type(entry[k]) is int and entry[k] in form)):
+                return None
+        return dict(entry)
+
+
+class PeopleList:
+    """The form of `prices.people` (STORY-454, DECISION-13): a list of FTE line items of the factory, each with `role`
+    (a text of 1 to 80 characters), `count` (1 to 50), `share` (0 to 100, in %) and `hourly_rate` (USD, 0 to 1000)."""
+
+    def keep(self, entry):
+        if not isinstance(entry, dict) or set(entry) != {"role", "count", "share", "hourly_rate"}:
+            return None
+        ok = (isinstance(entry["role"], str) and _PEOPLE_ROLE.fullmatch(entry["role"])
+              and type(entry["count"]) is int and 1 <= entry["count"] <= 50
+              and type(entry["share"]) is int and 0 <= entry["share"] <= 100 and entry["hourly_rate"] in Between(0, 1000))
+        return dict(entry) if ok else None
+
+
+_PEOPLE_ROLE = re.compile(r"[A-Za-z][A-Za-z0-9 ():,.-]{0,79}")
+RULE_FIELDS["prices"]["checked_at"] = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+RULE_FIELDS["prices"]["models"] = PriceTable()
+RULE_FIELDS["prices"]["people"] = PeopleList()
+RULE_FIELDS["prices"]["weekly_hours"] = range(1, 81)
+
 # STORY-455, Done when 6: the fix rate at or under which the backlog grows fast (the owner, 2026-11-15: 0.70).
 FIX_RATE_RED = Between(0, 1)
 FIX_RATE_RED_DEFAULT = 0.70
@@ -1544,6 +1591,15 @@ BUG_NAMES = {"bugs", "periods", "period", "found", "addressed", "id", "found_at"
 # STORY-455: the words of the fix rate (0 found, at 1 or more, over fix_rate_red, at fix_rate_red or under), the value of
 # a figure with no data yet, and the keys of `quality`.
 QUALITY_WORDS = ["no problems found", "healthy", "backlog growing", "backlog growing fast"]
+# STORY-454: the label of the cost, the weekly hours with no value in the file (CONSTRAINT-05, DECISION-13), and the
+# keys of `cost`.
+COST_ESTIMATE = "estimate at API list prices, not the bill"
+WEEKLY_HOURS_DEFAULT = 40
+COST_PERIOD_FIELDS = ["period", "tokens", "tokens_usd", "unpriced_calls", "people_usd", "total_usd", "streams",
+                      "changes_landed", "usd_per_change", "normal_low", "normal_high", "normal"]
+PEOPLE_FIELDS = ["role", "count", "share", "hourly_rate", "week_usd"]
+COST_NAMES = {"cost", "estimate", "state", "checked_at", "weekly_hours", "unpriced_models", "periods", "people",
+              "features", "milestones", "feature", "milestone", "usd", "stream", *COST_PERIOD_FIELDS, *PEOPLE_FIELDS}
 NOT_MEASURED = "not measured"
 QUALITY_FIELDS = ["found", "closed", "median_hours", "fix_rate"]
 QUALITY_NAMES = {"quality", "fix_rate_red", "periods", "period", "level", "word", "previous", "open_problems", "at",
@@ -1595,7 +1651,7 @@ WHERE_NAMES = frozenset({
     "schema_version", "taken_at", "line", "store", "label", "queue", "rules", "rules_digest", "nulled",
     *SNAPSHOT_FIELDS, *(f for _, fields in SNAPSHOT_FIELDS.values() for f in fields),
     *FLOOR_SETS, *(f for fields in RULE_FIELDS.values() for f in fields), *ROADMAP_NAMES, *VERDICT_NAMES,
-    *USAGE_NAMES, *FACTORY_NAMES, *BUG_NAMES, *QUALITY_NAMES, *ASK_NAMES, *STALL_NAMES, "needs", *NEED_FIELDS, "open_chores", *CHORE_FIELDS,
+    *USAGE_NAMES, *FACTORY_NAMES, *BUG_NAMES, *QUALITY_NAMES, *COST_NAMES, *ASK_NAMES, *STALL_NAMES, "needs", *NEED_FIELDS, "open_chores", *CHORE_FIELDS,
 })
 
 # The place of each key that build_snapshot writes, as a tuple of names (a list adds no name): ("items", "id"),
@@ -1623,6 +1679,12 @@ SNAPSHOT_LAYOUT = frozenset({
     ("usage",), *(("usage", k) for k in ("line", "overhead", "not_tied", "state", "charges", *USAGE_GROUPS)),
     *(("usage", k, f) for k in ("line", "overhead", "not_tied") for f in USAGE_TOTALS),
     *(("usage", "charges", f) for f in ("rule", "stream", *USAGE_TOTALS)),
+    ("cost",), *(("cost", k) for k in ("estimate", "state", "checked_at", "weekly_hours", "unpriced_models", "periods",
+                                     "people", "features", "milestones")),
+    *(("cost", "periods", k) for k in COST_PERIOD_FIELDS), ("cost", "periods", "streams", "stream"),
+    ("cost", "periods", "streams", "usd"), *(("cost", "people", k) for k in PEOPLE_FIELDS),
+    ("cost", "features", "feature"), ("cost", "features", "usd"), ("cost", "milestones", "milestone"),
+    ("cost", "milestones", "usd"), *(("rules", "prices", "people", k) for k in ("role", "count", "share", "hourly_rate")),
     ("quality",), *(("quality", k) for k in ("fix_rate_red", "periods", "open_problems", "escape_rate",
                                             "security_findings")),
     *(("quality", "periods", k) for k in ("period", "level", "word", "previous", *QUALITY_FIELDS)),
@@ -1665,6 +1727,25 @@ class Scrubber:
                 else:
                     self.nulled += 1
             return kept
+        if isinstance(form, PriceTable):
+            if not isinstance(value, dict):
+                self.nulled += 1
+                return None
+            kept = {}
+            for name, entry in value.items():
+                good = form.keep(name, entry)
+                if good is None:
+                    self.nulled += 1
+                else:
+                    kept[name] = good
+            return kept
+        if isinstance(form, PeopleList):
+            if not isinstance(value, list):
+                self.nulled += 1
+                return None
+            kept = [form.keep(x) for x in value]
+            self.nulled += sum(1 for x in kept if x is None)
+            return [x for x in kept if x is not None]
         if isinstance(form, Between):
             ok = value in form
         elif isinstance(form, range):
@@ -2161,6 +2242,32 @@ def charge_calls(con, scrub, rules, roadmap, landed, totals, add):
     Each call goes to 1 stream by the rules C1 to C7 of the spec, from its job (the subject of the last TASK of its
     station, `usage_calls.job`) and the role of its station. RULES is the scrubbed `rules.streams`; ROADMAP the section
     `roadmap` (or None); LANDED the result of `read_landed` (or None)."""
+    charge = make_charge(con, rules, roadmap, landed)
+    cols = "COUNT(*), " + ", ".join(f"COALESCE(SUM(c.{c}), 0)" for c in USAGE_TOTALS[1:])
+    streams, roles, charges = {}, {}, {}
+    for row in con.execute(f"SELECT c.job, s.role, {cols} FROM usage_calls c LEFT JOIN sessions s ON s.name = c.session "
+                           "GROUP BY c.job, s.role"):
+        role = row[1] if row[1] else NO_ROLE
+        rule, stream = charge(row[0], role)
+        add(streams, stream, row[2:])
+        add(charges, (rule, stream), row[2:])
+        if rule == "role":
+            add(roles, role, row[2:])
+    zero = dict.fromkeys(USAGE_TOTALS, 0)
+    order = ["product", "quality", "operations"]
+    return {
+        "streams": [{"stream": k, **streams.get(k, zero)} for k in order],
+        "roles": [{"role": k if k == NO_ROLE else scrub.value(_ROLE, k), **t} for k, t in sorted(roles.items())],
+        "charges": [{"rule": r, "stream": st, **t} for (r, st), t in
+                    sorted(charges.items(), key=lambda x: (USAGE_CHARGE_RULES.index(x[0][0]), order.index(x[0][1])))],
+        # A call whose rule gave no stream word (Done when 4 wants none): each rule ends in a word of STREAMS.
+        "not_tied": {k: sum(t[k] for st, t in streams.items() if st not in order) for k in USAGE_TOTALS},
+    }
+
+
+def make_charge(con, rules, roadmap, landed):
+    """The function charge(job, role) -> (rule, stream) of the rules C1 to C7 of STORY-520, for 1 snapshot. RULES is the
+    scrubbed `rules.streams`."""
     areas = {**STREAM_DEFAULTS["areas"], **(rules.get("areas") or {})}
     role_map = {**STREAM_DEFAULTS["roles"], **(rules.get("roles") or {})}
     item_stream = stream_items(roadmap)
@@ -2201,27 +2308,7 @@ def charge_calls(con, scrub, rules, roadmap, landed, totals, add):
             if n in landed:
                 return "area", areas.get(landed[n][1], AREA_OTHER)  # C5
         return "role", role_map.get(role, ROLE_OTHER)  # C6
-
-    cols = "COUNT(*), " + ", ".join(f"COALESCE(SUM(c.{c}), 0)" for c in USAGE_TOTALS[1:])
-    streams, roles, charges = {}, {}, {}
-    for row in con.execute(f"SELECT c.job, s.role, {cols} FROM usage_calls c LEFT JOIN sessions s ON s.name = c.session "
-                           "GROUP BY c.job, s.role"):
-        role = row[1] if row[1] else NO_ROLE
-        rule, stream = charge(row[0], role)
-        add(streams, stream, row[2:])
-        add(charges, (rule, stream), row[2:])
-        if rule == "role":
-            add(roles, role, row[2:])
-    zero = dict.fromkeys(USAGE_TOTALS, 0)
-    order = ["product", "quality", "operations"]
-    return {
-        "streams": [{"stream": k, **streams.get(k, zero)} for k in order],
-        "roles": [{"role": k if k == NO_ROLE else scrub.value(_ROLE, k), **t} for k, t in sorted(roles.items())],
-        "charges": [{"rule": r, "stream": st, **t} for (r, st), t in
-                    sorted(charges.items(), key=lambda x: (USAGE_CHARGE_RULES.index(x[0][0]), order.index(x[0][1])))],
-        # A call whose rule gave no stream word (Done when 4 wants none): each rule ends in a word of STREAMS.
-        "not_tied": {k: sum(t[k] for st, t in streams.items() if st not in order) for k in USAGE_TOTALS},
-    }
+    return charge
 
 
 def usage_section(con, scrub, at, roadmap, rules=None, landed=None):
@@ -2299,6 +2386,100 @@ def bug_section(con, scrub, at):
         periods.append({"period": name, "found": sorted(found, key=lambda x: (x["found_at"] or "", x["id"] or "")),
                         "addressed": sorted(addressed, key=lambda x: (x["addressed_at"] or "", x["id"] or ""))})
     return {"periods": periods}
+
+
+def call_usd(row, price):
+    """The cost of 1 call in USD at the list price PRICE (STORY-454, Done when 3): input, output and cache read at their
+    prices, a 5-minute cache write at 1.25 times the input price and a 1-hour write at 2 times. When the input of the
+    call (input, cache read and cache write tokens) is over `long_context_threshold`, the cost is times
+    `long_context_factor`."""
+    hour = min(row["cache_write_1h"] or 0, row["cache_write"] or 0)
+    tokens = {"input": row["input"] or 0, "output": row["output"] or 0, "cache_read": row["cache_read"] or 0}
+    usd = (tokens["input"] * price["input"] + tokens["output"] * price["output"]
+           + tokens["cache_read"] * price["cache_read"]
+           + ((row["cache_write"] or 0) - hour) * 1.25 * price["input"] + hour * 2 * price["input"]) / 1e6
+    limit = price.get("long_context_threshold")
+    if limit and tokens["input"] + tokens["cache_read"] + (row["cache_write"] or 0) > limit:
+        usd *= price.get("long_context_factor", 1)
+    return usd
+
+
+def cost_section(con, scrub, at, rules, roadmap, landed):
+    """The key `cost` (STORY-454): the factory cost of each period that ends at AT. The token cost is the usage at the
+    list prices of `rules.prices.models` (a call of a model with no price is counted as unpriced, never as 0); the
+    people cost is the FTE line items of `rules.prices.people` (DECISION-13); the total is both. Each period gives the
+    split of the token cost by stream (the rules of STORY-520), the landed changes and the spend for each, and the
+    normal range of its token cost: the 25th to the 75th percentile of the daily token cost of the 30 days before it,
+    times its days (with 7 or more days of cost data). The features and the milestones give their token cost."""
+    prices = rules.get("prices") or {}
+    models = prices.get("models") or {}
+    people = prices.get("people") or []
+    week_hours = prices.get("weekly_hours") or WEEKLY_HOURS_DEFAULT
+    charge = make_charge(con, rules.get("streams") or {}, roadmap, landed)
+    calls, unpriced_models = [], set()
+    for row in con.execute("SELECT c.*, s.role AS station FROM usage_calls c LEFT JOIN sessions s ON s.name = c.session"):
+        price = models.get(row["model"])
+        if price is None:
+            unpriced_models.add(scrub.value(_MODEL, row["model"]))
+        usd = call_usd(row, price) if price is not None else None
+        calls.append((row["at"] or "", usd, charge(row["job"], row["station"] or NO_ROLE)[1], row["item"],
+                      sum((row[k] or 0) for k in ("input", "output", "cache_read", "cache_write"))))
+    end = parse_iso(at)
+    stamp = lambda t: t.strftime("%Y-%m-%dT%H:%M:%SZ")  # noqa: E731
+    order = ["product", "quality", "operations"]
+    week_usd = sum(x["count"] * x["share"] / 100 * week_hours * x["hourly_rate"] for x in people)
+    periods = []
+    for name, days in USAGE_PERIODS.items():
+        start = stamp(end - timedelta(days=days))
+        mine = [c for c in calls if start < c[0] <= at]
+        tokens_usd = round(sum(c[1] for c in mine if c[1] is not None), 2)
+        streams = {k: round(sum(c[1] for c in mine if c[1] is not None and c[2] == k), 2) for k in order}
+        changes = sum(1 for ch in (landed or {}).values() if ch[3] and start < ch[3] <= at)
+        daily = []
+        for back in range(1, 31):
+            d0, d1 = stamp(parse_iso(start) - timedelta(days=back)), stamp(parse_iso(start) - timedelta(days=back - 1))
+            day = [c for c in calls if d0 < c[0] <= d1]
+            if day:
+                daily.append(sum(c[1] for c in day if c[1] is not None))
+        if len(daily) >= 7:
+            q = statistics.quantiles(daily, n=4)
+            low, high = round(q[0] * days, 2), round(q[2] * days, 2)
+            state = "below" if tokens_usd < low else "above" if tokens_usd > high else "within"
+        else:
+            low = high = None
+            state = NOT_MEASURED
+        people_usd = round(week_usd * days / 7, 2)
+        periods.append({"period": name, "tokens": sum(c[4] for c in mine), "tokens_usd": tokens_usd,
+                        "unpriced_calls": sum(1 for c in mine if c[1] is None), "people_usd": people_usd,
+                        "total_usd": round(tokens_usd + people_usd, 2),
+                        "streams": [{"stream": k, "usd": streams[k]} for k in order], "changes_landed": changes,
+                        "usd_per_change": round(tokens_usd / changes, 2) if changes else None,
+                        "normal_low": low, "normal_high": high, "normal": state})
+    groups = {"features": {}, "milestones": {}}
+    if roadmap is not None:
+        story_of = {x["id"]: (x["feature"], x["milestone"]) for x in roadmap["stories"] if x["id"]}
+        feature_of = {x["id"]: x["milestone"] for x in roadmap["features"] if x["id"]}
+        for _, usd, _, item, _ in calls:
+            if usd is None or not item:
+                continue
+            rid = roadmap_prefix(item).rstrip("-") or (item if _ROADMAP_ID.fullmatch(item) else "")
+            feature, milestone = story_of.get(rid) or (
+                (rid, feature_of.get(rid)) if rid in feature_of else (None, rid if _MILESTONE_ID.fullmatch(rid) else None))
+            for key, value in (("features", feature), ("milestones", milestone)):
+                if value:
+                    groups[key][value] = groups[key].get(value, 0) + usd
+    by_id = lambda x: (int(x[0].rsplit("-", 1)[1]), x[0])  # noqa: E731
+    return {
+        "estimate": COST_ESTIMATE, "state": USAGE_STATES[0] if calls else USAGE_STATES[1],
+        "checked_at": prices.get("checked_at"), "weekly_hours": week_hours,
+        "unpriced_models": sorted(m for m in unpriced_models if m), "periods": periods,
+        "people": [{**x, "week_usd": round(x["count"] * x["share"] / 100 * week_hours * x["hourly_rate"], 2)}
+                   for x in people],
+        "features": None if roadmap is None else
+        [{"feature": k, "usd": round(v, 2)} for k, v in sorted(groups["features"].items(), key=by_id)],
+        "milestones": None if roadmap is None else
+        [{"milestone": k, "usd": round(v, 2)} for k, v in sorted(groups["milestones"].items(), key=by_id)],
+    }
 
 
 def quality_section(con, scrub, at, rules):
@@ -2402,6 +2583,7 @@ def build_snapshot(con, sets, at, store, roadmap=None, landed=None):
     snap["usage"] = usage_section(con, scrub, at, snap["roadmap"], snap["rules"]["streams"], landed)
     snap["bugs"] = bug_section(con, scrub, at)
     snap["quality"] = quality_section(con, scrub, at, snap["rules"])
+    snap["cost"] = cost_section(con, scrub, at, snap["rules"], snap["roadmap"], landed)
     snap["stalls"] = stall_section(snap["rules"], snap["roadmap"], landed, at)
     snap["nulled"] = scrub.nulled
     return snap

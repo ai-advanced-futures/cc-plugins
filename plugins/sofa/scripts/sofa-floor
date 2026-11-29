@@ -136,7 +136,35 @@ def view_model(snap, now, mode):
         "orders": order_rows(snap),
         "bays": bay_rows(snap),
         "quality": snap.get("quality"),
+        "cost": snap.get("cost"),
     }
+
+
+def usd(value):
+    return "not measured" if value is None else f"${value:,.2f}"
+
+
+def cost_lines(cost, period):
+    """The facts of the cost card for PERIOD (STORY-454): the factory total as tokens + people, the tokens, the split by
+    stream, the spend for each landed change, the normal range, the unpriced calls and the estimate label."""
+    p = next((x for x in cost.get("periods") or [] if x.get("period") == period), None)
+    if p is None or cost.get("state") == "not measured":
+        return ["not measured: the line has no cost data"]
+    partial = p.get("unpriced_calls")
+    plus = "+" if partial else ""
+    facts = [f"factory total {usd(p['total_usd'])}{plus} = tokens {usd(p['tokens_usd'])}{plus} + people "
+             f"{usd(p['people_usd'])} ({len(cost.get('people') or [])} people)",
+             f"tokens: {p.get('tokens', 0):,}",
+             "by stream: " + ", ".join(f"{x['stream']} {usd(x['usd'])}" for x in p.get("streams") or [])]
+    facts.append(f"per landed change: {usd(p['usd_per_change'])} ({p['changes_landed']} landed)"
+                 if p.get("usd_per_change") is not None else "per landed change: no change landed")
+    facts.append(f"token spend against its normal range {usd(p['normal_low'])} to {usd(p['normal_high'])}: {p['normal']}"
+                 if p.get("normal_low") is not None else "normal range: not measured (under 7 days of cost data)")
+    if partial:
+        facts.append(f"lower bound: {partial} unpriced call{'s' if partial != 1 else ''} "
+                     f"({', '.join(cost.get('unpriced_models') or []) or 'no model name'})")
+    facts.append(f"{cost.get('estimate')}; prices checked {cost.get('checked_at') or 'never'}")
+    return facts
 
 
 # STORY-455: the periods of the cards, their words, and the colour of a change against the period before (green better,
@@ -404,6 +432,12 @@ def render_text(m, color):
                        + (f"\033[{CHANGE_ANSI[word2]}m{mark}\033[0m" if color else mark))
         else:
             out.append(f"  against {BEFORE_WORDS[m.get('period', 'week')]}: no data for that period")
+    cost = m.get("cost")
+    if cost:
+        out.append("")
+        out.append(f"COST ({PERIOD_WORDS[m.get('period', 'week')]})")
+        for fact in cost_lines(cost, m.get("period", "week")):
+            out.append(f"  {fact}")
     out.append("")
     out.append("STATIONS")
     if not m["stations"]:
@@ -517,6 +551,25 @@ LIVE_JS = """
 """
 
 NAV_JS = """
+document.addEventListener('input', function (ev) {
+  var row = ev.target.closest && ev.target.closest('[data-person]');
+  if (!row) { return; }
+  var card = row.closest('[data-card="cost"]'), hours = parseFloat(card.querySelector('details p').textContent) || 40;
+  var week = 0;
+  card.querySelectorAll('[data-person]').forEach(function (r) {
+    var share = Math.max(0, Math.min(100, parseFloat(r.querySelector('input').value) || 0));
+    var cost = parseFloat(r.getAttribute('data-count')) * share / 100 * hours * parseFloat(r.getAttribute('data-rate'));
+    r.querySelector('.week').textContent = '$' + cost.toFixed(2); week += cost;
+  });
+  card.querySelectorAll('[data-period]').forEach(function (d) {
+    var people = week * parseFloat(d.getAttribute('data-days')) / 7, tokens = parseFloat(d.getAttribute('data-tokens-usd'));
+    var first = d.querySelector('.fact');
+    if (first && first.textContent.indexOf('factory total') === 0) {
+      first.textContent = first.textContent.replace(/factory total \\$[0-9,.]+/, 'factory total $' + (tokens + people).toFixed(2))
+        .replace(/people \\$[0-9,.]+/, 'people $' + people.toFixed(2));
+    }
+  });
+});
 document.addEventListener('click', function (ev) {
   var b = ev.target.closest && ev.target.closest('[data-set-period]');
   if (!b) { return; }
@@ -622,6 +675,8 @@ def render_floor(m):
                      + f'<p class="muted">{e(need_action(c))}</p></article>')
     if m.get("quality"):
         parts.append(render_quality(m["quality"]))
+    if m.get("cost"):
+        parts.append(render_cost(m["cost"]))
     parts.append('<p><a class="go" href="#floor">Open the floor</a></p>')
     parts.append('<h2>Stations</h2><div class="panel"><table><thead><tr><th>Level</th><th>Station</th>'
                  '<th>Sessions</th><th>Why</th></tr></thead><tbody>')
@@ -634,6 +689,31 @@ def render_floor(m):
     parts.append('</tbody></table></div></section>')
     parts.append(render_details(m))
     parts.append('</div>')
+    return "".join(parts)
+
+
+def render_cost(cost):
+    """The cost card (STORY-454): 1 block for each period (this week first), and the people of the factory with a share
+    that the operator can set. A change of a share updates the people part and the total at once; it is a setting of
+    the page, not written anywhere (DECISION-13)."""
+    parts = ['<section class="card panel" data-card="cost"><h3>Cost</h3>']
+    for period in PERIODS:
+        p = next((x for x in cost.get("periods") or [] if x.get("period") == period), {})
+        parts.append(f'<div data-period="{period}" data-tokens-usd="{e(p.get("tokens_usd", 0))}" '
+                     f'data-days="{e({"day": 1, "week": 7, "month": 30}[period])}"'
+                     + ('' if period == "week" else ' hidden') + '>'
+                     + "".join(f'<p class="fact">{e(f)}</p>' for f in cost_lines(cost, period)) + '</div>')
+    if cost.get("people"):
+        parts.append('<details><summary>The people of the factory (FTE share)</summary><table><thead><tr><th>Role</th>'
+                     '<th>Count</th><th>Share %</th><th>Per week</th></tr></thead><tbody>')
+        for i, x in enumerate(cost["people"]):
+            parts.append(f'<tr data-person="{i}" data-rate="{e(x["hourly_rate"])}" data-count="{e(x["count"])}">'
+                         f'<td>{e(x["role"])}</td><td>{e(x["count"])}</td><td><input type="number" min="0" max="100" '
+                         f'step="5" value="{e(x["share"])}" aria-label="FTE share of {e(x["role"])} in %"></td>'
+                         f'<td class="week">{e(usd(x["week_usd"]))}</td></tr>')
+        parts.append(f'</tbody></table><p class="muted">{e(cost.get("weekly_hours"))} hours a week. The factory sessions '
+                     'are not people. A change here is a setting of this page and is not saved.</p></details>')
+    parts.append('</section>')
     return "".join(parts)
 
 

@@ -1,5 +1,14 @@
 # Changelog
 
+## 15.17.0
+
+STORY-454: the view shows the cost at API list prices, with the people of the factory (FEATURE-51, CAPABILITY-08, CAPABILITY-09, DECISION-13).
+
+- The rule set `prices` of `.claude/sofa-floor.json` holds a dated price table (`checked_at`, `models` in USD per million tokens), the people of the factory as FTE line items (`people`) and `weekly_hours`. This repository holds the 2 operators of DECISION-13 and no model price yet.
+- `sofa-state snapshot take` has the new key `cost`: for today, this week and the last 30 days, the token cost at list prices (cache writes at 1.25 or 2 times the input price, the long-context factor), the unpriced calls (never priced at 0), the people cost, the factory total, the split by stream, the spend for each landed change, and the normal range; and the cost of each feature and milestone.
+- `sofa-state usage scan` keeps the 1-hour cache write tokens apart.
+- The 3 views of `sofa-floor` show the Cost card with the label "estimate at API list prices, not the bill". The HTML views let the operator set the share of each person; the change is not saved.
+
 ## 15.16.0
 
 STORY-455: the view shows the quality rates of a period (FEATURE-51, CAPABILITY-10).
