@@ -138,6 +138,7 @@ def view_model(snap, now, mode):
         "quality": snap.get("quality"),
         "value": snap.get("value"),
         "cost": snap.get("cost"),
+        "kpis": snap.get("kpis"),
     }
 
 
@@ -221,6 +222,73 @@ def value_lines(card, period, scope):
     else:
         lines.append(f"changes landed, last 7 days: {' '.join(map(str, series))} (normal range not measured)")
     return lines
+
+
+# STORY-450: the label and the unit of each KPI, the rule or the history of its normal range, and the words of its state.
+# The state is a word with a shape (▲ above, ▼ below), so a value outside its range reads the same with no colour.
+KPI_LABELS = {"fix_rate": "fix rate", "open_problems": "open problems now", "token_cost": "token spend",
+              "changes_landed": "changes landed", "supply_days": "supply",
+              "stall_hours": "time since the last landed change"}
+KPI_STATE_WORDS = {"within": "within the normal range", "below": "▼ below the normal range",
+                   "above": "▲ above the normal range"}
+KPI_NO_RANGE = {"fix_rate": "no problem found", "supply_days": "no pace yet", "stall_hours": "no landed change at all"}
+
+
+def kpi_value(kpi, v):
+    if v is None:
+        return "no value"
+    return usd(v) if kpi == "token_cost" else f"{v:g} days" if kpi == "supply_days" else \
+        f"{v:g} h" if kpi == "stall_hours" else f"{v:g}"
+
+
+def kpi_line(kpi, k, period, window):
+    """The words of 1 KPI (STORY-450, Done when 1): its value, its state against its normal range, and the range with the
+    rule or the history that gives it."""
+    label, value = KPI_LABELS[kpi], kpi_value(kpi, k.get("value"))
+    if k.get("state") not in KPI_STATE_WORDS:
+        why = KPI_NO_RANGE.get(kpi) or f"too little data in the {window} days before"
+        return f"{label} {value}: normal range not measured ({why})"
+    lo, hi = k.get("low"), k.get("high")
+    days = {"day": 1, "week": 7, "month": 30}.get(period, 1)
+    times = f"times {days} day{'s' if days != 1 else ''}"
+    if kpi == "fix_rate":
+        rng = f"over {lo:g}, the rule health.fix_rate_red"
+    elif kpi == "supply_days":
+        rng = f"{lo:g} days or more, the rule health.supply_watch_d"
+    elif kpi == "stall_hours":
+        rng = f"under {hi:g} h, the rule health.stream_stall_h"
+    elif kpi == "open_problems":
+        rng = f"{lo:g} to {hi:g}, the 25th to 75th percentile of the {window} days before the last 7"
+    elif kpi == "token_cost":
+        rng = f"{usd(lo)} to {usd(hi)}, the 25th to 75th percentile of the daily token cost of the {window} days before, {times}"
+    else:
+        rng = (f"{lo:g} to {hi:g}, the 25th to 75th percentile of the daily count of the {window} days before the last 7, "
+               f"{times}")
+    return f"{label} {value}: {KPI_STATE_WORDS[k['state']]} ({rng})"
+
+
+def kpi_rows(kpis, card, period, now=True):
+    """The KPIs of CARD: (kpi, state, line) for each KPI of PERIOD (none when PERIOD is None), then, with NOW, each KPI
+    of the time of the snapshot (`now`)."""
+    if not kpis:
+        return []
+    window = kpis.get("normal_days") or 30
+    rows = []
+    for kpi, by_period in ((kpis.get("cards") or {}).get(card) or {}).items():
+        for when, k in by_period.items():
+            if (when == "now" and now) or (period is not None and when == period):
+                rows.append((kpi, k.get("state"), kpi_line(kpi, k, when, window)))
+    return rows
+
+
+def period_rows(kpis, card, period):
+    """The KPIs of CARD for PERIOD only, for the block of that period of an HTML card."""
+    return kpi_rows(kpis, card, period, now=False)
+
+
+def kpi_html(rows):
+    return ('<ul class="kpis">' + "".join(f'<li data-kpi="{e(kpi)}" data-state="{e(state)}">{e(line)}</li>'
+                                          for kpi, state, line in rows) + '</ul>') if rows else ""
 
 
 def supply_level(card, period):
@@ -465,6 +533,8 @@ def render_text(m, color):
                    f"  {paint(TERMINAL_SHAPES[level] + ' ' + level, level, color)}")
         for line in value_lines(card, m.get("period", "week"), m.get("scope", "line")):
             out.append(f"  {line}")
+        for _, _, line in kpi_rows(m.get("kpis"), card["stream"], m.get("period", "week")):
+            out.append(f"  {line}")
     q = m.get("quality")
     lines = quality_lines(q, m.get("period", "week")) if q else None
     if lines:
@@ -481,12 +551,16 @@ def render_text(m, color):
                        + (f"\033[{CHANGE_ANSI[word2]}m{mark}\033[0m" if color else mark))
         else:
             out.append(f"  against {BEFORE_WORDS[m.get('period', 'week')]}: no data for that period")
+        for _, _, line in kpi_rows(m.get("kpis"), "quality", m.get("period", "week")):
+            out.append(f"  {line}")
     cost = m.get("cost")
     if cost:
         out.append("")
         out.append(f"COST ({PERIOD_WORDS[m.get('period', 'week')]})")
         for fact in cost_lines(cost, m.get("period", "week")):
             out.append(f"  {fact}")
+        for _, _, line in kpi_rows(m.get("kpis"), "cost", m.get("period", "week")):
+            out.append(f"  {line}")
     out.append("")
     out.append("STATIONS")
     if not m["stations"]:
@@ -697,13 +771,14 @@ def render_floor(m):
     and the bays."""
     run_cls = f"run-{m['run'].replace(' ', '-')}"
     dot = {"running": "●", "paused": "○", "not running": "◌"}[m["run"]]
+    snapshot = (f'<span>Snapshot of {e(show_time(m["taken_at"]))} · <span data-time="{e(m["taken_at"])}">'
+                f'{e(age_words(m["age"] or 0))}</span> old</span>')
     if m["mode"] == "live":
         live = (f'<span><span id="conn">Live</span> · last hand-off '
                 + (f'<span id="last-handoff" data-time="{e(m["last_handoff_at"])}">{e(age_words(m["handoff_age"] or 0))}</span> ago'
-                   if m["last_handoff_at"] else '<span id="last-handoff">none yet</span>') + '</span>')
+                   if m["last_handoff_at"] else '<span id="last-handoff">none yet</span>') + '</span>' + snapshot)
     else:
-        live = (f'<span>Snapshot of {e(show_time(m["taken_at"]))} · <span data-time="{e(m["taken_at"])}">'
-                f'{e(age_words(m["age"] or 0))}</span> old</span>')
+        live = snapshot
     parts = [f'<section class="band {run_cls}" aria-label="Factory">'
              f'<span class="run" data-run="{e(m["run"])}"><span class="dot" aria-hidden="true">{dot}</span> '
              f'<strong>{e(m["run_word"])}</strong></span>{live}</section>']
@@ -735,11 +810,11 @@ def render_floor(m):
                      + (f'<ul class="options">{options}</ul>' if options else "")
                      + f'<p class="muted">{e(need_action(c))}</p></article>')
     for card in (m.get("value") or {}).get("cards") or []:
-        parts.append(render_value(card))
+        parts.append(render_value(card, m.get("kpis")))
     if m.get("quality"):
-        parts.append(render_quality(m["quality"]))
+        parts.append(render_quality(m["quality"], m.get("kpis")))
     if m.get("cost"):
-        parts.append(render_cost(m["cost"]))
+        parts.append(render_cost(m["cost"], m.get("kpis")))
     parts.append('<p><a class="go" href="#floor">Open the floor</a></p>')
     parts.append('<h2>Stations</h2><div class="panel"><table><thead><tr><th>Level</th><th>Station</th>'
                  '<th>Sessions</th><th>Why</th></tr></thead><tbody>')
@@ -755,7 +830,7 @@ def render_floor(m):
     return "".join(parts)
 
 
-def render_value(card):
+def render_value(card, kpis=None):
     """A value card (STORY-521): 1 block for each period and scope (this week and this line first), and the drill-down
     in a disclosure that opens with a key and with a pointer."""
     parts = [f'<section class="card panel" data-card="value-{e(card["stream"])}"><h3>{e(card["stream"].capitalize())}</h3>'
@@ -769,7 +844,9 @@ def render_value(card):
             hidden = '' if (period, scope) == ("week", "line") else ' hidden'
             parts.append(f'<div data-period="{period}" data-scope-block="{scope}" data-supply="{e(p.get("supply_word"))}"'
                          f'{hidden}><p>{level_html(level, f"supply:{card["stream"]}:{period}:{scope}")}</p>'
-                         + "".join(f'<p class="fact">{e(x)}</p>' for x in value_lines(card, period, scope)) + '</div>')
+                         + "".join(f'<p class="fact">{e(x)}</p>' for x in value_lines(card, period, scope))
+                         + kpi_html(period_rows(kpis, card["stream"], period)) + '</div>')
+    parts.append(kpi_html(kpi_rows(kpis, card["stream"], None)))
     closest = ", ".join(card.get("closest") or []) or "none"
     done = ", ".join(card.get("done_not_closed") or []) or "none"
     parts.append(f'<details class="drill"><summary>Why: supply, next step and stall</summary>'
@@ -778,7 +855,7 @@ def render_value(card):
     return "".join(parts)
 
 
-def render_cost(cost):
+def render_cost(cost, kpis=None):
     """The cost card (STORY-454): 1 block for each period (this week first), and the people of the factory with a share
     that the operator can set. A change of a share updates the people part and the total at once; it is a setting of
     the page, not written anywhere (DECISION-13)."""
@@ -788,7 +865,8 @@ def render_cost(cost):
         parts.append(f'<div data-period="{period}" data-tokens-usd="{e(p.get("tokens_usd", 0))}" '
                      f'data-days="{e({"day": 1, "week": 7, "month": 30}[period])}"'
                      + ('' if period == "week" else ' hidden') + '>'
-                     + "".join(f'<p class="fact">{e(f)}</p>' for f in cost_lines(cost, period)) + '</div>')
+                     + "".join(f'<p class="fact">{e(f)}</p>' for f in cost_lines(cost, period))
+                     + kpi_html(period_rows(kpis, "cost", period)) + '</div>')
     if cost.get("people"):
         parts.append('<details><summary>The people of the factory (FTE share)</summary><table><thead><tr><th>Role</th>'
                      '<th>Count</th><th>Share %</th><th>Per week</th></tr></thead><tbody>')
@@ -817,7 +895,7 @@ def sparkline(series):
             f'<figcaption class="muted">{e(label)}</figcaption></figure>')
 
 
-def render_quality(q):
+def render_quality(q, kpis=None):
     """The quality card (STORY-455): 1 block for each period, the period control shows 1 (this week first)."""
     parts = ['<section class="card panel" data-card="quality"><h3>Quality</h3><div class="periods" role="group" '
              'aria-label="Period">'
@@ -837,8 +915,9 @@ def render_quality(q):
         parts.append(f'<div data-period="{period}" data-level="{e(level)}" data-word="{e(word)}"'
                      + ('' if period == "week" else ' hidden') + '>'
                      f'<p>{level_html(level, "quality:" + period)} <strong>{e(word)}</strong></p>'
-                     + "".join(f'<p class="fact">{e(f)}</p>' for f in facts) + versus + '</div>')
-    parts.append(sparkline(q.get("open_problems") or []) + '</section>')
+                     + "".join(f'<p class="fact">{e(f)}</p>' for f in facts) + versus
+                     + kpi_html(period_rows(kpis, "quality", period)) + '</div>')
+    parts.append(sparkline(q.get("open_problems") or []) + kpi_html(kpi_rows(kpis, "quality", None)) + '</section>')
     return "".join(parts)
 
 

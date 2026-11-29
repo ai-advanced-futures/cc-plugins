@@ -1,5 +1,14 @@
 # Changelog
 
+## 15.20.0
+
+STORY-450: each KPI of the view shows its normal range, and each view shows the time and the age of its snapshot (FEATURE-49).
+
+- `sofa-state snapshot take` has the new key `kpis`: each KPI of the Quality, Cost, Product and Operations cards (the fix rate, the open problems, the token spend, the changes landed, the supply and the hours since the last landed change) with its value, its normal range and its state (`within`, `below`, `above` or `not measured`).
+- New rule `health.normal_days` (30) of `.claude/sofa-floor.json`: the days of history of each range that comes from the history of the line. A value of the wrong type or out of range stops the read with exit 1.
+- The 3 views of `sofa-floor` give each KPI in words with its range and the rule or history that gives it, so a value outside its range is marked by a word, not only by colour. The live page now gives the time and the age of its snapshot in the band, as the terminal view and the published artifact do.
+- Fix: the Product and Operations cards of 15.19.0 now get the stall of their stream (the snapshot made the stall after the cards).
+
 ## 15.19.0
 
 STORY-521: each landed change counts toward 1 value card, in a line scope and a whole-roadmap scope (FEATURE-51).

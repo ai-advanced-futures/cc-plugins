@@ -1521,10 +1521,16 @@ SUPPLY_DAYS = Between(0, 90)
 SUPPLY_DEFAULTS = {"supply_red_d": 1, "supply_watch_d": 2}
 RULE_FIELDS["health"]["supply_red_d"] = SUPPLY_DAYS
 RULE_FIELDS["health"]["supply_watch_d"] = SUPPLY_DAYS
+# STORY-450, Done when 1: the days of history of each normal range that comes from the history of the line (the 25th to
+# the 75th percentile of a daily figure): the token cost, the changes landed and the open problems.
+NORMAL_DAYS = range(7, 91)
+NORMAL_DAYS_DEFAULT = 30
+RULE_FIELDS["health"]["normal_days"] = NORMAL_DAYS
 STRICT_FIELDS = {("health", "stream_stall_h"): (STREAM_STALL, "a whole number of hours from 1 to 720"),
                  ("health", "fix_rate_red"): (FIX_RATE_RED, "a number from 0 to 1"),
                  ("health", "supply_red_d"): (SUPPLY_DAYS, "a number of days from 0 to 90"),
-                 ("health", "supply_watch_d"): (SUPPLY_DAYS, "a number of days from 0 to 90")}
+                 ("health", "supply_watch_d"): (SUPPLY_DAYS, "a number of days from 0 to 90"),
+                 ("health", "normal_days"): (NORMAL_DAYS, "a whole number of days from 7 to 90")}
 RULE_FIELDS["streams"]["milestones"] = MapForm(re.compile(r"(?:PLAN-)?MILESTONE-[0-9]+"), STREAMS)
 RULE_FIELDS["streams"]["features"] = MapForm(re.compile(r"(?:PLAN-)?FEATURE-[0-9]+"), STREAMS)
 # STORY-520, Done when 3: the stream of the area of a landed change with no roadmap item (the scope of its conventional
@@ -1618,7 +1624,18 @@ COST_NAMES = {"cost", "estimate", "state", "checked_at", "weekly_hours", "unpric
 NOT_MEASURED = "not measured"
 QUALITY_FIELDS = ["found", "closed", "median_hours", "fix_rate"]
 QUALITY_NAMES = {"quality", "fix_rate_red", "periods", "period", "level", "word", "previous", "open_problems", "at",
-                 "open", "escape_rate", "security_findings", *QUALITY_FIELDS}
+                 "open", "escape_rate", "security_findings", "open_normal_low", "open_normal_high", *QUALITY_FIELDS}
+# STORY-450: the KPIs of each card and the periods of each KPI (`now` for a figure of the time of the snapshot), the
+# fields of a KPI, and the words of its state against its normal range.
+KPI_PERIODS = ["day", "week", "month"]
+KPI_PLAN = {"quality": {"fix_rate": KPI_PERIODS, "open_problems": ["now"], "stall_hours": ["now"]},
+            "cost": {"token_cost": KPI_PERIODS},
+            "product": {"changes_landed": KPI_PERIODS, "supply_days": KPI_PERIODS, "stall_hours": ["now"]},
+            "operations": {"changes_landed": KPI_PERIODS, "supply_days": KPI_PERIODS, "stall_hours": ["now"]}}
+KPI_FIELDS = ["value", "low", "high", "state"]
+KPI_STATES = ["within", "below", "above", "not measured"]
+KPI_NAMES = {"kpis", "normal_days", "cards", "now", *KPI_PLAN, *(k for c in KPI_PLAN.values() for k in c), *KPI_PERIODS,
+             *KPI_FIELDS}
 # STORY-458: the keys that build_snapshot adds to each open ask, and the 2 words of `answer`.
 ASK_ANSWERS = ["options", "typed"]
 ASK_NAMES = {"options", "words", "recommended", "answer"}
@@ -1666,7 +1683,7 @@ WHERE_NAMES = frozenset({
     "schema_version", "taken_at", "line", "store", "label", "queue", "rules", "rules_digest", "nulled",
     *SNAPSHOT_FIELDS, *(f for _, fields in SNAPSHOT_FIELDS.values() for f in fields),
     *FLOOR_SETS, *(f for fields in RULE_FIELDS.values() for f in fields), *ROADMAP_NAMES, *VERDICT_NAMES,
-    *USAGE_NAMES, *FACTORY_NAMES, *BUG_NAMES, *QUALITY_NAMES, *VALUE_NAMES, *COST_NAMES, *ASK_NAMES, *STALL_NAMES, "needs", *NEED_FIELDS, "open_chores", *CHORE_FIELDS,
+    *USAGE_NAMES, *FACTORY_NAMES, *BUG_NAMES, *QUALITY_NAMES, *KPI_NAMES, *VALUE_NAMES, *COST_NAMES, *ASK_NAMES, *STALL_NAMES, "needs", *NEED_FIELDS, "open_chores", *CHORE_FIELDS,
 })
 
 # The place of each key that build_snapshot writes, as a tuple of names (a list adds no name): ("items", "id"),
@@ -1712,6 +1729,14 @@ SNAPSHOT_LAYOUT = frozenset({
     *(("quality", "periods", k) for k in ("period", "level", "word", "previous", *QUALITY_FIELDS)),
     *(("quality", "periods", "previous", k) for k in QUALITY_FIELDS),
     ("quality", "open_problems", "at"), ("quality", "open_problems", "open"),
+    ("quality", "open_normal_low"), ("quality", "open_normal_high"),
+    ("kpis",), ("kpis", "normal_days"), ("kpis", "cards"),
+    *(("kpis", "cards", card) for card in KPI_PLAN),
+    *(("kpis", "cards", card, kpi) for card, kpis in KPI_PLAN.items() for kpi in kpis),
+    *(("kpis", "cards", card, kpi, period) for card, kpis in KPI_PLAN.items() for kpi, periods in kpis.items()
+      for period in periods),
+    *(("kpis", "cards", card, kpi, period, f) for card, kpis in KPI_PLAN.items() for kpi, periods in kpis.items()
+      for period in periods for f in KPI_FIELDS),
     ("bugs",), ("bugs", "periods"), ("bugs", "periods", "period"),
     *(("bugs", "periods", k) for k in ("found", "addressed")),
     *(("bugs", "periods", k, f) for k in ("found", "addressed") for f in ("id", "found_at", "addressed_at")),
@@ -2447,8 +2472,8 @@ def cost_section(con, scrub, at, rules, roadmap, landed):
     list prices of `rules.prices.models` (a call of a model with no price is counted as unpriced, never as 0); the
     people cost is the FTE line items of `rules.prices.people` (DECISION-13); the total is both. Each period gives the
     split of the token cost by stream (the rules of STORY-520), the landed changes and the spend for each, and the
-    normal range of its token cost: the 25th to the 75th percentile of the daily token cost of the 30 days before it,
-    times its days (with 7 or more days of cost data). The features and the milestones give their token cost."""
+    normal range of its token cost: the 25th to the 75th percentile of the daily token cost of the `health.normal_days`
+    days before it (STORY-450, default 30), times its days (with 7 or more days of cost data). The features and the milestones give their token cost."""
     prices = rules.get("prices") or {}
     models = prices.get("models") or {}
     people = prices.get("people") or []
@@ -2466,6 +2491,7 @@ def cost_section(con, scrub, at, rules, roadmap, landed):
     stamp = lambda t: t.strftime("%Y-%m-%dT%H:%M:%SZ")  # noqa: E731
     order = ["product", "quality", "operations"]
     week_usd = sum(x["count"] * x["share"] / 100 * week_hours * x["hourly_rate"] for x in people)
+    window = normal_days(rules)
     periods = []
     for name, days in USAGE_PERIODS.items():
         start = stamp(end - timedelta(days=days))
@@ -2474,7 +2500,7 @@ def cost_section(con, scrub, at, rules, roadmap, landed):
         streams = {k: round(sum(c[1] for c in mine if c[1] is not None and c[2] == k), 2) for k in order}
         changes = sum(1 for ch in (landed or {}).values() if ch[3] and start < ch[3] <= at)
         daily = []
-        for back in range(1, 31):
+        for back in range(1, window + 1):
             d0, d1 = stamp(parse_iso(start) - timedelta(days=back)), stamp(parse_iso(start) - timedelta(days=back - 1))
             day = [c for c in calls if d0 < c[0] <= d1]
             if day:
@@ -2533,7 +2559,8 @@ def value_section(snap, landed, at):
     finished. Supply (roadmap-wide): the ready stories / (the stories finished in the period / its days), with its word
     by `supply_red_d` and `supply_watch_d`, or `no pace yet`. Next: at most 2 verbs, in the order close, spec, unblock,
     build. The stall of STORY-603. The changes landed of each stream on each of the last 7 days, against the normal
-    range of the 30 days before (the 25th to 75th percentile of the daily count)."""
+    range of the `health.normal_days` days before (STORY-450, default 30; the 25th to 75th percentile of the daily
+    count)."""
     roadmap = snap.get("roadmap")
     health = snap["rules"]["health"]
     red = health.get("supply_red_d")
@@ -2550,6 +2577,7 @@ def value_section(snap, landed, at):
     features = (roadmap or {}).get("features") or []
     stalls = {x["stream"]: x for x in (snap.get("stalls") or {}).get("streams") or []}
     out = {"supply_red_d": red, "supply_watch_d": watch, "measured": roadmap is not None, "cards": []}
+    window = normal_days(snap["rules"])
     for stream in ("product", "operations"):
         mine_stories = [x for x in stories if x["stream"] == stream and x["id"]]
         mine_features = [x for x in features if x["stream"] == stream and x["id"]]
@@ -2599,7 +2627,7 @@ def value_section(snap, landed, at):
             d1 = end - timedelta(days=back)
             series.append({"at": stamp(d1), "landed": sum(1 for st, when, _ in changes if st == stream
                                                           and stamp(d1 - timedelta(days=1)) < when <= stamp(d1))})
-        for back in range(7, 37):
+        for back in range(7, 7 + window):
             d1 = end - timedelta(days=back)
             daily.append(sum(1 for st, when, _ in changes if st == stream
                              and stamp(d1 - timedelta(days=1)) < when <= stamp(d1)))
@@ -2618,7 +2646,9 @@ def quality_section(con, scrub, at, rules):
     found and closed, the median hours from found to closed, the fix rate (closed / found) with its level and word, and
     the same counts for the period of the same length just before it. `open_problems` gives the open problems at the end
     of each of the last 7 days, for the sparkline. The escape rate and the security findings have no data yet: each is
-    `not measured` (design record of PLAN-STORY-666, section 10)."""
+    `not measured` (design record of PLAN-STORY-666, section 10). `open_normal_low` and `open_normal_high` (STORY-450)
+    give the normal range of the open problems: the 25th to the 75th percentile of the open problems at the end of each
+    of the `health.normal_days` days before the last 7; null when no problem was found by the end of those days."""
     red = (rules.get("health") or {}).get("fix_rate_red")
     red = FIX_RATE_RED_DEFAULT if red is None else red
     marks = ", ".join("?" for _ in ADDRESSED_STATES)
@@ -2658,8 +2688,73 @@ def quality_section(con, scrub, at, rules):
     for back in range(6, -1, -1):
         t = stamp(end - timedelta(days=back))
         series.append({"at": t, "open": sum(1 for f, c in rows if f <= t and not (c and c <= t))})
-    return {"fix_rate_red": red, "periods": periods, "open_problems": series,
+    history = [stamp(end - timedelta(days=back)) for back in range(7, 7 + normal_days(rules))]
+    if any(f <= history[0] for f, _ in rows):
+        q = statistics.quantiles([sum(1 for f, c in rows if f <= t and not (c and c <= t)) for t in history], n=4)
+        low, high = round(q[0], 1), round(q[2], 1)
+    else:
+        low = high = None
+    return {"fix_rate_red": red, "periods": periods, "open_problems": series, "open_normal_low": low,
+            "open_normal_high": high,
             "escape_rate": NOT_MEASURED, "security_findings": NOT_MEASURED}
+
+
+def normal_days(rules):
+    """The days of history of a normal range (STORY-450): `health.normal_days`, else 30."""
+    value = (rules.get("health") or {}).get("normal_days")
+    return NORMAL_DAYS_DEFAULT if value is None else value
+
+
+def kpi_section(snap):
+    """The key `kpis` (STORY-450): each KPI of each card with its value, its normal range and its state against it (a
+    word of KPI_STATES, so a value outside its range is marked by a word, not only by a colour). A range comes from a
+    rule of `health` (the fix rate over `fix_rate_red`, supply at `supply_watch_d` or more, the hours since the last
+    landed change under `stream_stall_h`) or from the history of the line in the window of `health.normal_days` (the
+    token cost, the changes landed and the open problems). A KPI with no value or no range is `not measured`."""
+    nm = KPI_STATES[3]
+
+    def kpi(value, low, high, state):
+        return {"value": value, "low": low, "high": high, "state": state}
+
+    def against(value, low, high):
+        if value is None or low is None or high is None:
+            return kpi(value, None, None, nm)
+        return kpi(value, low, high, "below" if value < low else "above" if value > high else "within")
+
+    stalls = snap["stalls"]
+    by_stream = {x["stream"]: x for x in stalls.get("streams") or []}
+
+    def stall(stream):
+        x = by_stream.get(stream) or {}
+        age = x.get("age_minutes")
+        state = nm if x.get("state") in (None, nm) else "above" if x["state"] == "stalled" else "within"
+        return {"now": kpi(None if age is None else round(age / 60, 1), None, stalls.get("limit_hours"), state)}
+
+    q = snap["quality"]
+    red = q["fix_rate_red"]
+    series = q.get("open_problems") or []
+    cards = {"quality": {
+        "fix_rate": {p["period"]: kpi(p["fix_rate"], red, None, nm if p["fix_rate"] is None else
+                                      "below" if p["fix_rate"] <= red else "within") for p in q["periods"]},
+        "open_problems": {"now": against(series[-1]["open"] if series else None, q.get("open_normal_low"),
+                                         q.get("open_normal_high"))},
+        "stall_hours": stall("quality")}}
+    cards["cost"] = {"token_cost": {p["period"]: kpi(p["tokens_usd"], p["normal_low"], p["normal_high"], p["normal"])
+                                    for p in snap["cost"]["periods"]}}
+    v = snap["value"]
+    watch = v["supply_watch_d"]
+    for card in v["cards"]:
+        lo, hi = card.get("landed_normal_low"), card.get("landed_normal_high")
+        landed, supply = {}, {}
+        for p in card["periods"]:
+            days = USAGE_PERIODS[p["period"]]
+            landed[p["period"]] = against(p["scopes"]["roadmap"]["changes_landed"],
+                                          None if lo is None else round(lo * days, 1),
+                                          None if hi is None else round(hi * days, 1))
+            supply[p["period"]] = kpi(p["supply_days"], watch, None, nm if p["supply_days"] is None else
+                                      "below" if p["supply_days"] < watch else "within")
+        cards[card["stream"]] = {"changes_landed": landed, "supply_days": supply, "stall_hours": stall(card["stream"])}
+    return {"normal_days": normal_days(snap["rules"]), "cards": cards}
 
 
 def build_snapshot(con, sets, at, store, roadmap=None, landed=None):
@@ -2714,9 +2809,10 @@ def build_snapshot(con, sets, at, store, roadmap=None, landed=None):
     snap["usage"] = usage_section(con, scrub, at, snap["roadmap"], snap["rules"]["streams"], landed)
     snap["bugs"] = bug_section(con, scrub, at)
     snap["quality"] = quality_section(con, scrub, at, snap["rules"])
+    snap["stalls"] = stall_section(snap["rules"], snap["roadmap"], landed, at)
     snap["value"] = value_section(snap, landed, at)
     snap["cost"] = cost_section(con, scrub, at, snap["rules"], snap["roadmap"], landed)
-    snap["stalls"] = stall_section(snap["rules"], snap["roadmap"], landed, at)
+    snap["kpis"] = kpi_section(snap)
     snap["nulled"] = scrub.nulled
     return snap
 
