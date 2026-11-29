@@ -133,8 +133,67 @@ def view_model(snap, now, mode):
         "stations": [{"station": x.get("station"), "level": level_of(x), "sessions": x.get("sessions") or 0,
                       "reasons": reason_phrases(x.get("reasons") or {})} for x in stations],
         "needs": need_cards(snap),
+        "orders": order_rows(snap),
+        "bays": bay_rows(snap),
     }
 
+
+# STORY-451: the 7 stages of the line, in plain words (design record of PLAN-STORY-666, section 2), and the stage of the
+# station of a work order. A work order of another station is on the floor in its bay, not on the line.
+LINE_STAGES = ["new request", "plan", "spec", "build", "review", "merge", "merged"]
+ROLE_STAGES = {"requests": "new request", "planner": "plan", "specifier": "spec", "designer": "spec",
+               "architect": "spec", "researcher": "spec", "implementer": "build", "tester": "build",
+               "reviewer": "review", "verifier": "review", "security": "review", "code-quality": "review",
+               "business-domain": "review", "ux-quality": "review", "merger": "merge"}
+HELD_STATES = {"waiting", "blocked"}
+
+
+def order_rows(snap):
+    """Each work order of the snapshot (an item that is not a roadmap row): its state, its stage of the line, its station
+    and session, and the level and reason that the verdicts give it (only sofa-state judges, CONVENTION-04). A closed
+    work order has no level of its own: it is off. A work order whose story has an open hitl card links to that card."""
+    role = {x.get("name"): x.get("role") for x in snap.get("sessions") or []}
+    judged = {o.get("id"): o for o in (snap.get("verdicts") or {}).get("orders") or []}
+    card = {}
+    for n in snap.get("needs") or []:
+        if n.get("work_order"):
+            card.setdefault(n["work_order"], n.get("id"))
+    rows = []
+    for item in snap.get("items") or []:
+        rid = item.get("id")
+        if not rid or sofa_state._ROADMAP_ID.fullmatch(rid):
+            continue
+        station = role.get(item.get("session"))
+        state = item.get("state")
+        stage = "merged" if state in ("merged", "released") else (
+            ROLE_STAGES.get(station) if item.get("stage") in ("open", "on hold") else None)
+        verdict = judged.get(rid) or {}
+        reason = next(iter(verdict.get("reasons") or {}), None)
+        rows.append({"id": rid, "state": state, "stage": stage, "station": station, "session": item.get("session"),
+                     "pr": item.get("pr"), "updated_at": item.get("updated_at"), "level": level_of(verdict),
+                     "reason": REASON_WORDS.get(reason, "") if reason else "",
+                     "held": state in HELD_STATES, "open": item.get("stage") in ("open", "on hold"),
+                     "card": card.get(rid)})
+    return rows
+
+
+def bay_rows(snap):
+    """1 bay for each session: its name, station, state, the level of its station and its open work order."""
+    level = {x.get("station"): level_of(x) for x in (snap.get("verdicts") or {}).get("stations") or []}
+    work = {}
+    for item in snap.get("items") or []:
+        if item.get("session") and item.get("stage") in ("open", "on hold"):
+            work.setdefault(item["session"], item.get("id"))
+    return [{"name": x.get("name"), "station": x.get("role") or sofa_state.NO_ROLE, "state": x.get("state"),
+             "level": level.get(x.get("role") or sofa_state.NO_ROLE, "off"), "order": work.get(x.get("name"))}
+            for x in snap.get("sessions") or [] if x.get("name")]
+
+
+def order_action(o):
+    """What happens to a held work order: its hitl card, or the factory team (design record, section 6, rule 4)."""
+    if not o["held"]:
+        return ""
+    return f"Answer card {o['card']} on the overview." if o["card"] else "The factory team resolves this."
 
 CHANNEL_WORDS = {"slack": "Slack", "claude": "the hitl session"}
 
@@ -201,6 +260,61 @@ def verdict_sentence(level, stations, run):
 
 def paint(text, key, color):
     return f"\033[{ANSI[key]}m{text}\033[0m" if color and key in ANSI else text
+
+
+def text_level(level, color):
+    return paint(f"{TERMINAL_SHAPES[level]} {level}", level, color)
+
+
+def render_text_floor(m, color):
+    """The terminal view of the floor (STORY-451): the line with the work orders of each stage, the hold row and the
+    bays."""
+    out = [f"FLOOR    {text_level(m['floor']['level'], color)}  {m['floor']['sentence']}", "", "THE LINE"]
+    for stage in LINE_STAGES:
+        here = [o for o in m["orders"] if o["stage"] == stage]
+        marks = ", ".join(f"{TERMINAL_SHAPES[o['level']]} {o['id']}" for o in here) or "-"
+        out.append(f"  {stage:<12} {marks}")
+    held = [o for o in m["orders"] if o["held"] and o["open"]]
+    out += ["", f"HELD ({len(held)})" if held else "HELD: none"]
+    for o in held:
+        out.append(f"  {text_level(o['level'], color)}  {o['id']} · {o['state']} · at the {o['station'] or 'no station'}"
+                   f" · {o['reason']} · {order_action(o)}")
+    out += ["", "BAYS"]
+    for b in m["bays"]:
+        out.append(f"  {text_level(b['level'], color)}  {b['name']} ({b['station']}, {b['state']})"
+                   + (f" · work order {b['order']}" if b["order"] else " · free"))
+    return "\n".join(out) + "\n"
+
+
+def render_text_station(m, name, color):
+    """The terminal view of 1 station: its level and reasons, then its active work orders, blocked first
+    (CONVENTION-06)."""
+    x = next((x for x in m["stations"] if x["station"] == name), None)
+    if x is None:
+        raise FloorError(f"no station {name} in the snapshot")
+    out = [f"STATION  {text_level(x['level'], color)}  {name} · {x['sessions']} session"
+           f"{'s' if x['sessions'] != 1 else ''} · {', '.join(x['reasons']) or 'no reason'}", ""]
+    mine = sorted((o for o in m["orders"] if o["station"] == name and o["open"]),
+                  key=lambda o: (o["state"] != "blocked", not o["held"], o["id"]))
+    out.append(f"ACTIVE WORK ORDERS ({len(mine)})" if mine else "ACTIVE WORK ORDERS: none")
+    for o in mine:
+        out.append(f"  {text_level(o['level'], color)}  {o['id']} · {o['state']}"
+                   + (f" · {o['reason']}" if o["reason"] else "") + (f" · {order_action(o)}" if o["held"] else ""))
+    return "\n".join(out) + "\n"
+
+
+def render_text_order(m, rid, color):
+    """The terminal view of 1 work order: its level and the reason that gives it, its state, stage and station."""
+    o = next((o for o in m["orders"] if o["id"] == rid), None)
+    if o is None:
+        raise FloorError(f"no work order {rid} in the snapshot")
+    out = [f"ORDER    {text_level(o['level'], color)}  {rid}" + (f" · {o['reason']}" if o["reason"] else ""),
+           f"  state {o['state']} · stage {o['stage'] or 'not on the line'} · station {o['station'] or 'none'}"
+           f" · session {o['session'] or 'none'}" + (f" · PR {o['pr']}" if o["pr"] else ""),
+           f"  updated {show_time(o['updated_at'])}"]
+    if o["held"]:
+        out.append(f"  {order_action(o)}")
+    return "\n".join(out) + "\n"
 
 
 def render_text(m, color):
@@ -285,6 +399,12 @@ table { width:100%; border-collapse: collapse; } th, td { text-align:left; paddi
 .handoff { position:absolute; width:10px; height:10px; border-radius:50%; background: var(--ink);
   transition: transform 1s ease-in-out, opacity .4s; pointer-events:none; }
 .legend { margin-top: 16px; font-size: 13px; }
+a { color: inherit; } a.back, a.go { display: inline-block; min-height: 40px; padding: 8px 0; font-weight: 600; }
+.line { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+.stage { border: 1px solid var(--line); border-radius: 6px; padding: 6px; min-height: 64px; background: var(--panel); }
+.mark { display: block; padding: 4px 0; min-height: 28px; text-decoration: none; }
+a.bay { text-decoration: none; display: block; }
+@media (max-width: 600px) { .line { grid-template-columns: 1fr; } }
 .need { margin-top: 10px; border-left: 6px solid var(--muted); }
 .need.lvl-caution { border-left-color: var(--caution); } .need.lvl-serious { border-left-color: var(--serious); }
 .need.lvl-critical { border-left-color: var(--critical); }
@@ -303,6 +423,7 @@ LIVE_JS = """
     var d = JSON.parse(e.data);
     document.getElementById('floor').innerHTML = d.html;
     stamp();
+    if (window.route) { window.route(); }
   });
   es.addEventListener('handoff', function (e) {
     var d = JSON.parse(e.data);
@@ -328,6 +449,35 @@ LIVE_JS = """
   });
   es.onerror = function () { var s = document.getElementById('conn'); if (s) { s.textContent = 'Reconnecting'; } };
   es.onopen = function () { var s = document.getElementById('conn'); if (s) { s.textContent = 'Live'; } };
+})();
+"""
+
+NAV_JS = """
+(function () {
+  var prev = '';
+  window.route = function () {
+    var h = decodeURIComponent(location.hash.slice(1)), kind = 'overview', name = '';
+    if (h.indexOf('station=') === 0) { kind = 'station'; name = h.slice(8); }
+    else if (h.indexOf('order=') === 0) { kind = 'order'; name = h.slice(6); }
+    else if (h === 'floor') { kind = 'floor'; }
+    var shown = null;
+    document.querySelectorAll('[data-view]').forEach(function (s) {
+      var on = s.getAttribute('data-view') === kind && (!name || s.getAttribute('data-name') === name);
+      s.hidden = !on; if (on) { shown = s; }
+    });
+    if (!shown) { shown = document.querySelector('[data-view="overview"]'); if (shown) { shown.hidden = false; } }
+    var back = prev && shown && shown.querySelector('a[href="#' + CSS.escape(prev) + '"]');
+    var head = shown && shown.querySelector('h2');
+    if (back) { back.focus(); } else if (head && kind !== 'overview') { head.setAttribute('tabindex', '-1'); head.focus(); }
+    prev = h;
+  };
+  window.addEventListener('hashchange', window.route);
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key !== 'Escape') { return; }
+    var b = document.querySelector('[data-view]:not([hidden]) a.back');
+    if (b) { location.hash = b.getAttribute('href'); }
+  });
+  window.route();
 })();
 """
 
@@ -375,7 +525,8 @@ def render_floor(m):
         parts.append(f'<div class="alert lvl-{e(alert["level"].replace(" ", "-"))}" role="status">'
                      f'<span class="shape" aria-hidden="true">{HTML_SHAPES[alert["level"]]}</span> {e(alert["text"])}</div>')
     f = m["floor"]
-    parts.append(f'<section class="figures{" dimmed" if m["dim"] else ""}"><div class="verdict">{level_html(f["level"], "floor")} '
+    parts.append(f'<div class="figures{" dimmed" if m["dim"] else ""}"><section data-view="overview">'
+                 f'<div class="verdict">{level_html(f["level"], "floor")} '
                  f'<span class="sentence">{e(f["sentence"])}</span></div>')
     for line in m["lines"]:
         parts.append(f'<p>Line {e(line["label"])}: {level_html(line["level"], "line:" + str(line["label"]))} '
@@ -397,19 +548,71 @@ def render_floor(m):
                      + (f'<p class="question">{e(c["question"])}</p>' if c["question"] else "")
                      + (f'<ul class="options">{options}</ul>' if options else "")
                      + f'<p class="muted">{e(need_action(c))}</p></article>')
+    parts.append('<p><a class="go" href="#floor">Open the floor</a></p>')
     parts.append('<h2>Stations</h2><div class="panel"><table><thead><tr><th>Level</th><th>Station</th>'
                  '<th>Sessions</th><th>Why</th></tr></thead><tbody>')
     if not m["stations"]:
         parts.append('<tr><td colspan="4" class="muted">No station.</td></tr>')
     for x in m["stations"]:
-        parts.append(f'<tr><td>{level_html(x["level"], "station:" + str(x["station"]))}</td><td>{e(x["station"])}</td>'
+        parts.append(f'<tr><td>{level_html(x["level"], "station:" + str(x["station"]))}</td>'
+                     f'<td><a href="#station={e(x["station"])}">{e(x["station"])}</a></td>'
                      f'<td>{e(x["sessions"])}</td><td>{e(", ".join(x["reasons"]))}</td></tr>')
-    parts.append('</tbody></table></div><h2>The floor</h2><div class="bays">')
-    for x in m["stations"]:
-        parts.append(f'<div class="bay lvl-{e(x["level"].replace(" ", "-"))}" data-station="{e(x["station"])}">'
-                     f'<span class="shape" aria-hidden="true">{HTML_SHAPES[x["level"]]}</span> '
-                     f'<strong>{e(x["station"])}</strong><div class="muted">{e(x["level"])}</div></div>')
+    parts.append('</tbody></table></div></section>')
+    parts.append(render_details(m))
+    parts.append('</div>')
+    return "".join(parts)
+
+
+def order_link(o):
+    return (f'<a href="#order={e(o["id"])}" class="mark lvl-{e(o["level"].replace(" ", "-"))}">'
+            f'<span class="shape" aria-hidden="true">{HTML_SHAPES[o["level"]]}</span> {e(o["id"])}</a>')
+
+
+def render_details(m):
+    """The 3 levels under the overview (STORY-451): the floor, each station and each work order. Each is a section with
+    a Back link; the router of the page shows 1 section at a time."""
+    f = m["floor"]
+    parts = [f'<section data-view="floor" hidden><p><a class="back" href="#overview">Back to the overview</a></p>'
+             f'<h2>The floor</h2><div class="verdict">{level_html(f["level"], "floor")} {e(f["sentence"])}</div>']
+    if m["needs"]:
+        c = m["needs"][0]
+        parts.append(f'<div class="need panel lvl-{e(c["level"].replace(" ", "-"))}">{level_html(c["level"], "top-need:" + str(c["id"]))} '
+                     f'<strong>{e(c["id"])}</strong> {e(c["question"] or "")} <a href="#overview">Answer on the overview</a></div>')
+    parts.append('<h3>The line</h3><div class="line">')
+    for stage in LINE_STAGES:
+        marks = " ".join(order_link(o) for o in m["orders"] if o["stage"] == stage) or '<span class="muted">-</span>'
+        parts.append(f'<div class="stage"><div class="muted">{e(stage)}</div>{marks}</div>')
+    held = [o for o in m["orders"] if o["held"] and o["open"]]
+    parts.append('</div><h3>Held</h3>' + ('<p class="muted">No work order is held.</p>' if not held else ""))
+    for o in held:
+        parts.append(f'<p>{order_link(o)} · {e(o["state"])} · at the {e(o["station"] or "no station")} · '
+                     f'{e(o["reason"])} · {e(order_action(o))}</p>')
+    parts.append('<h3>Bays</h3><div class="bays">')
+    for b in m["bays"]:
+        parts.append(f'<a class="bay lvl-{e(b["level"].replace(" ", "-"))}" data-station="{e(b["station"])}" '
+                     f'href="#station={e(b["station"])}"><span class="shape" aria-hidden="true">{HTML_SHAPES[b["level"]]}</span> '
+                     f'<strong>{e(b["name"])}</strong><div class="muted">{e(b["station"])} · {e(b["state"])}'
+                     + (f' · {e(b["order"])}' if b["order"] else " · free") + '</div></a>')
     parts.append('</div></section>')
+    for x in m["stations"]:
+        mine = sorted((o for o in m["orders"] if o["station"] == x["station"] and o["open"]),
+                      key=lambda o: (o["state"] != "blocked", not o["held"], o["id"]))
+        rows = "".join(f'<li>{order_link(o)} · {e(o["state"])}' + (f' · {e(o["reason"])}' if o["reason"] else "")
+                       + (f' · {e(order_action(o))}' if o["held"] else "") + '</li>' for o in mine)
+        parts.append(f'<section data-view="station" data-name="{e(x["station"])}" hidden>'
+                     f'<p><a class="back" href="#floor">Back to the floor</a></p>'
+                     f'<h2>Station {e(x["station"])}</h2><div class="verdict">{level_html(x["level"], "station:" + str(x["station"]))} '
+                     f'{e(", ".join(x["reasons"]) or "no reason")} · {e(x["sessions"])} session{"s" if x["sessions"] != 1 else ""}</div>'
+                     f'<h3>Active work orders</h3>' + (f'<ul>{rows}</ul>' if rows else '<p class="muted">None.</p>') + '</section>')
+    for o in m["orders"]:
+        back = f'#station={e(o["station"])}' if o["station"] else "#floor"
+        parts.append(f'<section data-view="order" data-name="{e(o["id"])}" hidden>'
+                     f'<p><a class="back" href="{back}">Back to the {"station" if o["station"] else "floor"}</a></p>'
+                     f'<h2>Work order {e(o["id"])}</h2><div class="verdict">{level_html(o["level"], "order:" + str(o["id"]))} '
+                     f'{e(o["reason"])}</div><p>State {e(o["state"])} · stage {e(o["stage"] or "not on the line")} · '
+                     f'station {e(o["station"] or "none")} · session {e(o["session"] or "none")}'
+                     + (f' · PR {e(o["pr"])}' if o["pr"] else "") + f' · updated {e(show_time(o["updated_at"]))}</p>'
+                     + (f'<p>{e(order_action(o))}</p>' if o["held"] else "") + '</section>')
     return "".join(parts)
 
 
@@ -421,7 +624,7 @@ def render_html(m, snap):
     data = json.dumps(snap, sort_keys=True).replace("</", "<\\/")
     legend = " ".join(f'<span class="lvl-{k.replace(" ", "-")}"><span class="shape" aria-hidden="true">{v}</span> {k}</span>'
                       for k, v in HTML_SHAPES.items())
-    script = AGE_JS + (LIVE_JS if live else "")
+    script = AGE_JS + NAV_JS + (LIVE_JS if live else "")
     return (f'<!doctype html><html lang="en"><head><meta charset="utf-8">'
             f'<meta name="viewport" content="width=device-width, initial-scale=1"><title>{title}</title>'
             f'<style>{CSS}</style></head><body><main data-mode="{e(m["mode"])}">'
@@ -562,9 +765,22 @@ def cmd_serve(a):
 
 
 def cmd_terminal(a):
+    view = a.view or []
+    if not (view == [] or view == ["floor"] or (len(view) == 2 and view[0] in ("station", "order"))):
+        print("sofa-floor: terminal takes nothing, floor, station NAME or order ID", file=sys.stderr)
+        return 2
     snap = take_snapshot(a)
     color = not a.no_color and sys.stdout.isatty() and not os.environ.get("NO_COLOR")
-    sys.stdout.write(render_text(view_model(snap, now_of(a), "terminal"), color))
+    m = view_model(snap, now_of(a), "terminal")
+    if not view:
+        text = render_text(m, color)
+    elif view == ["floor"]:
+        text = render_text_floor(m, color)
+    elif view[0] == "station":
+        text = render_text_station(m, view[1], color)
+    else:
+        text = render_text_order(m, view[1], color)
+    sys.stdout.write(text)
     return 0
 
 
@@ -598,6 +814,8 @@ def main(argv=None):
     sub = p.add_subparsers(dest="cmd", required=True)
     t = sub.add_parser("terminal", parents=[common], help="print the terminal view")
     t.add_argument("--no-color", action="store_true", help="no colour; each level keeps its shape and its word")
+    t.add_argument("view", nargs="*", metavar="VIEW",
+                   help="the level to show: nothing (the overview), floor, station NAME or order ID (STORY-451)")
     t.set_defaults(func=cmd_terminal)
     r = sub.add_parser("artifact", parents=[common], help="write the HTML page of the published artifact")
     r.add_argument("--out", required=True, help="the HTML file to write")

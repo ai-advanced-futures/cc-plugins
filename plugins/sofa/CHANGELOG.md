@@ -1,5 +1,13 @@
 # Changelog
 
+## 15.15.0
+
+STORY-451: the operator drills down from the overview to a line, a station and a work order (FEATURE-49, CAPABILITY-04).
+
+- The HTML views have 4 levels: the overview, the floor, a station and a work order, with links, a Back link and the Escape key at each level. The floor shows the line in 7 stages with each work order, the held work orders with what resolves each, and the bays of the sessions.
+- `sofa-floor terminal floor`, `terminal station NAME` and `terminal order ID` give the same levels in the terminal.
+- `sofa-state snapshot take`: the verdicts give the level and the reason of each open work order.
+
 ## 15.14.0
 
 STORY-459: each step that only a person can do is a chore record in the team store (FEATURE-52, CAPABILITY-17, PROBLEM-35).

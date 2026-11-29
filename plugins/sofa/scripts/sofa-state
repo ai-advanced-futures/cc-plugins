@@ -1500,7 +1500,7 @@ TEAM_STATE_KEY = "team" ".state"
 VERDICT_REASONS = ["working", "waiting", "blocked", "blocked_overdue", "stale_heartbeat", "stopped_with_work",
                    "ask_blocks_now", "ask_blocks_later", "ask_overdue"]
 VERDICT_NAMES = {"verdicts", "floor", "lines", "stations", "station", "level", "state", "label", "sessions", "reasons",
-                 *VERDICT_REASONS}
+                 *VERDICT_REASONS, "orders", "id"}
 # STORY-452: the key `factory` of the snapshot, the data of the factory band of each surface (design record of
 # PLAN-STORY-666, sections 2 and 4): the run state, and the time of the last hand-off (the last row of `messages`).
 FACTORY_RUNS = ["running", "paused", "not running"]
@@ -1594,6 +1594,8 @@ SNAPSHOT_LAYOUT = frozenset({
     ("verdicts", "lines"), *(("verdicts", "lines", f) for f in ("label", "level", "state")),
     ("verdicts", "stations"), *(("verdicts", "stations", f) for f in ("station", "level", "sessions", "reasons")),
     *(("verdicts", "stations", "reasons", r) for r in VERDICT_REASONS),
+    ("verdicts", "orders"), *(("verdicts", "orders", f) for f in ("id", "level", "reasons")),
+    *(("verdicts", "orders", "reasons", r) for r in VERDICT_REASONS),
     ("factory",), ("factory", "run"), ("factory", "last_handoff_at"),
     ("usage",), *(("usage", k) for k in ("line", "overhead", "not_tied", "state", "charges", *USAGE_GROUPS)),
     *(("usage", k, f) for k in ("line", "overhead", "not_tied") for f in USAGE_TOTALS),
@@ -2015,6 +2017,13 @@ def verdict_section(snap, team_state):
         if item["session"] and item["stage"] in OPEN_STAGES:
             work.setdefault(item["session"], []).append(item)
     live = working = False
+    orders = []  # STORY-451: the level of each open work order, and the reason that gives it
+
+    def order(item, level, reason=None):
+        # The reason is a key of `reasons`, as for a station, so the guard skips it by its place (STORY-579): a login
+        # inside a reason word does not stop the snapshot.
+        if not _ROADMAP_ID.fullmatch(item["id"] or ""):
+            orders.append({"id": item["id"], "level": level, "reasons": {reason: 1} if reason else {}})
     for s in snap["sessions"]:
         if not s["name"]:
             continue
@@ -2022,18 +2031,25 @@ def verdict_section(snap, team_state):
         stations.setdefault(station, {"levels": [], "reasons": {}, "sessions": 0})["sessions"] += 1
         if s["state"] != "live":
             note(station, "serious", "stopped_with_work") if items else note(station, "off")  # L1, L2
+            for item in items:
+                order(item, "serious", "stopped_with_work")
             continue
         live = True
         note(station, "standing by")  # L3
         for item in items:
             if item["state"] in WORKING_STATES and item["stage"] == "open":
                 note(station, "working", "working")  # L4
+                order(item, "working", "working")
                 working = True
             elif item["state"] == "waiting":
                 note(station, "caution", "waiting")  # L5
+                order(item, "caution", "waiting")
             elif item["state"] == "blocked":  # L6
                 overdue = older(item["updated_at"], limit["need_critical_seconds"])
                 note(station, "critical" if overdue else "serious", "blocked_overdue" if overdue else "blocked")
+                order(item, "critical" if overdue else "serious", "blocked_overdue" if overdue else "blocked")
+            else:
+                order(item, "standing by")  # open and not started (backlog, ready)
         if items and older(s["last_heartbeat"], limit["heartbeat_stale_seconds"]):
             note(station, "caution", "stale_heartbeat")  # L7
     for need in ask_needs(snap):
@@ -2053,7 +2069,7 @@ def verdict_section(snap, team_state):
     lines = [{"label": snap["line"]["label"], "level": top(r["level"] for r in rows), "state": state}]  # V2
     floor_state = min((ln["state"] for ln in lines), key=LINE_STATES.index)
     return {"floor": {"level": top(ln["level"] for ln in lines), "state": floor_state},  # V3
-            "lines": lines, "stations": rows}
+            "lines": lines, "stations": rows, "orders": sorted(orders, key=lambda o: o["id"] or "")}
 
 
 def stream_items(roadmap):
