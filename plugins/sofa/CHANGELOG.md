@@ -1,5 +1,14 @@
 # Changelog
 
+## 15.23.0
+
+STORY-453: the operator selects a period and replays the floor in it (FEATURE-51).
+
+- `sofa-state snapshot take --period day:DATE|week:DATE|release:last|PR|dates:FROM..TO` selects a period. A release is a `chore(release): ...` change of origin/main, from the release before it. Each section with periods (usage, bugs, quality, cost, value cards, KPIs) then has the period `selected` with the period of the same length before it. A bad period exits 2; an unknown or first release exits 1.
+- New snapshot keys `period` (the selected period and the releases) and `replay` (the open work orders at the start of the period, and each step of their history in it).
+- `sofa-floor --select SPEC` selects the period on each view. Each card shows it first, the band names it, and the live page has a form for a day, a week, a release or 2 dates.
+- The HTML views have a replay level (back, play, next, a slider, the line at each step, and the list of the steps), and `sofa-floor terminal replay` prints each step with the line after it.
+
 ## 15.22.0
 
 STORY-460: a work order records the station or the person that it waits for (FEATURE-52).

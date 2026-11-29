@@ -20,8 +20,9 @@ import subprocess
 import sys
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlsplit
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 STATE = os.path.join(HERE, "sofa-state")
@@ -54,8 +55,9 @@ class FloorError(Exception):
 
 # --- the snapshot ---
 
-def take_snapshot(a):
-    """Take 1 snapshot with sofa-state. --snapshot FILE reads that file instead."""
+def take_snapshot(a, select=None):
+    """Take 1 snapshot with sofa-state. --snapshot FILE reads that file instead. SELECT (else --select) is the period
+    that the operator selects (STORY-453), passed as `--period`."""
     if getattr(a, "snapshot", None):
         try:
             with open(a.snapshot, encoding="utf-8") as f:
@@ -67,6 +69,9 @@ def take_snapshot(a):
         cmd += ["--db", a.db]
     if a.config:
         cmd += ["--config", a.config]
+    select = select if select is not None else getattr(a, "select", None)
+    if select:
+        cmd += ["--period", select]
     run = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
     if run.returncode != 0:
         lines = run.stderr.strip().splitlines()
@@ -138,8 +143,98 @@ def view_model(snap, now, mode):
         "quality": snap.get("quality"),
         "value": snap.get("value"),
         "cost": snap.get("cost"),
-        "kpis": snap.get("kpis"),
+        "kpis": kpis_with_days(snap),
+        "selected": (snap.get("period") or {}).get("selected"),
+        "releases": (snap.get("period") or {}).get("releases") or [],
+        "replay": snap.get("replay"),
     }
+
+
+
+
+def kpis_with_days(snap):
+    """The KPIs of the snapshot with the days of the selected period (for the words of a range times its days)."""
+    kpis = snap.get("kpis")
+    selected = (snap.get("period") or {}).get("selected")
+    if not kpis or not selected:
+        return kpis
+    return {**kpis, "selected_days": selected.get("days")}
+
+
+def selected_words(sel):
+    """The words of the selected period: its kind and its days (the last day is the day of the second before its end)."""
+    first = (sel.get("from") or "")[:10]
+    last_t = parse_time(sel.get("to"))
+    last = (last_t - timedelta(seconds=1)).strftime("%Y-%m-%d") if last_t else ""
+    if sel.get("kind") == "release":
+        return f"release #{sel.get('release')} ({show_time(sel.get('from'))} to {show_time(sel.get('to'))})"
+    if sel.get("kind") == "day":
+        return f"the day {first}"
+    return f"{'the 7 days' if sel.get('kind') == 'week' else 'dates'} {first} to {last}"
+
+
+def card_periods(items):
+    """The periods of a card in the order of the control: day, week, month, then the selected period when it has one."""
+    names = {x.get("period") for x in items or []}
+    return [k for k in PERIODS + ["selected"] if k in names]
+
+
+def first_period(m):
+    return "selected" if m.get("selected") else "week"
+
+
+def replay_frames(replay):
+    """The floor at each step of the replay (STORY-453): a list of (step, {work order: (state, role)}), the first with
+    step None (the start of the period)."""
+    now = {o.get("id"): (o.get("state"), o.get("role")) for o in (replay or {}).get("start") or []}
+    frames = [(None, dict(now))]
+    for step in (replay or {}).get("steps") or []:
+        now[step.get("id")] = (step.get("to"), step.get("role"))
+        frames.append((step, dict(now)))
+    return frames
+
+
+def replay_stage(state, role):
+    """The stage of the line of a work order in the replay, as `order_rows` gives it: merged and released are the last
+    stage, an open or held state is the stage of its station, and another state is off the line."""
+    if state in ("merged", "released"):
+        return "merged"
+    if sofa_state.STATE_STAGES.get(state) in ("open", "on hold"):
+        return ROLE_STAGES.get(role)
+    return None
+
+
+def replay_counts(frame):
+    """The work orders on each stage of the line in FRAME, in the order of the line, only the stages with one."""
+    counts = {}
+    for state, role in frame.values():
+        stage = replay_stage(state, role)
+        if stage:
+            counts[stage] = counts.get(stage, 0) + 1
+    return [(k, counts[k]) for k in LINE_STAGES if k in counts]
+
+
+def step_words(step):
+    return (f"{show_time(step.get('at'))} · {step.get('id')}: {step.get('from') or 'new'} → {step.get('to')} "
+            f"({step.get('role') or 'no role'})")
+
+
+def select_spec(query):
+    """The --period of a query of the live page (STORY-453): `select` as given, else `kind` with `from`, `to` and
+    `release` of the form of the page. No kind or no date gives None (no period)."""
+    def one(k):
+        v = query.get(k) or [""]
+        return v[0].strip()
+    if one("select"):
+        return one("select")
+    kind, first, last, release = one("kind"), one("from"), one("to"), one("release")
+    if kind in ("day", "week") and first:
+        return f"{kind}:{first}"
+    if kind == "dates" and first:
+        return f"dates:{first}..{last or first}"
+    if kind == "release":
+        return f"release:{release or 'last'}"
+    return None
 
 
 def usd(value):
@@ -175,6 +270,9 @@ def cost_lines(cost, period):
 PERIODS = ["day", "week", "month"]
 PERIOD_WORDS = {"day": "today", "week": "this week", "month": "the last 30 days"}
 BEFORE_WORDS = {"day": "the day before", "week": "the week before", "month": "the 30 days before"}
+# STORY-453: the selected period. Each card has it as the period `selected`, first when the snapshot has it.
+PERIOD_WORDS["selected"] = "the selected period"
+BEFORE_WORDS["selected"] = "the period before"
 CHANGE_ANSI = {"better": "32", "same": "33", "worse": "31"}
 
 
@@ -241,7 +339,7 @@ def kpi_value(kpi, v):
         f"{v:g} h" if kpi == "stall_hours" else f"{v:g}"
 
 
-def kpi_line(kpi, k, period, window):
+def kpi_line(kpi, k, period, window, selected_days=None):
     """The words of 1 KPI (STORY-450, Done when 1): its value, its state against its normal range, and the range with the
     rule or the history that gives it."""
     label, value = KPI_LABELS[kpi], kpi_value(kpi, k.get("value"))
@@ -249,8 +347,8 @@ def kpi_line(kpi, k, period, window):
         why = KPI_NO_RANGE.get(kpi) or f"too little data in the {window} days before"
         return f"{label} {value}: normal range not measured ({why})"
     lo, hi = k.get("low"), k.get("high")
-    days = {"day": 1, "week": 7, "month": 30}.get(period, 1)
-    times = f"times {days} day{'s' if days != 1 else ''}"
+    days = {"day": 1, "week": 7, "month": 30, "selected": selected_days or 1}.get(period, 1)
+    times = f"times {days:g} day{'s' if days != 1 else ''}"
     if kpi == "fix_rate":
         rng = f"over {lo:g}, the rule health.fix_rate_red"
     elif kpi == "supply_days":
@@ -275,9 +373,11 @@ def kpi_rows(kpis, card, period, now=True):
     window = kpis.get("normal_days") or 30
     rows = []
     for kpi, by_period in ((kpis.get("cards") or {}).get(card) or {}).items():
+        if not isinstance(by_period, dict):
+            continue
         for when, k in by_period.items():
             if (when == "now" and now) or (period is not None and when == period):
-                rows.append((kpi, k.get("state"), kpi_line(kpi, k, when, window)))
+                rows.append((kpi, k.get("state"), kpi_line(kpi, k, when, window, kpis.get("selected_days"))))
     return rows
 
 
@@ -445,6 +545,23 @@ def text_level(level, color):
     return paint(f"{TERMINAL_SHAPES[level]} {level}", level, color)
 
 
+def render_text_replay(m):
+    """The replay of the period in the terminal (STORY-453, Done when 3): the line at the start, then each step and the
+    line after it."""
+    r = m.get("replay") or {}
+    frames = replay_frames(r)
+    out = [f"REPLAY {show_time(r.get('from'))} to {show_time(r.get('to'))} ({len(frames) - 1} steps)"
+           + (" — the first steps only" if r.get("cut") else "")]
+
+    def line(frame):
+        return ", ".join(f"{k} {n}" for k, n in replay_counts(frame)) or "no work order on the line"
+    out.append(f"  at the start: {line(frames[0][1])}")
+    for step, frame in frames[1:]:
+        out.append(f"  {step_words(step)}")
+        out.append(f"      line: {line(frame)}")
+    return "\n".join(out) + "\n"
+
+
 def render_text_floor(m, color):
     """The terminal view of the floor (STORY-451): the line with the work orders of each stage, the hold row and the
     bays."""
@@ -504,6 +621,9 @@ def render_text(m, color):
     handoff = f"last hand-off {show_time(m['last_handoff_at'])}" if m["last_handoff_at"] else "no hand-off yet"
     age = f"{age_words(m['age'])} old" if m["age"] is not None else "age unknown"
     out.append(f"FACTORY  {run_mark}  ·  {handoff}  ·  snapshot {show_time(m['taken_at'])} ({age})")
+    if m.get("selected"):
+        out.append(f"PERIOD   {selected_words(m['selected'])} (each value covers it; the period before has the same "
+                   "length)")
     for alert in m["alerts"]:
         out.append(f"  {paint(TERMINAL_SHAPES[alert['level']] + ' ' + alert['level'].upper(), alert['level'], color)}  "
                    f"{alert['text']}")
@@ -639,7 +759,7 @@ a.bay { text-decoration: none; display: block; }
 LIVE_JS = """
 (function () {
   var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  var es = new EventSource('events');
+  var es = new EventSource('events' + location.search);
   es.addEventListener('snapshot', function (e) {
     var d = JSON.parse(e.data);
     document.getElementById('floor').innerHTML = d.html;
@@ -720,6 +840,7 @@ document.addEventListener('click', function (ev) {
     if (h.indexOf('station=') === 0) { kind = 'station'; name = h.slice(8); }
     else if (h.indexOf('order=') === 0) { kind = 'order'; name = h.slice(6); }
     else if (h === 'floor') { kind = 'floor'; }
+    else if (h === 'replay') { kind = 'replay'; }
     var shown = null;
     document.querySelectorAll('[data-view]').forEach(function (s) {
       var on = s.getAttribute('data-view') === kind && (!name || s.getAttribute('data-name') === name);
@@ -738,6 +859,50 @@ document.addEventListener('click', function (ev) {
     if (b) { location.hash = b.getAttribute('href'); }
   });
   window.route();
+})();
+"""
+
+# STORY-453: the step control of the replay. It reads the replay of the snapshot of the page, applies the steps to the
+# start, and puts each work order on its stage (the rule of replay_stage).
+REPLAY_JS = """
+(function () {
+  var box = document.getElementById('replay-line'); if (!box) { return; }
+  var data = (JSON.parse(document.getElementById('snapshot').textContent).replay) || {start: [], steps: []};
+  var ROLES = __ROLES__, LIVE = __LIVE__, at = 0, timer = null;
+  var input = document.getElementById('replay-at'), text = document.getElementById('replay-step');
+  function stage(o) {
+    if (o.state === 'merged' || o.state === 'released') { return 'merged'; }
+    return LIVE.indexOf(o.state) >= 0 ? (ROLES[o.role] || null) : null;
+  }
+  function draw() {
+    var now = {};
+    data.start.forEach(function (o) { now[o.id] = {state: o.state, role: o.role}; });
+    for (var i = 0; i < at; i++) { var s = data.steps[i]; now[s.id] = {state: s.to, role: s.role}; }
+    box.querySelectorAll('[data-stage]').forEach(function (d) { d.querySelector('.marks').textContent = ''; });
+    Object.keys(now).sort().forEach(function (id) {
+      var k = stage(now[id]); if (!k) { return; }
+      var d = box.querySelector('[data-stage="' + k + '"] .marks'); if (!d) { return; }
+      var m = document.createElement('span'); m.className = 'mark'; m.textContent = id + ' (' + now[id].state + ')';
+      d.appendChild(m);
+    });
+    var s = at > 0 ? data.steps[at - 1] : null;
+    text.textContent = s ? 'Step ' + at + ' of ' + data.steps.length + ': ' + s.at.slice(0, 16).replace('T', ' ') +
+      ' UTC · ' + s.id + ': ' + (s.from || 'new') + ' \u2192 ' + s.to : 'The floor at the start of the period.';
+    input.value = String(at);
+  }
+  function go(n) { at = Math.max(0, Math.min(data.steps.length, n)); draw(); }
+  input.addEventListener('input', function () { go(parseInt(input.value, 10) || 0); });
+  document.addEventListener('click', function (ev) {
+    var b = ev.target.closest && ev.target.closest('[data-replay]'); if (!b) { return; }
+    var k = b.getAttribute('data-replay');
+    if (k === 'prev') { go(at - 1); } else if (k === 'next') { go(at + 1); } else {
+      if (timer) { clearInterval(timer); timer = null; b.setAttribute('aria-pressed', 'false'); b.textContent = 'Play'; return; }
+      b.setAttribute('aria-pressed', 'true'); b.textContent = 'Pause';
+      timer = setInterval(function () { if (at >= data.steps.length) { clearInterval(timer); timer = null;
+        b.setAttribute('aria-pressed', 'false'); b.textContent = 'Play'; return; } go(at + 1); }, 1000);
+    }
+  });
+  draw();
 })();
 """
 
@@ -782,6 +947,11 @@ def render_floor(m):
     parts = [f'<section class="band {run_cls}" aria-label="Factory">'
              f'<span class="run" data-run="{e(m["run"])}"><span class="dot" aria-hidden="true">{dot}</span> '
              f'<strong>{e(m["run_word"])}</strong></span>{live}</section>']
+    if m.get("selected"):
+        parts.append(f'<p class="period">Period: <strong>{e(selected_words(m["selected"]))}</strong> · each value '
+                     'covers it, and the period before has the same length.</p>')
+    if m["mode"] == "live":
+        parts.append(period_form(m))
     for alert in m["alerts"]:
         parts.append(f'<div class="alert lvl-{e(alert["level"].replace(" ", "-"))}" role="status">'
                      f'<span class="shape" aria-hidden="true">{HTML_SHAPES[alert["level"]]}</span> {e(alert["text"])}</div>')
@@ -809,12 +979,14 @@ def render_floor(m):
                      + (f'<p class="question">{e(c["question"])}</p>' if c["question"] else "")
                      + (f'<ul class="options">{options}</ul>' if options else "")
                      + f'<p class="muted">{e(need_action(c))}</p></article>')
+    first = first_period(m)
     for card in (m.get("value") or {}).get("cards") or []:
-        parts.append(render_value(card, m.get("kpis")))
+        parts.append(render_value(card, m.get("kpis"), first))
     if m.get("quality"):
-        parts.append(render_quality(m["quality"], m.get("kpis")))
+        parts.append(render_quality(m["quality"], m.get("kpis"), first))
     if m.get("cost"):
-        parts.append(render_cost(m["cost"], m.get("kpis")))
+        parts.append(render_cost(m["cost"], m.get("kpis"), first))
+    parts.append('<p><a class="go" href="#replay">Replay the period</a></p>')
     parts.append('<p><a class="go" href="#floor">Open the floor</a></p>')
     parts.append('<h2>Stations</h2><div class="panel"><table><thead><tr><th>Level</th><th>Station</th>'
                  '<th>Sessions</th><th>Why</th></tr></thead><tbody>')
@@ -830,18 +1002,35 @@ def render_floor(m):
     return "".join(parts)
 
 
-def render_value(card, kpis=None):
+def period_form(m):
+    """The form of the live page that selects a period (STORY-453, Done when 1): a day, a week, a release or 2 dates.
+    It reloads the page with the query; the server takes the snapshot of that period."""
+    sel = m.get("selected") or {}
+    kinds = "".join(f'<option value="{k}"{" selected" if sel.get("kind") == k else ""}>{w}</option>'
+                    for k, w in (("day", "A day"), ("week", "The 7 days to a day"), ("release", "A release"),
+                                 ("dates", "2 dates")))
+    releases = '<option value="last">The last release</option>' + "".join(
+        f'<option value="{e(r.get("pr"))}"{" selected" if sel.get("release") == r.get("pr") else ""}>'
+        f'#{e(r.get("pr"))} ({e(show_time(r.get("at")))})</option>' for r in m.get("releases") or [])
+    return ('<form class="select panel" method="get" aria-label="Select a period">'
+            f'<label>Period <select name="kind">{kinds}</select></label> '
+            '<label>From <input type="date" name="from"></label> <label>To <input type="date" name="to"></label> '
+            f'<label>Release <select name="release">{releases}</select></label> '
+            '<button type="submit">Show</button> <a href="?">Clear</a></form>')
+
+
+def render_value(card, kpis=None, first="week"):
     """A value card (STORY-521): 1 block for each period and scope (this week and this line first), and the drill-down
     in a disclosure that opens with a key and with a pointer."""
     parts = [f'<section class="card panel" data-card="value-{e(card["stream"])}"><h3>{e(card["stream"].capitalize())}</h3>'
              '<div class="periods" role="group" aria-label="Scope">'
              + "".join(f'<button type="button" data-set-scope="{k}" aria-pressed="{"true" if k == "line" else "false"}">'
                        f'{e(SCOPE_WORDS[k].capitalize())}</button>' for k in SCOPE_WORDS) + '</div>']
-    for period in PERIODS:
+    for period in card_periods(card.get("periods")):
         for scope in SCOPE_WORDS:
             level = supply_level(card, period)
             p = next((x for x in card.get("periods") or [] if x.get("period") == period), {})
-            hidden = '' if (period, scope) == ("week", "line") else ' hidden'
+            hidden = '' if (period, scope) == (first, "line") else ' hidden'
             parts.append(f'<div data-period="{period}" data-scope-block="{scope}" data-supply="{e(p.get("supply_word"))}"'
                          f'{hidden}><p>{level_html(level, f"supply:{card["stream"]}:{period}:{scope}")}</p>'
                          + "".join(f'<p class="fact">{e(x)}</p>' for x in value_lines(card, period, scope))
@@ -855,16 +1044,17 @@ def render_value(card, kpis=None):
     return "".join(parts)
 
 
-def render_cost(cost, kpis=None):
+def render_cost(cost, kpis=None, first="week"):
     """The cost card (STORY-454): 1 block for each period (this week first), and the people of the factory with a share
     that the operator can set. A change of a share updates the people part and the total at once; it is a setting of
     the page, not written anywhere (DECISION-13)."""
     parts = ['<section class="card panel" data-card="cost"><h3>Cost</h3>']
-    for period in PERIODS:
+    for period in card_periods(cost.get("periods")):
         p = next((x for x in cost.get("periods") or [] if x.get("period") == period), {})
+        days = (kpis or {}).get("selected_days") if period == "selected" else {"day": 1, "week": 7, "month": 30}[period]
         parts.append(f'<div data-period="{period}" data-tokens-usd="{e(p.get("tokens_usd", 0))}" '
-                     f'data-days="{e({"day": 1, "week": 7, "month": 30}[period])}"'
-                     + ('' if period == "week" else ' hidden') + '>'
+                     f'data-days="{e(days)}"'
+                     + ('' if period == first else ' hidden') + '>'
                      + "".join(f'<p class="fact">{e(f)}</p>' for f in cost_lines(cost, period))
                      + kpi_html(period_rows(kpis, "cost", period)) + '</div>')
     if cost.get("people"):
@@ -895,13 +1085,13 @@ def sparkline(series):
             f'<figcaption class="muted">{e(label)}</figcaption></figure>')
 
 
-def render_quality(q, kpis=None):
+def render_quality(q, kpis=None, first="week"):
     """The quality card (STORY-455): 1 block for each period, the period control shows 1 (this week first)."""
     parts = ['<section class="card panel" data-card="quality"><h3>Quality</h3><div class="periods" role="group" '
              'aria-label="Period">'
-             + "".join(f'<button type="button" data-set-period="{k}" aria-pressed="{"true" if k == "week" else "false"}">'
-                       f'{e(PERIOD_WORDS[k].capitalize())}</button>' for k in PERIODS) + '</div>']
-    for period in PERIODS:
+             + "".join(f'<button type="button" data-set-period="{k}" aria-pressed="{"true" if k == first else "false"}">'
+                       f'{e(PERIOD_WORDS[k].capitalize())}</button>' for k in card_periods(q.get("periods"))) + '</div>']
+    for period in card_periods(q.get("periods")):
         lines = quality_lines(q, period)
         if not lines:
             continue
@@ -913,7 +1103,7 @@ def render_quality(q, kpis=None):
         else:
             versus = f'<p class="muted">No data for {e(BEFORE_WORDS[period])}.</p>'
         parts.append(f'<div data-period="{period}" data-level="{e(level)}" data-word="{e(word)}"'
-                     + ('' if period == "week" else ' hidden') + '>'
+                     + ('' if period == first else ' hidden') + '>'
                      f'<p>{level_html(level, "quality:" + period)} <strong>{e(word)}</strong></p>'
                      + "".join(f'<p class="fact">{e(f)}</p>' for f in facts) + versus
                      + kpi_html(period_rows(kpis, "quality", period)) + '</div>')
@@ -926,11 +1116,33 @@ def order_link(o):
             f'<span class="shape" aria-hidden="true">{HTML_SHAPES[o["level"]]}</span> {e(o["id"])}</a>')
 
 
+def render_replay(m):
+    """The replay of the period (STORY-453, Done when 3): a level of the router with a step control (back, play, next,
+    and a slider), the line at the step, and the list of all steps (a disclosure, also with no script)."""
+    r = m.get("replay") or {}
+    frames = replay_frames(r)
+    steps = "".join(f'<li>{e(step_words(step))}</li>' for step, _ in frames[1:])
+    stages = "".join(f'<div class="stage" data-stage="{e(k)}"><div class="muted">{e(k)}</div><div class="marks"></div></div>'
+                     for k in LINE_STAGES)
+    return (f'<section data-view="replay" hidden><p><a class="back" href="#overview">Back to the overview</a></p>'
+            f'<h2>Replay {e(show_time(r.get("from")))} to {e(show_time(r.get("to")))}</h2>'
+            f'<div class="periods" role="group" aria-label="Replay">'
+            '<button type="button" data-replay="prev">Back 1 step</button>'
+            '<button type="button" data-replay="play" aria-pressed="false">Play</button>'
+            '<button type="button" data-replay="next">Next step</button></div>'
+            f'<label>Step <input type="range" id="replay-at" min="0" max="{len(frames) - 1}" value="0"></label>'
+            f'<p id="replay-step" aria-live="polite">The floor at the start of the period.</p>'
+            f'<div class="line" id="replay-line">{stages}</div>'
+            + ('<p class="muted">Only the first steps are here.</p>' if r.get("cut") else "")
+            + f'<details><summary>All {len(frames) - 1} steps</summary><ol id="replay-steps">{steps}</ol></details>'
+            '</section>')
+
+
 def render_details(m):
     """The 3 levels under the overview (STORY-451): the floor, each station and each work order. Each is a section with
     a Back link; the router of the page shows 1 section at a time."""
     f = m["floor"]
-    parts = [f'<section data-view="floor" hidden><p><a class="back" href="#overview">Back to the overview</a></p>'
+    parts = [render_replay(m), f'<section data-view="floor" hidden><p><a class="back" href="#overview">Back to the overview</a></p>'
              f'<h2>The floor</h2><div class="verdict">{level_html(f["level"], "floor")} {e(f["sentence"])}</div>']
     if m["needs"]:
         c = m["needs"][0]
@@ -982,7 +1194,11 @@ def render_html(m, snap):
     data = json.dumps(snap, sort_keys=True).replace("</", "<\\/")
     legend = " ".join(f'<span class="lvl-{k.replace(" ", "-")}"><span class="shape" aria-hidden="true">{v}</span> {k}</span>'
                       for k, v in HTML_SHAPES.items())
-    script = AGE_JS + NAV_JS + (LIVE_JS if live else "")
+    replay_js = (REPLAY_JS.replace("__ROLES__", json.dumps(ROLE_STAGES, sort_keys=True))
+                 .replace("__LIVE__", json.dumps(sorted(k for k, v in sofa_state.STATE_STAGES.items()
+                                                        if v in ("open", "on hold")))))
+    script = (f"window.floorPeriod = {json.dumps(first_period(m))};" + AGE_JS + NAV_JS + replay_js
+              + (LIVE_JS if live else ""))
     return (f'<!doctype html><html lang="en"><head><meta charset="utf-8">'
             f'<meta name="viewport" content="width=device-width, initial-scale=1"><title>{title}</title>'
             f'<style>{CSS}</style></head><body><main data-mode="{e(m["mode"])}">'
@@ -1010,6 +1226,23 @@ class Live:
         self.a, self.lock = a, threading.Lock()
         self.snap, self.error, self.version = None, None, 0
         self.db = store_path(a)
+        self.periods = {}  # STORY-453: select -> (snapshot, version, monotonic time of the take)
+
+    def snapshot_for(self, select):
+        """The snapshot of the period SELECT (STORY-453): the shared snapshot for no period, else a snapshot of that
+        period, taken again when it is older than --interval. A FloorError of sofa-state goes to the caller."""
+        if not select:
+            with self.lock:
+                return self.snap, self.version
+        with self.lock:
+            old = self.periods.get(select)
+        if old and time.monotonic() - old[2] < getattr(self.a, "interval", 10.0):
+            return old[0], old[1]
+        snap = take_snapshot(self.a, select)
+        version = 1 if not old else old[1] + (snap != old[0])
+        with self.lock:
+            self.periods[select] = (snap, version, time.monotonic())
+        return snap, version
 
     def refresh(self):
         try:
@@ -1027,9 +1260,14 @@ class Live:
             time.sleep(interval)
             self.refresh()
 
-    def page(self):
-        with self.lock:
-            snap = self.snap
+    def page(self, select=None):
+        try:
+            snap, _ = self.snapshot_for(select)
+        except FloorError as err:
+            return ('<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Factory Floor</title>'
+                    f'<style>{CSS}</style></head><body><main><h1>Factory Floor</h1><div class="alert lvl-caution" '
+                    f'role="status">{e(str(err))}</div><p><a href="?">Show the floor with no period</a></p></main>'
+                    '</body></html>\n')
         if snap is None:
             return ('<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Factory Floor</title>'
                     f'<style>{CSS}</style></head><body><main><h1>Factory Floor</h1><div id="floor">'
@@ -1065,15 +1303,17 @@ def make_handler(live):
             return
 
         def do_GET(self):
-            if self.path in ("/", "/index.html"):
-                body = live.page().encode("utf-8")
+            url = urlsplit(self.path)
+            select = select_spec(parse_qs(url.query))
+            if url.path in ("/", "/index.html"):
+                body = live.page(select).encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
                 self.wfile.write(body)
-            elif self.path == "/events":
-                self.events()
+            elif url.path == "/events":
+                self.events(select)
             else:
                 self.send_error(404)
 
@@ -1081,7 +1321,7 @@ def make_handler(live):
             self.wfile.write(f"event: {name}\ndata: {json.dumps(data)}\n\n".encode("utf-8"))
             self.wfile.flush()
 
-        def events(self):
+        def events(self, select=None):
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
             self.send_header("Cache-Control", "no-cache")
@@ -1089,8 +1329,10 @@ def make_handler(live):
             seen, last, beat = -1, live.last_id(), time.monotonic()
             try:
                 while True:
-                    with live.lock:
-                        version, snap = live.version, live.snap
+                    try:
+                        snap, version = live.snapshot_for(select)
+                    except FloorError:
+                        snap, version = None, seen
                     if snap is not None and version != seen:
                         model = view_model(snap, datetime.now(timezone.utc), "live")
                         self.send_event("snapshot", {"taken_at": snap.get("taken_at"), "html": render_floor(model)})
@@ -1124,15 +1366,20 @@ def cmd_serve(a):
 
 def cmd_terminal(a):
     view = a.view or []
-    if not (view == [] or view == ["floor"] or (len(view) == 2 and view[0] in ("station", "order"))):
-        print("sofa-floor: terminal takes nothing, floor, station NAME or order ID", file=sys.stderr)
+    if not (view in ([], ["floor"], ["replay"]) or (len(view) == 2 and view[0] in ("station", "order"))):
+        print("sofa-floor: terminal takes nothing, floor, replay, station NAME or order ID", file=sys.stderr)
         return 2
     snap = take_snapshot(a)
     color = not a.no_color and sys.stdout.isatty() and not os.environ.get("NO_COLOR")
     m = view_model(snap, now_of(a), "terminal")
-    m["period"] = a.period
+    if a.period == "selected" and not m["selected"]:
+        print("sofa-floor: the snapshot has no selected period; give --select", file=sys.stderr)
+        return 2
+    m["period"] = a.period or first_period(m)
     m["scope"] = a.scope
-    if not view:
+    if view == ["replay"]:
+        text = render_text_replay(m)
+    elif not view:
         text = render_text(m, color)
     elif view == ["floor"]:
         text = render_text_floor(m, color)
@@ -1171,10 +1418,13 @@ def main(argv=None):
     common.add_argument("--config", help="the floor configuration (else <main folder>/.claude/sofa-floor.json)")
     common.add_argument("--snapshot", help="read this snapshot file instead of taking a snapshot")
     common.add_argument("--now", help="the time of the view, YYYY-MM-DDTHH:MM:SSZ (default: now)")
+    common.add_argument("--select", help="the period to select (STORY-453): day:DATE, week:DATE, release:last|PR or "
+                                         "dates:FROM..TO; each value covers it, and the replay shows its steps")
     sub = p.add_subparsers(dest="cmd", required=True)
     t = sub.add_parser("terminal", parents=[common], help="print the terminal view")
     t.add_argument("--no-color", action="store_true", help="no colour; each level keeps its shape and its word")
-    t.add_argument("--period", choices=PERIODS, default="week", help="the period of the cards (default: week)")
+    t.add_argument("--period", choices=PERIODS + ["selected"],
+                   help="the period of the cards (default: the selected period when --select gives one, else week)")
     t.add_argument("--scope", choices=["line", "roadmap"], default="line",
                    help="the scope of the value cards: this line (default) or the whole roadmap")
     t.add_argument("view", nargs="*", metavar="VIEW",

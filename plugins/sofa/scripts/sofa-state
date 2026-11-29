@@ -1672,6 +1672,18 @@ FACTORY_NAMES = {"factory", "run", "last_handoff_at"}
 # roadmap id); a work order with no such prefix counts only in `line` and its period (STORY-520 gives it a stream).
 USAGE_TOTALS = ["calls", "input", "output", "cache_read", "cache_write"]
 USAGE_PERIODS = {"day": 1, "week": 7, "month": 30}
+# STORY-453: the period that the operator selects (`snapshot take --period`): a day, the 7 days to a day, a release (the
+# time after the release before it, to the release: a landed change `chore(release): ...` of origin/main), or 2 dates
+# (both in). Each section that has periods adds 1 named `selected`, and the period of the same length before it.
+_PERIOD = re.compile(r"(day|week):([0-9]{4}-[0-9]{2}-[0-9]{2})|dates:([0-9]{4}-[0-9]{2}-[0-9]{2})\.\.([0-9]{4}-[0-9]{2}"
+                     r"-[0-9]{2})|release:(last|[0-9]{1,9})")
+PERIOD_ERROR = "--period is not day:DATE, week:DATE, release:last|PR or dates:FROM..TO; no snapshot written"
+PERIOD_KINDS = ["day", "week", "release", "dates"]
+PERIOD_NAMES = {"period", "selected", "kind", "from", "to", "days", "release", "releases", "pr", "at"}
+# STORY-453: the replay of a period: the state of each open work order at its start, and each row of item_history in it
+# (at most REPLAY_LIMIT steps; `cut` says that more were left out).
+REPLAY_LIMIT = 2000
+REPLAY_NAMES = {"replay", "from", "to", "start", "steps", "cut", "id", "state", "role", "at"}
 USAGE_GROUPS = {"periods": "period", "models": "model", "features": "feature", "milestones": "milestone"}
 # STORY-520: the stream of each call (`streams`), the overhead that the role rule charged (`roles`), each rule that
 # charged a call (`charges`), the calls that no rule charged (`not_tied`, Done when 4: always 0 calls), and the state of
@@ -1710,7 +1722,7 @@ QUALITY_NAMES = {"quality", "fix_rate_red", "periods", "period", "level", "word"
                  "open", "escape_rate", "security_findings", "open_normal_low", "open_normal_high", *QUALITY_FIELDS}
 # STORY-450: the KPIs of each card and the periods of each KPI (`now` for a figure of the time of the snapshot), the
 # fields of a KPI, and the words of its state against its normal range.
-KPI_PERIODS = ["day", "week", "month"]
+KPI_PERIODS = ["day", "week", "month", "selected"]
 KPI_PLAN = {"quality": {"fix_rate": KPI_PERIODS, "open_problems": ["now"], "stall_hours": ["now"]},
             "cost": {"token_cost": KPI_PERIODS},
             "product": {"changes_landed": KPI_PERIODS, "supply_days": KPI_PERIODS, "stall_hours": ["now"]},
@@ -1766,7 +1778,7 @@ WHERE_NAMES = frozenset({
     "schema_version", "taken_at", "line", "store", "label", "queue", "rules", "rules_digest", "nulled",
     *SNAPSHOT_FIELDS, *(f for _, fields in SNAPSHOT_FIELDS.values() for f in fields),
     *FLOOR_SETS, *(f for fields in RULE_FIELDS.values() for f in fields), *ROADMAP_NAMES, *VERDICT_NAMES,
-    *USAGE_NAMES, *FACTORY_NAMES, *BUG_NAMES, *QUALITY_NAMES, *KPI_NAMES, *VALUE_NAMES, *COST_NAMES, *ASK_NAMES, *STALL_NAMES, "needs", *NEED_FIELDS, "open_chores", *CHORE_FIELDS,
+    *USAGE_NAMES, *FACTORY_NAMES, *BUG_NAMES, *QUALITY_NAMES, *KPI_NAMES, *PERIOD_NAMES, *REPLAY_NAMES, *VALUE_NAMES, *COST_NAMES, *ASK_NAMES, *STALL_NAMES, "needs", *NEED_FIELDS, "open_chores", *CHORE_FIELDS,
 })
 
 # The place of each key that build_snapshot writes, as a tuple of names (a list adds no name): ("items", "id"),
@@ -1813,6 +1825,11 @@ SNAPSHOT_LAYOUT = frozenset({
     *(("quality", "periods", "previous", k) for k in QUALITY_FIELDS),
     ("quality", "open_problems", "at"), ("quality", "open_problems", "open"),
     ("quality", "open_normal_low"), ("quality", "open_normal_high"),
+    ("period",), ("period", "selected"), *(("period", "selected", k) for k in ("kind", "from", "to", "days", "release")),
+    ("period", "releases"), ("period", "releases", "pr"), ("period", "releases", "at"),
+    ("replay",), *(("replay", k) for k in ("from", "to", "start", "steps", "cut")),
+    *(("replay", "start", k) for k in ("id", "state", "role")),
+    *(("replay", "steps", k) for k in ("at", "id", "from", "to", "role")),
     ("kpis",), ("kpis", "normal_days"), ("kpis", "cards"),
     *(("kpis", "cards", card) for card in KPI_PLAN),
     *(("kpis", "cards", card, kpi) for card, kpis in KPI_PLAN.items() for kpi in kpis),
@@ -2441,7 +2458,7 @@ def make_charge(con, rules, roadmap, landed):
     return charge
 
 
-def usage_section(con, scrub, at, roadmap, rules=None, landed=None):
+def usage_section(con, scrub, at, roadmap, rules=None, landed=None, windows=None):
     """The section `usage` (STORY-445, Done when 3): the token totals of the line, of its overhead (the calls with no
     work order), of each period that ends at AT, of each model, and of each feature and milestone of ROADMAP (the
     section `roadmap` of the snapshot; None gives null for both). Each group is a list of objects, so no key of the
@@ -2456,10 +2473,9 @@ def usage_section(con, scrub, at, roadmap, rules=None, landed=None):
         for k, v in totals(row).items():
             old[k] += v
 
-    end = parse_iso(at)
-    periods = [{"period": name, **totals(con.execute(f"SELECT {cols} FROM usage_calls WHERE at > ?", (
-        (end - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ"),)).fetchone())}
-        for name, days in USAGE_PERIODS.items()]
+    periods = [{"period": name, **totals(con.execute(f"SELECT {cols} FROM usage_calls WHERE at > ? AND at <= ?",
+                                                      (start, stop)).fetchone())}
+               for name, start, stop, _, _ in windows or period_windows(at)]
     models = {}
     for row in con.execute(f"SELECT model, {cols} FROM usage_calls GROUP BY model ORDER BY model"):
         add(models, scrub.value(_MODEL, row[0]), row[1:])
@@ -2489,7 +2505,7 @@ def usage_section(con, scrub, at, roadmap, rules=None, landed=None):
     return section
 
 
-def bug_section(con, scrub, at):
+def bug_section(con, scrub, at, windows=None):
     """The key `bugs` (STORY-446, Done when 3). A bug is a work order with the work type bug. It is found at the time
     of its first history row (else its picked_up_at), and addressed at the time of its last history row with a new
     state of ADDRESSED_STATES. A bug found in a period that ends at AT is in `found` of the period; a bug addressed in
@@ -2501,18 +2517,16 @@ def bug_section(con, scrub, at):
                (SELECT MAX(h.at) FROM item_history h WHERE h.item = i.id AND h.new_state IN ({marks})) AS addressed_at,
                i.state
         FROM items i WHERE i.work_type = 'bug' ORDER BY i.id""", ADDRESSED_STATES).fetchall()
-    end = parse_iso(at)
     periods = []
-    for name, days in USAGE_PERIODS.items():
-        start = (end - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    for name, start, stop, _, _ in windows or period_windows(at):
 
         def entry(r):
             addressed = r["addressed_at"] if r["state"] in ADDRESSED_STATES else None
             return {"id": scrub.value(_ID, r["id"]), "found_at": scrub.value(_TIME, r["found_at"]),
                     "addressed_at": scrub.value(_TIME, addressed)}
-        found = [entry(r) for r in rows if r["found_at"] and start < r["found_at"] <= at]
+        found = [entry(r) for r in rows if r["found_at"] and start < r["found_at"] <= stop]
         addressed = [entry(r) for r in rows if r["state"] in ADDRESSED_STATES and r["addressed_at"]
-                     and start < r["addressed_at"] <= at]
+                     and start < r["addressed_at"] <= stop]
         periods.append({"period": name, "found": sorted(found, key=lambda x: (x["found_at"] or "", x["id"] or "")),
                         "addressed": sorted(addressed, key=lambda x: (x["addressed_at"] or "", x["id"] or ""))})
     return {"periods": periods}
@@ -2550,7 +2564,7 @@ def call_usd(row, price):
     return usd
 
 
-def cost_section(con, scrub, at, rules, roadmap, landed):
+def cost_section(con, scrub, at, rules, roadmap, landed, windows=None):
     """The key `cost` (STORY-454): the factory cost of each period that ends at AT. The token cost is the usage at the
     list prices of `rules.prices.models` (a call of a model with no price is counted as unpriced, never as 0); the
     people cost is the FTE line items of `rules.prices.people` (DECISION-13); the total is both. Each period gives the
@@ -2576,12 +2590,11 @@ def cost_section(con, scrub, at, rules, roadmap, landed):
     week_usd = sum(x["count"] * x["share"] / 100 * week_hours * x["hourly_rate"] for x in people)
     window = normal_days(rules)
     periods = []
-    for name, days in USAGE_PERIODS.items():
-        start = stamp(end - timedelta(days=days))
-        mine = [c for c in calls if start < c[0] <= at]
+    for name, start, stop, days, _ in windows or period_windows(at):
+        mine = [c for c in calls if start < c[0] <= stop]
         tokens_usd = round(sum(c[1] for c in mine if c[1] is not None), 2)
         streams = {k: round(sum(c[1] for c in mine if c[1] is not None and c[2] == k), 2) for k in order}
-        changes = sum(1 for ch in (landed or {}).values() if ch[3] and start < ch[3] <= at)
+        changes = sum(1 for ch in (landed or {}).values() if ch[3] and start < ch[3] <= stop)
         daily = []
         for back in range(1, window + 1):
             d0, d1 = stamp(parse_iso(start) - timedelta(days=back)), stamp(parse_iso(start) - timedelta(days=back - 1))
@@ -2633,7 +2646,7 @@ DONE_PAGES = {"done", "released"}
 OPEN_PAGES = {"backlog", "ready", "claimed", "in_progress", "in_review", "blocked"}
 
 
-def value_section(snap, landed, at):
+def value_section(snap, landed, at, windows=None):
     """The key `value` (STORY-521): the Product and Operations cards. Each landed change counts toward exactly 1 stream
     (`landed_stream`, the rules of STORY-519 and STORY-520 Done when 3). For each period that ends at AT and the period
     before it, and for 2 scopes (`line`: a story counts when a landed change of the line names it, a feature when the
@@ -2668,18 +2681,20 @@ def value_section(snap, landed, at):
 
         def counts(start, stop, scope):
             def inside(x):
-                # The days of a period: after the day of its start, to the day of its end (so the day of a boundary
-                # is in 1 period only, and today is 1 day).
-                return x["state"] in DONE_PAGES and x["actual_end_date"] and start[:10] < x["actual_end_date"] <= stop[:10]
+                # The days of a period: after the day of the second before its start, to the day of the second
+                # before its end (so the day of a boundary is in 1 period only, today is 1 day, and a selected period
+                # from 00:00 to 00:00 holds its first and its last day, STORY-453).
+                day0 = (parse_iso(start) - timedelta(seconds=1)).strftime("%Y-%m-%d")
+                day1 = (parse_iso(stop) - timedelta(seconds=1)).strftime("%Y-%m-%d")
+                return x["state"] in DONE_PAGES and x["actual_end_date"] and day0 < x["actual_end_date"] <= day1
             done = [x for x in mine_stories if inside(x) and (scope == "roadmap" or x["id"].removeprefix("PLAN-") in named)]
             shipped = [x for x in mine_features if inside(x) and (scope == "roadmap" or x["id"] in line_features)]
             return {"shipped": len(shipped), "moved_forward": len({x["feature"] for x in done if x["feature"]}),
                     "stories_finished": len(done),
                     "changes_landed": sum(1 for st, when, _ in changes if st == stream and start < when <= stop)}
         periods = []
-        for name, days in USAGE_PERIODS.items():
-            start, before = stamp(end - timedelta(days=days)), stamp(end - timedelta(days=2 * days))
-            scopes = {sc: {**counts(start, at, sc), "previous": counts(before, start, sc)} for sc in ("line", "roadmap")}
+        for name, start, stop, days, before in windows or period_windows(at):
+            scopes = {sc: {**counts(start, stop, sc), "previous": counts(before, start, sc)} for sc in ("line", "roadmap")}
             ready = sum(1 for x in mine_stories if x["state"] == "ready")
             pace = scopes["roadmap"]["stories_finished"] / days
             if pace <= 0:
@@ -2724,7 +2739,7 @@ def value_section(snap, landed, at):
     return out
 
 
-def quality_section(con, scrub, at, rules):
+def quality_section(con, scrub, at, rules, windows=None):
     """The key `quality` (STORY-455): for each period that ends at AT, the problems (the bug work orders of STORY-446)
     found and closed, the median hours from found to closed, the fix rate (closed / found) with its level and word, and
     the same counts for the period of the same length just before it. `open_problems` gives the open problems at the end
@@ -2761,12 +2776,10 @@ def quality_section(con, scrub, at, rules):
             return "caution", QUALITY_WORDS[2]
         return "serious", QUALITY_WORDS[3]
     periods = []
-    for name, days in USAGE_PERIODS.items():
-        start, before = end - timedelta(days=days), end - timedelta(days=2 * days)
-        now_c = counts(stamp(start), at)
+    for name, start, stop, _, before in windows or period_windows(at):
+        now_c = counts(start, stop)
         level, word = judge(now_c)
-        periods.append({"period": name, **now_c, "level": level, "word": word,
-                        "previous": counts(stamp(before), stamp(start))})
+        periods.append({"period": name, **now_c, "level": level, "word": word, "previous": counts(before, start)})
     series = []
     for back in range(6, -1, -1):
         t = stamp(end - timedelta(days=back))
@@ -2796,6 +2809,101 @@ def item_field(r, f, kinds):
             return None
         return WAITS_KINDS[kind] if f == "waits_on_kind" else (None if kind == "human" else name)
     return r[f]
+
+
+def parse_period(spec):
+    """The form of `--period` (STORY-453): (kind, day1, day2, release) or None for no period. A bad form or a date that
+    does not exist exits 2, before any git call."""
+    if spec is None:
+        return None
+    m = _PERIOD.fullmatch(spec)
+    if not m:
+        raise UsageError(PERIOD_ERROR, 2)
+    try:
+        if m.group(1):
+            day = datetime.strptime(m.group(2), "%Y-%m-%d").replace(tzinfo=timezone.utc)
+            return m.group(1), day, day, None
+        if m.group(3):
+            first = datetime.strptime(m.group(3), "%Y-%m-%d").replace(tzinfo=timezone.utc)
+            last = datetime.strptime(m.group(4), "%Y-%m-%d").replace(tzinfo=timezone.utc)
+            if first > last:
+                raise UsageError(PERIOD_ERROR, 2)
+            return "dates", first, last, None
+    except ValueError:
+        raise UsageError(PERIOD_ERROR, 2) from None
+    return "release", None, None, m.group(5)
+
+
+def release_list(landed):
+    """The releases of origin/main, the newest first: (time, PR) of each landed change `chore(release): ...`."""
+    return sorted(((when, pr) for pr, (kind, area, _, when) in landed.items()
+                   if kind == "chore" and area == "release" and when), reverse=True)
+
+
+def select_period(parsed, at, landed):
+    """The selected period (STORY-453, Done when 1): {kind, from, to, days, release}, or None. A day is that day; a week
+    is the 7 days to that day; 2 dates are the days from the first to the last; each ends at the time of the snapshot
+    at the latest, and one that starts at it or later exits 2. A release is the time after the release before it, to
+    the release; an unknown release, a first release, or no landed changes exit 1."""
+    if parsed is None:
+        return None
+    kind, first, last, release = parsed
+    stamp = lambda t: t.strftime("%Y-%m-%dT%H:%M:%SZ")  # noqa: E731
+    if kind == "release":
+        if landed is None:
+            raise UsageError("--period release needs the landed changes of origin/main; no snapshot written")
+        found = release_list(landed)
+        at_pr = 0 if release == "last" and found else next((i for i, (_, pr) in enumerate(found) if pr == release), None)
+        if at_pr is None:
+            raise UsageError(f"the release {release} is not a release of origin/main; no snapshot written")
+        if at_pr + 1 >= len(found):
+            raise UsageError(f"the release {found[at_pr][1]} is the first release of origin/main, so its start is not "
+                             "known; give --period dates:FROM..TO; no snapshot written")
+        start, stop, release = parse_iso(found[at_pr + 1][0]), parse_iso(found[at_pr][0]), found[at_pr][1]
+    else:
+        start = first - timedelta(days=6) if kind == "week" else first
+        stop = min(last + timedelta(days=1), parse_iso(at))
+        if start >= parse_iso(at):
+            raise UsageError("--period starts at the time of the snapshot or after it; no snapshot written", 2)
+        release = None
+    return {"kind": kind, "from": stamp(start), "to": stamp(stop),
+            "days": round((stop - start).total_seconds() / 86400, 2), "release": release}
+
+
+def period_windows(at, selected=None):
+    """The periods of the sections: (name, start, stop, days, before) for day, week and month (ending at AT), and for
+    the selected period of STORY-453. BEFORE is the start of the period of the same length just before it."""
+    end = parse_iso(at)
+    stamp = lambda t: t.strftime("%Y-%m-%dT%H:%M:%SZ")  # noqa: E731
+    out = [(name, stamp(end - timedelta(days=days)), at, days, stamp(end - timedelta(days=2 * days)))
+           for name, days in USAGE_PERIODS.items()]
+    if selected:
+        start, stop = parse_iso(selected["from"]), parse_iso(selected["to"])
+        out.append(("selected", selected["from"], selected["to"], selected["days"], stamp(start - (stop - start))))
+    return out
+
+
+def replay_section(con, scrub, at, selected):
+    """The key `replay` (STORY-453, Done when 3): for the selected period (else the last 7 days), `start` (each work
+    order that is open or on hold at the start of the period, with its state and the role of its last change) and
+    `steps` (each row of item_history in the period, in order: the time, the work order, the old and the new state, the
+    role). A view replays the floor from `start`, 1 step at a time."""
+    stamp = lambda t: t.strftime("%Y-%m-%dT%H:%M:%SZ")  # noqa: E731
+    first, last = (selected["from"], selected["to"]) if selected else (stamp(parse_iso(at) - timedelta(days=7)), at)
+    # Only the work orders of `items`: the history keeps the old key of a row that `item remove` took out (STORY-503),
+    # and that key must not come back into the snapshot.
+    rows = con.execute("SELECT item, old_state, new_state, at, role FROM item_history "
+                       "WHERE item IN (SELECT id FROM items) ORDER BY at, id").fetchall()
+    before = {}
+    for r in rows:
+        if r["at"] and r["at"] <= first:
+            before[r["item"]] = (r["new_state"], r["role"])
+    start = [{"id": scrub.value(_ID, item), "state": scrub.value(_STATE, state), "role": scrub.value(_ROLE, role)}
+             for item, (state, role) in sorted(before.items()) if STATE_STAGES.get(state) in ("open", "on hold")]
+    steps = [{"at": scrub.value(_TIME, r["at"]), "id": scrub.value(_ID, r["item"]),
+              "from": scrub.value(_STATE, r["old_state"]), "to": scrub.value(_STATE, r["new_state"]),
+              "role": scrub.value(_ROLE, r["role"])} for r in rows if r["at"] and first < r["at"] <= last]
+    return {"from": first, "to": last, "start": start, "steps": steps[:REPLAY_LIMIT], "cut": len(steps) > REPLAY_LIMIT}
 
 
 def normal_days(rules):
@@ -2846,7 +2954,7 @@ def kpi_section(snap):
         lo, hi = card.get("landed_normal_low"), card.get("landed_normal_high")
         landed, supply = {}, {}
         for p in card["periods"]:
-            days = USAGE_PERIODS[p["period"]]
+            days = {**USAGE_PERIODS, "selected": ((snap.get("period") or {}).get("selected") or {}).get("days")}[p["period"]]
             landed[p["period"]] = against(p["scopes"]["roadmap"]["changes_landed"],
                                           None if lo is None else round(lo * days, 1),
                                           None if hi is None else round(hi * days, 1))
@@ -2856,7 +2964,7 @@ def kpi_section(snap):
     return {"normal_days": normal_days(snap["rules"]), "cards": cards}
 
 
-def build_snapshot(con, sets, at, store, roadmap=None, landed=None):
+def build_snapshot(con, sets, at, store, roadmap=None, landed=None, selected=None):
     """Return the snapshot of version 1 as a dict. SETS are the rule sets as read from the file.
 
     ROADMAP is the result of `read_roadmap` (None: the section `roadmap` and `defects.no_stream` are null).
@@ -2908,12 +3016,17 @@ def build_snapshot(con, sets, at, store, roadmap=None, landed=None):
     run = FACTORY_RUNS[2] if not live else FACTORY_RUNS[1] if (row[0] if row else None) == "paused" else FACTORY_RUNS[0]
     last = con.execute("SELECT MAX(at) FROM messages").fetchone()[0]
     snap["factory"] = {"run": run, "last_handoff_at": scrub.value(_TIME, last)}
-    snap["usage"] = usage_section(con, scrub, at, snap["roadmap"], snap["rules"]["streams"], landed)
-    snap["bugs"] = bug_section(con, scrub, at)
-    snap["quality"] = quality_section(con, scrub, at, snap["rules"])
+    # STORY-453: the selected period, the releases of origin/main, and the windows of each section.
+    snap["period"] = {"selected": selected, "releases": None if landed is None else
+                      [{"pr": pr, "at": when} for when, pr in release_list(landed)]}
+    windows = period_windows(at, selected)
+    snap["usage"] = usage_section(con, scrub, at, snap["roadmap"], snap["rules"]["streams"], landed, windows)
+    snap["bugs"] = bug_section(con, scrub, at, windows)
+    snap["quality"] = quality_section(con, scrub, at, snap["rules"], windows)
     snap["stalls"] = stall_section(snap["rules"], snap["roadmap"], landed, at)
-    snap["value"] = value_section(snap, landed, at)
-    snap["cost"] = cost_section(con, scrub, at, snap["rules"], snap["roadmap"], landed)
+    snap["value"] = value_section(snap, landed, at, windows)
+    snap["cost"] = cost_section(con, scrub, at, snap["rules"], snap["roadmap"], landed, windows)
+    snap["replay"] = replay_section(con, scrub, at, selected)
     snap["kpis"] = kpi_section(snap)
     snap["nulled"] = scrub.nulled
     return snap
@@ -3088,16 +3201,18 @@ def snapshot_text(con, a):
             raise UsageError("not in a git repository; give --config") from None
         name = FLOOR_CONFIG
     sets = read_floor_config(path, name)
+    parsed = parse_period(getattr(a, "period", None))  # STORY-453: a bad form exits 2 before any git call
     store = store_id(con, f"{STORE_ID_RULE}; no snapshot written")  # a write only when the store has no id yet: it commits at once
     # The roadmap comes from origin/main with local git calls, before the read transaction, so that transaction does not
     # wait for git (STORY-519, row 2). A failed git call stops here with exit 1 and no output.
     roadmap = read_selected_roadmap(a.db_path)
     landed = read_landed(a.db_path)  # STORY-520: the landed changes of origin/main, with the same git rules
+    selected = select_period(parsed, a.at, landed)
     # 1 read transaction for each read below (WAL): the sections and the guard show 1 state of the store, also when
     # another session writes while this command runs.
     con.execute("BEGIN")
     try:
-        snap = build_snapshot(con, sets, a.at, store, roadmap, landed)
+        snap = build_snapshot(con, sets, a.at, store, roadmap, landed, selected)
         hide_card_texts(con, a, snap)
         guard_snapshot(con, a, snap, sets)
         return dump(snap) + "\n"
@@ -3663,6 +3778,8 @@ def build_parser():
     sp = leaf(sn, "take", cmd_snapshot_take, "write 1 scrubbed snapshot of this line as JSON")
     sp.add_argument("--config", help=f"the floor configuration (default: <main folder>/{FLOOR_CONFIG})")
     sp.add_argument("--out", help="write the snapshot to this file, not to stdout")
+    sp.add_argument("--period", help="the period that the operator selects (STORY-453): day:DATE, week:DATE (the 7 days "
+                                     "to DATE), release:last|PR, or dates:FROM..TO (both in)")
     sp.set_defaults(lock_tries=1, locked="the store is locked by another writer; no snapshot written")
 
     sp = leaf(top, "prune", cmd_prune, "remove heartbeats and messages older than N days")
