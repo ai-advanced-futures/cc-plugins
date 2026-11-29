@@ -127,6 +127,14 @@ _WT_ROADMAP = re.compile(r"(?:PLAN-)?(?:STORY|FEATURE|MILESTONE)-[0-9]+(?:[-_.:]
 _WT_ISSUE = re.compile(r"(?:issue[-_.:]|backlog\.)", re.IGNORECASE)
 _WT_BUG = re.compile(r"(?:bug|fix|hotfix)[-_.:]", re.IGNORECASE)
 _WT_PR = re.compile(r"PR-([0-9]{1,9})(?:[-_.:]|$)", re.IGNORECASE)
+# STORY-460: what a work order waits for (`items.waits_on`): a station of the team (`station:<role>`, a role of a row of
+# `sessions`), a person (`human:<login>`), or an open chore (`chore:<id>`). The kinds of the snapshot: station, person,
+# chore. The free text of `waits_for` stays.
+WAITS_KINDS = {"station": "station", "human": "person", "chore": "chore"}
+_WAITS_ON = re.compile(r"station:[a-z][a-z0-9-]{0,39}|human:[A-Za-z0-9][A-Za-z0-9._-]{0,63}"
+                       r"|chore:[A-Za-z0-9][A-Za-z0-9._:-]{0,79}")
+WAITS_ON_ERROR = ("--waits-on is not station:<a role of a session of the team>, human:<login> or chore:<an open chore "
+                  "id>; no change")
 # A bug is addressed when its work order reaches 1 of these states (CAPABILITY-10).
 ADDRESSED_STATES = ["done", "merged", "released"]
 _ROADMAP_ID = re.compile(r"(?:PLAN-)?(STORY|FEATURE|MILESTONE)-[0-9]+")
@@ -266,6 +274,7 @@ def open_db(path):
     add_column(con, "usage_calls", "cache_write_1h", "INTEGER")
     # The work type of a work order (STORY-446, STORY-461).
     add_column(con, "items", "work_type", "TEXT")
+    add_column(con, "items", "waits_on", "TEXT")  # STORY-460
     # The words of a question, the reason of the recommendation and the channel of the card (STORY-458).
     for column in ("question", "reason", "channel"):
         add_column(con, "asks", column, "TEXT")
@@ -530,6 +539,8 @@ def cmd_item_set(con, a):
         raise UsageError("--take-over needs --session <your name>", 2)
     if a.work_type is not None and a.work_type not in WORK_TYPES and a.work_type != "":
         raise UsageError(f"--type {plain(a.work_type)} is not a work type; use 1 of: {', '.join(WORK_TYPES)}", 2)
+    if a.waits_on and not _WAITS_ON.fullmatch(a.waits_on):
+        raise UsageError(WAITS_ON_ERROR, 2)
     # 1 write transaction: the reads and the write are 1 step. A refusal rolls back and writes nothing.
     con.execute("BEGIN IMMEDIATE")
     try:
@@ -540,6 +551,7 @@ def cmd_item_set(con, a):
         refuse_retired(con, a, "items", a.id, "--id")
         refuse_retired(con, a, "sessions", a.session, "--session")
         check_item_set(con, a)
+        check_waits_on(con, a.waits_on)
         old = con.execute("SELECT state FROM items WHERE id = ?", (a.id,)).fetchone()
         write_item(con, a)
         fill_work_types(con)
@@ -549,6 +561,18 @@ def cmd_item_set(con, a):
         con.rollback()
         raise
     report_map(changed, a.id)
+
+
+def check_waits_on(con, value):
+    """The checks of `--waits-on` that read the store (STORY-460, Done when 2): a station is a role of a row of
+    `sessions`, and a chore is an open chore. The caller holds the write lock; a refusal exits 2 and names no value."""
+    if not value:
+        return
+    kind, _, name = value.partition(":")
+    if kind == "station" and not con.execute("SELECT 1 FROM sessions WHERE role = ?", (name,)).fetchone():
+        raise UsageError(WAITS_ON_ERROR, 2)
+    if kind == "chore" and not con.execute("SELECT 1 FROM chores WHERE id = ? AND state = 'open'", (name,)).fetchone():
+        raise UsageError(WAITS_ON_ERROR, 2)
 
 
 def record_history(con, a, old_state, new):
@@ -572,9 +596,9 @@ def write_item(con, a):
     """The upsert of item set. The caller checked the refusals and holds the write lock."""
     con.execute("""
         INSERT INTO items (id, state, pr, branch, worktree, waits_for, session,
-                           picked_up_at, released_at, updated_at, work_type)
+                           picked_up_at, released_at, updated_at, work_type, waits_on)
         VALUES (:id, :state, :pr, :branch, :worktree, :waits_for, :session,
-                :at, CASE WHEN :state = 'released' THEN :at END, :at, :work_type)
+                :at, CASE WHEN :state = 'released' THEN :at END, :at, :work_type, :waits_on)
         ON CONFLICT(id) DO UPDATE SET
             state = CASE WHEN :state_given THEN excluded.state ELSE items.state END,
             pr = CASE WHEN :pr_given THEN excluded.pr ELSE items.pr END,
@@ -583,6 +607,7 @@ def write_item(con, a):
             waits_for = CASE WHEN :waits_for_given THEN excluded.waits_for ELSE items.waits_for END,
             session = CASE WHEN :session_given THEN excluded.session ELSE items.session END,
             work_type = CASE WHEN :work_type_given THEN excluded.work_type ELSE items.work_type END,
+            waits_on = CASE WHEN :waits_on_given THEN excluded.waits_on ELSE items.waits_on END,
             released_at = CASE WHEN excluded.state = 'released'
                                THEN COALESCE(items.released_at, excluded.updated_at)
                                ELSE items.released_at END,
@@ -595,7 +620,8 @@ def write_item(con, a):
               worktree=blank_to_none(a.worktree), worktree_given=a.worktree is not None,
               waits_for=blank_to_none(a.waits_for), waits_for_given=a.waits_for is not None,
               session=blank_to_none(a.session), session_given=a.session is not None,
-              work_type=blank_to_none(a.work_type), work_type_given=a.work_type is not None))
+              work_type=blank_to_none(a.work_type), work_type_given=a.work_type is not None,
+              waits_on=blank_to_none(a.waits_on), waits_on_given=a.waits_on is not None))
 
 
 def cmd_item_migrate(con, a):
@@ -1485,7 +1511,8 @@ SNAPSHOT_FIELDS: dict[str, tuple[str, dict]] = {
     "items": ("SELECT * FROM items ORDER BY id", {
         "id": _ID, "state": _STATE, "pr": _PR, "session": _NAME,
         "picked_up_at": _TIME, "released_at": _TIME, "updated_at": _TIME,
-        "left_over_at": _TIME, "stage": set(STAGES), "work_type": set(WORK_TYPES)}),
+        "left_over_at": _TIME, "stage": set(STAGES), "work_type": set(WORK_TYPES),
+        "waits_on_kind": set(WAITS_KINDS.values()), "waits_on": _ID}),
     "open_asks": ("SELECT a.*, n.at AS acknowledged_at FROM asks a LEFT JOIN need_acks n ON n.need = a.id "
                   "WHERE a.closed_at IS NULL ORDER BY a.opened_at", {
         "id": _ID, "story": _ID, "priority": _STATE, "opened_at": _TIME, "acknowledged_at": _TIME,
@@ -2755,6 +2782,22 @@ def quality_section(con, scrub, at, rules):
             "escape_rate": NOT_MEASURED, "security_findings": NOT_MEASURED}
 
 
+def item_field(r, f, kinds):
+    """The value of the field F of the items row R in the snapshot. `stage` comes from STATE_STAGES (D-7303),
+    `work_type` from KINDS (STORY-461), and `waits_on_kind` and `waits_on` from `items.waits_on` (STORY-460): the kind,
+    and the station or the chore id; a person gives no login, so `waits_on` is null for a person."""
+    if f == "stage":
+        return STATE_STAGES.get(r["state"])
+    if f == "work_type":
+        return kinds[r["id"]]
+    if f in ("waits_on_kind", "waits_on"):
+        kind, _, name = (r["waits_on"] or "").partition(":")
+        if kind not in WAITS_KINDS:
+            return None
+        return WAITS_KINDS[kind] if f == "waits_on_kind" else (None if kind == "human" else name)
+    return r[f]
+
+
 def normal_days(rules):
     """The days of history of a normal range (STORY-450): `health.normal_days`, else 30."""
     value = (rules.get("health") or {}).get("normal_days")
@@ -2833,8 +2876,7 @@ def build_snapshot(con, sets, at, store, roadmap=None, landed=None):
         # `items.work_type` (STORY-461) is the stored work type, else the work type of the rules of STORY-461, so the
         # snapshot of a store that no write has filled yet gives a work type for each row too.
         kinds = derived_work_types(rows) if section == "items" else {}
-        snap[section] = [{f: scrub.value(form, STATE_STAGES.get(r["state"]) if (section, f) == ("items", "stage")
-                                         else kinds[r["id"]] if (section, f) == ("items", "work_type") else r[f])
+        snap[section] = [{f: scrub.value(form, item_field(r, f, kinds) if section == "items" else r[f])
                           for f, form in fields.items()} for r in rows]
     # STORY-458: the options of each open question, in the order of the card, and how a person answers it: with an
     # option, or with typed words when the question has no option. An ask with no words has neither (null).
@@ -2905,7 +2947,7 @@ def private_values(con, db_path_arg, limit=None):
     add("a path", paths)
     logins = []
     for (who,) in con.execute("SELECT decided_by FROM decisions UNION ALL SELECT by_whom FROM interactions "
-                              "UNION ALL SELECT by_whom FROM need_acks"):
+                              "UNION ALL SELECT by_whom FROM need_acks UNION ALL SELECT waits_on FROM items"):
         m = re.fullmatch(r"human:(.+)", who or "", re.DOTALL)
         if m:
             logins.append(m.group(1))
@@ -3488,6 +3530,9 @@ def build_parser():
     sp.add_argument("--type", dest="work_type",
                     help="the work type of a work order: feature, bug, issue or operations (with no value or an "
                          "empty value, the work type of its id: STORY-461)")
+    sp.add_argument("--waits-on", dest="waits_on",
+                    help="what the work order waits for: station:<a role of a session of the team>, human:<login> or "
+                         "chore:<an open chore id> (an empty value clears it; STORY-460)")
     sp.add_argument("--take-over", dest="take_over", action="store_true",
                     help="write a work order of another session; give it only when a TASK gives you that work order (a plain flag: no check of who gave it)")
     sp = leaf(i, "migrate", cmd_item_migrate, "change the old state words of the items to the new words")

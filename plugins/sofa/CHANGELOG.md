@@ -1,5 +1,12 @@
 # Changelog
 
+## 15.22.0
+
+STORY-460: a work order records the station or the person that it waits for (FEATURE-52).
+
+- `sofa-state item set --waits-on station:<role>|human:<login>|chore:<id>` records what a work order waits for: a station of the team (a role of a session), a person, or an open chore. An empty value clears it, and the free text of `--waits-for` stays. Another value exits 2 and writes no row.
+- Each item row of `sofa-state snapshot take` has `waits_on_kind` (`station`, `person` or `chore`) and `waits_on` (the station or the chore id; never a login), so a view can list the work orders that wait on a station that another station holds.
+
 ## 15.21.0
 
 STORY-461: each work order has a work type, also a work order with no roadmap parent (FEATURE-52).
