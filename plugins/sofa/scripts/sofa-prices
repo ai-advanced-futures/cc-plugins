@@ -1,0 +1,177 @@
+#!/usr/bin/env python3
+"""sofa-prices: read the retail API prices of the Claude models from the public price page of Anthropic, and write
+them into the price table of the floor configuration (`prices.models` and `prices.checked_at` of
+.claude/sofa-floor.json). The cost card of STORY-454 prices each call with this table.
+
+  fetch            print the table that the page gives, as JSON (a dry run)
+  fetch --write    also write it into the floor configuration
+
+The page is the Markdown form of the pricing page of the Claude docs. The script reads its section "Model pricing":
+1 row for each model, with the prices in USD per million tokens of the base input, the 5-minute and the 1-hour cache
+writes, the cache hits and the output. A model with 2 rows "(for prompts up to N tokens)" and "(for prompts over N
+tokens)" gets `long_context_threshold` N and `long_context_factor` (the over price / the base price, the same for each
+token kind). A failure (no network, no table, a cell that is not a price) exits 1 and writes nothing.
+"""
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import urllib.request
+from datetime import datetime, timezone
+
+PRICE_URL = "https://docs.claude.com/en/docs/about-claude/pricing.md"
+SECTION = "## Model pricing"
+# The columns of the table, in order, and the key of each in the price table of the floor configuration.
+COLUMNS = ["input", "cache_write_5m", "cache_write_1h", "cache_read", "output"]
+HEADERS = ["model", "base input tokens", "5m cache writes", "1h cache writes", "cache hits and refreshes",
+           "output tokens"]
+_PRICE = re.compile(r"\$([0-9]+(?:\.[0-9]+)?) / MTok(?:<sup>[^<]*</sup>)?")
+_NOTE = re.compile(r"\s*\(([^()]|\([^()]*\))*\)\s*$")
+_PROMPTS = re.compile(r"\(for prompts (up to|over) ([0-9][0-9,]*) tokens\)")
+_ID = re.compile(r"claude-[a-z]+(?:-[0-9]+)+")
+TIMEOUT = 30
+
+
+class PriceError(Exception):
+    """A failure that the command reports in 1 line, with exit 1 and no write."""
+
+
+def fetch_page(url):
+    request = urllib.request.Request(url, headers={"User-Agent": "sofa-prices", "Accept": "text/markdown"})
+    try:
+        with urllib.request.urlopen(request, timeout=TIMEOUT) as reply:
+            return reply.read(2_000_000).decode("utf-8", errors="replace")
+    except OSError as err:
+        raise PriceError(f"cannot read the price page ({type(err).__name__})") from None
+
+
+def model_id(name):
+    """The model id of a name of the table: "Claude Opus 5.5" -> "claude-opus-5-5". A note in parentheses goes."""
+    while _NOTE.search(name):
+        name = _NOTE.sub("", name)
+    words = name.strip().lower().replace(".", "-").split()
+    rid = "-".join(words)
+    if not _ID.fullmatch(rid):
+        raise PriceError(f"a model name of the table does not give a model id: {name.strip()[:60]}")
+    return rid
+
+
+def price_of(cell):
+    m = _PRICE.fullmatch(cell.strip())
+    if not m:
+        raise PriceError(f"a cell of the table is not a price: {cell.strip()[:40]}")
+    return float(m.group(1))
+
+
+def parse(page):
+    """The price table of PAGE: {model id: {input, cache_write_5m, cache_write_1h, cache_read, output, and maybe
+    long_context_threshold and long_context_factor}}."""
+    start = page.find(SECTION)
+    if start < 0:
+        raise PriceError("the price page has no section Model pricing")
+    rows, seen_header = [], False
+    for line in page[start:].splitlines()[1:]:
+        if line.startswith("## "):
+            break
+        if not line.startswith("|"):
+            if rows:
+                break
+            continue
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if not seen_header:
+            if [c.lower() for c in cells] != HEADERS:
+                raise PriceError("the table of Model pricing has other columns than the script knows")
+            seen_header = True
+            continue
+        if set("".join(cells)) <= set(":- "):
+            continue
+        if len(cells) != len(HEADERS):
+            raise PriceError("a row of the table has another count of cells")
+        rows.append(cells)
+    if not rows:
+        raise PriceError("the table of Model pricing has no row")
+    table, over = {}, {}
+    for cells in rows:
+        prompts = _PROMPTS.search(cells[0])
+        rid = model_id(cells[0])
+        prices = {k: price_of(c) for k, c in zip(COLUMNS, cells[1:])}
+        if prompts and prompts.group(1) == "over":
+            over[rid] = (int(prompts.group(2).replace(",", "")), prices)
+            continue
+        table[rid] = prices
+    for rid, (limit, prices) in over.items():
+        base = table.get(rid)
+        if base is None:
+            raise PriceError(f"the table gives {rid} for long prompts only")
+        factors = {round(prices[k] / base[k], 4) for k in COLUMNS if base[k]}
+        if len(factors) != 1:
+            raise PriceError(f"the long-prompt prices of {rid} are not 1 factor of its prices")
+        base["long_context_threshold"], base["long_context_factor"] = limit, factors.pop()
+    return table
+
+
+def main_folder():
+    out = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], capture_output=True,
+                         text=True, timeout=30)
+    if out.returncode != 0:
+        raise PriceError("not in a git repository; give --config")
+    return os.path.dirname(out.stdout.strip())
+
+
+def write_config(path, table, checked_at):
+    """Write TABLE and CHECKED_AT into the rule set prices of the floor configuration at PATH, and keep each other key.
+    The write is atomic: a reader sees the old file or the new file."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            config = json.load(f)
+    except (OSError, ValueError) as err:
+        raise PriceError(f"cannot read the floor configuration ({type(err).__name__})") from None
+    if not isinstance(config, dict) or not isinstance(config.get("prices"), dict):
+        raise PriceError("the floor configuration has no rule set prices")
+    config["prices"]["models"] = table
+    config["prices"]["checked_at"] = checked_at
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(path)), prefix=".sofa-floor-", suffix=".tmp")
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(json.dumps(config) + "\n")
+    os.replace(tmp, path)
+
+
+def cmd_fetch(a):
+    page = open(a.source, encoding="utf-8").read() if a.source else fetch_page(a.url)
+    table = parse(page)
+    checked_at = a.today or datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    print(json.dumps({"checked_at": checked_at, "source": a.source or a.url, "models": table}, indent=2,
+                     sort_keys=True))
+    if a.write:
+        path = a.config or os.path.join(main_folder(), ".claude", "sofa-floor.json")
+        write_config(path, table, checked_at)
+        print(f"wrote {len(table)} model prices into the rule set prices", file=sys.stderr)
+    return 0
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="sofa-prices", description="Read the retail API prices of the Claude models.")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    f = sub.add_parser("fetch", help="read the price page of Anthropic; with --write, write the price table")
+    f.add_argument("--url", default=PRICE_URL, help="the price page (default: the Markdown pricing page of the docs)")
+    f.add_argument("--source", help="read this saved copy of the page instead of the network")
+    f.add_argument("--write", action="store_true", help="write the table into the floor configuration")
+    f.add_argument("--config", help="the floor configuration (default: <main folder>/.claude/sofa-floor.json)")
+    f.add_argument("--today", help="the date of the check, YYYY-MM-DD (default: today, UTC)")
+    f.set_defaults(func=cmd_fetch)
+    a = p.parse_args(argv)
+    if a.today and not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", a.today):
+        print("sofa-prices: --today must be YYYY-MM-DD", file=sys.stderr)
+        return 2
+    try:
+        return a.func(a)
+    except PriceError as err:
+        print(f"sofa-prices: {err}; nothing written", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

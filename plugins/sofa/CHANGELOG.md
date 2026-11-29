@@ -1,5 +1,13 @@
 # Changelog
 
+## 15.18.0
+
+The retail API prices of the Claude models (the request of the operator, 2026-11-29; a part of PLAN-STORY-670).
+
+- New script `sofa-prices fetch [--write]`: it reads the prices of each Claude model from the pricing page of the Claude docs (base input, 5-minute and 1-hour cache writes, cache hits, output, and the long-prompt price) and writes them with the date into the price table of `.claude/sofa-floor.json`.
+- The price table takes the explicit cache write prices of the page, and a dated model id of a log finds the price of its model.
+- The floor configuration of this repository holds the prices of 21 models (2026-11-29). `/sofa:floor` refreshes them when the user asks.
+
 ## 15.17.0
 
 STORY-454: the view shows the cost at API list prices, with the people of the factory (FEATURE-51, CAPABILITY-08, CAPABILITY-09, DECISION-13).
