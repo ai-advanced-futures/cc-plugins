@@ -34,6 +34,7 @@ import secrets
 import shlex
 import signal
 import sqlite3
+import statistics
 import subprocess
 import sys
 import tempfile
@@ -1453,7 +1454,22 @@ RULE_FIELDS["health"]["snapshot_max_age_seconds"] = SNAPSHOT_MAX_AGE
 STREAM_STALL = range(1, 721)
 STREAM_STALL_DEFAULT = 6
 RULE_FIELDS["health"]["stream_stall_h"] = STREAM_STALL
-STRICT_FIELDS = {("health", "stream_stall_h"): (STREAM_STALL, "a whole number of hours from 1 to 720")}
+class Between:
+    """The form of a number from LO to HI, with or without a fraction (STORY-455). A boolean is no number."""
+
+    def __init__(self, lo, hi):
+        self.lo, self.hi = lo, hi
+
+    def __contains__(self, value):
+        return type(value) in (int, float) and self.lo <= value <= self.hi
+
+
+# STORY-455, Done when 6: the fix rate at or under which the backlog grows fast (the owner, 2026-11-15: 0.70).
+FIX_RATE_RED = Between(0, 1)
+FIX_RATE_RED_DEFAULT = 0.70
+RULE_FIELDS["health"]["fix_rate_red"] = FIX_RATE_RED
+STRICT_FIELDS = {("health", "stream_stall_h"): (STREAM_STALL, "a whole number of hours from 1 to 720"),
+                 ("health", "fix_rate_red"): (FIX_RATE_RED, "a number from 0 to 1")}
 RULE_FIELDS["streams"]["milestones"] = MapForm(re.compile(r"(?:PLAN-)?MILESTONE-[0-9]+"), STREAMS)
 RULE_FIELDS["streams"]["features"] = MapForm(re.compile(r"(?:PLAN-)?FEATURE-[0-9]+"), STREAMS)
 # STORY-520, Done when 3: the stream of the area of a landed change with no roadmap item (the scope of its conventional
@@ -1525,6 +1541,13 @@ CHORE_FIELDS = ["id", "item", "station", "words", "opened_at"]
 # STORY-446, Done when 3: the key `bugs`: for each period of USAGE_PERIODS, the bug work orders found (the time of
 # their first history row) and addressed (the time of their last change to a state of ADDRESSED_STATES).
 BUG_NAMES = {"bugs", "periods", "period", "found", "addressed", "id", "found_at", "addressed_at"}
+# STORY-455: the words of the fix rate (0 found, at 1 or more, over fix_rate_red, at fix_rate_red or under), the value of
+# a figure with no data yet, and the keys of `quality`.
+QUALITY_WORDS = ["no problems found", "healthy", "backlog growing", "backlog growing fast"]
+NOT_MEASURED = "not measured"
+QUALITY_FIELDS = ["found", "closed", "median_hours", "fix_rate"]
+QUALITY_NAMES = {"quality", "fix_rate_red", "periods", "period", "level", "word", "previous", "open_problems", "at",
+                 "open", "escape_rate", "security_findings", *QUALITY_FIELDS}
 # STORY-458: the keys that build_snapshot adds to each open ask, and the 2 words of `answer`.
 ASK_ANSWERS = ["options", "typed"]
 ASK_NAMES = {"options", "words", "recommended", "answer"}
@@ -1572,7 +1595,7 @@ WHERE_NAMES = frozenset({
     "schema_version", "taken_at", "line", "store", "label", "queue", "rules", "rules_digest", "nulled",
     *SNAPSHOT_FIELDS, *(f for _, fields in SNAPSHOT_FIELDS.values() for f in fields),
     *FLOOR_SETS, *(f for fields in RULE_FIELDS.values() for f in fields), *ROADMAP_NAMES, *VERDICT_NAMES,
-    *USAGE_NAMES, *FACTORY_NAMES, *BUG_NAMES, *ASK_NAMES, *STALL_NAMES, "needs", *NEED_FIELDS, "open_chores", *CHORE_FIELDS,
+    *USAGE_NAMES, *FACTORY_NAMES, *BUG_NAMES, *QUALITY_NAMES, *ASK_NAMES, *STALL_NAMES, "needs", *NEED_FIELDS, "open_chores", *CHORE_FIELDS,
 })
 
 # The place of each key that build_snapshot writes, as a tuple of names (a list adds no name): ("items", "id"),
@@ -1600,6 +1623,11 @@ SNAPSHOT_LAYOUT = frozenset({
     ("usage",), *(("usage", k) for k in ("line", "overhead", "not_tied", "state", "charges", *USAGE_GROUPS)),
     *(("usage", k, f) for k in ("line", "overhead", "not_tied") for f in USAGE_TOTALS),
     *(("usage", "charges", f) for f in ("rule", "stream", *USAGE_TOTALS)),
+    ("quality",), *(("quality", k) for k in ("fix_rate_red", "periods", "open_problems", "escape_rate",
+                                            "security_findings")),
+    *(("quality", "periods", k) for k in ("period", "level", "word", "previous", *QUALITY_FIELDS)),
+    *(("quality", "periods", "previous", k) for k in QUALITY_FIELDS),
+    ("quality", "open_problems", "at"), ("quality", "open_problems", "open"),
     ("bugs",), ("bugs", "periods"), ("bugs", "periods", "period"),
     *(("bugs", "periods", k) for k in ("found", "addressed")),
     *(("bugs", "periods", k, f) for k in ("found", "addressed") for f in ("id", "found_at", "addressed_at")),
@@ -1637,7 +1665,9 @@ class Scrubber:
                 else:
                     self.nulled += 1
             return kept
-        if isinstance(form, range):
+        if isinstance(form, Between):
+            ok = value in form
+        elif isinstance(form, range):
             ok = type(value) is int and value in form
         else:
             ok = isinstance(value, str) and (value in form if isinstance(form, set) else form.fullmatch(value))
@@ -1685,7 +1715,8 @@ def read_floor_config(path, name):
     for (rule_set, field), (form, words) in STRICT_FIELDS.items():
         if field in data[rule_set]:
             value = data[rule_set][field]
-            if type(value) is not int or value not in form:
+            ok = value in form if isinstance(form, Between) else (type(value) is int and value in form)
+            if not ok:
                 raise UsageError(f"{where}: {rule_set}.{field} is not {words}")
     return {key: data[key] for key in FLOOR_SETS}
 
@@ -2270,6 +2301,55 @@ def bug_section(con, scrub, at):
     return {"periods": periods}
 
 
+def quality_section(con, scrub, at, rules):
+    """The key `quality` (STORY-455): for each period that ends at AT, the problems (the bug work orders of STORY-446)
+    found and closed, the median hours from found to closed, the fix rate (closed / found) with its level and word, and
+    the same counts for the period of the same length just before it. `open_problems` gives the open problems at the end
+    of each of the last 7 days, for the sparkline. The escape rate and the security findings have no data yet: each is
+    `not measured` (design record of PLAN-STORY-666, section 10)."""
+    red = (rules.get("health") or {}).get("fix_rate_red")
+    red = FIX_RATE_RED_DEFAULT if red is None else red
+    marks = ", ".join("?" for _ in ADDRESSED_STATES)
+    rows = con.execute(f"""
+        SELECT COALESCE((SELECT MIN(h.at) FROM item_history h WHERE h.item = i.id), i.picked_up_at) AS found_at,
+               CASE WHEN i.state IN ({marks}) THEN
+                    (SELECT MAX(h.at) FROM item_history h WHERE h.item = i.id AND h.new_state IN ({marks})) END AS closed_at
+        FROM items i WHERE i.work_type = 'bug'""", ADDRESSED_STATES + ADDRESSED_STATES).fetchall()
+    rows = [(r["found_at"], r["closed_at"]) for r in rows if r["found_at"]]
+    end = parse_iso(at)
+    stamp = lambda t: t.strftime("%Y-%m-%dT%H:%M:%SZ")  # noqa: E731
+
+    def counts(start, stop):
+        found = sum(1 for f, _ in rows if start < f <= stop)
+        closed = [(f, c) for f, c in rows if c and start < c <= stop]
+        hours = sorted((parse_iso(c) - parse_iso(f)).total_seconds() / 3600 for f, c in closed)
+        median = round(statistics.median(hours), 1) if hours else None
+        rate = round(len(closed) / found, 2) if found else None
+        return {"found": found, "closed": len(closed), "median_hours": median, "fix_rate": rate}
+
+    def judge(c):
+        if not c["found"]:
+            return "standing by", QUALITY_WORDS[0]
+        if c["fix_rate"] >= 1:
+            return "standing by", QUALITY_WORDS[1]
+        if c["fix_rate"] > red:
+            return "caution", QUALITY_WORDS[2]
+        return "serious", QUALITY_WORDS[3]
+    periods = []
+    for name, days in USAGE_PERIODS.items():
+        start, before = end - timedelta(days=days), end - timedelta(days=2 * days)
+        now_c = counts(stamp(start), at)
+        level, word = judge(now_c)
+        periods.append({"period": name, **now_c, "level": level, "word": word,
+                        "previous": counts(stamp(before), stamp(start))})
+    series = []
+    for back in range(6, -1, -1):
+        t = stamp(end - timedelta(days=back))
+        series.append({"at": t, "open": sum(1 for f, c in rows if f <= t and not (c and c <= t))})
+    return {"fix_rate_red": red, "periods": periods, "open_problems": series,
+            "escape_rate": NOT_MEASURED, "security_findings": NOT_MEASURED}
+
+
 def build_snapshot(con, sets, at, store, roadmap=None, landed=None):
     """Return the snapshot of version 1 as a dict. SETS are the rule sets as read from the file.
 
@@ -2321,6 +2401,7 @@ def build_snapshot(con, sets, at, store, roadmap=None, landed=None):
     snap["factory"] = {"run": run, "last_handoff_at": scrub.value(_TIME, last)}
     snap["usage"] = usage_section(con, scrub, at, snap["roadmap"], snap["rules"]["streams"], landed)
     snap["bugs"] = bug_section(con, scrub, at)
+    snap["quality"] = quality_section(con, scrub, at, snap["rules"])
     snap["stalls"] = stall_section(snap["rules"], snap["roadmap"], landed, at)
     snap["nulled"] = scrub.nulled
     return snap

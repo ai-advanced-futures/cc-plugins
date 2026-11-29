@@ -1,5 +1,13 @@
 # Changelog
 
+## 15.16.0
+
+STORY-455: the view shows the quality rates of a period (FEATURE-51, CAPABILITY-10).
+
+- `sofa-state snapshot take` has the new key `quality`: for today, this week and the last 30 days, the problems (bug work orders) found and closed, the median time to close, the fix rate with its level and word (`healthy`, `backlog growing`, `backlog growing fast`, `no problems found`), the counts of the period before, and the open problems of the last 7 days. The escape rate and the security findings are `not measured`.
+- New rule `health.fix_rate_red` of `.claude/sofa-floor.json` (0 to 1; default 0.70). A value of the wrong type or out of range stops the read with exit 1.
+- The 3 views of `sofa-floor` show the Quality card with a period control, the change against the period before (an arrow and a word, green better, amber same, red worse) and a labelled sparkline. `sofa-floor terminal --period day|week|month` selects the period.
+
 ## 15.15.0
 
 STORY-451: the operator drills down from the overview to a line, a station and a work order (FEATURE-49, CAPABILITY-04).

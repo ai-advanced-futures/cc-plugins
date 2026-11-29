@@ -135,7 +135,49 @@ def view_model(snap, now, mode):
         "needs": need_cards(snap),
         "orders": order_rows(snap),
         "bays": bay_rows(snap),
+        "quality": snap.get("quality"),
     }
+
+
+# STORY-455: the periods of the cards, their words, and the colour of a change against the period before (green better,
+# amber the same, red worse: the operator decision of round 2, design record section 3). The arrow and the word carry
+# the meaning, so the colour is never the only mark.
+PERIODS = ["day", "week", "month"]
+PERIOD_WORDS = {"day": "today", "week": "this week", "month": "the last 30 days"}
+BEFORE_WORDS = {"day": "the day before", "week": "the week before", "month": "the 30 days before"}
+CHANGE_ANSI = {"better": "32", "same": "33", "worse": "31"}
+
+
+def change(now, before, more_is_better=True):
+    """The change of a figure against the period before: (arrow, signed text, word), or None when 1 side has no data."""
+    if now is None or before is None:
+        return None
+    delta = round(now - before, 2)
+    if delta == 0:
+        return "●", "same", "same"
+    better = (delta > 0) == more_is_better
+    return ("▲" if delta > 0 else "▼"), f"{'up' if delta > 0 else 'down'} {abs(delta):g}", "better" if better else "worse"
+
+
+def quality_lines(q, period):
+    """The lines of the quality card for PERIOD: (level, word, the list of facts, the change of the fix rate)."""
+    p = next((x for x in q.get("periods") or [] if x.get("period") == period), None)
+    if p is None:
+        return None
+    facts = []
+    if p.get("fix_rate") is not None:
+        facts.append(f"fix rate {p['fix_rate']:g} ({p['closed']} closed of {p['found']} found)")
+    else:
+        facts.append(f"fix rate not measured ({p.get('closed', 0)} closed of {p.get('found', 0)} found)")
+    facts.append(f"median time to close {p['median_hours']:g} h" if p.get("median_hours") is not None
+                 else "median time to close: no problem closed")
+    series = q.get("open_problems") or []
+    if series:
+        facts.append(f"open problems now {series[-1].get('open')} (last 7 days: "
+                     + " ".join(str(x.get("open")) for x in series) + ")")
+    facts.append(f"escape rate: {q.get('escape_rate')}")
+    facts.append(f"security findings: {q.get('security_findings')}")
+    return level_of(p), p.get("word"), facts, change(p.get("fix_rate"), (p.get("previous") or {}).get("fix_rate"))
 
 
 # STORY-451: the 7 stages of the line, in plain words (design record of PLAN-STORY-666, section 2), and the stage of the
@@ -346,6 +388,22 @@ def render_text(m, color):
             reason = f" ({c['reason']})" if o.get("recommended") and c["reason"] else ""
             out.append(f"      {mark}{o.get('words')}{reason}")
         out.append(f"      {need_action(c)}")
+    q = m.get("quality")
+    lines = quality_lines(q, m.get("period", "week")) if q else None
+    if lines:
+        level, word, facts, delta = lines
+        out.append("")
+        out.append(f"QUALITY ({PERIOD_WORDS[m.get('period', 'week')]})  {paint(TERMINAL_SHAPES[level] + ' ' + level, level, color)}"
+                   f"  {word}")
+        for fact in facts:
+            out.append(f"  {fact}")
+        if delta:
+            arrow, text, word2 = delta
+            mark = f"{arrow} {text} ({word2})"
+            out.append(f"  against {BEFORE_WORDS[m.get('period', 'week')]}: "
+                       + (f"\033[{CHANGE_ANSI[word2]}m{mark}\033[0m" if color else mark))
+        else:
+            out.append(f"  against {BEFORE_WORDS[m.get('period', 'week')]}: no data for that period")
     out.append("")
     out.append("STATIONS")
     if not m["stations"]:
@@ -399,7 +457,13 @@ table { width:100%; border-collapse: collapse; } th, td { text-align:left; paddi
 .handoff { position:absolute; width:10px; height:10px; border-radius:50%; background: var(--ink);
   transition: transform 1s ease-in-out, opacity .4s; pointer-events:none; }
 .legend { margin-top: 16px; font-size: 13px; }
-a { color: inherit; } a.back, a.go { display: inline-block; min-height: 40px; padding: 8px 0; font-weight: 600; }
+a { color: inherit; }
+.card { margin-top: 12px; } .card h3 { margin: 0 0 6px; } .fact { margin: 2px 0; }
+.periods button { min-height: 40px; margin: 0 6px 8px 0; padding: 6px 10px; border: 1px solid var(--line);
+  border-radius: 6px; background: var(--panel); color: var(--ink); font: inherit; }
+.periods button[aria-pressed="true"] { border-color: var(--ink); font-weight: 600; }
+.change-better { color: var(--running); } .change-same { color: var(--caution); } .change-worse { color: var(--critical); }
+.spark svg { width: 120px; height: 32px; } .spark { margin: 6px 0 0; } a.back, a.go { display: inline-block; min-height: 40px; padding: 8px 0; font-weight: 600; }
 .line { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
 .stage { border: 1px solid var(--line); border-radius: 6px; padding: 6px; min-height: 64px; background: var(--panel); }
 .mark { display: block; padding: 4px 0; min-height: 28px; text-decoration: none; }
@@ -453,6 +517,14 @@ LIVE_JS = """
 """
 
 NAV_JS = """
+document.addEventListener('click', function (ev) {
+  var b = ev.target.closest && ev.target.closest('[data-set-period]');
+  if (!b) { return; }
+  var k = b.getAttribute('data-set-period');
+  document.querySelectorAll('[data-set-period]').forEach(function (x) {
+    x.setAttribute('aria-pressed', x.getAttribute('data-set-period') === k ? 'true' : 'false'); });
+  document.querySelectorAll('[data-period]').forEach(function (x) { x.hidden = x.getAttribute('data-period') !== k; });
+});
 (function () {
   var prev = '';
   window.route = function () {
@@ -548,6 +620,8 @@ def render_floor(m):
                      + (f'<p class="question">{e(c["question"])}</p>' if c["question"] else "")
                      + (f'<ul class="options">{options}</ul>' if options else "")
                      + f'<p class="muted">{e(need_action(c))}</p></article>')
+    if m.get("quality"):
+        parts.append(render_quality(m["quality"]))
     parts.append('<p><a class="go" href="#floor">Open the floor</a></p>')
     parts.append('<h2>Stations</h2><div class="panel"><table><thead><tr><th>Level</th><th>Station</th>'
                  '<th>Sessions</th><th>Why</th></tr></thead><tbody>')
@@ -560,6 +634,45 @@ def render_floor(m):
     parts.append('</tbody></table></div></section>')
     parts.append(render_details(m))
     parts.append('</div>')
+    return "".join(parts)
+
+
+def sparkline(series):
+    """An SVG line of the open problems of the last 7 days, with a label that says what it measures (design record,
+    section 3: an unlabelled line is not allowed)."""
+    values = [x.get("open") or 0 for x in series]
+    if not values:
+        return ""
+    top = max(values) or 1
+    points = " ".join(f"{i * 20},{30 - v * 26 / top:.1f}" for i, v in enumerate(values))
+    label = "Open problems, last 7 days: " + ", ".join(str(v) for v in values)
+    return (f'<figure class="spark"><svg viewBox="0 0 120 32" role="img" aria-label="{e(label)}">'
+            f'<polyline fill="none" stroke="currentColor" stroke-width="2" points="{points}"/></svg>'
+            f'<figcaption class="muted">{e(label)}</figcaption></figure>')
+
+
+def render_quality(q):
+    """The quality card (STORY-455): 1 block for each period, the period control shows 1 (this week first)."""
+    parts = ['<section class="card panel" data-card="quality"><h3>Quality</h3><div class="periods" role="group" '
+             'aria-label="Period">'
+             + "".join(f'<button type="button" data-set-period="{k}" aria-pressed="{"true" if k == "week" else "false"}">'
+                       f'{e(PERIOD_WORDS[k].capitalize())}</button>' for k in PERIODS) + '</div>']
+    for period in PERIODS:
+        lines = quality_lines(q, period)
+        if not lines:
+            continue
+        level, word, facts, delta = lines
+        if delta:
+            arrow, text, word2 = delta
+            versus = (f'<p class="change change-{word2}">{arrow} {e(text)} ({e(word2)}) against '
+                      f'{e(BEFORE_WORDS[period])}</p>')
+        else:
+            versus = f'<p class="muted">No data for {e(BEFORE_WORDS[period])}.</p>'
+        parts.append(f'<div data-period="{period}" data-level="{e(level)}" data-word="{e(word)}"'
+                     + ('' if period == "week" else ' hidden') + '>'
+                     f'<p>{level_html(level, "quality:" + period)} <strong>{e(word)}</strong></p>'
+                     + "".join(f'<p class="fact">{e(f)}</p>' for f in facts) + versus + '</div>')
+    parts.append(sparkline(q.get("open_problems") or []) + '</section>')
     return "".join(parts)
 
 
@@ -772,6 +885,7 @@ def cmd_terminal(a):
     snap = take_snapshot(a)
     color = not a.no_color and sys.stdout.isatty() and not os.environ.get("NO_COLOR")
     m = view_model(snap, now_of(a), "terminal")
+    m["period"] = a.period
     if not view:
         text = render_text(m, color)
     elif view == ["floor"]:
@@ -814,6 +928,7 @@ def main(argv=None):
     sub = p.add_subparsers(dest="cmd", required=True)
     t = sub.add_parser("terminal", parents=[common], help="print the terminal view")
     t.add_argument("--no-color", action="store_true", help="no colour; each level keeps its shape and its word")
+    t.add_argument("--period", choices=PERIODS, default="week", help="the period of the cards (default: week)")
     t.add_argument("view", nargs="*", metavar="VIEW",
                    help="the level to show: nothing (the overview), floor, station NAME or order ID (STORY-451)")
     t.set_defaults(func=cmd_terminal)
