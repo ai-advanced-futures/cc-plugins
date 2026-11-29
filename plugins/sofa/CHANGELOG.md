@@ -1,5 +1,13 @@
 # Changelog
 
+## 15.19.0
+
+STORY-521: each landed change counts toward 1 value card, in a line scope and a whole-roadmap scope (FEATURE-51).
+
+- `sofa-state snapshot take` has the new key `value`: the Product and Operations cards. For today, this week and the last 30 days, and the period before each: the features shipped and moved forward, the stories finished and the changes landed, in this line and in the whole roadmap; the supply in days with its word (`starving`, `running low`, `enough`, or `no pace yet`); the next step (close, spec, unblock, build); the stall; and the changes landed of 7 days against their normal range. Each landed change counts toward exactly 1 card.
+- New rules `health.supply_red_d` (1) and `health.supply_watch_d` (2) of `.claude/sofa-floor.json`. A value of the wrong type or out of range stops the read with exit 1.
+- The 3 views of `sofa-floor` show the 2 cards with a scope control (this line first), each number against the period before, and a drill-down. `sofa-floor terminal --scope line|roadmap` selects the scope.
+
 ## 15.18.0
 
 The retail API prices of the Claude models (the request of the operator, 2026-11-29; a part of PLAN-STORY-670).

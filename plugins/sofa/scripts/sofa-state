@@ -1516,8 +1516,15 @@ RULE_FIELDS["prices"]["weekly_hours"] = range(1, 81)
 FIX_RATE_RED = Between(0, 1)
 FIX_RATE_RED_DEFAULT = 0.70
 RULE_FIELDS["health"]["fix_rate_red"] = FIX_RATE_RED
+# STORY-521, Done when 8: the days of supply under which a stream is starving (1) or running low (2).
+SUPPLY_DAYS = Between(0, 90)
+SUPPLY_DEFAULTS = {"supply_red_d": 1, "supply_watch_d": 2}
+RULE_FIELDS["health"]["supply_red_d"] = SUPPLY_DAYS
+RULE_FIELDS["health"]["supply_watch_d"] = SUPPLY_DAYS
 STRICT_FIELDS = {("health", "stream_stall_h"): (STREAM_STALL, "a whole number of hours from 1 to 720"),
-                 ("health", "fix_rate_red"): (FIX_RATE_RED, "a number from 0 to 1")}
+                 ("health", "fix_rate_red"): (FIX_RATE_RED, "a number from 0 to 1"),
+                 ("health", "supply_red_d"): (SUPPLY_DAYS, "a number of days from 0 to 90"),
+                 ("health", "supply_watch_d"): (SUPPLY_DAYS, "a number of days from 0 to 90")}
 RULE_FIELDS["streams"]["milestones"] = MapForm(re.compile(r"(?:PLAN-)?MILESTONE-[0-9]+"), STREAMS)
 RULE_FIELDS["streams"]["features"] = MapForm(re.compile(r"(?:PLAN-)?FEATURE-[0-9]+"), STREAMS)
 # STORY-520, Done when 3: the stream of the area of a landed change with no roadmap item (the scope of its conventional
@@ -1592,6 +1599,13 @@ BUG_NAMES = {"bugs", "periods", "period", "found", "addressed", "id", "found_at"
 # STORY-455: the words of the fix rate (0 found, at 1 or more, over fix_rate_red, at fix_rate_red or under), the value of
 # a figure with no data yet, and the keys of `quality`.
 QUALITY_WORDS = ["no problems found", "healthy", "backlog growing", "backlog growing fast"]
+# STORY-521: the keys of `value`.
+VALUE_COUNTS = ["shipped", "moved_forward", "stories_finished", "changes_landed"]
+VALUE_PERIOD = ["period", "scopes", "ready", "pace_per_day", "supply_days", "supply_word", "supply_level"]
+VALUE_CARD = ["stream", "periods", "next", "closest", "done_not_closed", "stalled", "stall_words", "last_landed_at",
+              "landed_series", "landed_normal_low", "landed_normal_high"]
+VALUE_NAMES = {"value", "supply_red_d", "supply_watch_d", "measured", "cards", "line", "roadmap", "previous", "verb",
+               "features", "at", "landed", *VALUE_COUNTS, *VALUE_PERIOD, *VALUE_CARD}
 # STORY-454: the label of the cost, the weekly hours with no value in the file (CONSTRAINT-05, DECISION-13), and the
 # keys of `cost`.
 COST_ESTIMATE = "estimate at API list prices, not the bill"
@@ -1652,7 +1666,7 @@ WHERE_NAMES = frozenset({
     "schema_version", "taken_at", "line", "store", "label", "queue", "rules", "rules_digest", "nulled",
     *SNAPSHOT_FIELDS, *(f for _, fields in SNAPSHOT_FIELDS.values() for f in fields),
     *FLOOR_SETS, *(f for fields in RULE_FIELDS.values() for f in fields), *ROADMAP_NAMES, *VERDICT_NAMES,
-    *USAGE_NAMES, *FACTORY_NAMES, *BUG_NAMES, *QUALITY_NAMES, *COST_NAMES, *ASK_NAMES, *STALL_NAMES, "needs", *NEED_FIELDS, "open_chores", *CHORE_FIELDS,
+    *USAGE_NAMES, *FACTORY_NAMES, *BUG_NAMES, *QUALITY_NAMES, *VALUE_NAMES, *COST_NAMES, *ASK_NAMES, *STALL_NAMES, "needs", *NEED_FIELDS, "open_chores", *CHORE_FIELDS,
 })
 
 # The place of each key that build_snapshot writes, as a tuple of names (a list adds no name): ("items", "id"),
@@ -1686,6 +1700,13 @@ SNAPSHOT_LAYOUT = frozenset({
     ("cost", "periods", "streams", "usd"), *(("cost", "people", k) for k in PEOPLE_FIELDS),
     ("cost", "features", "feature"), ("cost", "features", "usd"), ("cost", "milestones", "milestone"),
     ("cost", "milestones", "usd"), *(("rules", "prices", "people", k) for k in ("role", "count", "share", "hourly_rate")),
+    ("value",), *(("value", k) for k in ("supply_red_d", "supply_watch_d", "measured", "cards")),
+    *(("value", "cards", k) for k in VALUE_CARD), *(("value", "cards", "periods", k) for k in VALUE_PERIOD),
+    *(("value", "cards", "periods", "scopes", sc) for sc in ("line", "roadmap")),
+    *(("value", "cards", "periods", "scopes", sc, k) for sc in ("line", "roadmap") for k in (*VALUE_COUNTS, "previous")),
+    *(("value", "cards", "periods", "scopes", sc, "previous", k) for sc in ("line", "roadmap") for k in VALUE_COUNTS),
+    ("value", "cards", "next", "verb"), ("value", "cards", "next", "features"),
+    ("value", "cards", "landed_series", "at"), ("value", "cards", "landed_series", "landed"),
     ("quality",), *(("quality", k) for k in ("fix_rate_red", "periods", "open_problems", "escape_rate",
                                             "security_findings")),
     *(("quality", "periods", k) for k in ("period", "level", "word", "previous", *QUALITY_FIELDS)),
@@ -2499,6 +2520,99 @@ def cost_section(con, scrub, at, rules, roadmap, landed):
     }
 
 
+DONE_PAGES = {"done", "released"}
+OPEN_PAGES = {"backlog", "ready", "claimed", "in_progress", "in_review", "blocked"}
+
+
+def value_section(snap, landed, at):
+    """The key `value` (STORY-521): the Product and Operations cards. Each landed change counts toward exactly 1 stream
+    (`landed_stream`, the rules of STORY-519 and STORY-520 Done when 3). For each period that ends at AT and the period
+    before it, and for 2 scopes (`line`: a story counts when a landed change of the line names it, a feature when the
+    line worked on 1 of its stories; `roadmap`: each story and feature of the roadmap): the features shipped (done in
+    the period, by `actual_end_date`), the features moved forward (1 story or more done in the period), and the stories
+    finished. Supply (roadmap-wide): the ready stories / (the stories finished in the period / its days), with its word
+    by `supply_red_d` and `supply_watch_d`, or `no pace yet`. Next: at most 2 verbs, in the order close, spec, unblock,
+    build. The stall of STORY-603. The changes landed of each stream on each of the last 7 days, against the normal
+    range of the 30 days before (the 25th to 75th percentile of the daily count)."""
+    roadmap = snap.get("roadmap")
+    health = snap["rules"]["health"]
+    red = health.get("supply_red_d")
+    red = SUPPLY_DEFAULTS["supply_red_d"] if red is None else red
+    watch = health.get("supply_watch_d")
+    watch = SUPPLY_DEFAULTS["supply_watch_d"] if watch is None else watch
+    areas = {**STREAM_DEFAULTS["areas"], **((snap["rules"].get("streams") or {}).get("areas") or {})}
+    item_stream = stream_items(roadmap)
+    changes = [(landed_stream(ch, item_stream, areas), ch[3], ch[2]) for ch in (landed or {}).values() if ch[3]]
+    named = {rid.removeprefix("PLAN-") for _, _, ids in changes for rid in ids}
+    end = parse_iso(at)
+    stamp = lambda t: t.strftime("%Y-%m-%dT%H:%M:%SZ")  # noqa: E731
+    stories = (roadmap or {}).get("stories") or []
+    features = (roadmap or {}).get("features") or []
+    stalls = {x["stream"]: x for x in (snap.get("stalls") or {}).get("streams") or []}
+    out = {"supply_red_d": red, "supply_watch_d": watch, "measured": roadmap is not None, "cards": []}
+    for stream in ("product", "operations"):
+        mine_stories = [x for x in stories if x["stream"] == stream and x["id"]]
+        mine_features = [x for x in features if x["stream"] == stream and x["id"]]
+        line_features = {x["feature"] for x in mine_stories if x["id"].removeprefix("PLAN-") in named}
+
+        def counts(start, stop, scope):
+            def inside(x):
+                # The days of a period: after the day of its start, to the day of its end (so the day of a boundary
+                # is in 1 period only, and today is 1 day).
+                return x["state"] in DONE_PAGES and x["actual_end_date"] and start[:10] < x["actual_end_date"] <= stop[:10]
+            done = [x for x in mine_stories if inside(x) and (scope == "roadmap" or x["id"].removeprefix("PLAN-") in named)]
+            shipped = [x for x in mine_features if inside(x) and (scope == "roadmap" or x["id"] in line_features)]
+            return {"shipped": len(shipped), "moved_forward": len({x["feature"] for x in done if x["feature"]}),
+                    "stories_finished": len(done),
+                    "changes_landed": sum(1 for st, when, _ in changes if st == stream and start < when <= stop)}
+        periods = []
+        for name, days in USAGE_PERIODS.items():
+            start, before = stamp(end - timedelta(days=days)), stamp(end - timedelta(days=2 * days))
+            scopes = {sc: {**counts(start, at, sc), "previous": counts(before, start, sc)} for sc in ("line", "roadmap")}
+            ready = sum(1 for x in mine_stories if x["state"] == "ready")
+            pace = scopes["roadmap"]["stories_finished"] / days
+            if pace <= 0:
+                supply, word, level = None, "no pace yet", "standing by"
+            else:
+                supply = round(ready / pace, 1)
+                word, level = (("starving", "serious") if supply < red else ("running low", "caution")
+                               if supply < watch else ("enough", "standing by"))
+            periods.append({"period": name, "scopes": scopes, "ready": ready, "pace_per_day": round(pace, 2),
+                            "supply_days": supply, "supply_word": word, "supply_level": level})
+        # Next (Done when 2, part 3): the order close, spec, unblock, build; at most 2 verbs.
+        left = {}
+        for f in mine_features:
+            if f["state"] in DONE_PAGES or f["state"] == "cancelled":
+                continue
+            under = [x for x in stories if x["feature"] == f["id"] and x["state"] != "cancelled"]
+            left[f["id"]] = (under, [x for x in under if x["state"] not in DONE_PAGES])
+        close = sorted(fid for fid, (under, rest) in left.items() if under and not rest)
+        closest = sorted((fid for fid, (under, rest) in left.items() if rest and len(rest) < len(under)),
+                         key=lambda fid: (len(left[fid][1]), fid))[:3]
+        spec = [fid for fid in closest if min(left[fid][1], key=lambda x: x["id"])["state"] == "backlog"]
+        unblock = sorted(fid for fid, (under, rest) in left.items() if rest and all(x["state"] == "blocked" for x in rest))
+        build = sorted(fid for fid, (under, rest) in left.items() if any(x["state"] == "ready" for x in rest))
+        nxt = [{"verb": v, "features": fs} for v, fs in (("close", close), ("spec", spec), ("unblock", unblock),
+                                                        ("build", build)) if fs][:2]
+        series, daily = [], []
+        for back in range(6, -1, -1):
+            d1 = end - timedelta(days=back)
+            series.append({"at": stamp(d1), "landed": sum(1 for st, when, _ in changes if st == stream
+                                                          and stamp(d1 - timedelta(days=1)) < when <= stamp(d1))})
+        for back in range(7, 37):
+            d1 = end - timedelta(days=back)
+            daily.append(sum(1 for st, when, _ in changes if st == stream
+                             and stamp(d1 - timedelta(days=1)) < when <= stamp(d1)))
+        q = statistics.quantiles(daily, n=4) if any(daily) else None
+        stall = stalls.get(stream) or {}
+        out["cards"].append({
+            "stream": stream, "periods": periods, "next": nxt, "closest": closest, "done_not_closed": close,
+            "stalled": stall.get("state") == "stalled", "stall_words": stall.get("words"),
+            "last_landed_at": stall.get("last_landed_at"), "landed_series": series,
+            "landed_normal_low": round(q[0], 1) if q else None, "landed_normal_high": round(q[2], 1) if q else None})
+    return out
+
+
 def quality_section(con, scrub, at, rules):
     """The key `quality` (STORY-455): for each period that ends at AT, the problems (the bug work orders of STORY-446)
     found and closed, the median hours from found to closed, the fix rate (closed / found) with its level and word, and
@@ -2600,6 +2714,7 @@ def build_snapshot(con, sets, at, store, roadmap=None, landed=None):
     snap["usage"] = usage_section(con, scrub, at, snap["roadmap"], snap["rules"]["streams"], landed)
     snap["bugs"] = bug_section(con, scrub, at)
     snap["quality"] = quality_section(con, scrub, at, snap["rules"])
+    snap["value"] = value_section(snap, landed, at)
     snap["cost"] = cost_section(con, scrub, at, snap["rules"], snap["roadmap"], landed)
     snap["stalls"] = stall_section(snap["rules"], snap["roadmap"], landed, at)
     snap["nulled"] = scrub.nulled

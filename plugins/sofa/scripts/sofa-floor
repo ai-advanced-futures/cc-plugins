@@ -136,6 +136,7 @@ def view_model(snap, now, mode):
         "orders": order_rows(snap),
         "bays": bay_rows(snap),
         "quality": snap.get("quality"),
+        "value": snap.get("value"),
         "cost": snap.get("cost"),
     }
 
@@ -185,6 +186,46 @@ def change(now, before, more_is_better=True):
         return "●", "same", "same"
     better = (delta > 0) == more_is_better
     return ("▲" if delta > 0 else "▼"), f"{'up' if delta > 0 else 'down'} {abs(delta):g}", "better" if better else "worse"
+
+
+SCOPE_WORDS = {"line": "this line", "roadmap": "the whole roadmap"}
+COUNT_WORDS = {"shipped": "shipped", "moved_forward": "moved forward", "stories_finished": "stories finished",
+               "changes_landed": "changes landed"}
+
+
+def value_lines(card, period, scope):
+    """The lines of a value card (STORY-521) for PERIOD and SCOPE: each count with the period before and the change,
+    the supply with its level and word, the next step, the stall, and the changes landed against their normal range."""
+    p = next((x for x in card.get("periods") or [] if x.get("period") == period), None)
+    if p is None:
+        return []
+    c = p["scopes"][scope]
+    lines = []
+    for key in ("shipped", "moved_forward", "stories_finished", "changes_landed"):
+        d = change(c[key], c["previous"][key])
+        lines.append(f"{c[key]} {COUNT_WORDS[key]}" + (f" ({d[0]} {d[1]} against {BEFORE_WORDS[period]}, {d[2]})"
+                                                       if d and d[2] != "same" else
+                                                       f" (same as {BEFORE_WORDS[period]})" if d else ""))
+    if p.get("supply_days") is None:
+        lines.append(f"supply: no pace yet ({p.get('ready', 0)} stories ready)")
+    else:
+        lines.append(f"supply: {p['supply_days']:g} days, {p['supply_word']} ({p['ready']} stories ready)")
+    nxt = card.get("next") or []
+    lines.append("next: " + (" · ".join(f"{x['verb']} {', '.join(x['features'])}" for x in nxt) if nxt else "nothing to do"))
+    if card.get("stalled"):
+        lines.append(card.get("stall_words") or "Stalled")
+    series = [x.get("landed", 0) for x in card.get("landed_series") or []]
+    if card.get("landed_normal_low") is not None:
+        lines.append(f"changes landed, last 7 days: {' '.join(map(str, series))} (normal range "
+                     f"{card['landed_normal_low']:g} to {card['landed_normal_high']:g} a day)")
+    else:
+        lines.append(f"changes landed, last 7 days: {' '.join(map(str, series))} (normal range not measured)")
+    return lines
+
+
+def supply_level(card, period):
+    p = next((x for x in card.get("periods") or [] if x.get("period") == period), None) or {}
+    return level_of({"level": p.get("supply_level")})
 
 
 def quality_lines(q, period):
@@ -416,6 +457,14 @@ def render_text(m, color):
             reason = f" ({c['reason']})" if o.get("recommended") and c["reason"] else ""
             out.append(f"      {mark}{o.get('words')}{reason}")
         out.append(f"      {need_action(c)}")
+    v = m.get("value")
+    for card in (v or {}).get("cards") or []:
+        level = supply_level(card, m.get("period", "week"))
+        out.append("")
+        out.append(f"{card['stream'].upper()} ({PERIOD_WORDS[m.get('period', 'week')]}, {SCOPE_WORDS[m.get('scope', 'line')]})"
+                   f"  {paint(TERMINAL_SHAPES[level] + ' ' + level, level, color)}")
+        for line in value_lines(card, m.get("period", "week"), m.get("scope", "line")):
+            out.append(f"  {line}")
     q = m.get("quality")
     lines = quality_lines(q, m.get("period", "week")) if q else None
     if lines:
@@ -574,9 +623,21 @@ document.addEventListener('click', function (ev) {
   var b = ev.target.closest && ev.target.closest('[data-set-period]');
   if (!b) { return; }
   var k = b.getAttribute('data-set-period');
+  window.floorPeriod = k;
   document.querySelectorAll('[data-set-period]').forEach(function (x) {
     x.setAttribute('aria-pressed', x.getAttribute('data-set-period') === k ? 'true' : 'false'); });
-  document.querySelectorAll('[data-period]').forEach(function (x) { x.hidden = x.getAttribute('data-period') !== k; });
+  document.querySelectorAll('[data-period]').forEach(function (x) {
+    var sc = x.getAttribute('data-scope-block');
+    x.hidden = x.getAttribute('data-period') !== k || (sc !== null && sc !== (window.floorScope || 'line')); });
+});
+document.addEventListener('click', function (ev) {
+  var b = ev.target.closest && ev.target.closest('[data-set-scope]');
+  if (!b) { return; }
+  var sc = b.getAttribute('data-set-scope'); window.floorScope = sc;
+  document.querySelectorAll('[data-set-scope]').forEach(function (x) {
+    x.setAttribute('aria-pressed', x.getAttribute('data-set-scope') === sc ? 'true' : 'false'); });
+  document.querySelectorAll('[data-scope-block]').forEach(function (x) {
+    x.hidden = x.getAttribute('data-scope-block') !== sc || x.getAttribute('data-period') !== (window.floorPeriod || 'week'); });
 });
 (function () {
   var prev = '';
@@ -673,6 +734,8 @@ def render_floor(m):
                      + (f'<p class="question">{e(c["question"])}</p>' if c["question"] else "")
                      + (f'<ul class="options">{options}</ul>' if options else "")
                      + f'<p class="muted">{e(need_action(c))}</p></article>')
+    for card in (m.get("value") or {}).get("cards") or []:
+        parts.append(render_value(card))
     if m.get("quality"):
         parts.append(render_quality(m["quality"]))
     if m.get("cost"):
@@ -689,6 +752,29 @@ def render_floor(m):
     parts.append('</tbody></table></div></section>')
     parts.append(render_details(m))
     parts.append('</div>')
+    return "".join(parts)
+
+
+def render_value(card):
+    """A value card (STORY-521): 1 block for each period and scope (this week and this line first), and the drill-down
+    in a disclosure that opens with a key and with a pointer."""
+    parts = [f'<section class="card panel" data-card="value-{e(card["stream"])}"><h3>{e(card["stream"].capitalize())}</h3>'
+             '<div class="periods" role="group" aria-label="Scope">'
+             + "".join(f'<button type="button" data-set-scope="{k}" aria-pressed="{"true" if k == "line" else "false"}">'
+                       f'{e(SCOPE_WORDS[k].capitalize())}</button>' for k in SCOPE_WORDS) + '</div>']
+    for period in PERIODS:
+        for scope in SCOPE_WORDS:
+            level = supply_level(card, period)
+            p = next((x for x in card.get("periods") or [] if x.get("period") == period), {})
+            hidden = '' if (period, scope) == ("week", "line") else ' hidden'
+            parts.append(f'<div data-period="{period}" data-scope-block="{scope}" data-supply="{e(p.get("supply_word"))}"'
+                         f'{hidden}><p>{level_html(level, f"supply:{card["stream"]}:{period}:{scope}")}</p>'
+                         + "".join(f'<p class="fact">{e(x)}</p>' for x in value_lines(card, period, scope)) + '</div>')
+    closest = ", ".join(card.get("closest") or []) or "none"
+    done = ", ".join(card.get("done_not_closed") or []) or "none"
+    parts.append(f'<details class="drill"><summary>Why: supply, next step and stall</summary>'
+                 f'<p>The 3 features closest to shipping: {e(closest)}.</p><p>Done but not closed: {e(done)}.</p>'
+                 f'<p>Last change landed: {e(show_time(card.get("last_landed_at")))}.</p></details></section>')
     return "".join(parts)
 
 
@@ -966,6 +1052,7 @@ def cmd_terminal(a):
     color = not a.no_color and sys.stdout.isatty() and not os.environ.get("NO_COLOR")
     m = view_model(snap, now_of(a), "terminal")
     m["period"] = a.period
+    m["scope"] = a.scope
     if not view:
         text = render_text(m, color)
     elif view == ["floor"]:
@@ -1009,6 +1096,8 @@ def main(argv=None):
     t = sub.add_parser("terminal", parents=[common], help="print the terminal view")
     t.add_argument("--no-color", action="store_true", help="no colour; each level keeps its shape and its word")
     t.add_argument("--period", choices=PERIODS, default="week", help="the period of the cards (default: week)")
+    t.add_argument("--scope", choices=["line", "roadmap"], default="line",
+                   help="the scope of the value cards: this line (default) or the whole roadmap")
     t.add_argument("view", nargs="*", metavar="VIEW",
                    help="the level to show: nothing (the overview), floor, station NAME or order ID (STORY-451)")
     t.set_defaults(func=cmd_terminal)
