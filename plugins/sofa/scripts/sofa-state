@@ -1630,7 +1630,25 @@ RULE_FIELDS["health"]["normal_days"] = NORMAL_DAYS
 # The fix-rate floor is no key of policies: it is health.fix_rate_red (STORY-455), and the snapshot copies it as
 # `fix_rate_floor` (Done when 2).
 POLICY_SET = "policies"
-POLICY_KEYS = ["goal", "wip_limit", "queue_order", "supply_target_d", "share"]
+# STORY-598: the 7 signals of the operating loop, in this order, and the keys of a signal and of its numbers.
+SIGNAL_KINDS = ["supply_low", "stream_stalled", "feature_not_moving", "done_not_closed", "fix_rate_low", "wip_over",
+                "share_off"]
+SIGNAL_FIELDS = ["signal", "stream", "feature", "level", "cause", "numbers"]
+SIGNAL_NUMBERS = ["supply_days", "target_days", "red_days", "age_hours", "limit_hours", "open_stories", "hours",
+                  "not_moving_h", "fix_rate", "floor", "found", "closed", "open_features", "wip_limit", "share",
+                  "target_share", "tolerance"]
+# The page states of a feature or a story that is started, and of one that is closed (CAPABILITY-27).
+STARTED_PAGES = {"claimed", "in_progress", "in_review", "blocked"}
+CLOSED_PAGES = {"done", "released", "cancelled"}
+# STORY-598 adds 2 policies: not_moving_h, the hours with no story done after which a feature with open stories is not
+# moving (72: 3 days, the cycle of a story is 9 days in CONSTRAINT-05, so a feature that finishes no story in a third
+# of it is worth a look); share_tolerance_pp, the points off its share at which a stream raises a signal (15: a week of
+# 1 line moves the shares by some points, so a smaller gap is noise).
+POLICY_KEYS = ["goal", "wip_limit", "queue_order", "supply_target_d", "share", "not_moving_h", "share_tolerance_pp"]
+NOT_MOVING = range(1, 721)
+NOT_MOVING_DEFAULT = 72
+SHARE_TOLERANCE = range(0, 101)
+SHARE_TOLERANCE_DEFAULT = 15
 POLICY_STREAMS = ["product", "quality", "operations"]
 QUEUE_ORDERS = ["finish-first", "current"]
 GOAL_PERIODS = ["day", "week", "month"]
@@ -1641,8 +1659,10 @@ _GOAL_WORDS = re.compile(r"[^\x00-\x1f\x7f]{1,200}")
 WIP_LIMIT = range(1, 51)
 POLICY_ERRORS = {
     "set": "policies is not a JSON object",
-    "key": "policies holds a key that is not a policy; the policies are goal, wip_limit, queue_order, supply_target_d "
-           "and share (the fix-rate floor is health.fix_rate_red)",
+    "key": "policies holds a key that is not a policy; the policies are goal, wip_limit, queue_order, supply_target_d, "
+           "share, not_moving_h and share_tolerance_pp (the fix-rate floor is health.fix_rate_red)",
+    "not_moving_h": "policies.not_moving_h is not a whole number of hours from 1 to 720",
+    "share_tolerance_pp": "policies.share_tolerance_pp is not a whole number of points from 0 to 100",
     "goal": "policies.goal is not an object of words (1 to 200 characters, 1 line) and period (day, week or month)",
     "wip_limit": "policies.wip_limit is not an object of a stream (product, quality, operations) to a whole number from "
                  "1 to 50",
@@ -1680,6 +1700,11 @@ def check_policies(data, where):
         fail("share")
     if sum({**SHARE_DEFAULT, **share}.values()) != 100:
         fail("share")
+    for key, form, default in (("not_moving_h", NOT_MOVING, NOT_MOVING_DEFAULT),
+                               ("share_tolerance_pp", SHARE_TOLERANCE, SHARE_TOLERANCE_DEFAULT)):
+        value = data.get(key, default)
+        if not (type(value) is int and value in form):
+            fail(key)
 
 
 def policies_of(sets):
@@ -1696,6 +1721,8 @@ def policies_of(sets):
             "queue_order": data.get("queue_order", QUEUE_ORDERS[0]),
             "supply_target_d": {k: (data.get("supply_target_d") or {}).get(k, watch) for k in POLICY_STREAMS},
             "share": {**SHARE_DEFAULT, **(data.get("share") or {})},
+            "not_moving_h": data.get("not_moving_h", NOT_MOVING_DEFAULT),
+            "share_tolerance_pp": data.get("share_tolerance_pp", SHARE_TOLERANCE_DEFAULT),
             "fix_rate_floor": red}
 
 
@@ -1869,6 +1896,7 @@ WHERE_NAMES = frozenset({
     *SNAPSHOT_FIELDS, *(f for _, fields in SNAPSHOT_FIELDS.values() for f in fields),
     *FLOOR_SETS, *(f for fields in RULE_FIELDS.values() for f in fields), *ROADMAP_NAMES, *VERDICT_NAMES,
     POLICY_SET, *POLICY_KEYS, *POLICY_STREAMS, "fix_rate_floor", "words", "period", "supply_target_d",
+    "signals", *SIGNAL_FIELDS, *SIGNAL_NUMBERS,
     *USAGE_NAMES, *FACTORY_NAMES, *BUG_NAMES, *QUALITY_NAMES, *KPI_NAMES, *PERIOD_NAMES, *REPLAY_NAMES, *VALUE_NAMES, *COST_NAMES, *ASK_NAMES, *STALL_NAMES, "needs", *NEED_FIELDS, "open_chores", *CHORE_FIELDS,
 })
 
@@ -1885,6 +1913,7 @@ SNAPSHOT_LAYOUT = frozenset({
     *((s, f) for s, (_, fields) in SNAPSHOT_FIELDS.items() for f in fields),
     *(("rules", n) for n in FLOOR_SETS), *(("rules", n, f) for n, fields in RULE_FIELDS.items() for f in fields),
     ("rules", POLICY_SET), *(("rules", POLICY_SET, k) for k in (*POLICY_KEYS, "fix_rate_floor")),
+    ("signals",), *(("signals", k) for k in SIGNAL_FIELDS), *(("signals", "numbers", k) for k in SIGNAL_NUMBERS),
     ("rules", POLICY_SET, "goal", "words"), ("rules", POLICY_SET, "goal", "period"),
     *(("rules", POLICY_SET, k, st) for k in ("wip_limit", "supply_target_d", "share") for st in POLICY_STREAMS),
     ("value", "cards", "supply_target_d"),
@@ -3066,6 +3095,93 @@ def kpi_section(snap):
     return {"normal_days": normal_days(snap["rules"]), "cards": cards}
 
 
+def signals_section(snap):
+    """The key `signals` (STORY-598): each open signal of the operating loop, in the order of SIGNAL_KINDS, each with
+    its stream, its feature (or null), its level, its cause in 1 sentence and its numbers (CONSTRAINT-03). A signal that
+    the dashboard also shows reads the value of the dashboard, so they never disagree (CONSTRAINT-02): the supply word
+    and the level of the value card of the week, the stall of `stalls`, the features done but not closed of the value
+    card, and the word of the fix rate of the week. The other 3 read their limit from the policies: a feature with open
+    stories and no story done for `not_moving_h` hours, the open features of a stream over its `wip_limit`, and the
+    share of the token cost of the week of a stream off its `share` by more than `share_tolerance_pp` points."""
+    policies = snap["rules"][POLICY_SET]
+    out = []
+
+    def add(kind, stream, feature, level, cause, numbers):
+        out.append({"signal": kind, "stream": stream, "feature": feature, "level": level, "cause": cause,
+                    "numbers": numbers})
+    cards = {c["stream"]: c for c in snap["value"]["cards"]}
+    red = snap["value"]["supply_red_d"]
+    for stream in POLICY_STREAMS:
+        card = cards.get(stream)
+        week = next((p for p in (card or {}).get("periods") or [] if p["period"] == "week"), None)
+        if week and week.get("supply_word") in ("running low", "starving"):
+            target = card.get("supply_target_d")
+            add("supply_low", stream, None, week["supply_level"],
+                f"The {stream} stream has {week['supply_days']:g} days of ready work this week, under its target of "
+                f"{target:g} days.", {"supply_days": week["supply_days"], "target_days": target, "red_days": red})
+    stalls = snap["stalls"]
+    for x in sorted((x for x in stalls.get("streams") or [] if x.get("state") == "stalled"),
+                    key=lambda x: POLICY_STREAMS.index(x["stream"]) if x["stream"] in POLICY_STREAMS else 9):
+        age = None if x.get("age_minutes") is None else round(x["age_minutes"] / 60, 1)
+        limit = stalls.get("limit_hours")
+        cause = (f"No change landed in the {x['stream']} stream for {age:g} h (limit {limit} h)." if age is not None
+                 else f"No change has landed in the {x['stream']} stream yet (limit {limit} h).")
+        add("stream_stalled", x["stream"], None, "caution", cause, {"age_hours": age, "limit_hours": limit})
+    roadmap = snap.get("roadmap") or {}
+    stories, features = roadmap.get("stories") or [], roadmap.get("features") or []
+    at = parse_iso(snap["taken_at"])
+    for f in features:
+        if not f.get("id") or f.get("state") in CLOSED_PAGES:
+            continue
+        mine = [x for x in stories if x.get("feature") == f["id"] and x.get("state") != "cancelled"]
+        open_stories = [x for x in mine if x.get("state") not in CLOSED_PAGES]
+        marks = [parse_iso(x["actual_end_date"] + "T00:00:00Z") + timedelta(days=1)
+                 for x in mine if x.get("state") in DONE_PAGES and x.get("actual_end_date")]
+        if f.get("actual_start_date"):
+            marks.append(parse_iso(f["actual_start_date"] + "T00:00:00Z"))
+        if not open_stories or not marks:
+            continue
+        hours = round((at - max(marks)).total_seconds() / 3600, 1)
+        if hours > policies["not_moving_h"]:
+            n = len(open_stories)
+            add("feature_not_moving", f.get("stream"), f["id"], "caution",
+                f"{f['id']} has {n} open stor{'y' if n == 1 else 'ies'} and no story done for {hours:g} h (limit "
+                f"{policies['not_moving_h']} h).", {"open_stories": n, "hours": hours,
+                                                    "not_moving_h": policies["not_moving_h"]})
+    for stream in POLICY_STREAMS:
+        for fid in (cards.get(stream) or {}).get("done_not_closed") or []:
+            add("done_not_closed", stream, fid, "caution",
+                f"Each story of {fid} is done, but the feature is not closed.", {})
+    q = next((p for p in snap["quality"]["periods"] if p["period"] == "week"), None)
+    if q and q.get("word") == QUALITY_WORDS[3]:
+        add("fix_rate_low", "quality", None, q["level"],
+            f"The fix rate of this week is {q['fix_rate']:g}, at or under its floor of {policies['fix_rate_floor']:g}.",
+            {"fix_rate": q["fix_rate"], "floor": policies["fix_rate_floor"], "found": q["found"],
+             "closed": q["closed"]})
+    for stream in POLICY_STREAMS:
+        started = [f for f in features if f.get("id") and f.get("stream") == stream and f.get("state") not in CLOSED_PAGES
+                   and (f.get("state") in STARTED_PAGES or any(
+                       x.get("feature") == f["id"] and (x.get("state") in STARTED_PAGES or x.get("state") in DONE_PAGES)
+                       for x in stories))]
+        limit = policies["wip_limit"][stream]
+        if len(started) > limit:
+            add("wip_over", stream, None, "caution",
+                f"The {stream} stream has {len(started)} open features, over its WIP limit of {limit}.",
+                {"open_features": len(started), "wip_limit": limit})
+    week = next((p for p in snap["cost"]["periods"] if p["period"] == "week"), None)
+    total = sum(x["usd"] for x in (week or {}).get("streams") or [])
+    if total > 0:
+        for x in week["streams"]:
+            share = round(100 * x["usd"] / total, 1)
+            target = policies["share"].get(x["stream"])
+            if target is not None and abs(share - target) > policies["share_tolerance_pp"]:
+                add("share_off", x["stream"], None, "caution",
+                    f"The {x['stream']} stream took {share:g}% of the token cost of this week, off its share of "
+                    f"{target}% by more than {policies['share_tolerance_pp']} points.",
+                    {"share": share, "target_share": target, "tolerance": policies["share_tolerance_pp"]})
+    return sorted(out, key=lambda x: SIGNAL_KINDS.index(x["signal"]))
+
+
 def build_snapshot(con, sets, at, store, roadmap=None, landed=None, selected=None):
     """Return the snapshot of version 1 as a dict. SETS are the rule sets as read from the file.
 
@@ -3131,6 +3247,7 @@ def build_snapshot(con, sets, at, store, roadmap=None, landed=None, selected=Non
     snap["cost"] = cost_section(con, scrub, at, snap["rules"], snap["roadmap"], landed, windows)
     snap["replay"] = replay_section(con, scrub, at, selected)
     snap["kpis"] = kpi_section(snap)
+    snap["signals"] = signals_section(snap)
     snap["nulled"] = scrub.nulled
     return snap
 

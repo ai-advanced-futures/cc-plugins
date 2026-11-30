@@ -1,5 +1,13 @@
 # Changelog
 
+## 15.28.0
+
+STORY-598: the snapshot raises the 7 signals of the operating loop from the floor rules (FEATURE-75).
+
+- New snapshot key `signals`: each open signal with its stream, its feature, its level, its cause in 1 sentence and its numbers: the supply of a stream under its target, a stalled stream, a feature not moving, a feature done but not closed, the fix rate under its floor, the open features of a stream over the WIP limit, and the share of a stream off its target.
+- The signals of the supply, the stall, done but not closed and the fix rate read the same values as the dashboard.
+- 2 new policies of `.claude/sofa-floor.json`: `not_moving_h` (72) and `share_tolerance_pp` (15).
+
 ## 15.27.0
 
 STORY-462: the operator answers a question from the needs-you list, and the answer goes to hitl (FEATURE-52).
