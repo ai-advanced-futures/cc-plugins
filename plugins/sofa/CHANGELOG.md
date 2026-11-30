@@ -1,5 +1,13 @@
 # Changelog
 
+## 15.30.0
+
+STORY-465: the terminal view and the local page act in place, and the published artifact gives the answer as text (FEATURE-53).
+
+- `sofa-floor terminal answer QUESTION (--option N | --words TEXT) [--condition TEXT]`, `terminal chore-done CHORE` and `terminal restart SESSION` send the action to hitl by the route of the live page. The terminal view writes no row of the store and starts no session.
+- The terminal overview says under each need how to answer it in place.
+- The published artifact holds no send action; for each question it gives the answer as text to paste into the hitl session, with no private value.
+
 ## 15.29.0
 
 STORY-464: the operator clears each block that a person can clear, from the station view (FEATURE-53).

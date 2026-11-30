@@ -721,6 +721,24 @@ def make_request(snap, form, now):
             "reply": None}
 
 
+def send_request(snap, folder, kind, form, now):
+    """Send 1 request of KIND (STORY-462, STORY-464, STORY-465) to the inbox of hitl in FOLDER: (303, request id), or
+    (HTTP code, words) for a refusal. The live page and the terminal view use it, so both views take 1 route. It writes
+    1 request file: no row of the state store, no session, no call to Slack (CONSTRAINT-04)."""
+    if snap is None:
+        return 503, "The snapshot is not loaded yet."
+    field = {"answer": "question", "chore_done": "chore", "restart": "session"}[kind]
+    target = ((form.get(field) or [""])[0]).strip()
+    if open_request(read_inbox(folder), target, kind):
+        return 409, (f"An answer to {target} is already with hitl." if kind == "answer" else
+                     f"A request for {target} is already with hitl.")
+    req = make_request(snap, form, now) if kind == "answer" else make_action_request(snap, kind, form, now)
+    if isinstance(req, tuple):
+        return req
+    write_request(folder, req)
+    return 303, req["id"]
+
+
 def cmd_inbox(a):
     """`sofa-floor inbox take|reply|list` (STORY-462): the commands of hitl on its inbox. take prints each sent request
     as 1 JSON line and marks it taken; reply gives the 1-line reply of hitl and marks the request done."""
@@ -1020,6 +1038,8 @@ def render_text(m, color):
             reason = f" ({c['reason']})" if o.get("recommended") and c["reason"] else ""
             out.append(f"      {mark}{o.get('words')}{reason}")
         out.append(f"      {need_action(c)}")
+        how = "--option <number> or --words <text>" if c["options"] else "--words <text>"
+        out.append(f"      to answer here: sofa-floor terminal answer {c['id']} {how}")
     v = m.get("value")
     for card in (v or {}).get("cards") or []:
         level = supply_level(card, m.get("period", "week"))
@@ -1744,33 +1764,13 @@ class Live:
         """The POST of a chore done or of a restart (STORY-464): 1 request file in the inbox of hitl, or a refusal. It
         writes no row to the state store, and it starts and stops no session (CONSTRAINT-04)."""
         snap, _ = self.snapshot_for(None)
-        if snap is None:
-            return 503, "The snapshot is not loaded yet."
-        folder = inbox_dir(self.db)
-        target = ((form.get("chore" if kind == "chore_done" else "session") or [""])[0]).strip()
-        if open_request(read_inbox(folder), target, kind):
-            return 409, f"A request for {target} is already with hitl."
-        req = make_action_request(snap, kind, form, datetime.now(timezone.utc))
-        if isinstance(req, tuple):
-            return req
-        write_request(folder, req)
-        return 303, req["id"]
+        return send_request(snap, inbox_dir(self.db), kind, form, datetime.now(timezone.utc))
 
     def answer(self, form):
         """The POST of an answer (STORY-462): 1 request file in the inbox of hitl, or a refusal (code, words). It writes
         no row to the state store and makes no call to Slack (Done when 4)."""
         snap, _ = self.snapshot_for(None)
-        if snap is None:
-            return 503, "The snapshot is not loaded yet."
-        folder = inbox_dir(self.db)
-        question = ((form.get("question") or [""])[0]).strip()
-        if open_request(read_inbox(folder), question):
-            return 409, f"An answer to {question} is already with hitl."
-        req = make_request(snap, form, datetime.now(timezone.utc))
-        if isinstance(req, tuple):
-            return req
-        write_request(folder, req)
-        return 303, req["id"]
+        return send_request(snap, inbox_dir(self.db), "answer", form, datetime.now(timezone.utc))
 
     def page(self, select=None):
         try:
@@ -1904,10 +1904,40 @@ def cmd_serve(a):
     return 0
 
 
+TERMINAL_ACTIONS = {"answer": "answer", "chore-done": "chore_done", "restart": "restart"}
+
+
+def cmd_terminal_action(a, view):
+    """`sofa-floor terminal answer QUESTION (--option N | --words TEXT) [--condition TEXT]`, `chore-done CHORE` and
+    `restart SESSION` (STORY-465): the terminal view sends the action in place, by the route of the live page (the
+    inbox of hitl). Exit 0 when hitl has the request, 2 for an answer that is not an answer of the card, 1 when hitl does
+    not run or has a request for the same target."""
+    kind = TERMINAL_ACTIONS[view[0]]
+    form = {"select": [""]}
+    if kind == "answer":
+        form.update(question=[view[1]], option=[a.option or ""], typed=[a.words or ""], condition=[a.condition or ""])
+    else:
+        form["chore" if kind == "chore_done" else "session"] = [view[1]]
+    code, words = send_request(take_snapshot(a), inbox_dir(store_path(a)), kind, form, now_of(a))
+    if code == 303:
+        req = next(r for r in read_inbox(inbox_dir(store_path(a))) if r.get("id") == words)
+        print(f"sent to hitl: {req['line']}")
+        print("see its state with: sofa-floor inbox list")
+        return 0
+    print(f"sofa-floor: {words}", file=sys.stderr)
+    return 2 if code == 400 else 1
+
+
 def cmd_terminal(a):
     view = a.view or []
+    if view and view[0] in TERMINAL_ACTIONS:
+        if len(view) != 2:
+            print("sofa-floor: terminal answer QUESTION, chore-done CHORE or restart SESSION takes 1 id", file=sys.stderr)
+            return 2
+        return cmd_terminal_action(a, view)
     if not (view in ([], ["floor"], ["replay"]) or (len(view) == 2 and view[0] in ("station", "order"))):
-        print("sofa-floor: terminal takes nothing, floor, replay, station NAME or order ID", file=sys.stderr)
+        print("sofa-floor: terminal takes nothing, floor, replay, station NAME, order ID, answer QUESTION, "
+              "chore-done CHORE or restart SESSION", file=sys.stderr)
         return 2
     snap = take_snapshot(a)
     color = not a.no_color and sys.stdout.isatty() and not os.environ.get("NO_COLOR")
@@ -1969,7 +1999,11 @@ def main(argv=None):
     t.add_argument("--scope", choices=["line", "roadmap"], default="line",
                    help="the scope of the value cards: this line (default) or the whole roadmap")
     t.add_argument("view", nargs="*", metavar="VIEW",
-                   help="the level to show: nothing (the overview), floor, station NAME or order ID (STORY-451)")
+                   help="the level to show: nothing (the overview), floor, station NAME or order ID (STORY-451); or an "
+                        "action to send to hitl: answer QUESTION, chore-done CHORE or restart SESSION (STORY-465)")
+    t.add_argument("--option", help="answer: the number of the option of the card")
+    t.add_argument("--words", help="answer: the answer in words, for a card with no option or another answer")
+    t.add_argument("--condition", help="answer: a condition of the answer (optional)")
     t.set_defaults(func=cmd_terminal)
     r = sub.add_parser("artifact", parents=[common], help="write the HTML page of the published artifact")
     r.add_argument("--out", required=True, help="the HTML file to write")
