@@ -1,5 +1,13 @@
 # Changelog
 
+## 15.24.0
+
+STORY-463: a station opens on its active work orders, with blocked work first (FEATURE-52).
+
+- `sofa-state item set --summary` keeps 1 line on the work of a work order (at most 200 characters). Each item row of the snapshot has it, with a path or a private value hidden.
+- The station view of `sofa-floor` lists each active work order, blocked first, with its roadmap item, its summary (or the words of its id), its work type, its state, its PR and what it waits for. It also lists the work orders that wait on the station and that another station holds.
+- The station view gives the description of the station from the roles table of the plugin: a disclosure on the HTML views, and the line `ABOUT` of `sofa-floor terminal station NAME`.
+
 ## 15.23.0
 
 STORY-453: the operator selects a period and replays the floor in it (FEATURE-51).

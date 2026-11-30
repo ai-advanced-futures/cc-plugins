@@ -133,6 +133,9 @@ _WT_PR = re.compile(r"PR-([0-9]{1,9})(?:[-_.:]|$)", re.IGNORECASE)
 WAITS_KINDS = {"station": "station", "human": "person", "chore": "chore"}
 _WAITS_ON = re.compile(r"station:[a-z][a-z0-9-]{0,39}|human:[A-Za-z0-9][A-Za-z0-9._-]{0,63}"
                        r"|chore:[A-Za-z0-9][A-Za-z0-9._:-]{0,79}")
+# STORY-463: the summary of the work of a work order: 1 line of 1 to 200 characters, with no control character.
+_SUMMARY = re.compile(r"[^\x00-\x1f\x7f]{1,200}")
+SUMMARY_ERROR = "--summary is empty, over 200 characters, or holds a control character or a new line; no change"
 WAITS_ON_ERROR = ("--waits-on is not station:<a role of a session of the team>, human:<login> or chore:<an open chore "
                   "id>; no change")
 # A bug is addressed when its work order reaches 1 of these states (CAPABILITY-10).
@@ -275,6 +278,7 @@ def open_db(path):
     # The work type of a work order (STORY-446, STORY-461).
     add_column(con, "items", "work_type", "TEXT")
     add_column(con, "items", "waits_on", "TEXT")  # STORY-460
+    add_column(con, "items", "summary", "TEXT")  # STORY-463
     # The words of a question, the reason of the recommendation and the channel of the card (STORY-458).
     for column in ("question", "reason", "channel"):
         add_column(con, "asks", column, "TEXT")
@@ -541,6 +545,8 @@ def cmd_item_set(con, a):
         raise UsageError(f"--type {plain(a.work_type)} is not a work type; use 1 of: {', '.join(WORK_TYPES)}", 2)
     if a.waits_on and not _WAITS_ON.fullmatch(a.waits_on):
         raise UsageError(WAITS_ON_ERROR, 2)
+    if a.summary and not _SUMMARY.fullmatch(a.summary):
+        raise UsageError(SUMMARY_ERROR, 2)
     # 1 write transaction: the reads and the write are 1 step. A refusal rolls back and writes nothing.
     con.execute("BEGIN IMMEDIATE")
     try:
@@ -596,9 +602,9 @@ def write_item(con, a):
     """The upsert of item set. The caller checked the refusals and holds the write lock."""
     con.execute("""
         INSERT INTO items (id, state, pr, branch, worktree, waits_for, session,
-                           picked_up_at, released_at, updated_at, work_type, waits_on)
+                           picked_up_at, released_at, updated_at, work_type, waits_on, summary)
         VALUES (:id, :state, :pr, :branch, :worktree, :waits_for, :session,
-                :at, CASE WHEN :state = 'released' THEN :at END, :at, :work_type, :waits_on)
+                :at, CASE WHEN :state = 'released' THEN :at END, :at, :work_type, :waits_on, :summary)
         ON CONFLICT(id) DO UPDATE SET
             state = CASE WHEN :state_given THEN excluded.state ELSE items.state END,
             pr = CASE WHEN :pr_given THEN excluded.pr ELSE items.pr END,
@@ -608,6 +614,7 @@ def write_item(con, a):
             session = CASE WHEN :session_given THEN excluded.session ELSE items.session END,
             work_type = CASE WHEN :work_type_given THEN excluded.work_type ELSE items.work_type END,
             waits_on = CASE WHEN :waits_on_given THEN excluded.waits_on ELSE items.waits_on END,
+            summary = CASE WHEN :summary_given THEN excluded.summary ELSE items.summary END,
             released_at = CASE WHEN excluded.state = 'released'
                                THEN COALESCE(items.released_at, excluded.updated_at)
                                ELSE items.released_at END,
@@ -621,7 +628,8 @@ def write_item(con, a):
               waits_for=blank_to_none(a.waits_for), waits_for_given=a.waits_for is not None,
               session=blank_to_none(a.session), session_given=a.session is not None,
               work_type=blank_to_none(a.work_type), work_type_given=a.work_type is not None,
-              waits_on=blank_to_none(a.waits_on), waits_on_given=a.waits_on is not None))
+              waits_on=blank_to_none(a.waits_on), waits_on_given=a.waits_on is not None,
+              summary=blank_to_none(a.summary), summary_given=a.summary is not None))
 
 
 def cmd_item_migrate(con, a):
@@ -1512,7 +1520,7 @@ SNAPSHOT_FIELDS: dict[str, tuple[str, dict]] = {
         "id": _ID, "state": _STATE, "pr": _PR, "session": _NAME,
         "picked_up_at": _TIME, "released_at": _TIME, "updated_at": _TIME,
         "left_over_at": _TIME, "stage": set(STAGES), "work_type": set(WORK_TYPES),
-        "waits_on_kind": set(WAITS_KINDS.values()), "waits_on": _ID}),
+        "waits_on_kind": set(WAITS_KINDS.values()), "waits_on": _ID, "summary": _SUMMARY}),
     "open_asks": ("SELECT a.*, n.at AS acknowledged_at FROM asks a LEFT JOIN need_acks n ON n.need = a.id "
                   "WHERE a.closed_at IS NULL ORDER BY a.opened_at", {
         "id": _ID, "story": _ID, "priority": _STATE, "opened_at": _TIME, "acknowledged_at": _TIME,
@@ -3156,6 +3164,8 @@ def hide_card_texts(con, a, snap):
             option["words"] = hide(option["words"])
     for chore in snap.get("open_chores") or []:
         chore["words"] = hide(chore["words"])  # STORY-459
+    for item in snap.get("items") or []:
+        item["summary"] = hide(item.get("summary"))  # STORY-463
     return changed
 
 
@@ -3648,6 +3658,8 @@ def build_parser():
     sp.add_argument("--waits-on", dest="waits_on",
                     help="what the work order waits for: station:<a role of a session of the team>, human:<login> or "
                          "chore:<an open chore id> (an empty value clears it; STORY-460)")
+    sp.add_argument("--summary", help="1 line on the work of the work order, at most 200 characters (an empty value "
+                                      "clears it; STORY-463)")
     sp.add_argument("--take-over", dest="take_over", action="store_true",
                     help="write a work order of another session; give it only when a TASK gives you that work order (a plain flag: no check of who gave it)")
     sp = leaf(i, "migrate", cmd_item_migrate, "change the old state words of the items to the new words")

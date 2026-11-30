@@ -15,6 +15,7 @@ import importlib.machinery
 import importlib.util
 import json
 import os
+import re
 import sqlite3
 import subprocess
 import sys
@@ -427,6 +428,83 @@ ROLE_STAGES = {"requests": "new request", "planner": "plan", "specifier": "spec"
 HELD_STATES = {"waiting", "blocked"}
 
 
+# STORY-463: the description of each station, from the roles table of the ADLC template of the plugin (the columns Starts
+# when, Input and Output). It is plugin text, so a published page holds no text of the repository.
+ADLC_TEMPLATE = os.path.join(HERE, "..", "templates", "ADLC.md")
+
+
+def read_role_table(path=ADLC_TEMPLATE):
+    """{role: (starts when, input, output)} of the roles table of PATH, with no backquote; {} when it cannot be read."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return {}
+    head = next((i for i, x in enumerate(lines) if x.startswith("| Role |")), None)
+    if head is None:
+        return {}
+    names = [c.strip() for c in lines[head].strip("|").split("|")]
+    out = {}
+    for line in lines[head + 2:]:
+        if not line.startswith("|"):
+            break
+        cells = [c.strip().replace("`", "") for c in line.strip("|").split("|")]
+        row = dict(zip(names, cells))
+        if row.get("Role"):
+            out[row["Role"]] = (row.get("Starts when", ""), row.get("Input", ""), row.get("Output", ""))
+    return out
+
+
+ROLE_TABLE = read_role_table()
+
+
+def station_about(role):
+    found = ROLE_TABLE.get(role)
+    if not found:
+        return "No description: the role is not in the roles table of the plugin."
+    return f"Starts when: {found[0]}. Input: {found[1]}. Output: {found[2]}."
+
+
+def order_summary(rid, summary):
+    """The summary of the work of a work order: its own summary (`item set --summary`), else the words of its id: the
+    step of a roadmap item or of a PR (`STORY-3-build` -> `build of STORY-3`), else the id."""
+    if summary:
+        return summary
+    m = re.match(r"((?:PLAN-)?(?:STORY|FEATURE|MILESTONE)-[0-9]+|PR-[0-9]+)-(.+)", rid or "")
+    if m:
+        return f"{m.group(2)} of {m.group(1).replace('PR-', 'PR ')}"
+    return rid
+
+
+def waits_words(kind, name):
+    if kind == "station":
+        return f"waits for the {name} station"
+    if kind == "person":
+        return "waits for a person"
+    if kind == "chore":
+        return f"waits for chore {name}"
+    return "waits for nothing"
+
+
+def order_facts(o, held_by=False):
+    """The facts of a work order in a station (STORY-463, Done when 2): the id, the roadmap item, the summary, the work
+    type, the state, the PR, and what it waits for, or the station that holds it."""
+    return " · ".join([o["id"], o["roadmap"] or "no roadmap item", o["summary"], o["work_type"] or "no work type",
+                       o["state"] or "no state", f"PR {o['pr']}" if o["pr"] else "no PR",
+                       f"held by the {o['station'] or 'no'} station" if held_by else o["waits"]])
+
+
+def station_orders(m, name):
+    """The active work orders of the station NAME, blocked first (CONVENTION-06), and the active work orders that wait
+    on it and that another station holds (STORY-463, Done when 3)."""
+    def key(o):
+        return (o["state"] != "blocked", not o["held"], o["id"])
+    mine = sorted((o for o in m["orders"] if o["station"] == name and o["open"]), key=key)
+    others = sorted((o for o in m["orders"] if o["open"] and o["station"] != name and o["waits_kind"] == "station"
+                     and o["waits_on"] == name), key=key)
+    return mine, others
+
+
 def order_rows(snap):
     """Each work order of the snapshot (an item that is not a roadmap row): its state, its stage of the line, its station
     and session, and the level and reason that the verdicts give it (only sofa-state judges, CONVENTION-04). A closed
@@ -448,7 +526,12 @@ def order_rows(snap):
             ROLE_STAGES.get(station) if item.get("stage") in ("open", "on hold") else None)
         verdict = judged.get(rid) or {}
         reason = next(iter(verdict.get("reasons") or {}), None)
+        roadmap = re.match(r"(?:PLAN-)?(?:STORY|FEATURE|MILESTONE)-[0-9]+", rid)
         rows.append({"id": rid, "state": state, "stage": stage, "station": station, "session": item.get("session"),
+                     "roadmap": roadmap.group(0) if roadmap else None,
+                     "summary": order_summary(rid, item.get("summary")), "work_type": item.get("work_type"),
+                     "waits_kind": item.get("waits_on_kind"), "waits_on": item.get("waits_on"),
+                     "waits": waits_words(item.get("waits_on_kind"), item.get("waits_on")),
                      "pr": item.get("pr"), "updated_at": item.get("updated_at"), "level": level_of(verdict),
                      "reason": REASON_WORDS.get(reason, "") if reason else "",
                      "held": state in HELD_STATES, "open": item.get("stage") in ("open", "on hold"),
@@ -589,13 +672,17 @@ def render_text_station(m, name, color):
     if x is None:
         raise FloorError(f"no station {name} in the snapshot")
     out = [f"STATION  {text_level(x['level'], color)}  {name} · {x['sessions']} session"
-           f"{'s' if x['sessions'] != 1 else ''} · {', '.join(x['reasons']) or 'no reason'}", ""]
-    mine = sorted((o for o in m["orders"] if o["station"] == name and o["open"]),
-                  key=lambda o: (o["state"] != "blocked", not o["held"], o["id"]))
+           f"{'s' if x['sessions'] != 1 else ''} · {', '.join(x['reasons']) or 'no reason'}",
+           f"ABOUT    {station_about(name)}", ""]
+    mine, others = station_orders(m, name)
     out.append(f"ACTIVE WORK ORDERS ({len(mine)})" if mine else "ACTIVE WORK ORDERS: none")
     for o in mine:
-        out.append(f"  {text_level(o['level'], color)}  {o['id']} · {o['state']}"
+        out.append(f"  {text_level(o['level'], color)}  {order_facts(o)}"
                    + (f" · {o['reason']}" if o["reason"] else "") + (f" · {order_action(o)}" if o["held"] else ""))
+    out.append("")
+    out.append(f"WAITING ON THIS STATION ({len(others)})" if others else "WAITING ON THIS STATION: none")
+    for o in others:
+        out.append(f"  {text_level(o['level'], color)}  {order_facts(o, held_by=True)}")
     return "\n".join(out) + "\n"
 
 
@@ -1165,15 +1252,21 @@ def render_details(m):
                      + (f' · {e(b["order"])}' if b["order"] else " · free") + '</div></a>')
     parts.append('</div></section>')
     for x in m["stations"]:
-        mine = sorted((o for o in m["orders"] if o["station"] == x["station"] and o["open"]),
-                      key=lambda o: (o["state"] != "blocked", not o["held"], o["id"]))
-        rows = "".join(f'<li>{order_link(o)} · {e(o["state"])}' + (f' · {e(o["reason"])}' if o["reason"] else "")
+        mine, others = station_orders(m, x["station"])
+        rows = "".join(f'<li>{order_link(o)} · {e(order_facts(o).split(" · ", 1)[1])}'
+                       + (f' · {e(o["reason"])}' if o["reason"] else "")
                        + (f' · {e(order_action(o))}' if o["held"] else "") + '</li>' for o in mine)
+        waiting = "".join(f'<li>{order_link(o)} · {e(order_facts(o, held_by=True).split(" · ", 1)[1])}</li>'
+                          for o in others)
         parts.append(f'<section data-view="station" data-name="{e(x["station"])}" hidden>'
                      f'<p><a class="back" href="#floor">Back to the floor</a></p>'
                      f'<h2>Station {e(x["station"])}</h2><div class="verdict">{level_html(x["level"], "station:" + str(x["station"]))} '
                      f'{e(", ".join(x["reasons"]) or "no reason")} · {e(x["sessions"])} session{"s" if x["sessions"] != 1 else ""}</div>'
-                     f'<h3>Active work orders</h3>' + (f'<ul>{rows}</ul>' if rows else '<p class="muted">None.</p>') + '</section>')
+                     f'<details class="about"><summary>About the {e(x["station"])} station</summary>'
+                     f'<p>{e(station_about(x["station"]))}</p></details>'
+                     f'<h3>Active work orders</h3>' + (f'<ul>{rows}</ul>' if rows else '<p class="muted">None.</p>')
+                     + '<h3>Waiting on this station</h3>'
+                     + (f'<ul>{waiting}</ul>' if waiting else '<p class="muted">None.</p>') + '</section>')
     for o in m["orders"]:
         back = f'#station={e(o["station"])}' if o["station"] else "#floor"
         parts.append(f'<section data-view="order" data-name="{e(o["id"])}" hidden>'
