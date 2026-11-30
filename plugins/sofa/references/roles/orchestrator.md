@@ -54,13 +54,14 @@ Every 10 minutes (`/loop 10m`). The result: the store matches the live sessions,
 - Its last status says that it waits for the user, an input or an answer, and no `ASK` or `BLOCKED` of it is open.
 - It is busy and its heartbeat or timeline has no new line for 30 minutes.
 
-The `scheduler` restarts the sessions that stopped on an API error (section 8). The orchestrator restarts another stopped session only in these 5 cases:
+The `scheduler` restarts the sessions that stopped on an API error (section 8). The orchestrator restarts another stopped session only in these 6 cases:
 
 - Before it sends the session a message ("Stopped sessions").
 - On `RESUME · user → orchestrator · team`, for a session with an open item (`commands/resume.md`).
 - To keep 1 session of each `always` role live ("Work").
 - When the time of a timer role is due ("Timer roles").
 - For an open item that the scheduler did not restart in 15 minutes (section 8).
+- A restart that the operator asks for on the floor page: hitl sends the line `Restart the stopped session <name> of the <role> station.` (STORY-464). Do a fresh restart of that session (see "A fresh restart"). If it is live, do nothing and tell hitl that it runs.
 
 If `sofa-state kv get reload.pending` prints names, do a fresh restart of each free live session of that list (see "A fresh restart"). Then write the list again without the names that you restarted and without the stopped sessions. Why: the next start of a stopped session loads the latest skills. The check sends no other messages to the sessions, except the `TASK`s of the 2 bullets below, because each message interrupts the work of a session. The colour check and the backup check can each send 1 `TASK`.
 

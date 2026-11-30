@@ -1,5 +1,14 @@
 # Changelog
 
+## 15.29.0
+
+STORY-464: the operator clears each block that a person can clear, from the station view (FEATURE-53).
+
+- The station view lists the questions of the station with their answer, its open chores with "Mark done", and its stopped sessions with "Ask for a restart". The floor lists each open chore with the station that waits for it.
+- A chore done and a restart go to the inbox of hitl as requests (`sofa-floor inbox take` gives their kind and target). hitl sends them on to the orchestrator: the chores station marks the chore done, and the orchestrator restarts the session by section 8. The view writes no row of the store and starts no session.
+- The published artifact and the terminal give the lines to paste into the hitl session.
+- The role files of hitl, orchestrator and chores carry the 2 new lines.
+
 ## 15.28.0
 
 STORY-598: the snapshot raises the 7 signals of the operating loop from the floor rules (FEATURE-75).

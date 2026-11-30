@@ -146,6 +146,10 @@ def view_model(snap, now, mode):
         "cost": snap.get("cost"),
         "kpis": kpis_with_days(snap),
         "hitl_live": any(x.get("role") == "hitl" and x.get("state") == "live" for x in snap.get("sessions") or []),
+        "chores": [{"id": x.get("id"), "station": x.get("station"), "item": x.get("item"), "words": x.get("words")}
+                   for x in snap.get("open_chores") or []],
+        "session_rows": [{"name": x.get("name"), "role": x.get("role"), "state": x.get("state")}
+                         for x in snap.get("sessions") or []],
         "requests": [],
         "selected": (snap.get("period") or {}).get("selected"),
         "releases": (snap.get("period") or {}).get("releases") or [],
@@ -593,6 +597,19 @@ _REQUEST_ID = re.compile(r"[0-9a-f]{16}")
 _ANSWER_TEXT = re.compile(r"[^\x00-\x1f\x7f]{1,500}")
 
 
+# STORY-464: each action of the page is 1 request of 1 kind; hitl sends a chore done on to the chores station and a
+# restart on to the orchestrator.
+REQUEST_KINDS = ["answer", "chore_done", "restart"]
+
+
+def chore_line(chore, station):
+    return f"Chore {chore} is done: the operator marked it done on the floor page. Station: {station or 'none'}."
+
+
+def restart_line(session, role):
+    return f"Restart the stopped session {session} of the {role or 'no'} station."
+
+
 def answer_line(question, number=None, words=None, typed=None, condition=None):
     """The answer of the operator, in the words that hitl reads in its terminal and in its inbox (1 form for both)."""
     what = f"option {number} ({words})" if number is not None else f"in words: {typed}"
@@ -620,7 +637,8 @@ def read_inbox(folder):
             continue
         if isinstance(req, dict) and req.get("state") in REQUEST_STATES:
             out.append(req)
-    return sorted(out, key=lambda r: (r.get("at") or "", r.get("id") or ""))
+    # The order in which the page sent them: the second, then the nanoseconds of the send (`sent_ns`).
+    return sorted(out, key=lambda r: (r.get("at") or "", r.get("sent_ns") or 0, r.get("id") or ""))
 
 
 def write_request(folder, req):
@@ -634,9 +652,44 @@ def write_request(folder, req):
     os.replace(tmp, path)
 
 
-def open_request(requests, question):
-    """The request of QUESTION that hitl has not done yet, or None."""
-    return next((r for r in reversed(requests) if r.get("question") == question and r.get("state") != "done"), None)
+def request_target(r):
+    return r.get("target") or r.get("question")
+
+
+def open_request(requests, target, kind="answer"):
+    """The request of KIND for TARGET (a question, a chore or a session) that hitl has not done yet, or None."""
+    return next((r for r in reversed(requests) if request_target(r) == target and (r.get("kind") or "answer") == kind
+                 and r.get("state") != "done"), None)
+
+
+def last_done(requests, target, kind="answer"):
+    return next((r for r in reversed(requests) if request_target(r) == target and (r.get("kind") or "answer") == kind
+                 and r.get("state") == "done"), None)
+
+
+def make_action_request(snap, kind, form, now):
+    """The request of a chore done or of a restart (STORY-464, Done when 2 and 3), or (HTTP code, words) for a refusal.
+    The view checks only that the chore is open or that the session is stopped: the chores station marks the chore done,
+    and the orchestrator restarts the session."""
+    def one(k):
+        return ((form.get(k) or [""])[0]).strip()
+    if not any(x.get("role") == "hitl" and x.get("state") == "live" for x in snap.get("sessions") or []):
+        return 409, "hitl does not run, so this page sends nothing. Answer in Slack or in the hitl session."
+    if kind == "chore_done":
+        target = one("chore")
+        chore = next((x for x in snap.get("open_chores") or [] if x.get("id") == target), None)
+        if chore is None:
+            return 400, "That chore is not open."
+        line = chore_line(target, chore.get("station"))
+    else:
+        target = one("session")
+        row = next((x for x in snap.get("sessions") or [] if x.get("name") == target), None)
+        if row is None or row.get("state") == "live":
+            return 400, "That session is not a stopped session of the team."
+        line = restart_line(target, row.get("role"))
+    return {"id": os.urandom(8).hex(), "kind": kind, "target": target, "question": None, "line": line,
+            "at": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "sent_ns": time.time_ns(), "state": "sent", "taken_at": None,
+            "reply": None}
 
 
 def make_request(snap, form, now):
@@ -661,9 +714,11 @@ def make_request(snap, form, now):
             return 400, "An answer or a condition is 1 line of at most 500 characters."
     number = int(option) if option else None
     words = options[number - 1].get("words") if number else None
-    return {"id": os.urandom(8).hex(), "question": question, "option": number, "typed": typed or None,
-            "condition": condition or None, "line": answer_line(question, number, words, typed, condition),
-            "at": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "state": "sent", "taken_at": None, "reply": None}
+    return {"id": os.urandom(8).hex(), "kind": "answer", "target": question, "question": question, "option": number,
+            "typed": typed or None, "condition": condition or None,
+            "line": answer_line(question, number, words, typed, condition),
+            "at": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "sent_ns": time.time_ns(), "state": "sent", "taken_at": None,
+            "reply": None}
 
 
 def cmd_inbox(a):
@@ -680,7 +735,9 @@ def cmd_inbox(a):
             if req["state"] == "sent":
                 req.update(state="taken", taken_at=now)
                 write_request(folder, req)
-                print(json.dumps({k: req[k] for k in ("id", "question", "line", "at")}, sort_keys=True))
+                print(json.dumps({"id": req["id"], "kind": req.get("kind") or "answer", "target": request_target(req),
+                                  "question": req.get("question"), "line": req["line"], "at": req["at"]},
+                                 sort_keys=True))
         return 0
     if not (a.id and _REQUEST_ID.fullmatch(a.id)) or not (a.text and _ANSWER_TEXT.fullmatch(a.text)):
         print("sofa-floor: inbox reply needs --id of a request and --text of 1 line of at most 500 characters",
@@ -902,6 +959,18 @@ def render_text_station(m, name, color):
     out.append(f"WAITING ON THIS STATION ({len(others)})" if others else "WAITING ON THIS STATION: none")
     for o in others:
         out.append(f"  {text_level(o['level'], color)}  {order_facts(o, held_by=True)}")
+    chores = [c for c in m.get("chores") or [] if c["station"] == name]
+    out.append("")
+    out.append(f"OPEN CHORES ({len(chores)})" if chores else "OPEN CHORES: none")
+    for c in chores:
+        out.append(f"  {c['id']} · {c['words'] or ''} · the {name} station waits")
+        out.append(f"      to mark it done, paste into the hitl session: {chore_line(c['id'], name)}")
+    stopped = [x for x in m.get("session_rows") or [] if x["role"] == name and x["state"] != "live"]
+    out.append("")
+    out.append(f"STOPPED SESSIONS ({len(stopped)})" if stopped else "STOPPED SESSIONS: none")
+    for x in stopped:
+        out.append(f"  {x['name']} · {x['state'] or 'no state'}")
+        out.append(f"      to ask for a restart, paste into the hitl session: {restart_line(x['name'], name)}")
     return "\n".join(out) + "\n"
 
 
@@ -1308,6 +1377,46 @@ def render_floor(m):
     return "".join(parts)
 
 
+def request_state_html(req, done):
+    """The state of the open request REQ, else the reply of the last done request DONE, else nothing."""
+    if req is not None:
+        return (f'<p class="request" data-request-state="{e(req["state"])}">Sent: {e(req["line"])} · '
+                f'{e(REQUEST_STATES[req["state"]])}</p>')
+    if done is not None:
+        return (f'<p class="request" data-request-state="done">Sent: {e(done["line"])} · done · hitl: '
+                f'{e(done.get("reply") or "")}</p>')
+    return ""
+
+
+def action_html(m, kind, target, line, label):
+    """1 action of the station view (STORY-464): the line to paste on the artifact; on the live page the state of its
+    request, else a button when hitl runs, else a line that the page sends nothing."""
+    if m["mode"] == "artifact":
+        return (f'<details class="answer"><summary>{e(label)} in the hitl session</summary><p>This page is not live, so '
+                f'it sends nothing. Paste this line into the hitl session:</p><pre>{e(line)}</pre></details>')
+    if m["mode"] != "live":
+        return ""
+    req = open_request(m.get("requests") or [], target, kind)
+    if req is not None:
+        return request_state_html(req, None)
+    shown = request_state_html(None, last_done(m.get("requests") or [], target, kind))
+    if not m.get("hitl_live"):
+        return shown + '<p class="muted">hitl does not run, so this page sends nothing.</p>'
+    field = "chore" if kind == "chore_done" else "session"
+    action = "chore" if kind == "chore_done" else "restart"
+    return (shown + f'<form class="action" method="post" action="{action}"><input type="hidden" name="{field}" '
+            f'value="{e(target)}"><input type="hidden" name="select" value="{e(m.get("select_spec") or "")}">'
+            f'<button type="submit">{e(label)}</button></form>')
+
+
+def chore_rows_html(m, chores):
+    rows = "".join(f'<li data-chore="{e(x["id"])}">{e(x["id"])} · {e(x["words"] or "")} · the {e(x["station"] or "no")} '
+                   f'station waits' + (f' · work order {e(x["item"])}' if x["item"] else "")
+                   + action_html(m, "chore_done", x["id"], chore_line(x["id"], x["station"]), "Mark done")
+                   + '</li>' for x in chores)
+    return f'<ul>{rows}</ul>' if rows else '<p class="muted">None.</p>'
+
+
 def answer_html(m, c):
     """The answer part of a need card (STORY-462): on the live page the state of the request of the card, else a form
     (an option or typed words, and a condition) when hitl runs, else a line that the page sends nothing; on the
@@ -1322,8 +1431,7 @@ def answer_html(m, c):
     if m["mode"] != "live":
         return ""
     req = open_request(m.get("requests") or [], c["id"])
-    done = next((r for r in reversed(m.get("requests") or []) if r.get("question") == c["id"]
-                 and r.get("state") == "done"), None)
+    done = last_done(m.get("requests") or [], c["id"])
     if req is not None:
         return (f'<p class="request" data-request-state="{e(req["state"])}">Your answer: {e(req["line"])} · '
                 f'{e(REQUEST_STATES[req["state"]])}</p>')
@@ -1456,6 +1564,24 @@ def order_link(o):
             f'<span class="shape" aria-hidden="true">{HTML_SHAPES[o["level"]]}</span> {e(o["id"])}</a>')
 
 
+def station_actions_html(m, station):
+    """The actions of a station (STORY-464): the questions of the station with their answer, its open chores with
+    "Mark done", and its stopped sessions with "Ask for a restart"."""
+    needs = [c for c in m["needs"] if c["station"] == station]
+    cards = "".join(f'<div class="need panel" data-station-need="{e(c["id"])}"><strong>{e(c["id"])}</strong> '
+                    + (e(c["question"]) if c["question"] else "")
+                    + (('<ul class="options">' + "".join(f'<li>{e(o.get("words"))}</li>' for o in c["options"]) + '</ul>')
+                       if c["options"] else "") + answer_html(m, c) + '</div>' for c in needs)
+    stopped = [x for x in m.get("session_rows") or [] if x["role"] == station and x["state"] != "live"]
+    sessions = "".join(f'<li data-session="{e(x["name"])}">{e(x["name"])} · {e(x["state"] or "no state")}'
+                       + action_html(m, "restart", x["name"], restart_line(x["name"], x["role"]), "Ask for a restart")
+                       + '</li>' for x in stopped)
+    return ('<h3>Questions of this station</h3>' + (cards or '<p class="muted">None.</p>')
+            + '<h3>Open chores of this station</h3>'
+            + chore_rows_html(m, [x for x in m.get("chores") or [] if x["station"] == station])
+            + '<h3>Stopped sessions</h3>' + (f'<ul>{sessions}</ul>' if sessions else '<p class="muted">None.</p>'))
+
+
 def render_replay(m):
     """The replay of the period (STORY-453, Done when 3): a level of the router with a step control (back, play, next,
     and a slider), the line at the step, and the list of all steps (a disclosure, also with no script)."""
@@ -1497,6 +1623,7 @@ def render_details(m):
     for o in held:
         parts.append(f'<p>{order_link(o)} · {e(o["state"])} · at the {e(o["station"] or "no station")} · '
                      f'{e(o["reason"])} · {e(order_action(o))}</p>')
+    parts.append('<h3>Open chores</h3>' + chore_rows_html(m, m.get("chores") or []))
     parts.append('<h3>Bays</h3><div class="bays">')
     for b in m["bays"]:
         parts.append(f'<a class="bay lvl-{e(b["level"].replace(" ", "-"))}" data-station="{e(b["station"])}" '
@@ -1519,7 +1646,8 @@ def render_details(m):
                      f'<p>{e(station_about(x["station"]))}</p></details>'
                      f'<h3>Active work orders</h3>' + (f'<ul>{rows}</ul>' if rows else '<p class="muted">None.</p>')
                      + '<h3>Waiting on this station</h3>'
-                     + (f'<ul>{waiting}</ul>' if waiting else '<p class="muted">None.</p>') + '</section>')
+                     + (f'<ul>{waiting}</ul>' if waiting else '<p class="muted">None.</p>')
+                     + station_actions_html(m, x["station"]) + '</section>')
     for o in m["orders"]:
         back = f'#station={e(o["station"])}' if o["station"] else "#floor"
         parts.append(f'<section data-view="order" data-name="{e(o["id"])}" hidden>'
@@ -1612,6 +1740,22 @@ class Live:
         m["select_spec"] = select or ""
         return m
 
+    def action(self, kind, form):
+        """The POST of a chore done or of a restart (STORY-464): 1 request file in the inbox of hitl, or a refusal. It
+        writes no row to the state store, and it starts and stops no session (CONSTRAINT-04)."""
+        snap, _ = self.snapshot_for(None)
+        if snap is None:
+            return 503, "The snapshot is not loaded yet."
+        folder = inbox_dir(self.db)
+        target = ((form.get("chore" if kind == "chore_done" else "session") or [""])[0]).strip()
+        if open_request(read_inbox(folder), target, kind):
+            return 409, f"A request for {target} is already with hitl."
+        req = make_action_request(snap, kind, form, datetime.now(timezone.utc))
+        if isinstance(req, tuple):
+            return req
+        write_request(folder, req)
+        return 303, req["id"]
+
     def answer(self, form):
         """The POST of an answer (STORY-462): 1 request file in the inbox of hitl, or a refusal (code, words). It writes
         no row to the state store and makes no call to Slack (Done when 4)."""
@@ -1687,7 +1831,7 @@ def make_handler(live):
 
         def do_POST(self):
             url = urlsplit(self.path)
-            if url.path != "/answer":
+            if url.path not in ("/answer", "/chore", "/restart"):
                 self.send_error(404)
                 return
             size = int(self.headers.get("Content-Length") or 0)
@@ -1695,7 +1839,8 @@ def make_handler(live):
                 self.send_error(413)
                 return
             form = parse_qs(self.rfile.read(size).decode("utf-8", "replace"))
-            code, words = live.answer(form)
+            code, words = (live.answer(form) if url.path == "/answer" else
+                           live.action("chore_done" if url.path == "/chore" else "restart", form))
             back = "./" + (f"?select={((form.get('select') or [''])[0])}" if (form.get("select") or [""])[0] else "")
             if code == 303:
                 self.send_response(303)
