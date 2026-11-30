@@ -169,6 +169,17 @@ Setup reads no key file and prints no key path, because transcripts and PRs are 
 
 For selected Plan, follow `<skill folder>/references/publication.md`, one question at a time with `AskUserQuestion`. The outcome is an agreed setting (keep, configure, or disable), checked project details, and local approval before routine publication. Setup ends after the checked preview and approval, because only the tracker publishes on `SYNC`. Local Plan work remains available if the connection fails. Legacy Product keeps its existing board rules.
 
+## Step 5.7 — The floor configuration (any time)
+
+The floor views and the operating loop read `.claude/sofa-floor.json` of the main folder. With no file they are off, and the readiness item `floor-config` is `missing`. The file holds the rules of the owner, so propose each value and let the user confirm it, one question at a time with `AskUserQuestion`.
+
+1. Run `<skill folder>/scripts/sofa-state floor init`. It prints a proposal with each milestone of the roadmap in the stream `product`. Ask the user for the stream of each milestone (product, quality or operations), and run `floor init` again with `--stream MILESTONE-<n>=<stream>` for each change, until the user agrees.
+2. Run the same command with `--write`. It writes the file only when no file exists; for a file that exists, it says to edit the file.
+3. Prices: run `<skill folder>/scripts/sofa-prices fetch --write`, and show the date and the count of models.
+4. People: ask for the people who answer hitl (a role, a count, an FTE share and an hourly rate of each), and write them in `prices.people`; with no answer, leave the list empty, and the cost card counts no people.
+5. Leave `health` and `policies` out unless the user asks: each rule then has its default (the router `<skill folder>/scripts/CLAUDE.md` gives each one).
+6. Run `<skill folder>/scripts/sofa-state floor check`, then open a PR with the file, because it is a file of the repository and holds the rules of the owner.
+
 ## Step 6 — The human team
 
 The outcome: 1 person page for each person of the human team in the `knowledge` brain, from 1 confirmed table, in 1 PR, with 0 knowledge check errors. The user types only corrections, because `<skill folder>/scripts/sofa-people draft` already gathers what GitHub, git and Slack know. Show each `unavailable` source with its cause.

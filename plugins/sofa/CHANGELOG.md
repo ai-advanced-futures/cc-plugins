@@ -1,5 +1,14 @@
 # Changelog
 
+## 15.35.0
+
+The floor configuration has a guided bootstrap, and the operating loop is off with no file.
+
+- `sofa-state floor init` proposes `.claude/sofa-floor.json` from the roadmap (each milestone in a stream); `--stream MILESTONE-<n>=<stream>` changes 1 milestone, and `--write` writes the file only when none exists, after the strict reader checks it. `sofa-state floor check` checks the file.
+- New `sofa:setup` step 5.7: the streams with the user, the prices, the people, the check and a PR. `/sofa:floor` offers it when the file is missing.
+- New readiness item `floor-config` (it does not block the start).
+- With no floor configuration, `sofa-state loop actions` prints `skipped` and `recommend sync` raises nothing, and both exit 0, so a factory with no file keeps its queue as before. A bad file still stops them.
+
 ## 15.34.0
 
 STORY-602: the floor measures the operating loop (FEATURE-75).

@@ -877,6 +877,7 @@ def check_human(repo):
                           f"Slack {slack}, but SLACK_BOT_TOKEN is not in the environment or .claude/settings.local.json",
                           "add SLACK_BOT_TOKEN to the env block of .claude/settings.local.json"))
     items.append(check_teams(repo))
+    items.append(check_floor_config(repo))
 
     path = knowledge_path(repo.root)
     if not path:
@@ -898,6 +899,35 @@ def check_human(repo):
                           "/sofa:setup (step 6, scripts/sofa-people)"))
     items.append(operator_page(repo, path, pages))
     return items
+
+
+FLOOR_FIX = "/sofa:setup (step 5.7)"
+
+
+def check_floor_config(repo):
+    """The floor configuration `.claude/sofa-floor.json` of the main folder: ok when the strict reader of sofa-state
+    reads it, missing with no file, wrong with the message of the reader. It never blocks the start: with no file the
+    floor views and the operating loop are off, and the rest of the team runs. It loads sofa-state as a module and
+    calls its reader, so it opens no store and makes no file."""
+    import importlib.machinery
+    import importlib.util
+    path = Path(main_folder(repo.root) or repo.root) / ".claude" / "sofa-floor.json"
+    if not path.exists():
+        return item("floor-config", "team", "missing",
+                    "no .claude/sofa-floor.json: the floor views and the operating loop are off", FLOOR_FIX)
+    script = Path(__file__).resolve().parent / "sofa-state"
+    try:
+        loader = importlib.machinery.SourceFileLoader("sofa_state_readiness", str(script))
+        spec = importlib.util.spec_from_loader(loader.name, loader)
+        mod = importlib.util.module_from_spec(spec)
+        loader.exec_module(mod)
+    except (OSError, SyntaxError, ImportError):
+        return item("floor-config", "team", "unknown", "sofa-state is not beside readiness.py", "update the sofa plugin")
+    try:
+        mod.read_floor_config(str(path), ".claude/sofa-floor.json")
+    except mod.UsageError as err:
+        return item("floor-config", "team", "wrong", str(err), FLOOR_FIX)
+    return item("floor-config", "team", "ok", ".claude/sofa-floor.json passes the strict reader")
 
 
 TEAMS_FIX = "/sofa:setup (step 5b)"

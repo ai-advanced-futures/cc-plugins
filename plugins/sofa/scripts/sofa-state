@@ -1176,8 +1176,83 @@ def loop_actions(snap):
             "close": close}
 
 
+# With no floor configuration the operating loop is off: `loop actions` and `recommend sync` say so and exit 0, so a
+# factory that has no file yet keeps its queue as before. A bad file still stops them with its message.
+LOOP_OFF = "no floor configuration; the operating loop is off; run /sofa:setup (step 5.7)"
+
+
+def loop_is_off(a):
+    path, _ = floor_config_path(a)
+    return not os.path.exists(path)
+
+
+def roadmap_milestones(roadmap):
+    """The milestone ids of the roadmap of `read_selected_roadmap` (git: a tuple, Plan: a dict, none: None), in the
+    order of their number."""
+    if roadmap is None:
+        return []
+    pages = roadmap["pages"] if isinstance(roadmap, dict) else roadmap[2]
+    return sorted((rid for kind, rid, _ in pages if kind == "milestones"),
+                  key=lambda rid: int(re.search(r"([0-9]+)$", rid).group(1)))
+
+
+def cmd_floor_init(con, a):
+    """`floor init` (the bootstrap of the floor configuration): a proposal of the 4 sets of `.claude/sofa-floor.json`
+    with each milestone of the roadmap in a stream (`--default-stream`, product by default; `--stream MILESTONE=STREAM`
+    for 1 milestone). It prints the proposal; `--write` writes it, only when no file exists, after the strict reader
+    checks it. The health limits and the policies are not written, so their defaults apply; prices come from
+    `sofa-prices fetch --write`. It is the operator's file of rules, so setup puts it in a PR."""
+    path, name = floor_config_path(a)
+    default = a.default_stream or "product"
+    if default not in STREAMS:
+        raise UsageError("floor init: --default-stream is not product, quality or operations", 2)
+    milestones = roadmap_milestones(read_selected_roadmap(a.db_path))
+    given = {}
+    for entry in a.stream or []:
+        mid, eq, stream = entry.partition("=")
+        if not eq or not RULE_FIELDS["streams"]["milestones"].key.fullmatch(mid) or stream not in STREAMS:
+            raise UsageError("floor init: --stream is not MILESTONE-<n>=product|quality|operations", 2)
+        if mid not in milestones:
+            raise UsageError("floor init: --stream names a milestone that the roadmap does not have", 2)
+        given[mid] = stream
+    if not milestones:
+        print("sofa-state: the roadmap gives no milestone; add them to streams.milestones when the roadmap has them",
+              file=sys.stderr)
+    proposal = {"schema_version": 1, "health": {}, "streams": {"milestones": {m: given.get(m, default)
+                                                                            for m in milestones}}, "prices": {}}
+    text = json.dumps(proposal, indent=2) + "\n"
+    if not a.write:
+        sys.stdout.write(text)
+        return
+    if os.path.exists(path):
+        raise UsageError(f"floor init: {name} already exists; edit it, or check it with sofa-state floor check")
+    folder = os.path.dirname(os.path.abspath(path))
+    os.makedirs(folder, exist_ok=True)
+    tmp = os.path.join(folder, f".sofa-floor-{os.getpid()}.json")
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(text)
+        read_floor_config(tmp, name)
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+    print(f"wrote {name}: {len(milestones)} milestones; next: prices (sofa-prices fetch --write), then a PR")
+
+
+def cmd_floor_check(con, a):
+    """`floor check`: check the floor configuration with the strict reader of the snapshot (exit 1 and its message)."""
+    path, name = floor_config_path(a)
+    read_floor_config(path, name)
+    print(f"ok: {name}")
+
+
 def cmd_loop_actions(con, a):
-    """`loop actions` (STORY-601): print the actions alone of the orchestrator as 1 JSON object (`loop_actions`)."""
+    """`loop actions` (STORY-601): print the actions alone of the orchestrator as 1 JSON object (`loop_actions`). With
+    no floor configuration it prints `{"skipped": LOOP_OFF}`."""
+    if loop_is_off(a):
+        print(json.dumps({"skipped": LOOP_OFF}))
+        return
     print(json.dumps(loop_actions(snapshot_dict(con, a)), sort_keys=True))
 
 
@@ -1185,7 +1260,11 @@ def cmd_recommend_sync(con, a):
     """`recommend sync` (STORY-600, Done when 1 and 3): the orchestrator runs it when it fills the queue. It takes the
     signals of the snapshot, raises 1 recommendation for each signal of REC_ACTIONS that opened since the last sync, and
     marks each signal that cleared. A signal that stays the same raises nothing; one that clears and comes back raises a
-    new recommendation. It prints 1 JSON line for each new recommendation, for the ASK of the orchestrator to hitl."""
+    new recommendation. It prints 1 JSON line for each new recommendation, for the ASK of the orchestrator to hitl. With
+    no floor configuration it raises nothing and says that the loop is off."""
+    if loop_is_off(a):
+        print(f"sofa-state: {LOOP_OFF}", file=sys.stderr)
+        return
     snap = snapshot_dict(con, a)
     now = {signal_key(x): x for x in snap["signals"] if x["signal"] in REC_ACTIONS}
     con.execute("BEGIN IMMEDIATE")
@@ -3655,16 +3734,21 @@ def snapshot_text(con, a):
     return dump(snapshot_dict(con, a)) + "\n"
 
 
+def floor_config_path(a):
+    """The path of the floor configuration and the name of it in the messages: --config, else the file of the main
+    folder (FLOOR_CONFIG)."""
+    if a.config:
+        return a.config, "the file of --config"
+    try:
+        return os.path.join(main_folder(), FLOOR_CONFIG), FLOOR_CONFIG
+    except (subprocess.CalledProcessError, OSError):
+        raise UsageError("not in a git repository; give --config") from None
+
+
 def snapshot_dict(con, a):
     """The snapshot of this line as an object: read the floor configuration, take the store id, then build and guard
     the snapshot in 1 read transaction."""
-    path, name = a.config, "the file of --config"
-    if not path:
-        try:
-            path = os.path.join(main_folder(), FLOOR_CONFIG)
-        except (subprocess.CalledProcessError, OSError):
-            raise UsageError("not in a git repository; give --config") from None
-        name = FLOOR_CONFIG
+    path, name = floor_config_path(a)
     sets = read_floor_config(path, name)
     parsed = parse_period(getattr(a, "period", None))  # STORY-453: a bad form exits 2 before any git call
     store = store_id(con, f"{STORE_ID_RULE}; no snapshot written")  # a write only when the store has no id yet: it commits at once
@@ -4211,6 +4295,14 @@ def build_parser():
     sp.add_argument("--id", help="a Claude Code session id of the station to add before the scan")
 
     c = group("chore", "the steps that only a person can do (STORY-459)")
+    fl = group("floor", "the floor configuration: a guided bootstrap and a check")
+    sp = leaf(fl, "init", cmd_floor_init, "propose the floor configuration from the roadmap; --write writes it")
+    sp.add_argument("--config", help=f"the floor configuration (default: <main folder>/{FLOOR_CONFIG})")
+    sp.add_argument("--stream", action="append", help="MILESTONE-<n>=product|quality|operations (repeatable)")
+    sp.add_argument("--default-stream", dest="default_stream", help="the stream of each other milestone (product)")
+    sp.add_argument("--write", action="store_true", help="write the file, only when it does not exist")
+    sp = leaf(fl, "check", cmd_floor_check, "check the floor configuration with the strict reader")
+    sp.add_argument("--config", help=f"the floor configuration (default: <main folder>/{FLOOR_CONFIG})")
     lp = group("loop", "the actions alone of the orchestrator in the operating loop (STORY-601, ADR-0023)")
     sp = leaf(lp, "actions", cmd_loop_actions, "print the queue order, the held work, the spec work and the closes")
     sp.add_argument("--config", help=f"the floor configuration (default: <main folder>/{FLOOR_CONFIG})")
