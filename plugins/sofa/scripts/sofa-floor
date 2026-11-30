@@ -628,6 +628,106 @@ def text_level(level, color):
     return paint(f"{TERMINAL_SHAPES[level]} {level}", level, color)
 
 
+# STORY-456: the executive brief. It has at most BRIEF_MAX_LINES lines: at most BRIEF_LINES verdicts of lines and
+# BRIEF_NEEDS needs, each with 1 line for the rest. It gives levels, counts, money and the station of a need, and no
+# session name, no words of a card, no summary and no path (CONSTRAINT-01).
+BRIEF_MAX_LINES = 40
+BRIEF_LINES = 5
+BRIEF_NEEDS = 3
+
+
+def brief_period_words(m, period):
+    if period == "selected" and m.get("selected"):
+        return selected_words(m["selected"])
+    return f"{PERIOD_WORDS[period]} (to {show_time(m['taken_at'])})"
+
+
+def brief_value(card, period):
+    p = next((x for x in card.get("periods") or [] if x.get("period") == period), None)
+    if p is None:
+        return f"- {card['stream'].capitalize()}: not measured"
+    c = p["scopes"]["roadmap"]
+    parts = []
+    for key in ("shipped", "moved_forward", "stories_finished", "changes_landed"):
+        d = change(c[key], c["previous"][key])
+        parts.append(f"{c[key]} {COUNT_WORDS[key]}" + (f" ({d[1]})" if d and d[2] != "same" else ""))
+    supply = (f"supply {p['supply_days']:g} days, {p['supply_word']}" if p.get("supply_days") is not None
+              else "supply: no pace yet")
+    return f"- {card['stream'].capitalize()}: {', '.join(parts)}; {supply}"
+
+
+def brief_cost(cost, period):
+    p = next((x for x in (cost or {}).get("periods") or [] if x.get("period") == period), None)
+    if p is None or (cost or {}).get("state") == "not measured":
+        return ["- Not measured: the line has no cost data."]
+    plus = "+" if p.get("unpriced_calls") else ""
+    out = [f"- Factory total {usd(p['total_usd'])}{plus} = tokens {usd(p['tokens_usd'])}{plus} + people "
+           f"{usd(p['people_usd'])}"]
+    out.append(f"- Per landed change: {usd(p['usd_per_change'])} ({p['changes_landed']} landed)"
+               if p.get("usd_per_change") is not None else "- Per landed change: no change landed")
+    if p.get("unpriced_calls"):
+        out.append(f"- Lower bound: {p['unpriced_calls']} calls of a model with no price")
+    return out
+
+
+def brief_quality(q, period):
+    p = next((x for x in (q or {}).get("periods") or [] if x.get("period") == period), None)
+    if p is None:
+        return ["- Not measured."]
+    rate = (f"fix rate {p['fix_rate']:g} ({p['word']}): {p['closed']} closed of {p['found']} found"
+            if p.get("fix_rate") is not None else f"fix rate: {p.get('word') or 'not measured'}")
+    series = (q or {}).get("open_problems") or []
+    now = f"; open problems now {series[-1].get('open')}" if series else ""
+    return [f"- {rate.capitalize()}{now}", f"- Escape rate: {q.get('escape_rate')}; security findings: "
+            f"{q.get('security_findings')}"]
+
+
+def render_brief(m, period):
+    """The executive brief of 1 period (STORY-456): the verdict of the floor and of each line, the value of each
+    stream (the whole roadmap, with the change against the period before), the cost at list prices, the quality rates,
+    and the open needs. Markdown, at most BRIEF_MAX_LINES lines."""
+    out = [f"# Factory brief: {brief_period_words(m, period)}", "",
+           f"Snapshot of {show_time(m['taken_at'])}. Each figure comes from the snapshot of the line.", "",
+           "## Verdict", f"- Floor: {m['floor']['level']}. {m['floor']['sentence']}"]
+    for line in m["lines"][:BRIEF_LINES]:
+        out.append(f"- Line {line['label']}: {line['level']} ({line['state']})")
+    if len(m["lines"]) > BRIEF_LINES:
+        out.append(f"- and {len(m['lines']) - BRIEF_LINES} more lines")
+    out += ["", "## Value (the whole roadmap)"]
+    cards = (m.get("value") or {}).get("cards") or []
+    out += [brief_value(c, period) for c in cards] or ["- Not measured."]
+    out += ["", "## Cost (estimate at API list prices, not the bill)"] + brief_cost(m.get("cost"), period)
+    out += ["", "## Quality"] + brief_quality(m.get("quality"), period)
+    needs = m["needs"]
+    out += ["", f"## Open needs ({len(needs)})" if needs else "## Open needs: none"]
+    for c in needs[:BRIEF_NEEDS]:
+        wait = f"waited {age_words(c['waited'])}" if c["waited"] is not None else "wait unknown"
+        out.append(f"- {c['level']} at the {c['station'] or 'no'} station, {wait}"
+                   + (f", work order {c['work_order']}" if c["work_order"] else ""))
+    if len(needs) > BRIEF_NEEDS:
+        out.append(f"- and {len(needs) - BRIEF_NEEDS} more needs")
+    assert len(out) <= BRIEF_MAX_LINES, len(out)
+    return "\n".join(out) + "\n"
+
+
+def cmd_brief(a):
+    snap = take_snapshot(a)
+    m = view_model(snap, now_of(a), "terminal")
+    if a.period == "selected" and not m["selected"]:
+        print("sofa-floor: the snapshot has no selected period; give --select", file=sys.stderr)
+        return 2
+    text = render_brief(m, a.period or first_period(m))
+    if a.out:
+        folder = os.path.dirname(os.path.abspath(a.out))
+        os.makedirs(folder, exist_ok=True)
+        with open(a.out, "w", encoding="utf-8") as f:
+            f.write(text)
+        print(f"brief: {a.out}")
+    else:
+        sys.stdout.write(text)
+    return 0
+
+
 def render_text_replay(m):
     """The replay of the period in the terminal (STORY-453, Done when 3): the line at the start, then each step and the
     line after it."""
@@ -1505,7 +1605,8 @@ def now_of(a):
 
 
 def main(argv=None):
-    p = argparse.ArgumentParser(prog="sofa-floor", description="The 3 views of the sofa factory floor (STORY-452).")
+    p = argparse.ArgumentParser(prog="sofa-floor", description="The 3 views of the sofa factory floor (STORY-452), and "
+                                                               "the executive brief (STORY-456).")
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--db", help="the state store (else $SOFA_STATE_DB, else <main folder>/.sofa/state.db)")
     common.add_argument("--config", help="the floor configuration (else <main folder>/.claude/sofa-floor.json)")
@@ -1526,6 +1627,11 @@ def main(argv=None):
     r = sub.add_parser("artifact", parents=[common], help="write the HTML page of the published artifact")
     r.add_argument("--out", required=True, help="the HTML file to write")
     r.set_defaults(func=cmd_artifact)
+    b = sub.add_parser("brief", parents=[common], help="print the executive brief of 1 period (STORY-456)")
+    b.add_argument("--period", choices=PERIODS + ["selected"],
+                   help="the period of the brief (default: the selected period when --select gives one, else week)")
+    b.add_argument("--out", help="write the brief to this file, not to stdout")
+    b.set_defaults(func=cmd_brief)
     s = sub.add_parser("serve", parents=[common], help="serve the local live page on 127.0.0.1")
     s.add_argument("--port", type=int, default=0, help="the port (default: a free port)")
     s.add_argument("--interval", type=float, default=10.0, help="seconds between 2 snapshots (default 10)")

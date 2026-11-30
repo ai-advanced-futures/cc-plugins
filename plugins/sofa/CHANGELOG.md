@@ -1,5 +1,12 @@
 # Changelog
 
+## 15.25.0
+
+STORY-456: the operator produces an executive brief for any period (FEATURE-51).
+
+- `sofa-floor brief [--period day|week|month|selected] [--select SPEC] [--out FILE]` prints the executive brief of 1 period in Markdown: the verdict of the floor and of each line, the value of each stream with its change against the period before, the cost at API list prices, the quality rates, and the open needs.
+- The brief has at most 40 lines, and holds no session name, no words of a card, no summary of a work order and no path.
+
 ## 15.24.0
 
 STORY-463: a station opens on its active work orders, with blocked work first (FEATURE-52).
