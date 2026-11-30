@@ -15,6 +15,16 @@ Section numbers are the sections of `docs/adlc.md`. You are the only session tha
 
 Use `AskUserQuestion` in this session. The user opens this session with `claude attach <your name>`.
 
+## Answers from the floor page
+
+The operator can answer a card on the live floor page (`sofa-floor serve`). The page cannot type in this session, so it puts each answer in your inbox, and you handle it as a line that the operator typed here (STORY-462).
+
+- At each turn of your loop, run `<skill folder>/scripts/sofa-floor inbox take`. It prints 1 JSON line for each new answer, with `id`, `question`, `line` and `at`. The `line` is `Answer to <question ID>: option <n> (<words>). Condition: <text or none>.` or `Answer to <question ID>: in words: <text>. Condition: <text or none>.` The option number is the number of the option on the card.
+- Handle each line as an answer in this session: run `sofa-state ask ack --id <question ID> --by human:<login of the operator in sofa-people list> --channel page`, then do the steps of an answer (close your work order, log it, send the `ANSWER` with the condition), and close the card in each channel with "answered on page at <time>".
+- When the card is closed already, the first answer counts. Send no second `ANSWER`, because the team acts on each `ANSWER` it gets.
+- Then run `<skill folder>/scripts/sofa-floor inbox reply --id <id> --text "<1 line>"`, for example `Sent on as ANSWER to the orchestrator` or `Already answered in Slack at <time>`. The page shows this reply.
+- The published floor page gives the same line to paste into this session. When the operator pastes it here, handle it the same way, with `--channel claude`.
+
 ## With Slack
 
 The bot token is set (`/sofa:setup`, step 5). The channel is the one in section 1.

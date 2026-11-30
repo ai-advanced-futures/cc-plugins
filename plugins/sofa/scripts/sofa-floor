@@ -145,6 +145,8 @@ def view_model(snap, now, mode):
         "value": snap.get("value"),
         "cost": snap.get("cost"),
         "kpis": kpis_with_days(snap),
+        "hitl_live": any(x.get("role") == "hitl" and x.get("state") == "live" for x in snap.get("sessions") or []),
+        "requests": [],
         "selected": (snap.get("period") or {}).get("selected"),
         "releases": (snap.get("period") or {}).get("releases") or [],
         "replay": snap.get("replay"),
@@ -568,12 +570,129 @@ def need_cards(snap):
     cards = []
     for n in snap.get("needs") or []:
         ask = asks.get(n.get("id")) or {}
-        options = sorted(ask.get("options") or [], key=lambda o: not o.get("recommended"))
+        # Each option keeps its number of the card (STORY-462): the answer names it, whatever the order on the page.
+        options = sorted(({**o, "number": i + 1} for i, o in enumerate(ask.get("options") or [])),
+                         key=lambda o: not o.get("recommended"))
         cards.append({"id": n.get("id"), "level": level_of(n), "new": bool(n.get("new")), "station": n.get("station"),
                       "work_order": n.get("work_order"), "waited": n.get("waited_seconds"),
                       "question": ask.get("question"), "options": options, "reason": ask.get("reason"),
                       "channel": CHANNEL_WORDS.get(ask.get("channel")), "typed": ask.get("answer") == "typed"})
     return cards
+
+
+# STORY-462: the route of an answer of the operator to hitl. CONSTRAINT-04: the view sends the answer to the hitl station
+# by the route of an answer in the hitl terminal, writes no row to the state store and makes no call to Slack. A page
+# cannot type in a terminal, so:
+# - the published artifact gives the answer line to paste into the hitl session (CONVENTION-09);
+# - the live page puts the same answer line in a request file of the inbox of hitl (a folder next to the store, not the
+#   store), and hitl takes it at each turn of its loop (`sofa-floor inbox take`) and handles it as a line typed in its
+#   terminal, then gives its 1-line reply (`sofa-floor inbox reply`). The request is `sent`, then `taken`, then `done`.
+INBOX = "hitl-inbox"
+REQUEST_STATES = {"sent": "sent", "taken": "hitl has it", "done": "done"}
+_REQUEST_ID = re.compile(r"[0-9a-f]{16}")
+_ANSWER_TEXT = re.compile(r"[^\x00-\x1f\x7f]{1,500}")
+
+
+def answer_line(question, number=None, words=None, typed=None, condition=None):
+    """The answer of the operator, in the words that hitl reads in its terminal and in its inbox (1 form for both)."""
+    what = f"option {number} ({words})" if number is not None else f"in words: {typed}"
+    return f"Answer to {question}: {what}. Condition: {condition or 'none'}."
+
+
+def inbox_dir(store):
+    return os.path.join(os.path.dirname(os.path.abspath(store)), INBOX)
+
+
+def read_inbox(folder):
+    """Each request of the inbox, the oldest first. A file that is not a request is left out."""
+    out = []
+    try:
+        names = sorted(os.listdir(folder))
+    except OSError:
+        return []
+    for name in names:
+        if not name.endswith(".json") or not _REQUEST_ID.fullmatch(name[:-5]):
+            continue
+        try:
+            with open(os.path.join(folder, name), encoding="utf-8") as f:
+                req = json.load(f)
+        except (OSError, ValueError):
+            continue
+        if isinstance(req, dict) and req.get("state") in REQUEST_STATES:
+            out.append(req)
+    return sorted(out, key=lambda r: (r.get("at") or "", r.get("id") or ""))
+
+
+def write_request(folder, req):
+    """Write 1 request file (mode 600) through a temporary file, so hitl never reads half a request."""
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    path = os.path.join(folder, f"{req['id']}.json")
+    tmp = f"{path}.tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(req, f, sort_keys=True)
+    os.replace(tmp, path)
+
+
+def open_request(requests, question):
+    """The request of QUESTION that hitl has not done yet, or None."""
+    return next((r for r in reversed(requests) if r.get("question") == question and r.get("state") != "done"), None)
+
+
+def make_request(snap, form, now):
+    """The request of an answer of the page (STORY-462, Done when 2 and 3), or (HTTP code, words) for a refusal. It
+    checks only the form of the answer: hitl decides the card, and the view chooses no option (Done when 4)."""
+    def one(k):
+        return ((form.get(k) or [""])[0]).strip()
+    question = one("question")
+    asks = {a.get("id"): a for a in snap.get("open_asks") or []}
+    if question not in {n.get("id") for n in snap.get("needs") or []} or question not in asks:
+        return 400, "That question is not open in the needs-you list."
+    if not any(x.get("role") == "hitl" and x.get("state") == "live" for x in snap.get("sessions") or []):
+        return 409, "hitl does not run, so this page sends nothing. Answer in Slack or in the hitl session."
+    options = asks[question].get("options") or []
+    option, typed, condition = one("option"), one("typed"), one("condition")
+    if bool(option) == bool(typed):
+        return 400, "Choose 1 option or type an answer, not both and not neither."
+    if option and not (option.isdigit() and 1 <= int(option) <= len(options)):
+        return 400, "That option is not an option of the card."
+    for text in (typed, condition):
+        if text and not _ANSWER_TEXT.fullmatch(text):
+            return 400, "An answer or a condition is 1 line of at most 500 characters."
+    number = int(option) if option else None
+    words = options[number - 1].get("words") if number else None
+    return {"id": os.urandom(8).hex(), "question": question, "option": number, "typed": typed or None,
+            "condition": condition or None, "line": answer_line(question, number, words, typed, condition),
+            "at": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "state": "sent", "taken_at": None, "reply": None}
+
+
+def cmd_inbox(a):
+    """`sofa-floor inbox take|reply|list` (STORY-462): the commands of hitl on its inbox. take prints each sent request
+    as 1 JSON line and marks it taken; reply gives the 1-line reply of hitl and marks the request done."""
+    folder = inbox_dir(store_path(a))
+    now = now_of(a).strftime("%Y-%m-%dT%H:%M:%SZ")
+    if a.action == "list":
+        for req in read_inbox(folder):
+            print(json.dumps(req, sort_keys=True))
+        return 0
+    if a.action == "take":
+        for req in read_inbox(folder):
+            if req["state"] == "sent":
+                req.update(state="taken", taken_at=now)
+                write_request(folder, req)
+                print(json.dumps({k: req[k] for k in ("id", "question", "line", "at")}, sort_keys=True))
+        return 0
+    if not (a.id and _REQUEST_ID.fullmatch(a.id)) or not (a.text and _ANSWER_TEXT.fullmatch(a.text)):
+        print("sofa-floor: inbox reply needs --id of a request and --text of 1 line of at most 500 characters",
+              file=sys.stderr)
+        return 2
+    req = next((r for r in read_inbox(folder) if r.get("id") == a.id), None)
+    if req is None:
+        print("sofa-floor: no request with that id in the inbox of hitl", file=sys.stderr)
+        return 1
+    req.update(state="done", reply=a.text)
+    write_request(folder, req)
+    return 0
 
 
 def need_facts(c):
@@ -1165,7 +1284,7 @@ def render_floor(m):
                      f'<span class="muted">{facts}</span></div>'
                      + (f'<p class="question">{e(c["question"])}</p>' if c["question"] else "")
                      + (f'<ul class="options">{options}</ul>' if options else "")
-                     + f'<p class="muted">{e(need_action(c))}</p></article>')
+                     + f'<p class="muted">{e(need_action(c))}</p>' + answer_html(m, c) + '</article>')
     first = first_period(m)
     for card in (m.get("value") or {}).get("cards") or []:
         parts.append(render_value(card, m.get("kpis"), first))
@@ -1187,6 +1306,40 @@ def render_floor(m):
     parts.append(render_details(m))
     parts.append('</div>')
     return "".join(parts)
+
+
+def answer_html(m, c):
+    """The answer part of a need card (STORY-462): on the live page the state of the request of the card, else a form
+    (an option or typed words, and a condition) when hitl runs, else a line that the page sends nothing; on the
+    published artifact the answer line to paste into the hitl session."""
+    if m["mode"] == "artifact":
+        rec = next((o for o in c["options"] if o.get("recommended")), (c["options"] or [None])[0])
+        line = (answer_line(c["id"], rec["number"], rec.get("words")) if rec else
+                answer_line(c["id"], typed="<your answer>"))
+        return ('<details class="answer"><summary>Answer in the hitl session</summary><p>This page is not live, so it '
+                'sends nothing. Paste this line into the hitl session (<code>claude attach</code>), with the option or '
+                f'the words of your answer:</p><pre>{e(line)}</pre></details>')
+    if m["mode"] != "live":
+        return ""
+    req = open_request(m.get("requests") or [], c["id"])
+    done = next((r for r in reversed(m.get("requests") or []) if r.get("question") == c["id"]
+                 and r.get("state") == "done"), None)
+    if req is not None:
+        return (f'<p class="request" data-request-state="{e(req["state"])}">Your answer: {e(req["line"])} · '
+                f'{e(REQUEST_STATES[req["state"]])}</p>')
+    shown = (f'<p class="request" data-request-state="done">Your answer: {e(done["line"])} · done · hitl: '
+             f'{e(done.get("reply") or "")}</p>') if done else ""
+    if not m.get("hitl_live"):
+        return shown + '<p class="muted">hitl does not run, so this page sends nothing. Answer in Slack or in the hitl session.</p>'
+    radios = "".join(f'<label><input type="radio" name="option" value="{e(o["number"])}"> {e(o.get("words"))}'
+                     + (' (recommended)' if o.get("recommended") else "") + '</label> ' for o in c["options"])
+    select = (m.get("select_spec") or "")
+    return (shown + f'<form class="answer" method="post" action="answer"><input type="hidden" name="question" '
+            f'value="{e(c["id"])}"><input type="hidden" name="select" value="{e(select)}"><fieldset>'
+            f'<legend>Your answer to {e(c["id"])}</legend>{radios}'
+            f'<label>{"Or type" if c["options"] else "Type"} an answer <input type="text" name="typed" maxlength="500"></label> '
+            '<label>Condition (optional) <input type="text" name="condition" maxlength="500"></label> '
+            '<button type="submit">Send to hitl</button></fieldset></form>')
 
 
 def period_form(m):
@@ -1453,6 +1606,28 @@ class Live:
             time.sleep(interval)
             self.refresh()
 
+    def model(self, snap, select=None):
+        m = view_model(snap, datetime.now(timezone.utc), "live")
+        m["requests"] = read_inbox(inbox_dir(self.db))
+        m["select_spec"] = select or ""
+        return m
+
+    def answer(self, form):
+        """The POST of an answer (STORY-462): 1 request file in the inbox of hitl, or a refusal (code, words). It writes
+        no row to the state store and makes no call to Slack (Done when 4)."""
+        snap, _ = self.snapshot_for(None)
+        if snap is None:
+            return 503, "The snapshot is not loaded yet."
+        folder = inbox_dir(self.db)
+        question = ((form.get("question") or [""])[0]).strip()
+        if open_request(read_inbox(folder), question):
+            return 409, f"An answer to {question} is already with hitl."
+        req = make_request(snap, form, datetime.now(timezone.utc))
+        if isinstance(req, tuple):
+            return req
+        write_request(folder, req)
+        return 303, req["id"]
+
     def page(self, select=None):
         try:
             snap, _ = self.snapshot_for(select)
@@ -1466,7 +1641,7 @@ class Live:
                     f'<style>{CSS}</style></head><body><main><h1>Factory Floor</h1><div id="floor">'
                     '<div class="alert">Loading the snapshot</div></div></main>'
                     f'<script>{AGE_JS}{LIVE_JS}</script></body></html>\n')
-        return render_html(view_model(snap, datetime.now(timezone.utc), "live"), snap)
+        return render_html(self.model(snap, select), snap)
 
     def handoffs(self, after):
         """The rows of `messages` after the row id AFTER, as (id, event dict), with the station of each name."""
@@ -1510,6 +1685,33 @@ def make_handler(live):
             else:
                 self.send_error(404)
 
+        def do_POST(self):
+            url = urlsplit(self.path)
+            if url.path != "/answer":
+                self.send_error(404)
+                return
+            size = int(self.headers.get("Content-Length") or 0)
+            if size > 8192:
+                self.send_error(413)
+                return
+            form = parse_qs(self.rfile.read(size).decode("utf-8", "replace"))
+            code, words = live.answer(form)
+            back = "./" + (f"?select={((form.get('select') or [''])[0])}" if (form.get("select") or [""])[0] else "")
+            if code == 303:
+                self.send_response(303)
+                self.send_header("Location", back)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            body = ('<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Factory Floor</title>'
+                    f'<style>{CSS}</style></head><body><main><div class="alert lvl-caution" role="status">{e(words)}'
+                    f'</div><p><a href="{e(back)}">Back to the floor</a></p></main></body></html>\n').encode("utf-8")
+            self.send_response(code)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
         def send_event(self, name, data):
             self.wfile.write(f"event: {name}\ndata: {json.dumps(data)}\n\n".encode("utf-8"))
             self.wfile.flush()
@@ -1527,7 +1729,7 @@ def make_handler(live):
                     except FloorError:
                         snap, version = None, seen
                     if snap is not None and version != seen:
-                        model = view_model(snap, datetime.now(timezone.utc), "live")
+                        model = live.model(snap, select)
                         self.send_event("snapshot", {"taken_at": snap.get("taken_at"), "html": render_floor(model)})
                         seen = version
                     for row_id, event in live.handoffs(last):
@@ -1627,6 +1829,12 @@ def main(argv=None):
     r = sub.add_parser("artifact", parents=[common], help="write the HTML page of the published artifact")
     r.add_argument("--out", required=True, help="the HTML file to write")
     r.set_defaults(func=cmd_artifact)
+    i = sub.add_parser("inbox", parents=[common], help="the inbox of hitl: the answers of the live page (STORY-462)")
+    i.add_argument("action", choices=["take", "reply", "list"],
+                   help="take: print each new answer and mark it taken; reply: give the reply of hitl; list: print all")
+    i.add_argument("--id", help="reply: the id of the request")
+    i.add_argument("--text", help="reply: the 1-line reply of hitl")
+    i.set_defaults(func=cmd_inbox)
     b = sub.add_parser("brief", parents=[common], help="print the executive brief of 1 period (STORY-456)")
     b.add_argument("--period", choices=PERIODS + ["selected"],
                    help="the period of the brief (default: the selected period when --select gives one, else week)")

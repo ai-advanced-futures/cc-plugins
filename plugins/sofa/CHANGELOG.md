@@ -1,5 +1,14 @@
 # Changelog
 
+## 15.27.0
+
+STORY-462: the operator answers a question from the needs-you list, and the answer goes to hitl (FEATURE-52).
+
+- Each card of the live floor page has a form: 1 option of the card or an answer in words, and a condition. The page puts the answer line in the inbox of hitl (`hitl-inbox/` next to the store). It writes no row of the state store and makes no call to Slack.
+- `sofa-floor inbox take|reply|list`: hitl takes each answer of the page at each turn of its loop, handles it as a line typed in its terminal, and replies in 1 line. The card shows the state of its answer: sent, hitl has it, done with the reply.
+- With no live hitl session the page sends nothing and says so. The published artifact gives the line to paste into the hitl session.
+- The role file of hitl reads the inbox and acknowledges an answer of the page with `--channel page`.
+
 ## 15.26.0
 
 STORY-597: the project configuration holds the goal of a period and the operating policies, each with a default (FEATURE-75).
