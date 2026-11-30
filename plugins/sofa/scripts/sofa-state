@@ -83,6 +83,16 @@ CREATE TABLE IF NOT EXISTS usage_files (file TEXT PRIMARY KEY, offset INTEGER);
 -- step, the state (open or done), the times, and who did it.
 CREATE TABLE IF NOT EXISTS chores (
     id TEXT PRIMARY KEY, item TEXT, station TEXT, words TEXT, state TEXT, opened_at TEXT, done_at TEXT, done_by TEXT);
+-- STORY-600: the state of each signal of the operating loop (its kind, stream and feature), so a signal that stays the
+-- same raises 1 recommendation, and a signal that clears and comes back raises a second.
+CREATE TABLE IF NOT EXISTS signal_states (
+    signal_key TEXT PRIMARY KEY, state TEXT, since TEXT);
+-- STORY-600: each recommendation to the operator (ADR-0023): the signal, its cause and numbers, the recommended action,
+-- the role that acts, and the decision of the operator, who made it and when.
+CREATE TABLE IF NOT EXISTS recommendations (
+    id TEXT PRIMARY KEY, signal_key TEXT, signal TEXT, stream TEXT, feature TEXT, cause TEXT, numbers TEXT,
+    action TEXT, role TEXT, raised_at TEXT, cleared_at TEXT, decision TEXT, decided_by TEXT, decided_at TEXT,
+    change TEXT);
 -- STORY-446: 1 row for each change of state of an item (and 1 for its first state), with the role that made it.
 CREATE TABLE IF NOT EXISTS item_history (
     id INTEGER PRIMARY KEY AUTOINCREMENT, item TEXT, old_state TEXT, new_state TEXT, at TEXT, role TEXT);
@@ -1083,6 +1093,89 @@ CHORE_STATES = ["open", "done"]
 _CHORE_BY = re.compile(r"human:[A-Za-z0-9][A-Za-z0-9._-]{0,63}|[a-z][a-z0-9-]{0,39}")
 
 
+# STORY-600 (ADR-0023): the signals that need the operator, the action that each recommends, and the role that acts. The
+# other signals of STORY-598 are actions of the orchestrator alone (the supply, the WIP limit, a feature done but not
+# closed), so they raise no recommendation.
+REC_ACTIONS = {
+    "stream_stalled": "Give the {stream} stream its next ready work, or leave it idle on purpose.",
+    "feature_not_moving": "Unblock the open stories of {feature}, or split or stop the feature.",
+    "fix_rate_low": "Put the open bugs first in the queue until the fix rate is over its floor.",
+    "share_off": "Move work toward the share of the {stream} stream, or change its share.",
+}
+REC_ROLE = "orchestrator"
+REC_DECISIONS = ["accepted", "changed", "declined"]
+_REC_ID = re.compile(r"REC-[0-9]{1,9}")
+
+
+def signal_key(x):
+    return f"{x['signal']}|{x.get('stream') or ''}|{x.get('feature') or ''}"
+
+
+def cmd_recommend_sync(con, a):
+    """`recommend sync` (STORY-600, Done when 1 and 3): the orchestrator runs it when it fills the queue. It takes the
+    signals of the snapshot, raises 1 recommendation for each signal of REC_ACTIONS that opened since the last sync, and
+    marks each signal that cleared. A signal that stays the same raises nothing; one that clears and comes back raises a
+    new recommendation. It prints 1 JSON line for each new recommendation, for the ASK of the orchestrator to hitl."""
+    snap = snapshot_dict(con, a)
+    now = {signal_key(x): x for x in snap["signals"] if x["signal"] in REC_ACTIONS}
+    con.execute("BEGIN IMMEDIATE")
+    try:
+        was = {r["signal_key"]: r["state"] for r in con.execute("SELECT signal_key, state FROM signal_states")}
+        last = max((int(r[0][4:]) for r in con.execute("SELECT id FROM recommendations") if _REC_ID.fullmatch(r[0])),
+                   default=0)
+        new = []
+        for key, x in now.items():
+            if was.get(key) == "open":
+                continue
+            last += 1
+            rec = {"id": f"REC-{last}", "signal": x["signal"], "stream": x["stream"], "feature": x["feature"],
+                   "cause": x["cause"], "numbers": x["numbers"],
+                   "action": REC_ACTIONS[x["signal"]].format(stream=x["stream"], feature=x["feature"]),
+                   "role": REC_ROLE}
+            con.execute("INSERT INTO recommendations (id, signal_key, signal, stream, feature, cause, numbers, action, "
+                        "role, raised_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        (rec["id"], key, x["signal"], x["stream"], x["feature"], x["cause"], dump(x["numbers"]),
+                         rec["action"], REC_ROLE, a.at))
+            con.execute("INSERT INTO signal_states (signal_key, state, since) VALUES (?, 'open', ?) ON CONFLICT"
+                        "(signal_key) DO UPDATE SET state = 'open', since = excluded.since", (key, a.at))
+            new.append(rec)
+        for key, state in was.items():
+            if state == "open" and key not in now:
+                con.execute("UPDATE signal_states SET state = 'cleared', since = ? WHERE signal_key = ?", (a.at, key))
+                con.execute("UPDATE recommendations SET cleared_at = ? WHERE signal_key = ? AND cleared_at IS NULL",
+                            (a.at, key))
+        con.commit()
+    except BaseException:
+        con.rollback()
+        raise
+    for rec in new:
+        print(json.dumps(rec, sort_keys=True))
+
+
+def cmd_recommend_decide(con, a):
+    """`recommend decide` (STORY-600, Done when 2): hitl records the decision of the operator on a recommendation:
+    accepted, changed (with the words of the change) or declined, who made it (human:<login>) and when. A decided
+    recommendation is not decided again."""
+    if a.decision not in REC_DECISIONS:
+        raise UsageError(f"recommend decide: --decision is not 1 of {', '.join(REC_DECISIONS)}; no change", 2)
+    if not _PERSON.fullmatch(a.by or ""):
+        raise UsageError("recommend decide: --by is not human:<login> (a person of the human team); no change", 2)
+    if a.decision == "changed" and not (a.change and _ASK_TEXT.fullmatch(a.change)):
+        raise UsageError("recommend decide: a changed recommendation needs --change with the words of the change; "
+                         "no change", 2)
+    con.execute("BEGIN IMMEDIATE")
+    row = con.execute("SELECT decision FROM recommendations WHERE id = ?", (a.id,)).fetchone()
+    if row is None:
+        con.rollback()
+        raise UsageError(f"recommend decide: no recommendation {plain(a.id)}; no change")
+    if row["decision"] is not None:
+        con.rollback()
+        raise UsageError(f"recommend decide: {plain(a.id)} is {row['decision']} already; no change")
+    con.execute("UPDATE recommendations SET decision = ?, decided_by = ?, decided_at = ?, change = ? WHERE id = ?",
+                (a.decision, a.by, a.at, a.change if a.decision == "changed" else None, a.id))
+    con.commit()
+
+
 def cmd_chore_open(con, a):
     """Open 1 chore (STORY-459): a step that only a person can do. --station is the role that waits for it, --item its
     work order, --words the step. An open chore with the same id gets the new values; a done chore opens again only
@@ -1634,6 +1727,9 @@ POLICY_SET = "policies"
 SIGNAL_KINDS = ["supply_low", "stream_stalled", "feature_not_moving", "done_not_closed", "fix_rate_low", "wip_over",
                 "share_off"]
 SIGNAL_FIELDS = ["signal", "stream", "feature", "level", "cause", "numbers"]
+# STORY-600: the keys of a recommendation of the snapshot.
+REC_FIELDS = ["id", "signal", "stream", "feature", "cause", "numbers", "action", "role", "raised_at", "cleared_at",
+              "decision", "decided_at", "change"]
 SIGNAL_NUMBERS = ["supply_days", "target_days", "red_days", "age_hours", "limit_hours", "open_stories", "hours",
                   "not_moving_h", "fix_rate", "floor", "found", "closed", "open_features", "wip_limit", "share",
                   "target_share", "tolerance"]
@@ -1896,7 +1992,7 @@ WHERE_NAMES = frozenset({
     *SNAPSHOT_FIELDS, *(f for _, fields in SNAPSHOT_FIELDS.values() for f in fields),
     *FLOOR_SETS, *(f for fields in RULE_FIELDS.values() for f in fields), *ROADMAP_NAMES, *VERDICT_NAMES,
     POLICY_SET, *POLICY_KEYS, *POLICY_STREAMS, "fix_rate_floor", "words", "period", "supply_target_d",
-    "signals", *SIGNAL_FIELDS, *SIGNAL_NUMBERS,
+    "signals", *SIGNAL_FIELDS, *SIGNAL_NUMBERS, "recommendations", *REC_FIELDS,
     *USAGE_NAMES, *FACTORY_NAMES, *BUG_NAMES, *QUALITY_NAMES, *KPI_NAMES, *PERIOD_NAMES, *REPLAY_NAMES, *VALUE_NAMES, *COST_NAMES, *ASK_NAMES, *STALL_NAMES, "needs", *NEED_FIELDS, "open_chores", *CHORE_FIELDS,
 })
 
@@ -1914,6 +2010,8 @@ SNAPSHOT_LAYOUT = frozenset({
     *(("rules", n) for n in FLOOR_SETS), *(("rules", n, f) for n, fields in RULE_FIELDS.items() for f in fields),
     ("rules", POLICY_SET), *(("rules", POLICY_SET, k) for k in (*POLICY_KEYS, "fix_rate_floor")),
     ("signals",), *(("signals", k) for k in SIGNAL_FIELDS), *(("signals", "numbers", k) for k in SIGNAL_NUMBERS),
+    ("recommendations",), *(("recommendations", k) for k in REC_FIELDS),
+    *(("recommendations", "numbers", k) for k in SIGNAL_NUMBERS),
     ("rules", POLICY_SET, "goal", "words"), ("rules", POLICY_SET, "goal", "period"),
     *(("rules", POLICY_SET, k, st) for k in ("wip_limit", "supply_target_d", "share") for st in POLICY_STREAMS),
     ("value", "cards", "supply_target_d"),
@@ -3248,6 +3346,16 @@ def build_snapshot(con, sets, at, store, roadmap=None, landed=None, selected=Non
     snap["replay"] = replay_section(con, scrub, at, selected)
     snap["kpis"] = kpi_section(snap)
     snap["signals"] = signals_section(snap)
+    # STORY-600: each recommendation and its decision, the time and not the person (CONSTRAINT-01, STORY-447).
+    snap["recommendations"] = [
+        {"id": scrub.value(_ID, r["id"]), "signal": scrub.value(set(REC_ACTIONS), r["signal"]),
+         "stream": scrub.value(STREAMS, r["stream"]), "feature": scrub.value(_ID, r["feature"]),
+         "cause": scrub.value(_CARD_TEXT, r["cause"]), "numbers": json.loads(r["numbers"] or "{}"),
+         "action": scrub.value(_CARD_TEXT, r["action"]), "role": scrub.value(_ROLE, r["role"]),
+         "raised_at": scrub.value(_TIME, r["raised_at"]), "cleared_at": scrub.value(_TIME, r["cleared_at"]),
+         "decision": scrub.value(set(REC_DECISIONS), r["decision"]), "decided_at": scrub.value(_TIME, r["decided_at"]),
+         "change": scrub.value(_CARD_TEXT, r["change"])}
+        for r in con.execute("SELECT * FROM recommendations ORDER BY raised_at, id")]
     snap["nulled"] = scrub.nulled
     return snap
 
@@ -3280,7 +3388,8 @@ def private_values(con, db_path_arg, limit=None):
     add("a path", paths)
     logins = []
     for (who,) in con.execute("SELECT decided_by FROM decisions UNION ALL SELECT by_whom FROM interactions "
-                              "UNION ALL SELECT by_whom FROM need_acks UNION ALL SELECT waits_on FROM items"):
+                              "UNION ALL SELECT by_whom FROM need_acks UNION ALL SELECT waits_on FROM items "
+                              "UNION ALL SELECT decided_by FROM recommendations"):
         m = re.fullmatch(r"human:(.+)", who or "", re.DOTALL)
         if m:
             logins.append(m.group(1))
@@ -3413,8 +3522,13 @@ def write_atomic(path, text):
 
 
 def snapshot_text(con, a):
-    """The snapshot text of this line (rows 3 to 5 and 15): read the floor configuration, take the store id, then
-    build and guard the snapshot in 1 read transaction."""
+    """The snapshot text of this line (rows 3 to 5 and 15)."""
+    return dump(snapshot_dict(con, a)) + "\n"
+
+
+def snapshot_dict(con, a):
+    """The snapshot of this line as an object: read the floor configuration, take the store id, then build and guard
+    the snapshot in 1 read transaction."""
     path, name = a.config, "the file of --config"
     if not path:
         try:
@@ -3437,7 +3551,7 @@ def snapshot_text(con, a):
         snap = build_snapshot(con, sets, a.at, store, roadmap, landed, selected)
         hide_card_texts(con, a, snap)
         guard_snapshot(con, a, snap, sets)
-        return dump(snap) + "\n"
+        return snap
     except RecursionError:
         raise UsageError("the floor configuration is nested too deep; no snapshot written") from None
     finally:
@@ -3968,6 +4082,14 @@ def build_parser():
     sp.add_argument("--id", help="a Claude Code session id of the station to add before the scan")
 
     c = group("chore", "the steps that only a person can do (STORY-459)")
+    r = group("recommend", "the recommendations of the operating loop to the operator (STORY-600, ADR-0023)")
+    sp = leaf(r, "sync", cmd_recommend_sync, "raise a recommendation for each signal that needs the operator and opened")
+    sp.add_argument("--config", help=f"the floor configuration (default: <main folder>/{FLOOR_CONFIG})")
+    sp = leaf(r, "decide", cmd_recommend_decide, "record the decision of the operator on a recommendation")
+    sp.add_argument("--id", required=True)
+    sp.add_argument("--decision", required=True, help="accepted, changed or declined")
+    sp.add_argument("--by", required=True, help="human:<login> of the operator")
+    sp.add_argument("--change", help="changed: the words of the change")
     sp = leaf(c, "open", cmd_chore_open, "open a chore: a step that only a person can do")
     sp.add_argument("--id", required=True)
     sp.add_argument("--station", required=True, help="the role that waits for the step")

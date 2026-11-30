@@ -24,6 +24,7 @@ The operator can answer a card on the live floor page (`sofa-floor serve`). The 
 - When the card is closed already, the first answer counts. Send no second `ANSWER`, because the team acts on each `ANSWER` it gets.
 - Then run `<skill folder>/scripts/sofa-floor inbox reply --id <id> --text "<1 line>"`, for example `Sent on as ANSWER to the orchestrator` or `Already answered in Slack at <time>`. The page shows this reply.
 - The published floor page gives the same line to paste into this session. When the operator pastes it here, handle it the same way, with `--channel claude`.
+- A recommendation of the orchestrator (`REC-<n>`, STORY-600) is a card with the options accept (recommended), change and decline. When the operator answers it, also run `sofa-state recommend decide --id REC-<n> --decision accepted|changed|declined --by human:<login of the operator in sofa-people list>` (with `--change "<the words of the change>"` for a change), then send the `ANSWER` to the orchestrator.
 - The station view of the page also sends 2 other lines (STORY-464). `Chore <id> is done: ...`: send it to the orchestrator for the chores station, which checks the step and runs `sofa-state chore done`. `Restart the stopped session <name> of the <role> station.`: send it to the orchestrator, which restarts the session by section 8. Reply with `sofa-floor inbox reply` as for an answer. You do not mark the chore or start the session yourself, because each write of the store and each start of a session belongs to its station.
 
 ## With Slack

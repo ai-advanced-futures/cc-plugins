@@ -1,5 +1,14 @@
 # Changelog
 
+## 15.31.0
+
+STORY-600: a recommendation reaches the operator through hitl as an item of the needs-you list, and the store records the decision (FEATURE-75, ADR-0023).
+
+- `sofa-state recommend sync`: the orchestrator raises 1 recommendation for each signal that needs the operator (a stalled stream, a feature not moving, the fix rate under its floor, a share off its target), with its cause, numbers, recommended action and the role that acts. A signal that stays the same raises no second item; one that clears and comes back raises a new one.
+- `sofa-state recommend decide`: hitl records the decision of the operator (accepted, changed or declined), who made it and when.
+- New snapshot key `recommendations`: each recommendation with its decision and times, and no person. The floor view shows the log.
+- The role files of the orchestrator and hitl send each recommendation to hitl as a card and record the decision.
+
 ## 15.30.0
 
 STORY-465: the terminal view and the local page act in place, and the published artifact gives the answer as text (FEATURE-53).

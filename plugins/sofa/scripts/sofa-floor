@@ -151,6 +151,7 @@ def view_model(snap, now, mode):
         "session_rows": [{"name": x.get("name"), "role": x.get("role"), "state": x.get("state")}
                          for x in snap.get("sessions") or []],
         "requests": [],
+        "recommendations": snap.get("recommendations") or [],
         "selected": (snap.get("period") or {}).get("selected"),
         "releases": (snap.get("period") or {}).get("releases") or [],
         "replay": snap.get("replay"),
@@ -770,6 +771,25 @@ def cmd_inbox(a):
     return 0
 
 
+# STORY-600: the recommendations of the operating loop and their decisions, the newest first, at most REC_SHOWN.
+REC_SHOWN = 10
+
+
+def rec_words(r):
+    """The words of 1 recommendation: its cause, its action, the role that acts, and its decision or its state."""
+    if r.get("decision"):
+        state = f"{r['decision']} at {show_time(r.get('decided_at'))}" + (f": {r['change']}" if r.get("change") else "")
+    else:
+        state = "waits for your answer in the needs-you list"
+    cleared = f" · the signal cleared at {show_time(r['cleared_at'])}" if r.get("cleared_at") else ""
+    return (f"{r.get('id')} · {r.get('cause')} · recommended: {r.get('action')} · the {r.get('role') or 'no'} acts · "
+            f"{state}{cleared}")
+
+
+def recent_recs(m):
+    return list(reversed(m.get("recommendations") or []))[:REC_SHOWN]
+
+
 def need_facts(c):
     """The facts line of 1 need: its id, the new mark, its wait, its station, its work order, and where hitl asked."""
     facts = [c["id"] or "?"] + (["NEW"] if c["new"] else [])
@@ -1040,6 +1060,12 @@ def render_text(m, color):
         out.append(f"      {need_action(c)}")
         how = "--option <number> or --words <text>" if c["options"] else "--words <text>"
         out.append(f"      to answer here: sofa-floor terminal answer {c['id']} {how}")
+    recs = recent_recs(m)
+    out.append("")
+    out.append(f"RECOMMENDATIONS ({sum(1 for r in m.get('recommendations') or [] if not r.get('decision'))} open)"
+               if recs else "RECOMMENDATIONS: none")
+    for r in recs:
+        out.append(f"  {rec_words(r)}")
     v = m.get("value")
     for card in (v or {}).get("cards") or []:
         level = supply_level(card, m.get("period", "week"))
@@ -1374,6 +1400,12 @@ def render_floor(m):
                      + (f'<p class="question">{e(c["question"])}</p>' if c["question"] else "")
                      + (f'<ul class="options">{options}</ul>' if options else "")
                      + f'<p class="muted">{e(need_action(c))}</p>' + answer_html(m, c) + '</article>')
+    recs = recent_recs(m)
+    open_recs = sum(1 for r in m.get("recommendations") or [] if not r.get("decision"))
+    parts.append(f'<h2>Recommendations ({open_recs} open)</h2>' + (
+        '<ul class="recs">' + "".join(f'<li data-rec="{e(r.get("id"))}" data-decision="{e(r.get("decision") or "open")}">'
+                                      f'{e(rec_words(r))}</li>' for r in recs) + '</ul>'
+        if recs else '<p class="muted">No recommendation.</p>'))
     first = first_period(m)
     for card in (m.get("value") or {}).get("cards") or []:
         parts.append(render_value(card, m.get("kpis"), first))
