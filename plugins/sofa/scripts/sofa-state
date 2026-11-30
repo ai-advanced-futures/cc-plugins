@@ -1617,6 +1617,88 @@ RULE_FIELDS["health"]["supply_watch_d"] = SUPPLY_DAYS
 NORMAL_DAYS = range(7, 91)
 NORMAL_DAYS_DEFAULT = 30
 RULE_FIELDS["health"]["normal_days"] = NORMAL_DAYS
+# STORY-597: the operating policies, the optional rule set `policies` of the floor configuration (CAPABILITY-26). Each
+# policy has a default (Done when 3), so a file with no key policies, or with only some, gives each policy:
+# - goal: the words and the period of the goal; "No goal is set for this period." for the week, the period of the cards.
+# - wip_limit: the most open features of each stream; 2, 1 in build and 1 in review, for 1 line (ADR-0020).
+# - queue_order: finish-first (CAPABILITY-26 item 3: the work of the features closest to shipping goes first), or
+#   current (the order of the queue as it is).
+# - supply_target_d: the days of ready work of each stream; health.supply_watch_d, so the card word and the signal read
+#   1 value (Done when 2, CONSTRAINT-02). A value card reads the target of its stream as its limit of "running low".
+# - share: the share of each stream in %, the 3 summing to 100; product 60, quality 20 and operations 20, so the value
+#   stream leads and the 2 others keep a fixed part, a start that the operator sets.
+# The fix-rate floor is no key of policies: it is health.fix_rate_red (STORY-455), and the snapshot copies it as
+# `fix_rate_floor` (Done when 2).
+POLICY_SET = "policies"
+POLICY_KEYS = ["goal", "wip_limit", "queue_order", "supply_target_d", "share"]
+POLICY_STREAMS = ["product", "quality", "operations"]
+QUEUE_ORDERS = ["finish-first", "current"]
+GOAL_PERIODS = ["day", "week", "month"]
+GOAL_DEFAULT = {"words": "No goal is set for this period.", "period": "week"}
+WIP_DEFAULT = 2
+SHARE_DEFAULT = {"product": 60, "quality": 20, "operations": 20}
+_GOAL_WORDS = re.compile(r"[^\x00-\x1f\x7f]{1,200}")
+WIP_LIMIT = range(1, 51)
+POLICY_ERRORS = {
+    "set": "policies is not a JSON object",
+    "key": "policies holds a key that is not a policy; the policies are goal, wip_limit, queue_order, supply_target_d "
+           "and share (the fix-rate floor is health.fix_rate_red)",
+    "goal": "policies.goal is not an object of words (1 to 200 characters, 1 line) and period (day, week or month)",
+    "wip_limit": "policies.wip_limit is not an object of a stream (product, quality, operations) to a whole number from "
+                 "1 to 50",
+    "queue_order": "policies.queue_order is not finish-first or current",
+    "supply_target_d": "policies.supply_target_d is not an object of a stream (product, quality, operations) to a number "
+                       "of days from 0 to 90",
+    "share": "policies.share does not sum to 100 over the 3 streams (each share a whole number from 0 to 100)",
+}
+
+
+def check_policies(data, where):
+    """Check the rule set `policies` of the floor configuration (STORY-597, Done when 4). A value of the wrong type or
+    out of range raises UsageError (exit 1) with the schema name of the rule, never a key or a value of the file."""
+    def fail(rule):
+        raise UsageError(f"{where}: {POLICY_ERRORS[rule]}")
+
+    def stream_map(value, ok):
+        return isinstance(value, dict) and all(k in POLICY_STREAMS and ok(v) for k, v in value.items())
+    if not isinstance(data, dict):
+        fail("set")
+    if any(k not in POLICY_KEYS for k in data):
+        fail("key")
+    goal = data.get("goal", GOAL_DEFAULT)
+    if not (isinstance(goal, dict) and set(goal) == {"words", "period"} and isinstance(goal["words"], str)
+            and _GOAL_WORDS.fullmatch(goal["words"]) and goal["period"] in GOAL_PERIODS):
+        fail("goal")
+    if not stream_map(data.get("wip_limit", {}), lambda v: type(v) is int and v in WIP_LIMIT):
+        fail("wip_limit")
+    if data.get("queue_order", QUEUE_ORDERS[0]) not in QUEUE_ORDERS:
+        fail("queue_order")
+    if not stream_map(data.get("supply_target_d", {}), lambda v: v in SUPPLY_DAYS):
+        fail("supply_target_d")
+    share = data.get("share", {})
+    if not stream_map(share, lambda v: type(v) is int and 0 <= v <= 100):
+        fail("share")
+    if sum({**SHARE_DEFAULT, **share}.values()) != 100:
+        fail("share")
+
+
+def policies_of(sets):
+    """The policies of the snapshot (STORY-597): each policy of the file, else its default; and the fix-rate floor,
+    which is health.fix_rate_red."""
+    data = sets.get(POLICY_SET) or {}
+    health = sets.get("health") or {}
+    watch = health.get("supply_watch_d")
+    watch = SUPPLY_DEFAULTS["supply_watch_d"] if watch is None or watch not in SUPPLY_DAYS else watch
+    red = health.get("fix_rate_red")
+    red = FIX_RATE_RED_DEFAULT if red is None or red not in FIX_RATE_RED else red
+    return {"goal": dict(data.get("goal", GOAL_DEFAULT)),
+            "wip_limit": {k: (data.get("wip_limit") or {}).get(k, WIP_DEFAULT) for k in POLICY_STREAMS},
+            "queue_order": data.get("queue_order", QUEUE_ORDERS[0]),
+            "supply_target_d": {k: (data.get("supply_target_d") or {}).get(k, watch) for k in POLICY_STREAMS},
+            "share": {**SHARE_DEFAULT, **(data.get("share") or {})},
+            "fix_rate_floor": red}
+
+
 STRICT_FIELDS = {("health", "stream_stall_h"): (STREAM_STALL, "a whole number of hours from 1 to 720"),
                  ("health", "fix_rate_red"): (FIX_RATE_RED, "a number from 0 to 1"),
                  ("health", "supply_red_d"): (SUPPLY_DAYS, "a number of days from 0 to 90"),
@@ -1786,6 +1868,7 @@ WHERE_NAMES = frozenset({
     "schema_version", "taken_at", "line", "store", "label", "queue", "rules", "rules_digest", "nulled",
     *SNAPSHOT_FIELDS, *(f for _, fields in SNAPSHOT_FIELDS.values() for f in fields),
     *FLOOR_SETS, *(f for fields in RULE_FIELDS.values() for f in fields), *ROADMAP_NAMES, *VERDICT_NAMES,
+    POLICY_SET, *POLICY_KEYS, *POLICY_STREAMS, "fix_rate_floor", "words", "period", "supply_target_d",
     *USAGE_NAMES, *FACTORY_NAMES, *BUG_NAMES, *QUALITY_NAMES, *KPI_NAMES, *PERIOD_NAMES, *REPLAY_NAMES, *VALUE_NAMES, *COST_NAMES, *ASK_NAMES, *STALL_NAMES, "needs", *NEED_FIELDS, "open_chores", *CHORE_FIELDS,
 })
 
@@ -1801,6 +1884,10 @@ SNAPSHOT_LAYOUT = frozenset({
     ("roadmap", "source"), ("roadmap", "read_at"),
     *((s, f) for s, (_, fields) in SNAPSHOT_FIELDS.items() for f in fields),
     *(("rules", n) for n in FLOOR_SETS), *(("rules", n, f) for n, fields in RULE_FIELDS.items() for f in fields),
+    ("rules", POLICY_SET), *(("rules", POLICY_SET, k) for k in (*POLICY_KEYS, "fix_rate_floor")),
+    ("rules", POLICY_SET, "goal", "words"), ("rules", POLICY_SET, "goal", "period"),
+    *(("rules", POLICY_SET, k, st) for k in ("wip_limit", "supply_target_d", "share") for st in POLICY_STREAMS),
+    ("value", "cards", "supply_target_d"),
     *(("roadmap", k) for k in ROADMAP_FIELDS),
     *(("roadmap", k, f) for k, fields in ROADMAP_FIELDS.items() for f in fields),
     *(("defects", k) for k in DEFECT_KINDS), *(("defects", k, f) for k in DEFECT_KINDS for f in ("count", "ids")),
@@ -1914,7 +2001,8 @@ class Scrubber:
 
 
 def read_floor_config(path, name):
-    """Read and check the floor configuration at PATH. Return its 3 rule sets. Raise UsageError (exit 1).
+    """Read and check the floor configuration at PATH. Return its 3 rule sets, and the set policies when the file has
+    it (STORY-597). Raise UsageError (exit 1).
 
     NAME names the file in each message: FLOOR_CONFIG for the default file, or "the file of --config". A message never
     holds PATH or a part of it, and never a key or other text read from the file; the key names that it prints come
@@ -1923,7 +2011,7 @@ def read_floor_config(path, name):
     where = f"the floor configuration ({name})"
     if not os.path.exists(path):
         raise UsageError(f"no floor configuration: {name} does not exist; create it with the keys "
-                         "schema_version (1), health, streams and prices")
+                         "schema_version (1), health, streams and prices (and the optional key policies)")
     try:
         with open(path, "rb") as f:
             raw = f.read(FLOOR_MAX_BYTES + 1)
@@ -1945,16 +2033,20 @@ def read_floor_config(path, name):
     for key in FLOOR_SETS:
         if not isinstance(data[key], dict):
             raise UsageError(f"{where}: {key} is not a JSON object")
-    if any(key not in keys for key in data):
+    if any(key not in keys and key != POLICY_SET for key in data):
         raise UsageError(f"{where}: a key is unknown; the keys of the file are "
-                         f"{', '.join(keys[:-1])} and {keys[-1]}")
+                         f"{', '.join(keys)} and {POLICY_SET} (optional)")
     for (rule_set, field), (form, words) in STRICT_FIELDS.items():
         if field in data[rule_set]:
             value = data[rule_set][field]
             ok = value in form if isinstance(form, Between) else (type(value) is int and value in form)
             if not ok:
                 raise UsageError(f"{where}: {rule_set}.{field} is not {words}")
-    return {key: data[key] for key in FLOOR_SETS}
+    if POLICY_SET in data:
+        check_policies(data[POLICY_SET], where)
+    # A file with no key policies keeps the digest of its 3 rule sets (STORY-597: the digest holds the policies only
+    # when the file gives them).
+    return {key: data[key] for key in FLOOR_SETS + ([POLICY_SET] if POLICY_SET in data else [])}
 
 
 def dump(obj, ascii_only=True):
@@ -2682,7 +2774,9 @@ def value_section(snap, landed, at, windows=None):
     stalls = {x["stream"]: x for x in (snap.get("stalls") or {}).get("streams") or []}
     out = {"supply_red_d": red, "supply_watch_d": watch, "measured": roadmap is not None, "cards": []}
     window = normal_days(snap["rules"])
+    targets = (snap["rules"].get(POLICY_SET) or {}).get("supply_target_d") or {}
     for stream in ("product", "operations"):
+        target = targets.get(stream, watch)  # STORY-597: the supply target of the stream is its limit of running low
         mine_stories = [x for x in stories if x["stream"] == stream and x["id"]]
         mine_features = [x for x in features if x["stream"] == stream and x["id"]]
         line_features = {x["feature"] for x in mine_stories if x["id"].removeprefix("PLAN-") in named}
@@ -2710,7 +2804,7 @@ def value_section(snap, landed, at, windows=None):
             else:
                 supply = round(ready / pace, 1)
                 word, level = (("starving", "serious") if supply < red else ("running low", "caution")
-                               if supply < watch else ("enough", "standing by"))
+                               if supply < target else ("enough", "standing by"))
             periods.append({"period": name, "scopes": scopes, "ready": ready, "pace_per_day": round(pace, 2),
                             "supply_days": supply, "supply_word": word, "supply_level": level})
         # Next (Done when 2, part 3): the order close, spec, unblock, build; at most 2 verbs.
@@ -2742,7 +2836,7 @@ def value_section(snap, landed, at, windows=None):
         out["cards"].append({
             "stream": stream, "periods": periods, "next": nxt, "closest": closest, "done_not_closed": close,
             "stalled": stall.get("state") == "stalled", "stall_words": stall.get("words"),
-            "last_landed_at": stall.get("last_landed_at"), "landed_series": series,
+            "last_landed_at": stall.get("last_landed_at"), "landed_series": series, "supply_target_d": target,
             "landed_normal_low": round(q[0], 1) if q else None, "landed_normal_high": round(q[2], 1) if q else None})
     return out
 
@@ -2957,8 +3051,8 @@ def kpi_section(snap):
     cards["cost"] = {"token_cost": {p["period"]: kpi(p["tokens_usd"], p["normal_low"], p["normal_high"], p["normal"])
                                     for p in snap["cost"]["periods"]}}
     v = snap["value"]
-    watch = v["supply_watch_d"]
     for card in v["cards"]:
+        watch = card.get("supply_target_d", v["supply_watch_d"])  # STORY-597
         lo, hi = card.get("landed_normal_low"), card.get("landed_normal_high")
         landed, supply = {}, {}
         for p in card["periods"]:
@@ -3010,6 +3104,7 @@ def build_snapshot(con, sets, at, store, roadmap=None, landed=None, selected=Non
                      for r in con.execute("SELECT item FROM queue ORDER BY position")]
     snap["rules"] = {name: {f: scrub.value(form, sets[name][f]) for f, form in RULE_FIELDS[name].items()
                             if f in sets[name]} for name in FLOOR_SETS}
+    snap["rules"][POLICY_SET] = policies_of(sets)  # STORY-597: each policy, with its default
     snap["rules_digest"] = "sha256:" + hashlib.sha256(dump(sets).encode()).hexdigest()
     if roadmap is None:
         snap["roadmap"], snap["defects"] = None, {kind: None for kind in DEFECT_KINDS}
@@ -3129,7 +3224,7 @@ def snapshot_strings(snap, sets):
     """
     found = []
     _texts(snap, "", found, True, ())
-    for name in FLOOR_SETS:
+    for name in FLOOR_SETS + ([POLICY_SET] if POLICY_SET in sets else []):
         _texts(sets[name], f"the floor configuration set {name}", found, False)
     return [(where or "the snapshot", text) for where, text in found]
 

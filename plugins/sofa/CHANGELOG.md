@@ -1,5 +1,14 @@
 # Changelog
 
+## 15.26.0
+
+STORY-597: the project configuration holds the goal of a period and the operating policies, each with a default (FEATURE-75).
+
+- New optional key `policies` of `.claude/sofa-floor.json`: `goal` (words and period), `wip_limit`, `queue_order` (`finish-first` or `current`), `supply_target_d` and `share` of each stream. Each policy has a default, so a file with no key policies still reads, with the same digest of its rules.
+- A bad policy stops the read with exit 1 and a line that names the rule by its schema name.
+- The snapshot copies the policies as `rules.policies`, with `fix_rate_floor` (the value of `health.fix_rate_red`).
+- The supply target of a stream defaults to `health.supply_watch_d`; the value card and the supply KPI of the stream read it.
+
 ## 15.25.0
 
 STORY-456: the operator produces an executive brief for any period (FEATURE-51).
