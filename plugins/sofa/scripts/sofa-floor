@@ -152,6 +152,7 @@ def view_model(snap, now, mode):
                          for x in snap.get("sessions") or []],
         "requests": [],
         "recommendations": snap.get("recommendations") or [],
+        "loop": snap.get("loop"),
         "selected": (snap.get("period") or {}).get("selected"),
         "releases": (snap.get("period") or {}).get("releases") or [],
         "replay": snap.get("replay"),
@@ -786,6 +787,29 @@ def rec_words(r):
             f"{state}{cleared}")
 
 
+def loop_lines(loop, period):
+    """The 3 measures of the operating loop for PERIOD (STORY-602)."""
+    p = next((x for x in (loop or {}).get("periods") or [] if x.get("period") == period), None)
+    if p is None:
+        return ["not measured: the snapshot has no measures of the loop"]
+    dh = p.get("decision_hours") or {}
+    d = p.get("decisions") or {}
+    n = sum(d.values()) if d else 0
+    lines = [f"time from a recommendation to the decision: median {dh['median']:g} h ({dh['count']} decided)"
+             if dh.get("median") is not None else "time from a recommendation to the decision: no decision",
+             f"accepted: {d.get('accepted', 0)} of {n} ({round(100 * p['accepted_share']):g}%), changed "
+             f"{d.get('changed', 0)}, declined {d.get('declined', 0)}" if p.get("accepted_share") is not None
+             else "accepted: no decision"]
+    acts = p.get("actions") or []
+    by = {r: sum(1 for a in acts if a["result"] == r) for r in ("cleared", "not cleared", "waiting", "cleared before")}
+    share = (f" ({round(100 * p['cleared_share']):g}% of the actions past their wait)"
+             if p.get("cleared_share") is not None else "")
+    lines.append(f"actions: {by['cleared']} cleared their signal in {loop.get('clear_wait_h')} h, {by['not cleared']} did "
+                 f"not, {by['waiting']} in their wait, {by['cleared before']} cleared before the decision{share}"
+                 if acts else "actions: no recommendation accepted or changed")
+    return lines
+
+
 def recent_recs(m):
     return list(reversed(m.get("recommendations") or []))[:REC_SHOWN]
 
@@ -1060,6 +1084,11 @@ def render_text(m, color):
         out.append(f"      {need_action(c)}")
         how = "--option <number> or --words <text>" if c["options"] else "--words <text>"
         out.append(f"      to answer here: sofa-floor terminal answer {c['id']} {how}")
+    if m.get("loop"):
+        out.append("")
+        out.append(f"LOOP ({PERIOD_WORDS[m.get('period', 'week')]})")
+        for line in loop_lines(m["loop"], m.get("period", "week")):
+            out.append(f"  {line}")
     recs = recent_recs(m)
     out.append("")
     out.append(f"RECOMMENDATIONS ({sum(1 for r in m.get('recommendations') or [] if not r.get('decision'))} open)"
@@ -1407,6 +1436,11 @@ def render_floor(m):
                                       f'{e(rec_words(r))}</li>' for r in recs) + '</ul>'
         if recs else '<p class="muted">No recommendation.</p>'))
     first = first_period(m)
+    if m.get("loop"):
+        parts.append('<section class="card panel" data-card="loop"><h3>Loop</h3>' + "".join(
+            f'<div data-period="{e(p.get("period"))}"' + ('' if p.get("period") == first else ' hidden') + '>'
+            + "".join(f'<p class="fact">{e(x)}</p>' for x in loop_lines(m["loop"], p.get("period"))) + '</div>'
+            for p in m["loop"].get("periods") or []) + '</section>')
     for card in (m.get("value") or {}).get("cards") or []:
         parts.append(render_value(card, m.get("kpis"), first))
     if m.get("quality"):

@@ -1,5 +1,13 @@
 # Changelog
 
+## 15.34.0
+
+STORY-602: the floor measures the operating loop (FEATURE-75).
+
+- New snapshot key `loop`: for each period, the median time from a recommendation to the decision of the operator, the share of the recommendations accepted (with the count of each decision), and for each accepted or changed recommendation, if its signal cleared in its wait.
+- New policy `clear_wait_h` (48) of `.claude/sofa-floor.json`: the hours in which the signal of an action must clear.
+- The floor view shows the 3 measures: a Loop card on the HTML views and a `LOOP` section on the terminal.
+
 ## 15.33.0
 
 sofa talks with its team in Microsoft Teams through the mailbox of product-messenger, and the operator switches new cards between Slack and Teams with no restart. Teams needs product-messenger 0.1.3 or later on the factory machine. 15.32.0 is the version of STORY-601 on `main`.

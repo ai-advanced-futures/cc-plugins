@@ -1800,6 +1800,9 @@ SIGNAL_FIELDS = ["signal", "stream", "feature", "level", "cause", "numbers"]
 # STORY-600: the keys of a recommendation of the snapshot.
 REC_FIELDS = ["id", "signal", "stream", "feature", "cause", "numbers", "action", "role", "raised_at", "cleared_at",
               "decision", "decided_at", "change"]
+# STORY-602: the keys of the measures of the loop, and the results of an action.
+LOOP_PERIOD = ["period", "decision_hours", "decisions", "accepted_share", "actions", "cleared_share"]
+LOOP_RESULTS = ["cleared", "not cleared", "waiting", "cleared before"]
 SIGNAL_NUMBERS = ["supply_days", "target_days", "red_days", "age_hours", "limit_hours", "open_stories", "hours",
                   "not_moving_h", "fix_rate", "floor", "found", "closed", "open_features", "wip_limit", "share",
                   "target_share", "tolerance"]
@@ -1810,7 +1813,12 @@ CLOSED_PAGES = {"done", "released", "cancelled"}
 # moving (72: 3 days, the cycle of a story is 9 days in CONSTRAINT-05, so a feature that finishes no story in a third
 # of it is worth a look); share_tolerance_pp, the points off its share at which a stream raises a signal (15: a week of
 # 1 line moves the shares by some points, so a smaller gap is noise).
-POLICY_KEYS = ["goal", "wip_limit", "queue_order", "supply_target_d", "share", "not_moving_h", "share_tolerance_pp"]
+# STORY-602 adds clear_wait_h: the hours after a decision in which the signal of an accepted or changed recommendation
+# must clear for the action to count as cleared (48: 2 days, so a work order of 1 line can land after the decision).
+POLICY_KEYS = ["goal", "wip_limit", "queue_order", "supply_target_d", "share", "not_moving_h", "share_tolerance_pp",
+               "clear_wait_h"]
+CLEAR_WAIT = range(1, 721)
+CLEAR_WAIT_DEFAULT = 48
 NOT_MOVING = range(1, 721)
 NOT_MOVING_DEFAULT = 72
 SHARE_TOLERANCE = range(0, 101)
@@ -1826,7 +1834,8 @@ WIP_LIMIT = range(1, 51)
 POLICY_ERRORS = {
     "set": "policies is not a JSON object",
     "key": "policies holds a key that is not a policy; the policies are goal, wip_limit, queue_order, supply_target_d, "
-           "share, not_moving_h and share_tolerance_pp (the fix-rate floor is health.fix_rate_red)",
+           "share, not_moving_h, share_tolerance_pp and clear_wait_h (the fix-rate floor is health.fix_rate_red)",
+    "clear_wait_h": "policies.clear_wait_h is not a whole number of hours from 1 to 720",
     "not_moving_h": "policies.not_moving_h is not a whole number of hours from 1 to 720",
     "share_tolerance_pp": "policies.share_tolerance_pp is not a whole number of points from 0 to 100",
     "goal": "policies.goal is not an object of words (1 to 200 characters, 1 line) and period (day, week or month)",
@@ -1867,7 +1876,8 @@ def check_policies(data, where):
     if sum({**SHARE_DEFAULT, **share}.values()) != 100:
         fail("share")
     for key, form, default in (("not_moving_h", NOT_MOVING, NOT_MOVING_DEFAULT),
-                               ("share_tolerance_pp", SHARE_TOLERANCE, SHARE_TOLERANCE_DEFAULT)):
+                               ("share_tolerance_pp", SHARE_TOLERANCE, SHARE_TOLERANCE_DEFAULT),
+                               ("clear_wait_h", CLEAR_WAIT, CLEAR_WAIT_DEFAULT)):
         value = data.get(key, default)
         if not (type(value) is int and value in form):
             fail(key)
@@ -1889,6 +1899,7 @@ def policies_of(sets):
             "share": {**SHARE_DEFAULT, **(data.get("share") or {})},
             "not_moving_h": data.get("not_moving_h", NOT_MOVING_DEFAULT),
             "share_tolerance_pp": data.get("share_tolerance_pp", SHARE_TOLERANCE_DEFAULT),
+            "clear_wait_h": data.get("clear_wait_h", CLEAR_WAIT_DEFAULT),
             "fix_rate_floor": red}
 
 
@@ -2062,7 +2073,8 @@ WHERE_NAMES = frozenset({
     *SNAPSHOT_FIELDS, *(f for _, fields in SNAPSHOT_FIELDS.values() for f in fields),
     *FLOOR_SETS, *(f for fields in RULE_FIELDS.values() for f in fields), *ROADMAP_NAMES, *VERDICT_NAMES,
     POLICY_SET, *POLICY_KEYS, *POLICY_STREAMS, "fix_rate_floor", "words", "period", "supply_target_d",
-    "signals", *SIGNAL_FIELDS, *SIGNAL_NUMBERS, "recommendations", *REC_FIELDS,
+    "signals", *SIGNAL_FIELDS, *SIGNAL_NUMBERS, "recommendations", *REC_FIELDS, "loop", "periods", *LOOP_PERIOD,
+    "median", "count", "accepted", "changed", "declined", "result", "hours",
     *USAGE_NAMES, *FACTORY_NAMES, *BUG_NAMES, *QUALITY_NAMES, *KPI_NAMES, *PERIOD_NAMES, *REPLAY_NAMES, *VALUE_NAMES, *COST_NAMES, *ASK_NAMES, *STALL_NAMES, "needs", *NEED_FIELDS, "open_chores", *CHORE_FIELDS,
 })
 
@@ -2081,6 +2093,10 @@ SNAPSHOT_LAYOUT = frozenset({
     ("rules", POLICY_SET), *(("rules", POLICY_SET, k) for k in (*POLICY_KEYS, "fix_rate_floor")),
     ("signals",), *(("signals", k) for k in SIGNAL_FIELDS), *(("signals", "numbers", k) for k in SIGNAL_NUMBERS),
     ("recommendations",), *(("recommendations", k) for k in REC_FIELDS),
+    ("loop",), ("loop", "clear_wait_h"), ("loop", "periods"), *(("loop", "periods", k) for k in LOOP_PERIOD),
+    ("loop", "periods", "decision_hours", "median"), ("loop", "periods", "decision_hours", "count"),
+    *(("loop", "periods", "decisions", k) for k in ("accepted", "changed", "declined")),
+    *(("loop", "periods", "actions", k) for k in ("id", "decision", "result", "hours")),
     *(("recommendations", "numbers", k) for k in SIGNAL_NUMBERS),
     ("rules", POLICY_SET, "goal", "words"), ("rules", POLICY_SET, "goal", "period"),
     *(("rules", POLICY_SET, k, st) for k in ("wip_limit", "supply_target_d", "share") for st in POLICY_STREAMS),
@@ -3350,6 +3366,48 @@ def signals_section(snap):
     return sorted(out, key=lambda x: SIGNAL_KINDS.index(x["signal"]))
 
 
+def loop_section(snap, at, windows):
+    """The key `loop` (STORY-602): for each period, the 3 measures of the operating loop, from the recommendations of
+    STORY-600. `decision_hours`: the median of the hours from a recommendation to the decision of the operator, of the
+    decisions in the period, and their count. `decisions` and `accepted_share`: the count of each decision and the share
+    accepted. `actions`: for each recommendation accepted or changed in the period, its result: `cleared` when its signal
+    cleared after the decision and in `policies.clear_wait_h` hours (with the hours), `cleared before` when it cleared
+    before the decision, `waiting` while the wait runs, else `not cleared`; and `cleared_share`, cleared / (cleared + not
+    cleared). A measure with no data is null, never 0."""
+    wait = snap["rules"][POLICY_SET]["clear_wait_h"]
+    end = parse_iso(at)
+    recs = [r for r in snap.get("recommendations") or [] if r.get("decided_at") and r.get("raised_at")]
+    periods = []
+    for name, start, stop, _, _ in windows:
+        mine = sorted((r for r in recs if start < r["decided_at"] <= stop), key=lambda r: _num(r["id"]))
+        hours = [(parse_iso(r["decided_at"]) - parse_iso(r["raised_at"])).total_seconds() / 3600 for r in mine]
+        counts = {k: sum(1 for r in mine if r["decision"] == k) for k in REC_DECISIONS}
+        actions = []
+        for r in mine:
+            if r["decision"] not in ("accepted", "changed"):
+                continue
+            decided = parse_iso(r["decided_at"])
+            cleared = parse_iso(r["cleared_at"]) if r.get("cleared_at") else None
+            after = None if cleared is None else (cleared - decided).total_seconds() / 3600
+            if after is not None and after <= 0:
+                result, hrs = LOOP_RESULTS[3], None
+            elif after is not None and after <= wait:
+                result, hrs = LOOP_RESULTS[0], round(after, 1)
+            elif after is None and (end - decided).total_seconds() / 3600 < wait:
+                result, hrs = LOOP_RESULTS[2], None
+            else:
+                result, hrs = LOOP_RESULTS[1], None
+            actions.append({"id": r["id"], "decision": r["decision"], "result": result, "hours": hrs})
+        done = [a for a in actions if a["result"] in (LOOP_RESULTS[0], LOOP_RESULTS[1])]
+        periods.append({
+            "period": name,
+            "decision_hours": {"median": round(statistics.median(hours), 1) if hours else None, "count": len(hours)},
+            "decisions": counts, "accepted_share": round(counts["accepted"] / len(mine), 2) if mine else None,
+            "actions": actions,
+            "cleared_share": round(sum(1 for a in done if a["result"] == LOOP_RESULTS[0]) / len(done), 2) if done else None})
+    return {"clear_wait_h": wait, "periods": periods}
+
+
 def build_snapshot(con, sets, at, store, roadmap=None, landed=None, selected=None):
     """Return the snapshot of version 1 as a dict. SETS are the rule sets as read from the file.
 
@@ -3426,6 +3484,7 @@ def build_snapshot(con, sets, at, store, roadmap=None, landed=None, selected=Non
          "decision": scrub.value(set(REC_DECISIONS), r["decision"]), "decided_at": scrub.value(_TIME, r["decided_at"]),
          "change": scrub.value(_CARD_TEXT, r["change"])}
         for r in con.execute("SELECT * FROM recommendations ORDER BY raised_at, id")]
+    snap["loop"] = loop_section(snap, at, windows)
     snap["nulled"] = scrub.nulled
     return snap
 
