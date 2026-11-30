@@ -1,5 +1,17 @@
 # Changelog
 
+## 15.33.0
+
+sofa talks with its team in Microsoft Teams through the mailbox of product-messenger, and the operator switches new cards between Slack and Teams with no restart. Teams needs product-messenger 0.1.3 or later on the factory machine. 15.32.0 is the version of STORY-601 on `main`.
+
+- New script `sofa-chat`: the one door from sofa to product-messenger. Each call has `--contract 5` and the job `sofa`. `setup-teams` writes the channels, the roster and the waker of product-messenger in `.sofa/chat/` and runs its `setup --local --mailbox`. It never overwrites the configuration of another job.
+- The switch: `sofa-chat use slack|teams` and the new command `/sofa:chat [slack|teams]` set the target of new cards. hitl and requests read it at each tick. Open cards stay where they were posted. A card goes to 1 channel only.
+- The inbox and the poller: `sofa-chat poller ensure` keeps 1 `poll --every 5` of product-messenger running beside the factory, and holds a poller that stops soon after its start. The waker drops each event into the chat inbox, and `sofa-chat inbox take` gives it to hitl or requests.
+- The Entra ID of each person stays on the factory machine: `sofa-chat person set|find|list` keeps it in the state store, never on a person page.
+- New readiness item `teams` (area `human`): it checks product-messenger, its mailbox configuration, the GitHub token and 1 poll. It blocks a start only when the target is `teams`.
+- `sofa-state ask open` and `ask ack` accept the channel `teams`, and the floor views show it.
+- hitl sends decision cards, the daily digest, PR posts and proof-of-intent cards to Teams when the target is `teams`. requests listens in Teams and answers each request in its conversation. Setup step 5 is now "Chat": 5a Slack, 5b Teams.
+
 ## 15.32.0
 
 STORY-601: the orchestrator does the policy actions that ADR-0023 gives it, and raises the rest (FEATURE-75).

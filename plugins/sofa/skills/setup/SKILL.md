@@ -1,6 +1,6 @@
 ---
 name: setup
-description: 'Configure a repository for a sofa team, 1 item at a time: runs sofa:readiness, then fixes each missing item with the user. Idempotent: run it any time, for example to add Slack or a scanner later. Use when the user says "sofa setup", "set up sofa", "configure sofa", "add slack to sofa".'
+description: 'Configure a repository for a sofa team, 1 item at a time: runs sofa:readiness, then fixes each missing item with the user. Idempotent: run it any time, for example to add Slack, Microsoft Teams or a scanner later. Use when the user says "sofa setup", "set up sofa", "configure sofa", "add slack to sofa", "add teams to sofa".'
 disable-model-invocation: true
 metadata:
   internal: true
@@ -83,7 +83,7 @@ Ask with `AskUserQuestion`, at most 4 questions at a time. Skip a question that 
 4. Environments: for each one (dev, staging, prod), how to reach it, how to deploy, where the logs and metrics are. `none` is a valid answer.
 5. Tools per role: security (`built-in`, semgrep, snyk, ...), code quality (`built-in`, sonarqube, ...), monitoring, feedback source, ux tool (`none`, sentry, posthog).
 6. Healthy window (default `24h`).
-7. Slack: a channel, or `none` (step 5).
+7. Slack: a channel, or `none` (step 5a).
 8. Changes to the roles, models, efforts, output styles or counts in the template.
 9. Repository rules: secrets, private data, who approves destructive actions.
 
@@ -115,7 +115,11 @@ The outcome: the user settings of the machine hold the auto mode rules of this f
 
 In this step, only the command `sofa-automode` writes the `autoMode` block, because a hand edit can drop `"$defaults"` and then the built-in rules are gone. `permissions.defaultMode` and the allow rules stay as they are, and each added entry names 1 kind of operation, because an entry that permits each command turns the classifier off. If the user does not agree, skip the step and name it in the report of step 7.
 
-## Step 5 — Slack (optional, any time)
+## Step 5 — Chat (optional, any time)
+
+The team talks with people in Slack (step 5a), in Microsoft Teams (step 5b), or in both. New cards go to 1 target at a time. `<skill folder>/scripts/sofa-chat use slack|teams` (or `/sofa:chat`) changes the target, with no restart. Open cards stay where they were posted.
+
+### Step 5a — Slack
 
 Do these in order. The script `<skill folder>/scripts/sofa-slack` does the checks.
 
@@ -128,6 +132,23 @@ Do these in order. The script `<skill folder>/scripts/sofa-slack` does the check
 7. The user types `/invite @<bot name>` in the channel.
 8. Write the channel into section 1 (`Slack`) through a PR.
 9. Write a test message to a file, and post it with `sofa-slack post --text-file <file>`. If it exits with code 1 and `not_in_channel` or `cannot see`, the user does item 7 again. Ask the user to react with ✅ on the test message, and check the reaction with `sofa-slack reactions --ts <ts of the post>`.
+
+### Step 5b — Teams
+
+The team talks in Teams through the mailbox of product-messenger: product-messenger's card service posts in the channel, and the factory sends it requests and reads its answers through 2 GitHub repositories. Do these in order. The script `<skill folder>/scripts/sofa-chat` does each call and each check.
+
+1. The user installs product-messenger from its marketplace, version 0.1.3 or later, and starts a new session, because the hook of product-messenger sets `PRODUCT_MESSENGER_ROOT`. If `sofa-chat check` prints `product-messenger is not installed`, do this item again.
+2. The user sets the GitHub token of the mailbox. Show this command with the `$ ` prefix: `python3 $PRODUCT_MESSENGER_ROOT/scripts/set_credentials.py MESSENGER_GITHUB_TOKEN --from-clipboard`. The user copies the token, then runs the command. Never ask for the token in the chat, because transcripts are not private. Wait for the user to say it is done.
+3. Ask the user for 4 values: the channel key, the requests repository, the answers repository, and the GitHub login of the card service. Product Operations gives them. They are not in this repository and must not go into a file of it. Tell the user to ask Product Operations to add the GitHub login of the token to the `senders` and the `listeners` of the channel. Without this, the card service refuses each request of the factory (`request-refused` in the poller log).
+4. For each person of the human team (`sofa-people list`), ask the user for the Entra object ID of that person, then run `sofa-chat person set --slug <slug> --entra-id <id>`. The ID stays in the state store of this machine. It never goes on a person page, because a person page is in the repository. Exit code 2: the ID is not a GUID; show the line and ask again. Exit code 1: no person page has the slug, or another person has the ID; show the line and ask again. The user can skip a person and add the ID later.
+5. Run these 4 commands in this order:
+   1. `sofa-chat setup-teams --channel <key> --requests-repo <owner/name> --answers-repo <owner/name> --service-login <login>`
+   2. `sofa-chat listen`
+   3. `sofa-chat poller ensure`
+   4. `sofa-chat check`
+
+   If a command exits with code 1 and `belongs to another job`, stop and show the line, because sofa does not overwrite the configuration of another job. If a command exits with code 3, do item 1 or item 2 again. Each line of `check` must start with `ok`. For a `FAIL` line, show its fix, do the fix, and run `sofa-chat check` again.
+6. Ask the user whether new cards go to Teams now. If yes, run `sofa-chat use teams`. The team uses the new target at its next tick, with no restart. The readiness item `teams` blocks a start only when the target is `teams`.
 
 ## Step 5.5 — The GitHub App of the factory (optional, any time)
 

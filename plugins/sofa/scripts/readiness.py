@@ -15,6 +15,9 @@ Exit 0, or 2 when the repository path is not a git repository.
 The commands it runs come from the environment, so tests can replace them:
 READINESS_CLAUDE (default claude), READINESS_GH (gh), READINESS_CRONTAB (crontab),
 READINESS_SOFA_GITHUB (scripts/sofa-github).
+
+The item teams runs scripts/sofa-chat show and scripts/sofa-chat check, only when the state store of the
+main folder exists. sofa-chat check makes 1 messenger poll, so it reads the answers of the mailbox.
 """
 import argparse
 import json
@@ -873,6 +876,7 @@ def check_human(repo):
         items.append(item("slack", "human", "missing",
                           f"Slack {slack}, but SLACK_BOT_TOKEN is not in the environment or .claude/settings.local.json",
                           "add SLACK_BOT_TOKEN to the env block of .claude/settings.local.json"))
+    items.append(check_teams(repo))
 
     path = knowledge_path(repo.root)
     if not path:
@@ -894,6 +898,64 @@ def check_human(repo):
                           "/sofa:setup (step 6, scripts/sofa-people)"))
     items.append(operator_page(repo, path, pages))
     return items
+
+
+TEAMS_FIX = "/sofa:setup (step 5b)"
+CHAT_TIMEOUT = 60
+
+
+def chat_call(script, root, db, *args):
+    """Run sofa-chat ARGS on the store DB. (exit code, stdout, stderr), or None on a timeout or an OS error."""
+    env = dict(os.environ, SOFA_STATE_DB=str(db))
+    try:
+        done = subprocess.run([sys.executable, str(script), *args, "--root", str(root)], cwd=str(root), env=env,
+                              capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=CHAT_TIMEOUT)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return done.returncode, done.stdout, done.stderr
+
+
+def check_teams(repo):
+    """The Teams mailbox of sofa-chat (product-messenger). It blocks the start only when the target is teams.
+
+    ok with no call when the state store does not exist, so readiness never makes a store. unknown, and it does
+    not block, when sofa-chat is not beside this script, or show fails, or a call times out."""
+    db = Path(main_folder(repo.root) or repo.root) / ".sofa" / "state.db"
+    if not db.exists():
+        return item("teams", "human", "ok", "Teams is not set up")
+    script = Path(__file__).resolve().parent / "sofa-chat"
+    if not script.is_file():
+        return item("teams", "human", "unknown", "sofa-chat is not beside readiness.py", "update the sofa plugin")
+    shown = chat_call(script, repo.root, db, "show")
+    try:
+        if shown is None or shown[0] != 0:
+            raise ValueError
+        show = json.loads(shown[1])
+        if not isinstance(show, dict):
+            raise ValueError
+    except ValueError:
+        last = [l for l in (shown[2] if shown else "sofa-chat show timed out").splitlines() if l.strip()]
+        return item("teams", "human", "unknown", last[-1].strip() if last else "sofa-chat show failed")
+    if not show.get("teams"):
+        return item("teams", "human", "ok", "Teams is not set up")
+    blocks = show.get("target") == "teams"
+    checked = chat_call(script, repo.root, db, "check")
+    if checked is None:
+        return item("teams", "human", "unknown", "sofa-chat check did not end in 60 s", TEAMS_FIX)
+    rc, out, err = checked
+    if rc == 0:
+        return item("teams", "human", "ok", "sofa-chat check passed: product-messenger reads the Teams mailbox")
+    status = {3: "missing", 1: "wrong"}.get(rc)
+    first = next((l[len("FAIL "):].strip() for l in out.splitlines() if l.startswith("FAIL ")), None)
+    if first:
+        detail, _, fix = first.rpartition(": ")
+        detail, fix = (detail, fix) if detail else (first, TEAMS_FIX)
+    else:
+        lines = [l.strip() for l in err.splitlines() if l.strip()]
+        detail, fix = (lines[-1] if lines else f"sofa-chat check exit {rc}"), TEAMS_FIX
+    if status is None:
+        return item("teams", "human", "unknown", detail, fix)
+    return item("teams", "human", status, detail, fix, blocks)
 
 
 def check_roadmap_backend(repo):

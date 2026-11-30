@@ -1,0 +1,978 @@
+#!/usr/bin/env python3
+"""sofa-chat: the one door from sofa to product-messenger, and the switch between Slack and Teams.
+
+  show     Print 1 JSON line: target (slack, teams or none), slack (set up or not), teams (set up
+           or not). The target is the kv value chat.target of the state store. With no value, it is
+           slack when the Slack row of section 1 of docs/adlc.md is a channel, else none.
+  use slack|teams
+           Set the target (the kv value chat.target) and print the new show line. Refuse (exit 1, the
+           fix in 1 line) a target that is not set up: Slack needs the Slack row of section 1 and the
+           bot token; Teams needs the 4 kv values chat.teams.channel, chat.teams.requests_repo,
+           chat.teams.answers_repo and chat.teams.service_login (sofa-chat setup-teams).
+  send --cards FILE --role hitl|requests
+           messenger send --job sofa --subject <Team prefix of section 1> --cards FILE
+           --correlation sofa-<role>. Print the lines of messenger.
+  say --card ID --text-file F
+  close --card ID --summary-file F
+  clear-pending --card ID (--not-posted | --posted REF)
+           The messenger calls of the same names.
+  listen   messenger listen --channel <chat.teams.channel> --correlation sofa-requests.
+  person set --slug S --entra-id ID
+           Keep the Entra object id of the person page S in the state store (kv chat.entra.<S>), never
+           on the page. S must be a slug of sofa-people list --json; ID must be a GUID that no other
+           person has. Then roster sync, when Teams is set up.
+  person find --entra-id ID
+           Print {"slug", "name", "github"} of the person with ID, or exit 1 when no person has it.
+  person list
+           Print 1 JSON line per person page, with entra_id when the store has it.
+  setup-teams --channel KEY --requests-repo OWNER/NAME --answers-repo OWNER/NAME --service-login L
+           Write channels.json, roster.json, waker.json and the waker in the chat folder, run messenger
+           setup --local --mailbox with them, and then keep the 4 values in the state store
+           (chat.teams.*). Stop (exit 1) when config.json of product-messenger belongs to another job.
+  roster sync
+           Write roster.json again from the person pages and run the same messenger setup again.
+  inbox take --role hitl|requests
+           Print 1 JSON line per event file that the waker dropped in <chat>/inbox/sofa-<role>/, oldest
+           first (by file name), with the fields of the file and "file": <file name>, and move each file
+           to taken/. A file that is not a JSON object goes to taken/ too, and stderr names it (the name
+           only). Then remove each taken file older than 30 days, because it holds people's words. With
+           no inbox folder, print nothing.
+  poller ensure|stop|status
+           ensure: when Teams is set up and no live poller runs, start messenger poll --job sofa
+           --every 5 detached (its own session, no terminal), and print "started <pid>". It prints
+           "running <pid>" for a live poller, and "not set up" with no Teams values (exit 0). A live
+           poller is the pid of <chat>/poller.pid whose command line (ps) holds "poll --job sofa
+           --every 5" and the chat folder; another pid is stale. Held rule: when the last start is less than 600 s ago and
+           that poller lived less than 60 s (poller.exit minus the start time of poller.pid), print
+           "held: the poller stopped after <n> s; last line: <last line of poller.log>" and start
+           nothing. The command line of a live poller also holds the path of this chat folder, so a
+           poller of another folder is stale. stop: send SIGTERM to a live poller (to its process
+           group when the poller leads its own group and that group is not the group of sofa-chat)
+           and print "stopped".
+           status: print "running <pid>", "stopped" or "not set up".
+           Files: poller.pid ("<pid> <start epoch>"), poller.log (the output of messenger, appended),
+           poller.exit (the epoch when the poller ended; a wrapper writes it, and a new start removes
+           it). SOFA_CHAT_NOW (epoch seconds) sets the clock of the held rule and of the inbox prune.
+  check    The Teams readiness. Print 1 line per check, "ok  <what>" or "FAIL <what>: <fix>", in this
+           order: product-messenger is installed; config.json of product-messenger has the transport
+           kind mailbox with the requests_repo and answers_repo of the store and a service_login; a
+           GitHub token for the mailbox (MESSENGER_GITHUB_TOKEN or GH_TOKEN, in the environment or as a
+           key of <messenger config>/credentials.json; the value is never printed); 1 messenger poll
+           --job sofa exits 0 and does not say "the answers could not be read". The poll runs only
+           when the 3 checks before it pass. Exit 0 when no check fails, 3 when Teams is not set up or
+           product-messenger or the token is missing, else 1.
+  paths    Print 1 JSON line: messenger_config (the configuration folder of product-messenger)
+           and chat (the chat folder beside the state store, mode 0700).
+
+Each subcommand takes --root PATH (default .), a folder of the repository.
+
+product-messenger: SOFA_MESSENGER_CLI names the command (for tests), else the script
+$PRODUCT_MESSENGER_ROOT/scripts/messenger_cli.py runs through $PRODUCT_MESSENGER_ROOT/scripts/py.sh.
+Each call has --contract 5 before the subcommand. Only this script calls product-messenger.
+The job name is sofa. This script never passes --force to messenger setup.
+
+The person pages come from sofa-people list --json: SOFA_PEOPLE names the command (for tests), else
+the sofa-people script beside this script.
+
+The waker (<chat>/waker) is a self-contained Python script that product-messenger runs with a
+correlation and an event file. It copies the event file into <chat>/inbox/<correlation>/ for
+sofa-hitl and sofa-requests only.
+
+The state store is $SOFA_STATE_DB, else <main folder>/.sofa/state.db. This script reads and
+writes it only through sofa-state.
+
+Exit code: 0 on success, 1 on a failed call or check (the stderr of messenger is printed as is),
+2 on a usage error, 3 when a part is not set up (product-messenger is missing, Teams is not set up,
+no team prefix, or messenger has no GitHub token for the mailbox).
+"""
+
+import argparse
+import fcntl
+import json
+import os
+import re
+import shlex
+import signal
+import stat
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import readiness as rd  # noqa: E402
+
+STATE = HERE / "sofa-state"
+CONTRACT = ["--contract", "5"]
+JOB = "sofa"
+ROLES = ("hitl", "requests")
+MESSENGER_MISSING = ("product-messenger is not installed or its hook did not run: "
+                     "install product-messenger and start a new session")
+TEAMS_MISSING = "Teams is not set up. Fix: run sofa-chat setup-teams"
+NO_MAILBOX_TOKEN = "No GitHub token for the mailbox"
+
+# The kv keys of the state store. The keys are built from parts, because the scope scan of
+# sofa-slack.test.sh reads a quoted word that starts with chat. as a Slack method.
+KV_CHAT = "chat."
+TARGET_KEY = KV_CHAT + "target"
+TEAMS_KEY = KV_CHAT + "teams."
+TEAMS_FIELDS = ("channel", "requests_repo", "answers_repo", "service_login")
+ENTRA_KEY = KV_CHAT + "entra."
+
+PEOPLE = HERE / "sofa-people"
+GUID = re.compile(r"^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$")
+REPO_NAME = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+CHANNEL_KEY = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+SOFA_CONFIG = {"config": "LocalConfig", "store": "LocalCardStore"}
+OTHER_JOB = ("product-messenger's {} belongs to another job; sofa does not overwrite it. Run that job "
+             "with its own Claude configuration folder, or set up Teams for sofa on another machine")
+
+# The waker that product-messenger runs for a correlated card. It is self-contained: the folder of
+# the plugin moves when the plugin updates, so the waker imports nothing of it.
+WAKER = r'''#!/usr/bin/env python3
+"""sofa's waker for product-messenger: waker CORRELATION EVENT_FILE.
+
+Copy the event file into inbox/<correlation>/ beside this script (a temporary name, then a
+rename; mode 0600), and exit 0. The correlation must be sofa-hitl or sofa-requests. Run or read
+nothing else. sofa-chat setup-teams writes this file.
+"""
+import os
+import re
+import stat
+import sys
+import time
+
+ALLOWED = {"sofa-hitl", "sofa-requests"}
+LIMIT = 1024 * 1024
+
+
+def main(argv):
+    if len(argv) != 3 or argv[1] not in ALLOWED:
+        print("sofa waker: usage: waker sofa-hitl|sofa-requests EVENT_FILE", file=sys.stderr)
+        return 1
+    correlation, event = argv[1], argv[2]
+    try:
+        fd = os.open(event, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        with os.fdopen(fd, "rb") as handle:
+            if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
+                print("sofa waker: the event file is not a regular file", file=sys.stderr)
+                return 1
+            data = handle.read(LIMIT + 1)
+    except OSError as error:
+        print("sofa waker: cannot read the event file: %s" % error.strerror, file=sys.stderr)
+        return 1
+    if len(data) > LIMIT:
+        print("sofa waker: the event file is larger than 1 MB", file=sys.stderr)
+        return 1
+    name = re.sub(r"[^A-Za-z0-9._-]", "_", os.path.basename(event)).lstrip(".") or "event.json"
+    inbox = os.path.join(os.path.dirname(os.path.abspath(__file__)), "inbox")
+    folder = os.path.join(inbox, correlation)
+    try:
+        for path in (inbox, folder):
+            os.makedirs(path, mode=0o700, exist_ok=True)
+            os.chmod(path, 0o700)
+        now = time.time_ns()
+        temporary = os.path.join(folder, ".%d-%s.tmp" % (now, name))
+        fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0), 0o600)
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data)
+        os.chmod(temporary, 0o600)
+        os.replace(temporary, os.path.join(folder, "%d-%s" % (now, name)))
+    except OSError as error:
+        print("sofa waker: cannot write the inbox: %s" % error.strerror, file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
+'''
+
+# The poller runs as `python3 -c WRAPPER <chat folder> <messenger argv...>`. The wrapper runs messenger
+# with its output appended to poller.log, then writes poller.exit (epoch seconds, a temporary name, then a
+# rename). Its command line holds the messenger argv, so `ps` shows POLL_MARK in it.
+WRAPPER = (
+    "import os,subprocess,sys,time\n"
+    "d=sys.argv[1]\n"
+    "with open(os.path.join(d,'poller.log'),'ab') as f:\n"
+    " try:subprocess.call(sys.argv[2:],stdin=subprocess.DEVNULL,stdout=f,stderr=subprocess.STDOUT)\n"
+    " except OSError as e:f.write(('sofa poller: cannot start messenger: %s\\n'%e.strerror).encode())\n"
+    "t=os.path.join(d,'.poller.exit.tmp')\n"
+    "with open(t,'w') as f:f.write('%d\\n'%int(time.time()))\n"
+    "os.replace(t,os.path.join(d,'poller.exit'))\n"
+)
+POLL_ARGS = ["poll", "--job", JOB, "--every", "5"]
+POLL_MARK = " ".join(POLL_ARGS)
+HOLD_SECONDS = 600
+SHORT_LIFE = 60
+KEEP_TAKEN = 30 * 86400
+EVENT_LIMIT = 1024 * 1024
+
+ROOT = "."
+
+
+class Fail(Exception):
+    def __init__(self, message, code=1):
+        super().__init__(message)
+        self.code = code
+
+
+# ---------------------------------------------------------------- the state store
+
+def store_path(root):
+    """The path of the state store: $SOFA_STATE_DB, else <main folder>/.sofa/state.db."""
+    if os.environ.get("SOFA_STATE_DB"):
+        return Path(os.environ["SOFA_STATE_DB"])
+    main = rd.main_folder(root)
+    if not main:
+        raise Fail(f"{root} is not in a git repository, so there is no state store. Set SOFA_STATE_DB or use --root", 1)
+    return Path(main) / ".sofa" / "state.db"
+
+
+def chat_dir(root):
+    """The chat folder beside the state store, made with mode 0700."""
+    folder = store_path(root).parent / "chat"
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    folder.chmod(0o700)
+    return folder
+
+
+def state(args):
+    """Run sofa-state on the store of ROOT."""
+    return subprocess.run([sys.executable, str(STATE), "--db", str(store_path(ROOT)), *args],
+                          capture_output=True, text=True, stdin=subprocess.DEVNULL, check=False)
+
+
+def kv_get(key):
+    """The kv value of KEY, or None when the store has no such key."""
+    done = state(["kv", "get", key])
+    if done.returncode == 0:
+        return done.stdout.rstrip("\n")
+    if done.returncode == 1 and "no key" in done.stderr:
+        return None
+    raise Fail(f"sofa-state kv get {key} failed: {done.stderr.strip()}", 1)
+
+
+def kv_set(key, value):
+    done = state(["kv", "set", key, value])
+    if done.returncode != 0:
+        raise Fail(f"sofa-state kv set {key} failed: {done.stderr.strip()}", 1)
+
+
+# ---------------------------------------------------------------- the switch
+
+def teams_values():
+    """The 4 Teams values of the store (channel, requests_repo, answers_repo, service_login), or None when one is absent."""
+    values = {}
+    for field in TEAMS_FIELDS:
+        value = kv_get(TEAMS_KEY + field)
+        if not value:
+            return None
+        values[field] = value
+    return values
+
+
+def slack_channel():
+    """The channel of the Slack row of section 1 of docs/adlc.md, or None when there is none."""
+    value = rd.first_token(rd.Repo(ROOT).setup_values().get("Slack", ""))
+    return None if not value or value.lower() == "none" or value.startswith("<") else value
+
+
+def slack_ready():
+    return bool(slack_channel() and rd.slack_token(ROOT))
+
+
+def target():
+    """chat.target, else slack when the Slack row of section 1 is a channel, else none."""
+    value = kv_get(TARGET_KEY)
+    if value:
+        return value
+    return "slack" if slack_channel() else "none"
+
+
+def show_line():
+    return json.dumps({"target": target(), "slack": slack_ready(), "teams": teams_values() is not None})
+
+
+def subject():
+    """The Team prefix row of section 1 of docs/adlc.md."""
+    value = rd.first_token(rd.Repo(ROOT).setup_values().get("Team prefix", ""))
+    if not value or value.startswith("<"):
+        raise Fail("docs/adlc.md has no Team prefix in section 1. Fix: run /sofa:setup", 3)
+    return value
+
+
+# ---------------------------------------------------------------- product-messenger
+
+def messenger_command():
+    """The command that runs product-messenger, with no arguments."""
+    named = os.environ.get("SOFA_MESSENGER_CLI")
+    if named:
+        return shlex.split(named)
+    root = os.environ.get("PRODUCT_MESSENGER_ROOT")
+    if not root:
+        raise Fail(MESSENGER_MISSING, 3)
+    scripts = Path(root) / "scripts"
+    py, cli = scripts / "py.sh", scripts / "messenger_cli.py"
+    if not py.is_file() or not cli.is_file():
+        raise Fail(MESSENGER_MISSING, 3)
+    return ["sh", str(py), str(cli)]
+
+
+def messenger(args, timeout=None):
+    """Run 1 messenger call with --contract 5 and ARGS. Return the CompletedProcess (text, captured).
+
+    With TIMEOUT (seconds), a call that runs longer raises subprocess.TimeoutExpired."""
+    command = messenger_command() + CONTRACT + list(args)
+    try:
+        return subprocess.run(command, capture_output=True, text=True, stdin=subprocess.DEVNULL, check=False,
+                              timeout=timeout)
+    except OSError:
+        raise Fail(MESSENGER_MISSING, 3) from None
+
+
+def messenger_config_dir():
+    """The configuration folder of product-messenger: <config>/product-messenger.
+
+    <config> is the folder above plugins/cache/<market>/<plugin>/<version> when
+    PRODUCT_MESSENGER_ROOT is in such a folder, else $CLAUDE_CONFIG_DIR, else ~/.claude.
+    """
+    root = os.environ.get("PRODUCT_MESSENGER_ROOT")
+    if root:
+        parents = Path(root).resolve().parents
+        if len(parents) > 4 and parents[2].name == "cache" and parents[3].name == "plugins":
+            return parents[4] / "product-messenger"
+    config = os.environ.get("CLAUDE_CONFIG_DIR")
+    base = Path(os.path.expanduser(config)) if config else Path.home() / ".claude"
+    return base / "product-messenger"
+
+
+def relay(args):
+    """Run 1 messenger call and print its output as is. Return the exit code of sofa-chat."""
+    done = messenger(args)
+    sys.stdout.write(done.stdout)
+    sys.stderr.write(done.stderr)
+    if done.returncode == 0:
+        return 0
+    return 3 if NO_MAILBOX_TOKEN in done.stderr else 1
+
+
+# ---------------------------------------------------------------- the person pages
+
+def people():
+    """The person pages: the JSON list of sofa-people list --json. Each item has its page slug."""
+    named = os.environ.get("SOFA_PEOPLE")
+    command = shlex.split(named) if named else [sys.executable, str(PEOPLE)]
+    try:
+        done = subprocess.run(command + ["--repo", ROOT, "list", "--json"], capture_output=True, text=True,
+                              stdin=subprocess.DEVNULL, check=False)
+    except OSError as error:
+        raise Fail(f"sofa-people list cannot run: {error}", 1) from None
+    if done.returncode != 0:
+        raise Fail(f"sofa-people list failed: {done.stderr.strip()}", 1)
+    try:
+        found = json.loads(done.stdout)
+    except ValueError:
+        raise Fail("sofa-people list --json printed no JSON list", 1) from None
+    if not isinstance(found, list) or not all(isinstance(p, dict) and p.get("slug") for p in found):
+        raise Fail("sofa-people list --json printed no JSON list of pages with a slug", 1)
+    return found
+
+
+def entra_ids(found):
+    """The Entra object id of each person of FOUND that has one, by slug."""
+    ids = {}
+    for person in found:
+        value = kv_get(ENTRA_KEY + person["slug"])
+        if value:
+            ids[person["slug"]] = value
+    return ids
+
+
+def roster(found):
+    """roster.json of messenger: by page slug, name, role, owns, escalates_to and ids. No other key."""
+    ids = entra_ids(found)
+    out = {}
+    for person in found:
+        item = {"name": person.get("name", person["slug"])}
+        for key in ("role", "owns", "escalates_to"):
+            if key in person:
+                item[key] = person[key]
+        item["ids"] = {}
+        if person["slug"] in ids:
+            item["ids"]["teams"] = ids[person["slug"]]
+        if person.get("slack_id"):
+            item["ids"]["slack"] = person["slack_id"]
+        out[person["slug"]] = item
+    return out
+
+
+# ---------------------------------------------------------------- setup of product-messenger
+
+def guard_config():
+    """Stop (exit 1) when config.json of product-messenger exists and is not sofa's own.
+
+    sofa's own: config LocalConfig, store LocalCardStore, and the channels of the job sofa only.
+    messenger setup --local writes the file whole, so sofa must not write over another job's file.
+    """
+    path = messenger_config_dir() / "config.json"
+    if not path.exists() and not path.is_symlink():
+        return
+    try:
+        data = json.loads(path.read_text("utf-8"))
+        own = (isinstance(data, dict)
+               and (data.get("config") or {}).get("class") == SOFA_CONFIG["config"]
+               and (data.get("store") or {}).get("class") == SOFA_CONFIG["store"]
+               and isinstance(data.get("channels"), dict) and set(data["channels"]) == {JOB})
+    except (OSError, ValueError, AttributeError):
+        own = False
+    if not own:
+        raise Fail(OTHER_JOB.format(path), 1)
+
+
+def write_private(path, text, mode=0o600):
+    """Write TEXT to PATH with MODE: a temporary name in the same folder, then a rename."""
+    temporary = path.with_name(f".{path.name}.tmp")
+    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        handle.write(text)
+    os.chmod(temporary, mode)
+    os.replace(temporary, path)
+
+
+def setup_messenger(values):
+    """Write the files of the chat folder and run messenger setup --local --mailbox with them.
+
+    VALUES holds the 4 Teams values. Return the exit code of sofa-chat; print the lines of messenger.
+    """
+    guard_config()
+    found = people()
+    folder = chat_dir(ROOT).resolve()
+    channels, roster_file, waker_file, waker = (folder / n for n in
+                                                ("channels.json", "roster.json", "waker.json", "waker"))
+    write_private(channels, json.dumps({JOB: {"*": {"adapter": "relay", "channel": values["channel"]}}}) + "\n")
+    write_private(roster_file, json.dumps(roster(found), indent=2) + "\n")
+    write_private(waker, WAKER, 0o700)
+    write_private(waker_file, json.dumps(["python3", str(waker), "{correlation}", "{event_file}"]) + "\n")
+    done = messenger(["setup", "--local", "--channels-file", str(channels), "--roster-file", str(roster_file),
+                      "--waker-file", str(waker_file), "--mailbox",
+                      "--requests-repo", values["requests_repo"], "--answers-repo", values["answers_repo"],
+                      "--service-login", values["service_login"]])
+    sys.stdout.write(done.stdout)
+    sys.stderr.write(done.stderr)
+    return 0 if done.returncode == 0 else 1
+
+
+# ---------------------------------------------------------------- the chat inbox and the poller
+
+def now():
+    """The clock of the held rule and of the inbox prune: SOFA_CHAT_NOW (epoch seconds), else the time."""
+    value = os.environ.get("SOFA_CHAT_NOW")
+    if value:
+        try:
+            return float(value)
+        except ValueError:
+            raise Fail("SOFA_CHAT_NOW is not a number of seconds", 2) from None
+    return time.time()
+
+
+def read_event(path):
+    """The JSON object of the event file PATH, or None when it is not a regular file with a JSON object."""
+    try:
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        with os.fdopen(fd, "rb") as handle:
+            if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
+                return None
+            data = handle.read(EVENT_LIMIT + 1)
+    except OSError:
+        return None
+    if len(data) > EVENT_LIMIT:
+        return None
+    try:
+        value = json.loads(data.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def name_order(name):
+    """Sort by the time_ns prefix of the name of the waker, then by the name."""
+    head = name.split("-", 1)[0]
+    return (int(head) if head.isdigit() else -1, name)
+
+
+def prune_taken(taken):
+    """Remove each file of TAKEN whose time is more than 30 days before now()."""
+    if not taken.is_dir():
+        return
+    limit = now() - KEEP_TAKEN
+    for entry in os.scandir(taken):
+        try:
+            if entry.is_file(follow_symlinks=False) and entry.stat(follow_symlinks=False).st_mtime < limit:
+                os.unlink(entry.path)
+        except OSError:
+            continue
+
+
+def cmd_inbox_take(args):
+    inbox = chat_dir(ROOT) / "inbox" / f"sofa-{args.role}"
+    if not inbox.is_dir():
+        return 0
+    taken = inbox / "taken"
+    names = sorted((e.name for e in os.scandir(inbox)
+                    if not e.name.startswith(".") and e.is_file(follow_symlinks=False)), key=name_order)
+    if names:
+        taken.mkdir(mode=0o700, exist_ok=True)
+        taken.chmod(0o700)
+    stamp = time.time()
+    for name in names:
+        path = inbox / name
+        event = read_event(path)
+        if event is None:
+            print(f"sofa-chat: {name} is not a JSON object; moved to taken", file=sys.stderr)
+        else:
+            event["file"] = name
+            print(json.dumps(event), flush=True)
+        os.replace(path, taken / name)
+        os.utime(taken / name, (stamp, stamp), follow_symlinks=False)
+    prune_taken(taken)
+    return 0
+
+
+def read_pid_file(folder):
+    """(pid, start epoch) of poller.pid, or None when the file is absent or bad."""
+    try:
+        parts = (folder / "poller.pid").read_text("utf-8").split()
+        pid, start = int(parts[0]), int(parts[1])
+    except (OSError, ValueError, IndexError):
+        return None
+    return (pid, start) if pid > 1 else None
+
+
+def is_poller(pid, folder):
+    """True when PID is a live process whose command line holds the poll call of sofa and the chat FOLDER.
+
+    The wrapper has FOLDER as its first argument, so a poller of another chat folder with a reused pid is
+    not this one."""
+    try:
+        done = subprocess.run(["ps", "-ww", "-o", "command=", "-p", str(pid)], capture_output=True, text=True,
+                              stdin=subprocess.DEVNULL, check=False, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return done.returncode == 0 and POLL_MARK in done.stdout and str(folder) in done.stdout
+
+
+def live_poller(folder):
+    """The pid of the live poller of FOLDER, or None."""
+    found = read_pid_file(folder)
+    if found and is_poller(found[0], folder):
+        return found[0]
+    return None
+
+
+def last_log_line(folder):
+    try:
+        with open(folder / "poller.log", "rb") as handle:
+            handle.seek(0, os.SEEK_END)
+            size = handle.tell()
+            handle.seek(max(0, size - 4096))
+            lines = [l for l in handle.read().decode("utf-8", "replace").splitlines() if l.strip()]
+    except OSError:
+        return ""
+    return lines[-1].strip() if lines else ""
+
+
+def held(folder):
+    """The held line when the last poller started less than 600 s ago and lived less than 60 s, else None."""
+    found = read_pid_file(folder)
+    if not found:
+        return None
+    try:
+        ended = int((folder / "poller.exit").read_text("utf-8").split()[0])
+    except (OSError, ValueError, IndexError):
+        return None
+    lived = ended - found[1]
+    if now() - found[1] < HOLD_SECONDS and lived < SHORT_LIFE:
+        return f"held: the poller stopped after {lived} s; last line: {last_log_line(folder)}"
+    return None
+
+
+def start_poller(folder):
+    """Start the wrapper detached; write poller.pid. Return the pid."""
+    command = messenger_command() + CONTRACT + POLL_ARGS
+    try:
+        os.unlink(folder / "poller.exit")
+    except FileNotFoundError:
+        pass
+    log = os.open(folder / "poller.log", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+    try:
+        process = subprocess.Popen([sys.executable, "-c", WRAPPER, str(folder), *command],
+                                   start_new_session=True, stdin=subprocess.DEVNULL, stdout=log,
+                                   stderr=subprocess.STDOUT, close_fds=True)
+    except OSError:
+        raise Fail(MESSENGER_MISSING, 3) from None
+    finally:
+        os.close(log)
+    write_private(folder / "poller.pid", f"{process.pid} {int(time.time())}\n")
+    return process.pid
+
+
+def poller_lock(folder):
+    """An exclusive lock on <chat>/poller.lock, so 2 ensure calls do not start 2 pollers."""
+    fd = os.open(folder / "poller.lock", os.O_WRONLY | os.O_CREAT, 0o600)
+    fcntl.flock(fd, fcntl.LOCK_EX)
+    return fd
+
+
+def cmd_poller(args):
+    folder = chat_dir(ROOT).resolve()
+    lock = poller_lock(folder)
+    try:
+        if args.action == "stop":
+            return poller_stop(folder)
+        if teams_values() is None:
+            print("not set up")
+            return 0
+        pid = live_poller(folder)
+        if pid:
+            print(f"running {pid}")
+            return 0
+        if args.action == "status":
+            print("stopped")
+            return 0
+        line = held(folder)
+        if line:
+            print(line)
+            return 0
+        print(f"started {start_poller(folder)}")
+        return 0
+    finally:
+        os.close(lock)
+
+
+def poller_stop(folder):
+    # read_pid_file gives only a pid above 1; the check stays here, because a pid of 0 or below would signal the group
+    # of this script or more.
+    pid = live_poller(folder) or 0
+    if pid > 1:
+        try:
+            # The group only when the poller leads it (start_new_session) and it is not the group of this script.
+            if os.getpgid(pid) == pid and pid != os.getpgrp():
+                os.killpg(pid, signal.SIGTERM)
+            else:
+                os.kill(pid, signal.SIGTERM)
+        except OSError:
+            # Gone (ProcessLookupError) or only zombies (PermissionError on macOS): the wait below decides.
+            pass
+        end = time.monotonic() + 5
+        while time.monotonic() < end and is_poller(pid, folder):
+            time.sleep(0.1)
+        if is_poller(pid, folder):
+            raise Fail(f"the poller {pid} did not stop after SIGTERM", 1)
+    try:
+        os.unlink(folder / "poller.pid")
+    except FileNotFoundError:
+        pass
+    print("stopped")
+    return 0
+
+
+# ---------------------------------------------------------------- the Teams readiness
+
+TOKEN_NAMES = ("MESSENGER_GITHUB_TOKEN", "GH_TOKEN")
+TOKEN_FIX = "run python3 $PRODUCT_MESSENGER_ROOT/scripts/set_credentials.py MESSENGER_GITHUB_TOKEN --from-clipboard"
+SETUP_FIX = "run sofa-chat setup-teams"
+ANSWERS_UNREAD = "the answers could not be read"
+POLL_WHAT = "1 poll --job sofa reads the answers"
+CHECK_TIMEOUT = 45
+
+
+def config_problem(values):
+    """What is wrong in config.json of product-messenger for the Teams VALUES, or None when it names sofa's mailbox."""
+    path = messenger_config_dir() / "config.json"
+    try:
+        data = json.loads(path.read_text("utf-8"))
+    except FileNotFoundError:
+        return f"{path} is not there"
+    except (OSError, ValueError):
+        return f"{path} is not a JSON file that can be read"
+    transport = data.get("transport") if isinstance(data, dict) else None
+    if not isinstance(transport, dict) or transport.get("kind") != "mailbox":
+        return f"{path} has no mailbox transport"
+    for field in ("requests_repo", "answers_repo"):
+        if transport.get(field) != values[field]:
+            return f"{path} has a transport {field} that is not {values[field]}"
+    if not transport.get("service_login"):
+        return f"{path} has no transport service_login"
+    return None
+
+
+def token_problem():
+    """(code, what) when product-messenger has no GitHub token for the mailbox, else None. Never reads out a value."""
+    if any(os.environ.get(name) for name in TOKEN_NAMES):
+        return None
+    path = messenger_config_dir() / "credentials.json"
+    try:
+        data = json.loads(path.read_text("utf-8"))
+    except FileNotFoundError:
+        data = {}
+    except (OSError, ValueError):
+        return 1, f"{path} is not a JSON object of text values"
+    if not isinstance(data, dict):
+        return 1, f"{path} is not a JSON object of text values"
+    if any(isinstance(data.get(name), str) and data[name] for name in TOKEN_NAMES):
+        return None
+    return 3, f"no GitHub token for the mailbox (MESSENGER_GITHUB_TOKEN or GH_TOKEN, in the environment or in {path})"
+
+
+def poll_problem():
+    """(code, the messenger line) when 1 poll --job sofa fails or cannot read the answers, else None."""
+    try:
+        done = messenger(["poll", "--job", JOB], timeout=CHECK_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        return 1, f"the poll did not end in {CHECK_TIMEOUT} s"
+    lines = [l.strip() for l in (done.stderr + done.stdout).splitlines() if l.strip()]
+    unread = next((l for l in lines if ANSWERS_UNREAD in l), None)
+    if done.returncode == 0 and unread is None:
+        return None
+    err = [l.strip() for l in done.stderr.splitlines() if l.strip()]
+    line = unread or (err[-1] if err else f"messenger exit {done.returncode}")
+    return (3 if NO_MAILBOX_TOKEN in done.stderr else 1), line
+
+
+def cmd_check(args):
+    values = teams_values()
+    if values is None:
+        raise Fail(TEAMS_MISSING, 3)
+    codes = []
+
+    def say(what, failed=None, code=1):
+        if failed is None:
+            print(f"ok  {what}", flush=True)
+        else:
+            print(f"FAIL {failed}", flush=True)
+            codes.append(code)
+
+    try:
+        messenger_command()
+        say("product-messenger is installed")
+    except Fail as error:
+        say("", str(error), error.code)
+    problem = config_problem(values)
+    say("config.json of product-messenger names the mailbox of sofa",
+        problem and f"{problem}: {SETUP_FIX}")
+    found = token_problem()
+    say("a GitHub token for the mailbox is set", found and f"{found[1]}: {TOKEN_FIX}", found[0] if found else 1)
+    if codes:
+        say("", f"{POLL_WHAT}: not run; fix the failed checks first", 1)
+    else:
+        found = poll_problem()
+        say(POLL_WHAT, found and f"1 poll --job sofa did not read the answers ({found[1]}): "
+                                 "fix the cause that messenger names", found[0] if found else 1)
+    if not codes:
+        return 0
+    return 3 if 3 in codes else 1
+
+
+# ---------------------------------------------------------------- subcommands
+
+def cmd_show(args):
+    print(show_line())
+    return 0
+
+
+def cmd_use(args):
+    if args.target == "teams":
+        if teams_values() is None:
+            raise Fail(TEAMS_MISSING, 1)
+    elif not slack_channel():
+        raise Fail("docs/adlc.md has no Slack channel in section 1. Fix: run /sofa:setup (step 5)", 1)
+    elif not rd.slack_token(ROOT):
+        raise Fail("no SLACK_BOT_TOKEN in the environment or in .claude/settings.local.json. "
+                   "Fix: run /sofa:setup (step 5)", 1)
+    kv_set(TARGET_KEY, args.target)
+    print(show_line())
+    return 0
+
+
+def cmd_send(args):
+    return relay(["send", "--job", JOB, "--subject", subject(), "--cards", args.cards,
+                  "--correlation", f"sofa-{args.role}"])
+
+
+def cmd_say(args):
+    return relay(["say", "--card", args.card, "--text-file", args.text_file])
+
+
+def cmd_close(args):
+    return relay(["close", "--card", args.card, "--summary-file", args.summary_file])
+
+
+def cmd_clear_pending(args):
+    answer = ["--not-posted"] if args.not_posted else ["--posted", args.posted]
+    return relay(["clear-pending", "--card", args.card, *answer])
+
+
+def cmd_listen(args):
+    values = teams_values()
+    if values is None:
+        raise Fail(TEAMS_MISSING, 3)
+    return relay(["listen", "--channel", values["channel"], "--correlation", "sofa-requests"])
+
+
+def cmd_setup_teams(args):
+    if not CHANNEL_KEY.fullmatch(args.channel):
+        raise Fail(f"--channel {args.channel!r} is not a channel key (a letter or digit, then up to 63 of "
+                   "letters, digits, '.', '_' and '-')", 2)
+    for flag, value in (("--requests-repo", args.requests_repo), ("--answers-repo", args.answers_repo)):
+        if not REPO_NAME.fullmatch(value):
+            raise Fail(f"{flag} {value!r} is not OWNER/NAME", 2)
+    if not args.service_login or any(c.isspace() for c in args.service_login):
+        raise Fail("--service-login must be a login with no space", 2)
+    values = {"channel": args.channel, "requests_repo": args.requests_repo,
+              "answers_repo": args.answers_repo, "service_login": args.service_login}
+    code = setup_messenger(values)
+    if code != 0:
+        return code
+    for field in TEAMS_FIELDS:
+        kv_set(TEAMS_KEY + field, values[field])
+    return 0
+
+
+def cmd_roster_sync(args):
+    values = teams_values()
+    if values is None:
+        raise Fail(TEAMS_MISSING, 3)
+    return setup_messenger(values)
+
+
+def cmd_person_set(args):
+    if not GUID.fullmatch(args.entra_id):
+        raise Fail(f"--entra-id {args.entra_id!r} is not a GUID (8-4-4-4-12 hex digits)", 2)
+    entra_id = args.entra_id.lower()
+    found = people()
+    if args.slug not in {p["slug"] for p in found}:
+        raise Fail(f"no person page has the slug {args.slug!r}. Fix: use a slug of sofa-people list", 1)
+    for slug, value in entra_ids(found).items():
+        if slug != args.slug and value.lower() == entra_id:
+            raise Fail(f"the person page {slug!r} has this Entra id already", 1)
+    kv_set(ENTRA_KEY + args.slug, entra_id)
+    if teams_values() is not None:
+        try:
+            code = cmd_roster_sync(args)
+        except Fail as error:
+            print(f"sofa-chat: {error}", file=sys.stderr)
+            code = error.code
+        if code != 0:
+            print("sofa-chat: the roster sync failed. The Entra id is kept. Fix: run sofa-chat roster sync",
+                  file=sys.stderr)
+        return code
+    return 0
+
+
+def cmd_person_find(args):
+    wanted = args.entra_id.lower()
+    found = people()
+    ids = entra_ids(found)
+    for person in found:
+        if ids.get(person["slug"], "").lower() == wanted:
+            print(json.dumps({"slug": person["slug"], "name": person.get("name"), "github": person.get("github")}))
+            return 0
+    raise Fail("no person page has this Entra id", 1)
+
+
+def cmd_person_list(args):
+    found = people()
+    ids = entra_ids(found)
+    for person in found:
+        row = dict(person)
+        if person["slug"] in ids:
+            row["entra_id"] = ids[person["slug"]]
+        print(json.dumps(row))
+    return 0
+
+
+def cmd_paths(args):
+    print(json.dumps({"messenger_config": str(messenger_config_dir()), "chat": str(chat_dir(ROOT))}))
+    return 0
+
+
+# ---------------------------------------------------------------- main
+
+def main():
+    global ROOT
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--root", default=".", help="a folder of the repository (default .)")
+    parser = argparse.ArgumentParser(prog="sofa-chat", description=__doc__.split("\n\n")[0])
+    sub = parser.add_subparsers(dest="command", required=True)
+    p = sub.add_parser("show", parents=[common])
+    p.set_defaults(run=cmd_show)
+    p = sub.add_parser("use", parents=[common])
+    p.add_argument("target", choices=("slack", "teams"))
+    p.set_defaults(run=cmd_use)
+    p = sub.add_parser("send", parents=[common])
+    p.add_argument("--cards", required=True, help="the cards file of messenger send")
+    p.add_argument("--role", required=True, choices=ROLES)
+    p.set_defaults(run=cmd_send)
+    p = sub.add_parser("say", parents=[common])
+    p.add_argument("--card", required=True)
+    p.add_argument("--text-file", required=True)
+    p.set_defaults(run=cmd_say)
+    p = sub.add_parser("close", parents=[common])
+    p.add_argument("--card", required=True)
+    p.add_argument("--summary-file", required=True)
+    p.set_defaults(run=cmd_close)
+    p = sub.add_parser("clear-pending", parents=[common])
+    p.add_argument("--card", required=True)
+    answer = p.add_mutually_exclusive_group(required=True)
+    answer.add_argument("--posted", metavar="REF")
+    answer.add_argument("--not-posted", action="store_true")
+    p.set_defaults(run=cmd_clear_pending)
+    p = sub.add_parser("listen", parents=[common])
+    p.set_defaults(run=cmd_listen)
+    p = sub.add_parser("setup-teams", parents=[common])
+    p.add_argument("--channel", required=True, help="the channel key that Product Operations gives")
+    p.add_argument("--requests-repo", required=True, metavar="OWNER/NAME")
+    p.add_argument("--answers-repo", required=True, metavar="OWNER/NAME")
+    p.add_argument("--service-login", required=True, help="the GitHub login of the card service")
+    p.set_defaults(run=cmd_setup_teams)
+    p = sub.add_parser("roster")
+    roster_sub = p.add_subparsers(dest="action", required=True)
+    q = roster_sub.add_parser("sync", parents=[common])
+    q.set_defaults(run=cmd_roster_sync)
+    p = sub.add_parser("person")
+    person_sub = p.add_subparsers(dest="action", required=True)
+    q = person_sub.add_parser("set", parents=[common])
+    q.add_argument("--slug", required=True, help="the slug of a person page")
+    q.add_argument("--entra-id", required=True, help="the Entra object id of the person (a GUID)")
+    q.set_defaults(run=cmd_person_set)
+    q = person_sub.add_parser("find", parents=[common])
+    q.add_argument("--entra-id", required=True)
+    q.set_defaults(run=cmd_person_find)
+    q = person_sub.add_parser("list", parents=[common])
+    q.set_defaults(run=cmd_person_list)
+    p = sub.add_parser("inbox")
+    inbox_sub = p.add_subparsers(dest="action", required=True)
+    q = inbox_sub.add_parser("take", parents=[common])
+    q.add_argument("--role", required=True, choices=ROLES)
+    q.set_defaults(run=cmd_inbox_take)
+    p = sub.add_parser("poller", parents=[common])
+    p.add_argument("action", choices=("ensure", "stop", "status"))
+    p.set_defaults(run=cmd_poller)
+    p = sub.add_parser("check", parents=[common])
+    p.set_defaults(run=cmd_check)
+    p = sub.add_parser("paths", parents=[common])
+    p.set_defaults(run=cmd_paths)
+    args = parser.parse_args()
+    ROOT = args.root
+    try:
+        return args.run(args)
+    except Fail as e:
+        print(f"sofa-chat: {e}", file=sys.stderr)
+        return e.code
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -564,7 +564,7 @@ def order_action(o):
         return ""
     return f"Answer card {o['card']} on the overview." if o["card"] else "The factory team resolves this."
 
-CHANNEL_WORDS = {"slack": "Slack", "claude": "the hitl session"}
+CHANNEL_WORDS = {"slack": "Slack", "teams": "Teams", "claude": "the hitl session"}
 
 
 def need_cards(snap):

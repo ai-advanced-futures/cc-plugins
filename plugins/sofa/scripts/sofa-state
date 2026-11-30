@@ -1017,7 +1017,7 @@ def cmd_decision_list(con, a):
 # STORY-458: the limits of the words of a card. A text has no control character other than a new line or a tab.
 ASK_TEXT_MAX, ASK_OPTIONS_MAX = 2000, 6
 _ASK_TEXT = re.compile(r"[^\x00-\x08\x0b-\x1f\x7f]{1,2000}")
-ASK_CHANNELS = ["slack", "claude"]
+ASK_CHANNELS = ["slack", "teams", "claude"]
 
 
 def check_ask_words(a):
@@ -1067,7 +1067,7 @@ def cmd_ask_close(con, a):
         raise UsageError(f"no open ask with id {a.id}")
 
 
-NEED_CHANNELS = ["slack", "claude", "page"]
+NEED_CHANNELS = ["slack", "teams", "claude", "page"]
 _PERSON = re.compile(r"human:[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 
 
@@ -1687,7 +1687,7 @@ SNAPSHOT_FIELDS: dict[str, tuple[str, dict]] = {
     "open_asks": ("SELECT a.*, n.at AS acknowledged_at FROM asks a LEFT JOIN need_acks n ON n.need = a.id "
                   "WHERE a.closed_at IS NULL ORDER BY a.opened_at", {
         "id": _ID, "story": _ID, "priority": _STATE, "opened_at": _TIME, "acknowledged_at": _TIME,
-        "question": _CARD_TEXT, "reason": _CARD_TEXT, "channel": {"slack", "claude"}}),
+        "question": _CARD_TEXT, "reason": _CARD_TEXT, "channel": {"slack", "teams", "claude"}}),
     "decisions_24h": ("SELECT * FROM decisions WHERE at >= ? ORDER BY at", {
         "id": _ID, "story": _ID, "level": _LEVEL, "confidence": _CONFIDENCE,
         "reversibility": _REVERSIBILITY, "visibility": _VISIBILITY, "at": _TIME, "vetoed_at": _TIME}),
