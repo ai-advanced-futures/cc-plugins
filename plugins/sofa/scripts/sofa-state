@@ -1111,6 +1111,76 @@ def signal_key(x):
     return f"{x['signal']}|{x.get('stream') or ''}|{x.get('feature') or ''}"
 
 
+def _num(rid):
+    m = re.search(r"([0-9]+)$", rid or "")
+    return int(m.group(1)) if m else 0
+
+
+def loop_actions(snap):
+    """The actions that the orchestrator does alone (STORY-601, ADR-0023, docs/adlc.md rule 30), from the snapshot:
+    `queue`, the ready stories in the order of `policies.queue_order` (finish-first: the features closest to shipping
+    first, the fewest stories left first; current: the order of the roadmap), with no story of `held`; `held`, the ready
+    stories of a feature that is not started in a stream whose started features are at `policies.wip_limit` or over
+    it; `spec`, the next backlog story of each feature closest to shipping (at most 3, the rule of STORY-521) in a stream
+    whose supply of the week is under its target; and `close`, each feature done but not closed, for a TASK to the
+    plan-auditor (rule 15). It reads only the snapshot: it writes no row of the store and no roadmap row."""
+    policies = snap["rules"][POLICY_SET]
+    roadmap = snap.get("roadmap") or {}
+    stories = [x for x in roadmap.get("stories") or [] if x.get("id")]
+    features = {f["id"]: f for f in roadmap.get("features") or [] if f.get("id")}
+
+    def under(fid):
+        return [x for x in stories if x.get("feature") == fid and x.get("state") != "cancelled"]
+
+    def started(f):
+        return f.get("state") in STARTED_PAGES or any(
+            x.get("state") in STARTED_PAGES or x.get("state") in DONE_PAGES for x in under(f["id"]))
+    open_features = {fid: f for fid, f in features.items() if f.get("state") not in CLOSED_PAGES}
+    at_limit = {}
+    for stream in POLICY_STREAMS:
+        n = sum(1 for f in open_features.values() if f.get("stream") == stream and started(f))
+        if n >= policies["wip_limit"][stream]:
+            at_limit[stream] = n
+    # The features closest to shipping: open, with 1 story done or more, the fewest stories left first.
+    closest = sorted((fid for fid in open_features if any(x.get("state") in DONE_PAGES for x in under(fid))),
+                     key=lambda fid: (sum(1 for x in under(fid) if x.get("state") not in DONE_PAGES), _num(fid)))
+    rank = {fid: i for i, fid in enumerate(closest)}
+    ready = [x for x in stories if x.get("state") == "ready"]
+    held, queue = [], []
+    for x in ready:
+        f = features.get(x.get("feature")) or {}
+        stream = x.get("stream")
+        if f and stream in at_limit and f["id"] in open_features and not started(f):
+            held.append({"story": x["id"], "feature": f["id"], "stream": stream, "open_features": at_limit[stream],
+                         "wip_limit": policies["wip_limit"][stream]})
+        else:
+            queue.append(x)
+    if policies["queue_order"] == "finish-first":
+        queue.sort(key=lambda x: (rank.get(x.get("feature"), len(rank)), _num(x.get("feature")), _num(x["id"])))
+    else:
+        queue.sort(key=lambda x: _num(x["id"]))
+    cards = {c["stream"]: c for c in snap["value"]["cards"]}
+    low = {s for s, c in cards.items()
+           if next((p for p in c["periods"] if p["period"] == "week"), {}).get("supply_word") in ("running low", "starving")}
+    spec = []
+    for stream in POLICY_STREAMS:
+        if stream not in low:
+            continue
+        for fid in [f for f in closest if open_features[f].get("stream") == stream][:3]:
+            nxt = sorted((x for x in under(fid) if x.get("state") == "backlog"), key=lambda x: _num(x["id"]))
+            if nxt:
+                spec.append({"story": nxt[0]["id"], "feature": fid, "stream": stream})
+    close = [{"feature": fid, "stream": stream, "to": "plan-auditor"} for stream in POLICY_STREAMS
+             for fid in (cards.get(stream) or {}).get("done_not_closed") or []]
+    return {"queue_order": policies["queue_order"], "queue": [x["id"] for x in queue], "held": held, "spec": spec,
+            "close": close}
+
+
+def cmd_loop_actions(con, a):
+    """`loop actions` (STORY-601): print the actions alone of the orchestrator as 1 JSON object (`loop_actions`)."""
+    print(json.dumps(loop_actions(snapshot_dict(con, a)), sort_keys=True))
+
+
 def cmd_recommend_sync(con, a):
     """`recommend sync` (STORY-600, Done when 1 and 3): the orchestrator runs it when it fills the queue. It takes the
     signals of the snapshot, raises 1 recommendation for each signal of REC_ACTIONS that opened since the last sync, and
@@ -4082,6 +4152,9 @@ def build_parser():
     sp.add_argument("--id", help="a Claude Code session id of the station to add before the scan")
 
     c = group("chore", "the steps that only a person can do (STORY-459)")
+    lp = group("loop", "the actions alone of the orchestrator in the operating loop (STORY-601, ADR-0023)")
+    sp = leaf(lp, "actions", cmd_loop_actions, "print the queue order, the held work, the spec work and the closes")
+    sp.add_argument("--config", help=f"the floor configuration (default: <main folder>/{FLOOR_CONFIG})")
     r = group("recommend", "the recommendations of the operating loop to the operator (STORY-600, ADR-0023)")
     sp = leaf(r, "sync", cmd_recommend_sync, "raise a recommendation for each signal that needs the operator and opened")
     sp.add_argument("--config", help=f"the floor configuration (default: <main folder>/{FLOOR_CONFIG})")

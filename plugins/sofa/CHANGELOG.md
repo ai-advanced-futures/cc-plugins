@@ -1,5 +1,12 @@
 # Changelog
 
+## 15.32.0
+
+STORY-601: the orchestrator does the policy actions that ADR-0023 gives it, and raises the rest (FEATURE-75).
+
+- `sofa-state loop actions` prints the actions alone of the orchestrator: the ready stories in the order of the queue policy (finish-first: the features closest to shipping first), the stories held by the WIP limit, the spec work for the features closest to shipping when the supply is low, and the features done but not closed for the plan-auditor. It writes nothing.
+- The role file of the orchestrator runs it at each fill of the queue. Each other action stays a recommendation through hitl.
+
 ## 15.31.0
 
 STORY-600: a recommendation reaches the operator through hitl as an item of the needs-you list, and the store records the decision (FEATURE-75, ADR-0023).
