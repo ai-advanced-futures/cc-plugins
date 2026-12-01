@@ -16,15 +16,17 @@ TIER ?=
 # logfault (real faults of macOS on the log of sofa-publish, PLAN-STORY-662; no paid session, but CI cannot run it: macOS only).
 # branchupdate (up to 27 live merger, author and auto mode sessions of the update of a PR branch, PLAN-STORY-701; and 1
 # run of sofa-automode apply with no session).
+# decisions (5 live merger sessions and 2 live reviewer sessions on the heading ## Autonomous decisions of a PR body,
+# STORY-467; d4 has 2 turns of 1 session).
 PYTEST := SOFA_ITEST=1 python3 -m pytest tests/integration -m integration -rs
 
 .PHONY: itest
 itest:
-	@test -n "$(TIER)" || { echo "TIER is required: make itest TIER=rule2|readiness|start|slack|slacklive|skillslive|hitllive|snapshot|worktree|logfault|branchupdate|all"; exit 2; }
+	@test -n "$(TIER)" || { echo "TIER is required: make itest TIER=rule2|readiness|start|slack|slacklive|skillslive|hitllive|snapshot|worktree|logfault|branchupdate|decisions|all"; exit 2; }
 ifeq ($(TIER),all)
 	$(PYTEST)
-else ifneq ($(filter $(TIER),rule2 readiness start slack slacklive skillslive hitllive snapshot worktree logfault branchupdate),)
+else ifneq ($(filter $(TIER),rule2 readiness start slack slacklive skillslive hitllive snapshot worktree logfault branchupdate decisions),)
 	$(PYTEST) -k "test_$(TIER)_"
 else
-	@echo "unknown TIER '$(TIER)': use rule2|readiness|start|slack|slacklive|skillslive|hitllive|snapshot|worktree|logfault|branchupdate|all"; exit 2
+	@echo "unknown TIER '$(TIER)': use rule2|readiness|start|slack|slacklive|skillslive|hitllive|snapshot|worktree|logfault|branchupdate|decisions|all"; exit 2
 endif
