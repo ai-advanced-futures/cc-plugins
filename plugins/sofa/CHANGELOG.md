@@ -1,5 +1,13 @@
 # Changelog
 
+## 18.0.0
+
+STORY-467: the reviewer checks the Proofs block first, and the merger has a gate on the heading `## Autonomous decisions`. This is a major version because a PR that merges on 17.2.0 can now stop.
+
+- New stop: the merger does not merge a PR whose body has no heading `## Autonomous decisions` with 1 line or more below it that names a D-id or says `none`. It sends `BLOCKED · team` for the author. This also stops a PR of a person with no Proofs block. To pass: add the heading to the end of the PR body, with a decision line (`- <D-id> (...): <one line>`) or the line `- none` below it.
+- New finding: the reviewer gives `VERDICT: CHANGES` for the same missing heading or line, also when all else is good. It checks the Proofs block first, before it reads the diff, and checks it again in each review round, because the author can change the body with no new head.
+- `tests/template.test.sh` checks the new text of `references/roles/reviewer.md` and `references/roles/merger.md`, and that this text holds no D-id, no Slack ID, no GitHub mention and no person name.
+
 ## 17.2.0
 
 PLAN-STORY-701: the merger can update the branch of a PR with a merge or a rebase of `main`, and the author resets its local branch after the update.

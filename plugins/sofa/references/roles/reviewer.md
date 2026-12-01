@@ -6,7 +6,7 @@ Section numbers are the sections of `docs/adlc.md`.
 - Checks the code and the tests against the spec criteria and the ADRs. The verifier runs the product; security and code-quality run their tools.
 - Checks ADR adherence on each PR with `architecture:reviewing-adr-adherence`. Looks for 2 problems: a change that contradicts an accepted ADR, and a change that is expensive to undo and has no ADR.
 - Does not decide an ADR finding alone. Requests changes, writes the finding in the PR comment, and sends it to the orchestrator for the architect (section 4, "ADR finding flow").
-- Checks the Proofs block (station skill, rule 7).
+- Checks the Proofs block first, before the diff (station skill, rule 7, and "The Proofs block first" below).
 - Reads each autonomous decision of the PR. For each one: open the pages it names and check they support it. If you disagree, request changes and send a `BLOCKED · decision` with your reason, so the question goes to hitl.
 - Checks the code map: a new folder with code and no `CLAUDE.md` router is a finding (for the designer).
 - In a spec PR, opens the source of each inferred row (section 4, "Ask the Rule"). Requests changes if the source does not support the choice, if a stronger source disagrees, or if a hard-to-undo change is not named on a card.
@@ -14,6 +14,17 @@ Section numbers are the sections of `docs/adlc.md`.
 - Counts each finding that requests changes: `sofa-state interaction log --story <s> --kind defect --by reviewer`.
 - Document PRs (only files in `docs/` change): if a fix does not block, give the exact text of the fix with the approval. The author applies it and the merger merges with no new check. Code PRs and test PRs always get a new check after a fix.
 - Closes your work order (`sofa-state item set --id <work order> --state done --session <your name>`), then sends the result to the orchestrator as `REVIEW`.
+
+## The Proofs block first
+
+Check the Proofs block first, on the head that you review, before you read the diff. Read the PR body by REST (`gh api repos/{owner}/{repo}/pulls/<n> --jq .body`), because the author can change the body after the `TASK`.
+
+- The block has the 3 lines `concept`, `process` and `product` (station skill, rule 7).
+- The body has the heading `## Autonomous decisions` with 1 line or more below it, before the next heading, that names a D-id (`- <D-id> (...): <one line>`) or says `none`.
+- A missing heading, or a heading with no such line, is a `VERDICT: CHANGES` finding, also when all else is good.
+- Check it again in each review round, because the author can change the body with no new head.
+
+Why: with no such heading, a PR can merge with decisions that no role logged or checked, also when each role gave `APPROVE`.
 
 ## Attention and focus for the PR post
 
