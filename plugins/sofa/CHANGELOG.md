@@ -1,5 +1,39 @@
 # Changelog
 
+## 18.3.0
+
+The floor page has the look of the prototype, stays small on a line with many closed work orders, and its normal ranges need history; readiness finds a line with no token usage.
+
+### The look of the prototype
+
+The floor page has the look of the prototype that the operator tested (variants A and D of PLAN-STORY-666). Before, it gave the same facts as plain text, lists and tables.
+
+- **The overview (variant A):**
+  - the colour tokens of the prototype, in light and dark;
+  - a header with the line, the Overview and Floor tabs, and 1 period control for all the cards;
+  - the factory band, with a green run dot and 1 strong row for each alert;
+  - the lamp of the verdict;
+  - the Needs you rows, with the options as buttons (the recommended one first and marked) and the recommendation of hitl;
+  - 3 stream cards with a table of the counts, each with its change and the period before, and a sparkline over its shaded normal range;
+  - the cost in large figures, and the stations as a list of shapes.
+- **The floor (variant D):**
+  - the line as boxes, with a count, 1 square for each work order in the shape of its level, and belts that move on the live page;
+  - a short hold row, the worst first;
+  - the bays, with 1 tile for each session in its level;
+  - each station and work order opens as a drawer over the floor, and Back or Escape closes it.
+- The 6 levels are drawn as the SVG shapes of CONVENTION-02, and the page defines each shape 1 time. The page still loads no external font or script.
+- On the live page, a button of an option sends that answer at once. The full form (an option with a condition, or your own words) is in the disclosure under it.
+- No run stops.
+
+### Data and weight
+
+The floor page stays small on a line with many closed work orders, its normal ranges need history, and readiness finds a line with no token usage.
+
+- The merged stage of the line gives its count, the last 5 merged work orders and `and <n> more`, on the HTML views and on the terminal. The HTML holds a view only for each open work order, the last 20 closed ones and each one that the line links; `sofa-floor terminal order ID` gives any other. On a line with about 4,000 work orders, the page went from 3.7 MB to 1.8 MB. The artifact still holds the snapshot as given.
+- A normal range from the history (the changes landed, the open problems) counts only the days from the first landed change of the line or the first bug found, and needs 7 of them. A young line no longer gets the range 0 to 0, which made each change "above"; its KPI is not measured until it has 7 days of history.
+- The new readiness item `token-usage` is `wrong` when team sessions ran and the usage scan recorded no API call in the 24 h before the last heartbeat, so the cost card has no data. It names the count of the session logs of the scan, and says to check that the sofa mod runs at each turn end. It does not block the start.
+- `/sofa:setup` step 5.7 asks for the name of the line and writes it (`sofa-state kv set line.label <name>`), so the floor no longer shows `line-` and the store id.
+- No run stops.
 ## 18.2.0
 
 The scripts of the chat-connector (STORY-526): a Slack listener with Socket Mode, and 1 watch for the events of Slack and Teams. The role file and the template row of the chat-connector come in a later version, so no team session starts them yet.

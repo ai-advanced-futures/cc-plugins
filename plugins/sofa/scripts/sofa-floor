@@ -396,7 +396,7 @@ def period_rows(kpis, card, period):
 
 
 def kpi_html(rows):
-    return ('<ul class="kpis">' + "".join(f'<li data-kpi="{e(kpi)}" data-state="{e(state)}">{e(line)}</li>'
+    return ('<ul class="ranges">' + "".join(f'<li data-kpi="{e(kpi)}" data-state="{e(state)}">{e(line)}</li>'
                                           for kpi, state, line in rows) + '</ul>') if rows else ""
 
 
@@ -429,6 +429,34 @@ def quality_lines(q, period):
 # STORY-451: the 7 stages of the line, in plain words (design record of PLAN-STORY-666, section 2), and the stage of the
 # station of a work order. A work order of another station is on the floor in its bay, not on the line.
 LINE_STAGES = ["new request", "plan", "spec", "build", "review", "merge", "merged"]
+# PR 0 (floor data): a line keeps each closed work order in the store (a second factory: 3,887 of 3,984), so the views
+# draw the last MERGED_MARKS merged ones with the count, and the HTML holds a view for each open work order, the last
+# CLOSED_VIEWS closed ones and each one that a mark links. `sofa-floor terminal order ID` gives any work order.
+MERGED_MARKS = 5
+CLOSED_VIEWS = 20
+
+
+def by_update(orders):
+    return sorted(orders, key=lambda o: (o["updated_at"] or "", o["id"]), reverse=True)
+
+
+def line_orders(m, stage):
+    """The work orders that the line draws in STAGE, in the order of the model, and the number of the others: the
+    merged stage draws the last MERGED_MARKS by update (PR 0); each other stage holds open work orders and draws all."""
+    here = [o for o in m["orders"] if o["stage"] == stage]
+    if stage != "merged" or len(here) <= MERGED_MARKS:
+        return here, 0
+    keep = {o["id"] for o in by_update(here)[:MERGED_MARKS]}
+    return [o for o in here if o["id"] in keep], len(here) - MERGED_MARKS
+
+
+def page_orders(m):
+    """The work orders that have a view in the HTML (PR 0): each open one, the last CLOSED_VIEWS closed ones by update,
+    and each one that the merged stage draws, so no mark links a view that the page does not hold."""
+    keep = {o["id"] for o in m["orders"] if o["open"]}
+    keep |= {o["id"] for o in by_update([o for o in m["orders"] if not o["open"]])[:CLOSED_VIEWS]}
+    keep |= {o["id"] for o in line_orders(m, "merged")[0]}
+    return [o for o in m["orders"] if o["id"] in keep]
 ROLE_STAGES = {"requests": "new request", "planner": "plan", "specifier": "spec", "designer": "spec",
                "architect": "spec", "researcher": "spec", "implementer": "build", "tester": "build",
                "reviewer": "review", "verifier": "review", "security": "review", "code-quality": "review",
@@ -988,8 +1016,10 @@ def render_text_floor(m, color):
     bays."""
     out = [f"FLOOR    {text_level(m['floor']['level'], color)}  {m['floor']['sentence']}", "", "THE LINE"]
     for stage in LINE_STAGES:
-        here = [o for o in m["orders"] if o["stage"] == stage]
+        here, more = line_orders(m, stage)
         marks = ", ".join(f"{TERMINAL_SHAPES[o['level']]} {o['id']}" for o in here) or "-"
+        if stage == "merged":
+            marks = f"{len(here) + more}: {marks}" + (f", and {more} more" if more else "")
         out.append(f"  {stage:<12} {marks}")
     held = [o for o in m["orders"] if o["held"] and o["open"]]
     out += ["", f"HELD ({len(held)})" if held else "HELD: none"]
@@ -1148,62 +1178,189 @@ def render_text(m, color):
 # --- the HTML views ---
 
 CSS = """
-:root { --bg:#f7f7f5; --panel:#ffffff; --ink:#1d1d1b; --muted:#6b6b66; --line:#dcdcd6; --running:#1f8a3b;
-  --caution:#a77a00; --serious:#c2570c; --critical:#c0261d; --tint-caution:#fbf3dc; --tint-serious:#fcebdd;
-  --tint-critical:#fbe4e2; --tint-standing:#eef0f2; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg:#141413; --panel:#1e1e1c; --ink:#ececea;
-  --muted:#a3a39d; --line:#34342f; --running:#3fbf62; --caution:#e2b93b; --serious:#f08a3c; --critical:#f0645a;
-  --tint-caution:#3a3216; --tint-serious:#3d2614; --tint-critical:#3f1c19; --tint-standing:#25272a; } }
-:root[data-theme="dark"] { --bg:#141413; --panel:#1e1e1c; --ink:#ececea; --muted:#a3a39d; --line:#34342f;
-  --running:#3fbf62; --caution:#e2b93b; --serious:#f08a3c; --critical:#f0645a; --tint-caution:#3a3216;
-  --tint-serious:#3d2614; --tint-critical:#3f1c19; --tint-standing:#25272a; }
+/* The look of the floor prototype (PLAN-STORY-666, variants A and D): a control-room console, ink on paper; colour
+   only where a level needs a person (CONVENTION-01 to 03). No external font or script: the page is self-contained. */
+:root { --paper:#f3f4f2; --panel:#fbfbfa; --sunk:#e8eae6; --line:#cfd3cc; --ink:#1d2321; --muted:#5d6661;
+  --focus:#2a5bd7; --caution:#c99a06; --serious:#d9650b; --critical:#c62f2a; --run:#2f8a4c;
+  --caution-bg:#fbf3d6; --serious-bg:#fbe7d6; --critical-bg:#f8dedc;
+  --sans:"IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono:"IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace; color-scheme: light; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --paper:#141816; --panel:#1b201e; --sunk:#232a27;
+  --line:#36403b; --ink:#e6e9e5; --muted:#9aa49e; --focus:#7ea2ff; --caution:#e8c13d; --serious:#f08a3c;
+  --critical:#f0625b; --run:#5cc27d; --caution-bg:#3a3215; --serious-bg:#3d2615; --critical-bg:#41201e; color-scheme: dark; } }
+:root[data-theme="dark"] { --paper:#141816; --panel:#1b201e; --sunk:#232a27; --line:#36403b; --ink:#e6e9e5;
+  --muted:#9aa49e; --focus:#7ea2ff; --caution:#e8c13d; --serious:#f08a3c; --critical:#f0625b; --run:#5cc27d;
+  --caution-bg:#3a3215; --serious-bg:#3d2615; --critical-bg:#41201e; color-scheme: dark; }
 * { box-sizing: border-box; }
-body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.45 system-ui, -apple-system, sans-serif; }
-main { max-width: 1100px; margin: 0 auto; padding: 16px; }
-h1 { font-size: 18px; margin: 0 0 12px; } h2 { font-size: 15px; margin: 20px 0 8px; color: var(--muted); }
-.band, .verdict, .panel { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:12px 14px; }
-.band { display:flex; flex-wrap:wrap; gap:6px 18px; align-items:center; }
-.run-running .dot { color: var(--running); } .muted { color: var(--muted); }
-.alert { margin-top:8px; padding:10px 12px; border-left:6px solid var(--muted); border-radius:6px; font-size:16px;
-  background: var(--tint-standing); }
-.alert.lvl-caution { border-color: var(--caution); background: var(--tint-caution); }
-.alert.lvl-serious { border-color: var(--serious); background: var(--tint-serious); }
-.alert.lvl-critical { border-color: var(--critical); background: var(--tint-critical); }
-.verdict { margin-top: 12px; font-size: 17px; }
-.shape { display:inline-block; width:1.2em; text-align:center; }
-.lvl-caution > .shape, .shape.lvl-caution { color: var(--caution); }
-.lvl-serious > .shape, .shape.lvl-serious { color: var(--serious); }
-.lvl-critical > .shape, .shape.lvl-critical { color: var(--critical); }
-.word { font-weight: 600; }
-.dimmed { opacity: .55; }
-table { width:100%; border-collapse: collapse; } th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); }
-.bays { display:flex; flex-wrap:wrap; gap:10px; position:relative; }
-.bay { min-width: 140px; min-height: 64px; padding:10px; border:1px solid var(--line); border-radius:8px; background:var(--panel); }
-.lvl-working > .shape { animation: pulse 1.6s ease-in-out infinite; }
+body { margin:0; background:var(--paper); color:var(--ink); font:15px/1.45 var(--sans);
+  padding: 16px max(16px, env(safe-area-inset-right, 0px)) 48px max(16px, env(safe-area-inset-left, 0px)); }
+main { max-width: 1180px; margin: 0 auto; }
+#floor, .figures, [data-view] { display: grid; gap: 16px; min-width: 0; }
+[hidden] { display: none !important; }
+h1, h2, h3 { font-weight: 600; margin: 0; text-wrap: balance; }
+h1 { font-size: 1.35rem; } h2 { font-size: 1.05rem; } h3 { font-size: .95rem; }
+p { margin: 0; } a { color: inherit; text-underline-offset: 3px; }
+button, input, select { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.mono, .num, code, pre { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.muted { color: var(--muted); }
+.label { font-size: .72rem; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 16px; min-width: 0; }
+.btn, .periods button, form button { border: 1px solid var(--line); background: var(--panel); border-radius: 6px;
+  padding: 6px 12px; cursor: pointer; font-weight: 500; text-decoration: none; display: inline-block; min-height: 34px; }
+.btn:hover, form button:hover { background: var(--sunk); }
+.btn.primary { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.btn.recd { outline: 2px solid var(--ink); outline-offset: 1px; }
+.rectag { font-size: .68rem; text-transform: uppercase; letter-spacing: .05em; margin-left: 6px; opacity: .8; }
+.est { font-size: .72rem; border: 1px solid var(--muted); border-radius: 4px; padding: 0 5px; color: var(--muted);
+  letter-spacing: .04em; text-transform: uppercase; white-space: nowrap; font-weight: 400; }
+.split { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+/* The header: the line, the views and the period */
+.head { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: flex-end; justify-content: space-between; }
+.head h1 .muted { font-weight: 400; }
+.tabs { display: flex; gap: 4px; margin-top: 8px; flex-wrap: wrap; }
+.tabs a { padding: 8px 14px; border-bottom: 2px solid transparent; font-weight: 500; color: var(--muted); text-decoration: none; }
+.tabs a[aria-current="page"] { border-bottom-color: var(--ink); color: var(--ink); }
+.period, .periods { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; flex-wrap: wrap; }
+.period button, .periods button { border: none; border-radius: 0; background: var(--panel); padding: 4px 10px; min-height: 30px;
+  cursor: pointer; font-size: .85rem; font-weight: 400; }
+.period button[aria-pressed="true"], .periods button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+/* The levels (CONVENTION-02: 6 shapes) and the motion (CONVENTION-03) */
+.lvl { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.shape { display: inline-flex; flex: none; }
+.shape svg { display: block; }
+.pulse { animation: pulse 1.6s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: .35; } }
-.handoff { position:absolute; width:10px; height:10px; border-radius:50%; background: var(--ink);
-  transition: transform 1s ease-in-out, opacity .4s; pointer-events:none; }
-.legend { margin-top: 16px; font-size: 13px; }
-a { color: inherit; }
-.card { margin-top: 12px; } .card h3 { margin: 0 0 6px; } .fact { margin: 2px 0; }
-.periods button { min-height: 40px; margin: 0 6px 8px 0; padding: 6px 10px; border: 1px solid var(--line);
-  border-radius: 6px; background: var(--panel); color: var(--ink); font: inherit; }
-.periods button[aria-pressed="true"] { border-color: var(--ink); font-weight: 600; }
-.change-better { color: var(--running); } .change-same { color: var(--caution); } .change-worse { color: var(--critical); }
-.spark svg { width: 120px; height: 32px; } .spark { margin: 6px 0 0; } a.back, a.go { display: inline-block; min-height: 40px; padding: 8px 0; font-weight: 600; }
-.line { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
-.stage { border: 1px solid var(--line); border-radius: 6px; padding: 6px; min-height: 64px; background: var(--panel); }
-.mark { display: block; padding: 4px 0; min-height: 28px; text-decoration: none; }
-a.bay { text-decoration: none; display: block; }
-@media (max-width: 600px) { .line { grid-template-columns: 1fr; } }
-.need { margin-top: 10px; border-left: 6px solid var(--muted); }
-.need.lvl-caution { border-left-color: var(--caution); } .need.lvl-serious { border-left-color: var(--serious); }
-.need.lvl-critical { border-left-color: var(--critical); }
-.need .question { font-size: 16px; margin: 6px 0; } .options { margin: 4px 0; padding-left: 20px; }
-.options .rec { font-weight: 600; } .new { font-size: 12px; font-weight: 700; padding: 1px 6px; border: 1px solid var(--ink);
-  border-radius: 4px; }
-@media (prefers-reduced-motion: reduce) { .lvl-working > .shape { animation: none; } .handoff { display:none; } }
-@media (max-width: 600px) { .bay { min-width: 100%; } th:nth-child(4), td:nth-child(4) { display:none; } }
+.word { font-weight: 600; }
+.new { font-size: .7rem; font-weight: 600; border: 1px solid var(--ink); border-radius: 3px; padding: 0 4px; margin-left: 6px; vertical-align: 2px; }
+/* The factory band */
+.band { display: grid; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); overflow: hidden; }
+.bandrow { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; padding: 10px 14px; border-top: 1px solid var(--line); font-size: .9rem; }
+.bandrow:first-child { border-top: 0; }
+.bandrow .grow { flex: 1 1 260px; min-width: 0; display: flex; gap: 8px; align-items: center; }
+.bandrow.caution, .bandrow.serious, .bandrow.critical, .bandrow.standing-by { font-size: 1rem; padding: 14px 16px; border-left: 8px solid var(--caution); background: var(--caution-bg); }
+.bandrow.serious { border-left-color: var(--serious); background: var(--serious-bg); }
+.bandrow.critical { border-left-color: var(--critical); background: var(--critical-bg); }
+.bandrow.standing-by { border-left-color: var(--ink); background: var(--sunk); }
+.rundot { width: 12px; height: 12px; border-radius: 50%; background: var(--run); display: inline-block; flex: none; }
+.run-running .rundot { animation: pulse 1.6s ease-in-out infinite; }
+.live { display: inline-flex; gap: 8px; align-items: center; font-size: .85rem; color: var(--muted); flex-wrap: wrap; }
+.dimmed .cards, .dimmed .va, .dimmed .flow { opacity: .55; }
+/* The lamp: the verdict */
+.lamp { display: flex; gap: 12px; align-items: center; }
+.bulb { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; border: 2px solid var(--line); flex: none; }
+.bulb.run { background: var(--run); border-color: var(--run); }
+.lamp .word { font-size: 1.15rem; text-transform: capitalize; }
+.lamp .sentence { font-size: .92rem; }
+.lines { font-size: .85rem; margin-top: 8px; }
+/* Needs you */
+.needs { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.need { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 12px; align-items: start; padding: 12px;
+  border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
+.need.critical { border-left: 4px solid var(--critical); } .need.serious { border-left: 4px solid var(--serious); }
+.need.caution { border-left: 4px solid var(--caution); }
+.need > .lv { padding-top: 2px; grid-row: 1 / span 2; }
+.need .what { font-weight: 600; min-width: 0; }
+.need .question { font-weight: 400; margin-top: 2px; }
+.need .acts { grid-row: 1 / span 2; grid-column: 3; display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; max-width: 380px; }
+.need .why { grid-column: 2; color: var(--muted); font-size: .88rem; min-width: 0; display: grid; gap: 4px; }
+.need .rec { color: var(--ink); }
+.need form.answer { display: contents; }
+.need details summary { cursor: pointer; color: var(--ink); }
+.need fieldset { border: 1px solid var(--line); border-radius: 6px; display: grid; gap: 6px; margin: 6px 0 0; }
+.need input[type="text"] { width: 100%; border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; background: var(--paper); }
+@media (max-width: 640px) { .need { grid-template-columns: auto minmax(0, 1fr); } .need .acts { grid-row: auto; grid-column: 1 / -1; justify-content: flex-start; } }
+pre, .paste { font-family: var(--mono); font-size: .85rem; background: var(--sunk); border-radius: 6px; padding: 10px; white-space: pre-wrap; word-break: break-word; margin: 6px 0 0; color: var(--ink); }
+/* The stream cards */
+.cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px; display: grid; gap: 8px; align-content: start; min-width: 0; }
+.card h3 { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; font-size: 1rem; }
+.card h3 .muted { font-size: .78rem; font-weight: 400; }
+.card [data-period] { display: grid; gap: 8px; }
+.warn { display: flex; gap: 8px; align-items: flex-start; font-size: .88rem; }
+table.kpis { width: 100%; border-collapse: collapse; font-size: .86rem; }
+table.kpis td { padding: 5px 0; border-bottom: 1px solid var(--line); vertical-align: baseline; }
+table.kpis td.v { font-family: var(--mono); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; padding-left: 8px; }
+table.kpis td.d { text-align: right; padding-left: 8px; font-size: .8rem; }
+table.kpis td.d span { white-space: nowrap; }
+table.kpis tr:last-child td { border-bottom: 0; }
+.tr-good, .change-better { color: var(--run); font-weight: 600; } .tr-same, .change-same { color: var(--caution); font-weight: 600; }
+.tr-bad, .change-worse { color: var(--critical); font-weight: 600; }
+.fact { font-size: .84rem; color: var(--muted); }
+.spark { display: grid; gap: 2px; font-size: .74rem; color: var(--muted); margin: 0; }
+.spark svg { width: 160px; height: 28px; }
+details.ranges, details.drill, details.about, details.def, details.answer { border-top: 1px solid var(--line); padding-top: 6px; font-size: .84rem; }
+details summary { cursor: pointer; font-weight: 500; }
+ul.ranges { margin: 6px 0 0; padding-left: 18px; color: var(--muted); }
+/* Cost and stations */
+.va { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.cost-main { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+.fig-big { font-family: var(--mono); font-size: 1.4rem; font-weight: 500; font-variant-numeric: tabular-nums; }
+.mini-stations { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 4px 12px; font-size: .88rem; }
+.mini-stations a { display: grid; grid-template-columns: 14px minmax(0, 1fr); column-gap: 8px; align-items: center; padding: 4px 0; text-decoration: none; }
+.mini-stations a .lvl { gap: 8px; }
+.mini-stations small { grid-column: 2; color: var(--muted); font-size: .74rem; }
+.recs { margin: 0; padding-left: 18px; font-size: .88rem; display: grid; gap: 4px; }
+@media (max-width: 860px) { .cards, .va { grid-template-columns: minmax(0, 1fr); } }
+/* The floor (variant D): the line and the bays */
+.flow { display: flex; align-items: stretch; overflow-x: auto; padding-bottom: 4px; }
+.stage { flex: 1 0 118px; min-width: 0; border: 1px solid var(--line); background: var(--panel); border-radius: 6px;
+  padding: 8px 10px 10px; display: grid; gap: 4px; align-content: start; position: relative; overflow: hidden; }
+.stage .sn { font-weight: 600; font-size: .78rem; text-transform: uppercase; letter-spacing: .06em; }
+.stage .sc, .stage .count { font-family: var(--mono); font-size: 1.6rem; line-height: 1; font-variant-numeric: tabular-nums; }
+.stage .sw { font-size: .74rem; color: var(--muted); line-height: 1.3; }
+.stage.shipped { background: var(--ink); color: var(--paper); } .stage.shipped .sw { color: var(--paper); opacity: .75; }
+.stage.work::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 3px;
+  background: repeating-linear-gradient(90deg, var(--muted) 0 12px, transparent 12px 24px); background-size: 24px 3px; animation: march .8s linear infinite; }
+@keyframes march { to { background-position: 24px 0; } }
+.crates { display: flex; flex-wrap: wrap; gap: 3px; min-height: 10px; }
+.crate { width: 10px; height: 10px; background: var(--muted); display: block; }
+.stage.shipped .crate { background: var(--paper); }
+.crate.caution { background: var(--caution); transform: rotate(45deg) scale(.8); }
+.crate.serious { background: var(--serious); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.crate.critical { background: var(--critical); }
+.crate.standing-by { background: none; border: 1.5px solid var(--muted); }
+.beltx { flex: 0 0 20px; align-self: center; height: 8px; background: repeating-linear-gradient(90deg, var(--line) 0 10px, transparent 10px 20px); background-size: 20px 8px; }
+.beltx.moving { background-image: repeating-linear-gradient(90deg, var(--muted) 0 10px, transparent 10px 20px); animation: march2 .8s linear infinite; }
+@keyframes march2 { to { background-position: 20px 0; } }
+.holdrow { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; font-size: .88rem; margin-top: 10px; }
+.holdrow a { display: inline-flex; gap: 6px; align-items: center; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: .8rem; color: var(--muted); }
+.legend > span { display: inline-flex; gap: 6px; align-items: center; }
+.floorwrap { position: relative; }
+.bays { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 24px 14px; padding-top: 12px; }
+.bay { position: relative; border: 1px solid var(--line); border-radius: 8px; padding: 20px 10px 10px; display: grid; gap: 8px; align-content: start; min-width: 0; }
+.bay.wide { grid-column: span 2; }
+.bay-tag { position: absolute; top: -10px; left: 10px; background: var(--paper); padding: 0 6px; font-weight: 600; font-size: .78rem; text-transform: uppercase; letter-spacing: .08em; }
+.bay-what { font-size: .78rem; color: var(--muted); }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 6px; }
+.tile { position: relative; overflow: hidden; display: grid; gap: 3px; border: 1px solid var(--line); border-radius: 5px; background: var(--panel); padding: 7px 8px 8px; min-width: 0; text-decoration: none; }
+.tile:hover { border-color: var(--ink); }
+.tile .tn { display: flex; gap: 6px; align-items: center; font-weight: 600; font-size: .82rem; min-width: 0; overflow-wrap: anywhere; }
+.tile .tw { font-family: var(--mono); font-size: .7rem; color: var(--muted); overflow-wrap: anywhere; min-height: 1em; }
+.tile[data-lv="working"]::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 3px;
+  background: repeating-linear-gradient(90deg, var(--muted) 0 12px, transparent 12px 24px); background-size: 24px 3px; animation: march .8s linear infinite; }
+.tile[data-lv="critical"] { border: 2px solid var(--critical); } .tile[data-lv="serious"] { border: 2px solid var(--serious); }
+.tile[data-lv="caution"] { border: 2px solid var(--caution); } .tile[data-lv="off"] { border-style: dashed; background: none; }
+.handoff { position: absolute; width: 10px; height: 10px; background: var(--ink); z-index: 3; pointer-events: none;
+  transition: transform 1s ease-in-out, opacity .4s; }
+@media (max-width: 720px) { .bay.wide { grid-column: auto; } .bays { grid-template-columns: minmax(0, 1fr); } }
+/* The drawer: a station or a work order, over the floor */
+.drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(640px, 100%); background: var(--paper); border-left: 1px solid var(--line);
+  z-index: 41; overflow: auto; padding: calc(16px + env(safe-area-inset-top, 0px)) max(20px, env(safe-area-inset-right, 0px)) 60px 20px;
+  display: grid; gap: 14px; align-content: start; }
+.scrim { position: fixed; inset: 0; background: rgba(0, 0, 0, .35); z-index: 40; }
+.drawer .top { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.drawer ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; font-size: .9rem; }
+.verdict { font-size: .95rem; }
+.select { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; font-size: .88rem; }
+.line { display: flex; gap: 8px; overflow-x: auto; }
+.line .stage { flex: 1 0 118px; }
+.mark { display: block; font-family: var(--mono); font-size: .78rem; padding: 2px 0; text-decoration: none; }
+a.back { display: inline-block; border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 6px 12px; font-weight: 500; text-decoration: none; justify-self: start; }
+#ticker { list-style: none; margin: 0; font-family: var(--mono); font-size: .8rem; display: grid; gap: 2px; }
+@media (prefers-reduced-motion: reduce) { .pulse, .rundot, .stage.work::before, .beltx.moving, .tile::after { animation: none !important; } .handoff { display: none; } }
 """
 
 LIVE_JS = """
@@ -1225,9 +1382,9 @@ LIVE_JS = """
     var last = document.getElementById('last-handoff');
     if (last) { last.setAttribute('data-time', d.at); }
     if (reduce) { return; }
-    var a = document.querySelector('.bay[data-station="' + CSS.escape(d.from) + '"]');
-    var b = document.querySelector('.bay[data-station="' + CSS.escape(d.to) + '"]');
-    var box = document.querySelector('.bays');
+    var a = document.querySelector('.tile[data-station="' + CSS.escape(d.from) + '"]');
+    var b = document.querySelector('.tile[data-station="' + CSS.escape(d.to) + '"]');
+    var box = document.querySelector('.floorwrap');
     if (!a || !b || !box) { return; }
     var r = box.getBoundingClientRect(), ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
     var dot = document.createElement('span'); dot.className = 'handoff';
@@ -1256,6 +1413,9 @@ document.addEventListener('input', function (ev) {
   });
   card.querySelectorAll('[data-period]').forEach(function (d) {
     var people = week * parseFloat(d.getAttribute('data-days')) / 7, tokens = parseFloat(d.getAttribute('data-tokens-usd'));
+    var big = d.querySelector('.fig-total'), part = d.querySelector('.fig-people');
+    if (big) { big.textContent = '$' + (tokens + people).toFixed(2); }
+    if (part) { part.textContent = '$' + people.toFixed(2); }
     var first = d.querySelector('.fact');
     if (first && first.textContent.indexOf('factory total') === 0) {
       first.textContent = first.textContent.replace(/factory total \\$[0-9,.]+/, 'factory total $' + (tokens + people).toFixed(2))
@@ -1291,13 +1451,17 @@ document.addEventListener('click', function (ev) {
     else if (h.indexOf('order=') === 0) { kind = 'order'; name = h.slice(6); }
     else if (h === 'floor') { kind = 'floor'; }
     else if (h === 'replay') { kind = 'replay'; }
-    var shown = null;
+    var shown = null, drawer = kind === 'station' || kind === 'order';
     document.querySelectorAll('[data-view]').forEach(function (s) {
       var on = s.getAttribute('data-view') === kind && (!name || s.getAttribute('data-name') === name);
-      s.hidden = !on; if (on) { shown = s; }
+      s.hidden = !on && !(drawer && s.getAttribute('data-view') === 'floor'); if (on) { shown = s; }
     });
-    if (!shown) { shown = document.querySelector('[data-view="overview"]'); if (shown) { shown.hidden = false; } }
-    var back = prev && shown && shown.querySelector('a[href="#' + CSS.escape(prev) + '"]');
+    if (!shown) { shown = document.querySelector('[data-view="overview"]'); if (shown) { shown.hidden = false; } kind = 'overview'; }
+    var tab = (kind === 'overview' || kind === 'replay') ? 'overview' : 'floor';
+    document.querySelectorAll('[data-tab]').forEach(function (t) {
+      t.setAttribute('aria-current', t.getAttribute('data-tab') === tab ? 'page' : 'false'); });
+    window.floorShown = shown;
+    var back = prev && shown && shown.querySelector('a.back[href="#' + CSS.escape(prev) + '"]');
     var head = shown && shown.querySelector('h2');
     if (back) { back.focus(); } else if (head && kind !== 'overview') { head.setAttribute('tabindex', '-1'); head.focus(); }
     prev = h;
@@ -1305,7 +1469,7 @@ document.addEventListener('click', function (ev) {
   window.addEventListener('hashchange', window.route);
   document.addEventListener('keydown', function (ev) {
     if (ev.key !== 'Escape') { return; }
-    var b = document.querySelector('[data-view]:not([hidden]) a.back');
+    var b = window.floorShown && window.floorShown.querySelector('a.back');
     if (b) { location.hash = b.getAttribute('href'); }
   });
   window.route();
@@ -1374,18 +1538,75 @@ def e(text):
     return html.escape(str(text), quote=True)
 
 
-def level_html(level, scope, extra=""):
-    """The shape and the word of a level, with the attributes that a test and a screen reader read."""
+# The 6 shapes of the levels (CONVENTION-02), as the prototype draws them: off a dashed ring, standing by a ring,
+# working a filled circle that pulses, caution a diamond, serious a triangle, critical a square.
+SVG_SHAPES = {
+    "off": '<circle cx="7" cy="7" r="5.5" fill="none" stroke="var(--muted)" stroke-width="1.5" stroke-dasharray="1.6 2"/>',
+    "standing by": '<circle cx="7" cy="7" r="5.5" fill="none" stroke="var(--ink)" stroke-width="1.5"/>',
+    "working": '<circle cx="7" cy="7" r="5.5" fill="var(--ink)"/>',
+    "caution": '<path d="M7 1 L13 7 L7 13 L1 7 Z" fill="var(--caution)"/>',
+    "serious": '<path d="M7 1.2 L13.2 12.6 L0.8 12.6 Z" fill="var(--serious)"/>',
+    "critical": '<rect x="1.5" y="1.5" width="11" height="11" fill="var(--critical)"/>',
+}
+
+
+def shape_id(level):
+    return "lv-" + level.replace(" ", "-")
+
+
+# The page defines each shape 1 time (outside the part that a new snapshot replaces), and each level uses it, so a
+# page with many levels stays small.
+SHAPE_DEFS = ('<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>'
+              + "".join(f'<symbol id="{shape_id(k)}" viewBox="0 0 14 14">{v}</symbol>' for k, v in SVG_SHAPES.items())
+              + '</defs></svg>')
+
+
+def shape_svg(level, size=14):
+    """The shape of LEVEL (no text, so the word or a title carries the meaning)."""
+    pulse = ' class="pulse"' if level == "working" else ""
+    return (f'<span class="shape" aria-hidden="true"><svg width="{size}" height="{size}"{pulse}>'
+            f'<use href="#{shape_id(level)}"/></svg></span>')
+
+
+def level_html(level, scope, extra="", word=True):
+    """The shape and the word of a level, with the attributes that a test and a screen reader read. With WORD False the
+    word is only for a screen reader (a need row, a station of the mini list)."""
+    shown = f'<span class="word">{e(level)}</span>' if word else f'<span class="sr">{e(level)}</span>'
     return (f'<span class="lvl lvl-{e(level.replace(" ", "-"))}" data-scope="{e(scope)}" data-level="{e(level)}">'
-            f'<span class="shape" aria-hidden="true">{HTML_SHAPES[level]}</span> '
-            f'<span class="word">{e(level)}</span>{extra}</span>')
+            f'{shape_svg(level)}{shown}{extra}</span>')
 
 
-def render_floor(m):
-    """The part of the page that a new snapshot replaces: the band, the alerts, the verdict, the line, the stations
-    and the bays."""
+WORKING_STATES = {"in progress", "in review", "fix round"}
+SUPPLY_TEXT = {"enough": "Supply is enough", "running low": "Supply is running low", "starving": "Supply is starving"}
+
+
+def working_sessions(m):
+    """The sessions that hold an open work order in a working state (the run row of the band)."""
+    return {o["session"] for o in m["orders"] if o["open"] and o["state"] in WORKING_STATES and o["session"]}
+
+
+def header_html(m):
+    """The header of the prototype: the label, the line, the 2 views as tabs, and 1 period control for each card."""
+    labels = [x["label"] for x in m["lines"] if x.get("label")]
+    name = labels[0] if labels else "no line"
+    first = first_period(m)
+    periods = [k for k in PERIODS + ["selected"] if k != "selected" or m.get("selected")]
+    has_cards = m.get("quality") or (m.get("value") or {}).get("cards") or m.get("cost") or m.get("loop")
+    control = ('<span class="period" role="group" aria-label="Period">'
+               + "".join(f'<button type="button" data-set-period="{k}" aria-pressed="{"true" if k == first else "false"}">'
+                         f'{e(PERIOD_WORDS[k].capitalize())}</button>' for k in periods) + '</span>') if has_cards else ""
+    lines = f'{len(m["lines"])} line{"s" if len(m["lines"]) != 1 else ""}'
+    return (f'<header class="head"><div><div class="label">Factory floor</div><h1>{e(name)} '
+            f'<span class="muted">· {e(lines)}</span></h1><nav class="tabs" aria-label="Views">'
+            '<a href="#overview" data-tab="overview" aria-current="page">Overview</a>'
+            '<a href="#floor" data-tab="floor" aria-current="false">Floor</a></nav></div>'
+            f'<div>{control}</div></header>')
+
+
+def band_html(m):
+    """The factory band: the run state, the live state and the snapshot age, then 1 strong row for each state that
+    makes a figure not true (the alerts)."""
     run_cls = f"run-{m['run'].replace(' ', '-')}"
-    dot = {"running": "●", "paused": "○", "not running": "◌"}[m["run"]]
     snapshot = (f'<span>Snapshot of {e(show_time(m["taken_at"]))} · <span data-time="{e(m["taken_at"])}">'
                 f'{e(age_words(m["age"] or 0))}</span> old</span>')
     if m["mode"] == "live":
@@ -1394,70 +1615,134 @@ def render_floor(m):
                    if m["last_handoff_at"] else '<span id="last-handoff">none yet</span>') + '</span>' + snapshot)
     else:
         live = snapshot
-    parts = [f'<section class="band {run_cls}" aria-label="Factory">'
-             f'<span class="run" data-run="{e(m["run"])}"><span class="dot" aria-hidden="true">{dot}</span> '
-             f'<strong>{e(m["run_word"])}</strong></span>{live}</section>']
+    working, total = len(working_sessions(m)), len(m.get("session_rows") or [])
+    if m["run"] == "running":
+        mark = '<span class="rundot" aria-hidden="true"></span>'
+        words = f' {working} of {total} session{"s" if total != 1 else ""} work now.'
+    elif m["run"] == "paused":
+        mark, words = shape_svg("standing by"), " No station takes new work."
+    else:
+        mark, words = shape_svg("off"), ""
+    rows = [f'<div class="bandrow"><span class="grow"><span class="run" data-run="{e(m["run"])}">{mark} '
+            f'<strong>{e(m["run_word"])}.</strong>{e(words)}</span></span><span class="live">{live}</span></div>']
+    for alert in m["alerts"]:
+        rows.append(f'<div class="bandrow alert {e(alert["level"].replace(" ", "-"))}" role="status"><span class="grow">'
+                    f'{shape_svg(alert["level"])}<span>{e(alert["text"])}</span></span></div>')
+    return f'<section class="band {run_cls}" aria-label="Factory">' + "".join(rows) + '</section>'
+
+
+def lamp_html(m, scope="floor"):
+    """The lamp of the prototype: a bulb with the shape of the verdict (green when the factory runs and no station needs
+    a person), the level, the sentence that names its scope, and the level of each line."""
+    f = m["floor"]
+    calm = m["run"] == "running" and LEVELS.index(f["level"]) <= LEVELS.index("working")
+    bulb = '<span class="bulb run" aria-hidden="true"></span>' if calm else \
+        f'<span class="bulb" aria-hidden="true">{shape_svg(f["level"], 20)}</span>'
+    lines = "".join(f'<p class="lines muted">Line {e(x["label"])}: {level_html(x["level"], "line:" + str(x["label"]))} '
+                    f'({e(x["state"])})</p>' for x in m["lines"]) if scope == "floor" else ""
+    return (f'<div class="panel"><div class="lamp">{bulb}<div><div class="word">{level_html(f["level"], scope)}</div>'
+            f'<p class="sentence">{e(f["sentence"])}</p>{lines}</div></div></div>')
+
+
+def option_chips(c):
+    """The options of a card, the recommended one first, as the prototype shows them (a static chip, no action)."""
+    opts = sorted(c["options"], key=lambda o: not o.get("recommended"))
+    return "".join(f'<span class="btn{" primary recd" if o.get("recommended") else ""}">{e(o.get("words"))}'
+                   + ('<span class="rectag">recommended</span>' if o.get("recommended") else "") + '</span>' for o in opts)
+
+
+def need_acts(m, c):
+    """The actions of 1 need row: on the live page with hitl running, 1 button for each option that sends it at once (the
+    recommended one first); else the options as chips."""
+    if m["mode"] == "live" and m.get("hitl_live") and open_request(m.get("requests") or [], c["id"]) is None:
+        opts = sorted(c["options"], key=lambda o: not o.get("recommended"))
+        buttons = "".join(f'<button type="submit" name="option" value="{e(o["number"])}" class="btn'
+                          f'{" primary recd" if o.get("recommended") else ""}">{e(o.get("words"))}'
+                          + ('<span class="rectag">recommended</span>' if o.get("recommended") else "") + '</button>'
+                          for o in opts)
+        if not buttons:
+            return ""
+        return (f'<form class="answer quick" method="post" action="answer" aria-label="Options of {e(c["id"])}">'
+                f'<input type="hidden" name="question" value="{e(c["id"])}"><input type="hidden" name="select" '
+                f'value="{e(m.get("select_spec") or "")}"><div class="acts">{buttons}</div></form>')
+    chips = option_chips(c)
+    return f'<div class="acts">{chips}</div>' if chips else ""
+
+
+def need_html(m, c):
+    """1 row of Needs you (the prototype): the shape, the card and its question, the options on the right, and a line
+    with where hitl asked, the wait, the recommendation of hitl and the answer."""
+    lv = c["level"].replace(" ", "-")
+    new = '<span class="new">NEW</span>' if c["new"] else ""
+    facts = " · ".join(e(f) for f in need_facts(c)[1:] if f != "NEW")
+    rec = next((o for o in c["options"] if o.get("recommended")), None)
+    rec_line = (f'<p class="rec">hitl recommends <strong>{e(rec.get("words"))}</strong>'
+                + (f': {e(c["reason"].rstrip("."))}' if c["reason"] else "") + '.</p>') if rec else ""
+    return (f'<li class="need {e(lv)}" data-need="{e(c["id"])}" data-new="{"yes" if c["new"] else "no"}">'
+            f'<span class="lv">{level_html(c["level"], "need:" + str(c["id"]), word=False)}</span>'
+            f'<div class="what"><strong>{e(c["id"])}</strong>{new}'
+            + (f'<p class="question">{e(c["question"])}</p>' if c["question"] else "") + '</div>'
+            + need_acts(m, c)
+            + f'<div class="why"><p>{facts} · {e(need_action(c))}</p>{rec_line}{answer_html(m, c)}</div></li>')
+
+
+def needs_html(m):
+    head = (f'<div class="split"><h2>Needs you</h2><span class="muted num">{len(m["needs"])} open</span></div>'
+            if m["needs"] else '<h2>Needs you</h2>')
+    body = (f'<ol class="needs">{"".join(need_html(m, c) for c in m["needs"])}</ol>' if m["needs"] else
+            '<p class="muted">Nothing waits for a person. hitl asks here and in Slack when it needs you.</p>')
+    return f'<section class="panel" aria-label="Needs you">{head}{body}</section>'
+
+
+def stations_html(m):
+    """The stations of the overview (the prototype): the worst level of each station, a link to it, and its reasons."""
+    items = "".join(f'<a href="#station={e(x["station"])}">{level_html(x["level"], "station:" + str(x["station"]), extra="", word=False)}'
+                    f'<span>{e(x["station"])}</span>'
+                    + (f'<small>{e(", ".join(x["reasons"]))}</small>' if x["reasons"] else "") + '</a>'
+                    for x in m["stations"])
+    return ('<section class="panel" aria-label="Stations"><div class="split"><h2>Stations</h2>'
+            '<a class="btn primary" href="#floor">Open the floor</a></div>'
+            + (f'<div class="mini-stations">{items}</div>' if items else '<p class="muted">No station.</p>')
+            + '<p class="muted" style="font-size:.8rem;margin-top:8px">The worst level of the sessions of each station. '
+            'The floor shows each session and the work on the line.</p>'
+            '<p style="margin-top:8px"><a class="go" href="#replay">Replay the period</a></p></section>')
+
+
+def render_floor(m):
+    """The part of the page that a new snapshot replaces: the header, the band and the overview (variant A of the
+    prototype: needs you first), then the floor and its drawers (render_details)."""
+    parts = [header_html(m), band_html(m)]
     if m.get("selected"):
-        parts.append(f'<p class="period">Period: <strong>{e(selected_words(m["selected"]))}</strong> · each value '
+        parts.append(f'<p class="period-note">Period: <strong>{e(selected_words(m["selected"]))}</strong> · each value '
                      'covers it, and the period before has the same length.</p>')
     if m["mode"] == "live":
         parts.append(period_form(m))
-    for alert in m["alerts"]:
-        parts.append(f'<div class="alert lvl-{e(alert["level"].replace(" ", "-"))}" role="status">'
-                     f'<span class="shape" aria-hidden="true">{HTML_SHAPES[alert["level"]]}</span> {e(alert["text"])}</div>')
-    f = m["floor"]
-    parts.append(f'<div class="figures{" dimmed" if m["dim"] else ""}"><section data-view="overview">'
-                 f'<div class="verdict">{level_html(f["level"], "floor")} '
-                 f'<span class="sentence">{e(f["sentence"])}</span></div>')
-    for line in m["lines"]:
-        parts.append(f'<p>Line {e(line["label"])}: {level_html(line["level"], "line:" + str(line["label"]))} '
-                     f'<span class="muted">({e(line["state"])})</span></p>')
-    parts.append(f'<h2>Needs you ({len(m["needs"])})</h2>' if m["needs"] else
-                 '<h2>Needs you</h2><p class="muted">Nothing waits for a person.</p>')
-    for c in m["needs"]:
-        new = '<span class="new">NEW</span> ' if c["new"] else ""
-        facts = " · ".join(e(f) for f in need_facts(c)[1:] if f != "NEW")
-        options = "".join(
-            f'<li class="{"rec" if o.get("recommended") else ""}">'
-            + ('<strong>Recommended:</strong> ' if o.get("recommended") else "") + e(o.get("words"))
-            + (f' <span class="muted">— {e(c["reason"])}</span>' if o.get("recommended") and c["reason"] else "")
-            + '</li>' for o in c["options"])
-        parts.append(f'<article class="need panel lvl-{e(c["level"].replace(" ", "-"))}" data-need="{e(c["id"])}" '
-                     f'data-new="{"yes" if c["new"] else "no"}">'
-                     f'<div>{level_html(c["level"], "need:" + str(c["id"]))} {new}<strong>{e(c["id"])}</strong> '
-                     f'<span class="muted">{facts}</span></div>'
-                     + (f'<p class="question">{e(c["question"])}</p>' if c["question"] else "")
-                     + (f'<ul class="options">{options}</ul>' if options else "")
-                     + f'<p class="muted">{e(need_action(c))}</p>' + answer_html(m, c) + '</article>')
+    parts.append(f'<div class="figures{" dimmed" if m["dim"] else ""}"><section data-view="overview">')
+    parts.append(lamp_html(m))
+    parts.append(needs_html(m))
+    first = first_period(m)
+    cards = [render_value(card, m.get("kpis"), first) for card in (m.get("value") or {}).get("cards") or []]
+    if m.get("quality"):
+        cards.append(render_quality(m["quality"], m.get("kpis"), first))
+    if cards:
+        parts.append('<section aria-label="Delivering" style="display:grid;gap:10px"><h2>Delivering</h2>'
+                     f'<div class="cards">{"".join(cards)}</div></section>')
+    cost = render_cost(m["cost"], m.get("kpis"), first) if m.get("cost") else ""
+    parts.append(f'<div class="va">{cost or "<div></div>"}{stations_html(m)}</div>')
     recs = recent_recs(m)
     open_recs = sum(1 for r in m.get("recommendations") or [] if not r.get("decision"))
-    parts.append(f'<h2>Recommendations ({open_recs} open)</h2>' + (
+    rec_panel = (f'<section class="panel" aria-label="Recommendations"><h2>Recommendations ({open_recs} open)</h2>' + (
         '<ul class="recs">' + "".join(f'<li data-rec="{e(r.get("id"))}" data-decision="{e(r.get("decision") or "open")}">'
                                       f'{e(rec_words(r))}</li>' for r in recs) + '</ul>'
-        if recs else '<p class="muted">No recommendation.</p>'))
-    first = first_period(m)
+        if recs else '<p class="muted">No recommendation.</p>') + '</section>')
+    loop = ""
     if m.get("loop"):
-        parts.append('<section class="card panel" data-card="loop"><h3>Loop</h3>' + "".join(
+        loop = ('<section class="card" data-card="loop"><h3>Loop</h3>' + "".join(
             f'<div data-period="{e(p.get("period"))}"' + ('' if p.get("period") == first else ' hidden') + '>'
             + "".join(f'<p class="fact">{e(x)}</p>' for x in loop_lines(m["loop"], p.get("period"))) + '</div>'
             for p in m["loop"].get("periods") or []) + '</section>')
-    for card in (m.get("value") or {}).get("cards") or []:
-        parts.append(render_value(card, m.get("kpis"), first))
-    if m.get("quality"):
-        parts.append(render_quality(m["quality"], m.get("kpis"), first))
-    if m.get("cost"):
-        parts.append(render_cost(m["cost"], m.get("kpis"), first))
-    parts.append('<p><a class="go" href="#replay">Replay the period</a></p>')
-    parts.append('<p><a class="go" href="#floor">Open the floor</a></p>')
-    parts.append('<h2>Stations</h2><div class="panel"><table><thead><tr><th>Level</th><th>Station</th>'
-                 '<th>Sessions</th><th>Why</th></tr></thead><tbody>')
-    if not m["stations"]:
-        parts.append('<tr><td colspan="4" class="muted">No station.</td></tr>')
-    for x in m["stations"]:
-        parts.append(f'<tr><td>{level_html(x["level"], "station:" + str(x["station"]))}</td>'
-                     f'<td><a href="#station={e(x["station"])}">{e(x["station"])}</a></td>'
-                     f'<td>{e(x["sessions"])}</td><td>{e(", ".join(x["reasons"]))}</td></tr>')
-    parts.append('</tbody></table></div></section>')
+    parts.append(f'<div class="va">{rec_panel}{loop or "<div></div>"}</div>')
+    parts.append('</section>')
     parts.append(render_details(m))
     parts.append('</div>')
     return "".join(parts)
@@ -1495,12 +1780,18 @@ def action_html(m, kind, target, line, label):
             f'<button type="submit">{e(label)}</button></form>')
 
 
+HOLD_SHOWN = 8
+CHORES_SHOWN = 5
+
+
 def chore_rows_html(m, chores):
     rows = "".join(f'<li data-chore="{e(x["id"])}">{e(x["id"])} · {e(x["words"] or "")} · the {e(x["station"] or "no")} '
                    f'station waits' + (f' · work order {e(x["item"])}' if x["item"] else "")
                    + action_html(m, "chore_done", x["id"], chore_line(x["id"], x["station"]), "Mark done")
                    + '</li>' for x in chores)
-    return f'<ul>{rows}</ul>' if rows else '<p class="muted">None.</p>'
+    if not rows:
+        return '<p class="muted">None.</p>'
+    return f'<ul class="chores">{rows}</ul>'
 
 
 def answer_html(m, c):
@@ -1528,12 +1819,13 @@ def answer_html(m, c):
     radios = "".join(f'<label><input type="radio" name="option" value="{e(o["number"])}"> {e(o.get("words"))}'
                      + (' (recommended)' if o.get("recommended") else "") + '</label> ' for o in c["options"])
     select = (m.get("select_spec") or "")
-    return (shown + f'<form class="answer" method="post" action="answer"><input type="hidden" name="question" '
+    return (shown + f'<details class="answer-more"><summary>{"Answer with a condition, or in your own words" if c["options"] else "Answer in your own words"}</summary>'
+            f'<form class="answer" method="post" action="answer"><input type="hidden" name="question" '
             f'value="{e(c["id"])}"><input type="hidden" name="select" value="{e(select)}"><fieldset>'
             f'<legend>Your answer to {e(c["id"])}</legend>{radios}'
             f'<label>{"Or type" if c["options"] else "Type"} an answer <input type="text" name="typed" maxlength="500"></label> '
             '<label>Condition (optional) <input type="text" name="condition" maxlength="500"></label> '
-            '<button type="submit">Send to hitl</button></fieldset></form>')
+            '<button type="submit">Send to hitl</button></fieldset></form></details>')
 
 
 def period_form(m):
@@ -1553,23 +1845,88 @@ def period_form(m):
             '<button type="submit">Show</button> <a href="?">Clear</a></form>')
 
 
+def delta_html(d, cls="tr"):
+    """The change against the period before as the prototype shows it: an arrow, the change and its word, green better,
+    amber the same, red worse (the arrow and the word carry the meaning, so the colour is never the only mark)."""
+    if d is None:
+        return '<span class="muted">no data</span>'
+    arrow, text, word = d
+    css = {"better": "good", "same": "same", "worse": "bad"}[word] if cls == "tr" else word
+    if word == "same":
+        return f'<span class="{cls}-{css}">● same</span>' if cls == "tr" else f'<span class="change change-same">● same</span>'
+    return (f'<span class="{cls}-{css}">{arrow} {e(text)} ({e(word)})</span>' if cls == "tr" else
+            f'<span class="change change-{e(word)}">{arrow} {e(text)} ({e(word)})</span>')
+
+
+def kpi_row(label, now, before, d, period, fmt=str, cls="tr"):
+    prev = "" if before is None else f'<div class="muted">{e(BEFORE_WORDS[period])}: {e(fmt(before))}</div>'
+    return (f'<tr><td>{e(label)}</td><td class="v">{e(fmt(now)) if now is not None else "not measured"}</td>'
+            f'<td class="d">{delta_html(d, cls)}{prev}</td></tr>')
+
+
+def spark_html(values, label, lo=None, hi=None, unit="a day"):
+    """A sparkline of the prototype: the 7 values as a line, the normal range as a shaded band, and a caption that says
+    what it measures and the range (design record, section 3: an unlabelled line is not allowed)."""
+    if not values:
+        return ""
+    w, h = 160, 28
+    top = max(values + [hi or 0]) * 1.1 or 1
+
+    def x(i):
+        return i * w / (len(values) - 1) if len(values) > 1 else w / 2
+
+    def y(v):
+        return h - v / top * h
+    band = (f'<rect x="0" y="{y(hi):.1f}" width="{w}" height="{max(y(lo) - y(hi), 1.5):.1f}" fill="var(--sunk)"/>'
+            if lo is not None and hi is not None else "")
+    points = " ".join(f"{x(i):.1f},{y(v):.1f}" for i, v in enumerate(values))
+    rng = (f'shaded: normal range {lo:g} to {hi:g} {unit}' if lo is not None and hi is not None
+           else "normal range not measured")
+    return (f'<figure class="spark"><svg viewBox="0 0 {w} {h}" role="img" aria-label="{e(label)}">{band}'
+            f'<polyline fill="none" stroke="var(--ink)" stroke-width="1.5" points="{points}"/>'
+            f'<circle cx="{x(len(values) - 1):.1f}" cy="{y(values[-1]):.1f}" r="2.5" fill="var(--ink)"/></svg>'
+            f'<figcaption class="muted">{e(label)}</figcaption><span class="muted">{e(rng)}</span></figure>')
+
+
+def ranges_html(rows, summary="Normal ranges"):
+    """The normal range of each KPI of a block, in a disclosure (the words of STORY-450)."""
+    return (f'<details class="ranges"><summary>{e(summary)}</summary>{kpi_html(rows)}</details>') if rows else ""
+
+
+VALUE_ROWS = [("shipped", "Features shipped"), ("moved_forward", "Features moved forward"),
+              ("stories_finished", "Stories finished"), ("changes_landed", "Changes landed")]
+
+
 def render_value(card, kpis=None, first="week"):
-    """A value card (STORY-521): 1 block for each period and scope (this week and this line first), and the drill-down
-    in a disclosure that opens with a key and with a pointer."""
-    parts = [f'<section class="card panel" data-card="value-{e(card["stream"])}"><h3>{e(card["stream"].capitalize())}</h3>'
-             '<div class="periods" role="group" aria-label="Scope">'
+    """A value card (STORY-521) in the form of the prototype: the supply line, then a table of the 4 counts with the
+    change and the period before, for each period and scope (this week and this line first); the next step and the
+    stall; the changes landed of 7 days against the shaded normal range; the drill-down in a disclosure."""
+    parts = [f'<section class="card" data-card="value-{e(card["stream"])}"><h3><span>{e(card["stream"].capitalize())}</span>'
+             '<span class="periods" role="group" aria-label="Scope">'
              + "".join(f'<button type="button" data-set-scope="{k}" aria-pressed="{"true" if k == "line" else "false"}">'
-                       f'{e(SCOPE_WORDS[k].capitalize())}</button>' for k in SCOPE_WORDS) + '</div>']
+                       f'{e(SCOPE_WORDS[k].capitalize())}</button>' for k in SCOPE_WORDS) + '</span></h3>']
     for period in card_periods(card.get("periods")):
+        p = next((x for x in card.get("periods") or [] if x.get("period") == period), {})
         for scope in SCOPE_WORDS:
             level = supply_level(card, period)
-            p = next((x for x in card.get("periods") or [] if x.get("period") == period), {})
             hidden = '' if (period, scope) == (first, "line") else ' hidden'
+            lines = value_lines(card, period, scope)
+            c = (p.get("scopes") or {}).get(scope) or {}
+            rows = "".join(kpi_row(label, c.get(key), (c.get("previous") or {}).get(key),
+                                   change(c.get(key), (c.get("previous") or {}).get(key)), period)
+                           for key, label in VALUE_ROWS) if c else ""
             parts.append(f'<div data-period="{period}" data-scope-block="{scope}" data-supply="{e(p.get("supply_word"))}"'
-                         f'{hidden}><p>{level_html(level, f"supply:{card["stream"]}:{period}:{scope}")}</p>'
-                         + "".join(f'<p class="fact">{e(x)}</p>' for x in value_lines(card, period, scope))
-                         + kpi_html(period_rows(kpis, card["stream"], period)) + '</div>')
-    parts.append(kpi_html(kpi_rows(kpis, card["stream"], None)))
+                         f'{hidden}><p class="muted" style="font-size:.78rem">{e(PERIOD_WORDS[period].capitalize())} vs '
+                         f'{e(BEFORE_WORDS[period])}</p>'
+                         f'<div class="warn">{level_html(level, f"supply:{card["stream"]}:{period}:{scope}", word=False)}'
+                         f'<span>{e(lines[4] if len(lines) > 4 else "supply: not measured")}</span></div>'
+                         + (f'<table class="kpis"><tbody>{rows}</tbody></table>' if rows else "")
+                         + "".join(f'<p class="fact">{e(x)}</p>' for x in lines[5:-1])
+                         + ranges_html(period_rows(kpis, card["stream"], period)) + '</div>')
+    series = [x.get("landed", 0) for x in card.get("landed_series") or []]
+    parts.append(spark_html(series, "Changes landed, last 7 days: " + ", ".join(str(v) for v in series),
+                            card.get("landed_normal_low"), card.get("landed_normal_high")))
+    parts.append(ranges_html(kpi_rows(kpis, card["stream"], None), "Normal ranges now"))
     closest = ", ".join(card.get("closest") or []) or "none"
     done = ", ".join(card.get("done_not_closed") or []) or "none"
     parts.append(f'<details class="drill"><summary>Why: supply, next step and stall</summary>'
@@ -1579,21 +1936,37 @@ def render_value(card, kpis=None, first="week"):
 
 
 def render_cost(cost, kpis=None, first="week"):
-    """The cost card (STORY-454): 1 block for each period (this week first), and the people of the factory with a share
-    that the operator can set. A change of a share updates the people part and the total at once; it is a setting of
-    the page, not written anywhere (DECISION-13)."""
-    parts = ['<section class="card panel" data-card="cost"><h3>Cost</h3>']
+    """The cost card (STORY-454) in the form of the prototype: for each period (this week first), the factory total in
+    large figures as tokens + people, the spend for each landed change, the tokens and the facts; the people of the
+    factory with a share that the operator can set. A change of a share updates the people part and the total at once;
+    it is a setting of the page, not written anywhere (DECISION-13)."""
+    parts = ['<section class="panel card" data-card="cost"><h2>Cost <span class="est">estimate</span></h2>']
     for period in card_periods(cost.get("periods")):
         p = next((x for x in cost.get("periods") or [] if x.get("period") == period), {})
         days = (kpis or {}).get("selected_days") if period == "selected" else {"day": 1, "week": 7, "month": 30}[period]
+        facts = cost_lines(cost, period)
+        if p and cost.get("state") != "not measured":
+            plus = "+" if p.get("unpriced_calls") else ""
+            per = usd(p["usd_per_change"]) if p.get("usd_per_change") is not None else "no change"
+            main = (f'<div class="cost-main"><div><div class="label">Factory: tokens + people</div>'
+                    f'<div class="fig-big fig-total">{e(usd(p.get("total_usd")))}{plus}</div><div class="muted" '
+                    f'style="font-size:.82rem">{e(usd(p.get("tokens_usd")))}{plus} tokens (list price) + '
+                    f'<span class="fig-people">{e(usd(p.get("people_usd")))}</span> for {len(cost.get("people") or [])} '
+                    f'people</div></div><div><div class="label">Per landed change</div><div class="fig-big">{e(per)}</div>'
+                    f'<div class="muted" style="font-size:.82rem">{e(p.get("changes_landed", 0))} changes landed</div></div>'
+                    f'<div><div class="label">Tokens</div><div class="fig-big">{p.get("tokens", 0):,}</div>'
+                    f'<div class="muted" style="font-size:.82rem">{e(PERIOD_WORDS[period])}</div></div></div>')
+        else:
+            main = ('<div class="cost-main"><div><div class="label">Factory: tokens + people</div>'
+                    '<div class="fig-big">not measured</div><div class="muted" style="font-size:.82rem">The line has no '
+                    'cost data: no token usage reached the store (readiness item token-usage).</div></div></div>')
         parts.append(f'<div data-period="{period}" data-tokens-usd="{e(p.get("tokens_usd", 0))}" '
-                     f'data-days="{e(days)}"'
-                     + ('' if period == first else ' hidden') + '>'
-                     + "".join(f'<p class="fact">{e(f)}</p>' for f in cost_lines(cost, period))
-                     + kpi_html(period_rows(kpis, "cost", period)) + '</div>')
+                     f'data-days="{e(days)}"' + ('' if period == first else ' hidden') + '>' + main
+                     + "".join(f'<p class="fact">{e(f)}</p>' for f in facts)
+                     + ranges_html(period_rows(kpis, "cost", period)) + '</div>')
     if cost.get("people"):
-        parts.append('<details><summary>The people of the factory (FTE share)</summary><table><thead><tr><th>Role</th>'
-                     '<th>Count</th><th>Share %</th><th>Per week</th></tr></thead><tbody>')
+        parts.append('<details><summary>The people of the factory (FTE share)</summary><table class="kpis"><thead><tr>'
+                     '<th>Role</th><th>Count</th><th>Share %</th><th>Per week</th></tr></thead><tbody>')
         for i, x in enumerate(cost["people"]):
             parts.append(f'<tr data-person="{i}" data-rate="{e(x["hourly_rate"])}" data-count="{e(x["count"])}">'
                          f'<td>{e(x["role"])}</td><td>{e(x["count"])}</td><td><input type="number" min="0" max="100" '
@@ -1605,49 +1978,52 @@ def render_cost(cost, kpis=None, first="week"):
     return "".join(parts)
 
 
-def sparkline(series):
-    """An SVG line of the open problems of the last 7 days, with a label that says what it measures (design record,
-    section 3: an unlabelled line is not allowed)."""
+def sparkline(series, lo=None, hi=None):
+    """The open problems of the last 7 days, with the shaded normal range (the label says what it measures)."""
     values = [x.get("open") or 0 for x in series]
-    if not values:
-        return ""
-    top = max(values) or 1
-    points = " ".join(f"{i * 20},{30 - v * 26 / top:.1f}" for i, v in enumerate(values))
-    label = "Open problems, last 7 days: " + ", ".join(str(v) for v in values)
-    return (f'<figure class="spark"><svg viewBox="0 0 120 32" role="img" aria-label="{e(label)}">'
-            f'<polyline fill="none" stroke="currentColor" stroke-width="2" points="{points}"/></svg>'
-            f'<figcaption class="muted">{e(label)}</figcaption></figure>')
+    return spark_html(values, "Open problems, last 7 days: " + ", ".join(str(v) for v in values), lo, hi, unit="")
 
 
 def render_quality(q, kpis=None, first="week"):
-    """The quality card (STORY-455): 1 block for each period, the period control shows 1 (this week first)."""
-    parts = ['<section class="card panel" data-card="quality"><h3>Quality</h3><div class="periods" role="group" '
-             'aria-label="Period">'
-             + "".join(f'<button type="button" data-set-period="{k}" aria-pressed="{"true" if k == first else "false"}">'
-                       f'{e(PERIOD_WORDS[k].capitalize())}</button>' for k in card_periods(q.get("periods"))) + '</div>']
+    """The quality card (STORY-455) in the form of the prototype: for each period (this week first), the level and
+    word, then a table of the fix rate with its change and the period before, the counts, the median time to close and
+    the open problems; the open problems of 7 days against the shaded normal range. The header has the period control."""
+    parts = ['<section class="card" data-card="quality"><h3><span>Quality</span></h3>']
+    series = q.get("open_problems") or []
     for period in card_periods(q.get("periods")):
         lines = quality_lines(q, period)
         if not lines:
             continue
         level, word, facts, delta = lines
-        if delta:
-            arrow, text, word2 = delta
-            versus = (f'<p class="change change-{word2}">{arrow} {e(text)} ({e(word2)}) against '
-                      f'{e(BEFORE_WORDS[period])}</p>')
-        else:
-            versus = f'<p class="muted">No data for {e(BEFORE_WORDS[period])}.</p>'
+        p = next((x for x in q.get("periods") or [] if x.get("period") == period), {})
+        before = (p.get("previous") or {}).get("fix_rate")
+        fix = kpi_row("Fix rate (closed / found)", p.get("fix_rate"), before, delta, period, fmt=lambda v: f"{v:g}",
+                      cls="change") if delta is not None or p.get("fix_rate") is not None else ""
+        if delta is None:
+            fix = (f'<tr><td>Fix rate (closed / found)</td><td class="v">'
+                   f'{e(format(p["fix_rate"], "g")) if p.get("fix_rate") is not None else "not measured"}</td>'
+                   f'<td class="d"><div class="muted">No data for {e(BEFORE_WORDS[period])}.</div></td></tr>')
+        rows = (fix + f'<tr><td>Problems closed of found</td><td class="v">{e(p.get("closed", 0))} of {e(p.get("found", 0))}'
+                '</td><td class="d"></td></tr>'
+                f'<tr><td>Median time to close</td><td class="v">'
+                + (f'{p["median_hours"]:g} h' if p.get("median_hours") is not None else "none closed") + '</td><td class="d"></td></tr>'
+                + (f'<tr><td>Problems open now</td><td class="v">{e(series[-1].get("open"))}</td><td class="d"></td></tr>'
+                   if series else "")
+                + f'<tr><td>Escape rate</td><td class="v">{e(q.get("escape_rate"))}</td><td class="d"></td></tr>'
+                f'<tr><td>Security findings</td><td class="v">{e(q.get("security_findings"))}</td><td class="d"></td></tr>')
         parts.append(f'<div data-period="{period}" data-level="{e(level)}" data-word="{e(word)}"'
                      + ('' if period == first else ' hidden') + '>'
-                     f'<p>{level_html(level, "quality:" + period)} <strong>{e(word)}</strong></p>'
-                     + "".join(f'<p class="fact">{e(f)}</p>' for f in facts) + versus
-                     + kpi_html(period_rows(kpis, "quality", period)) + '</div>')
-    parts.append(sparkline(q.get("open_problems") or []) + kpi_html(kpi_rows(kpis, "quality", None)) + '</section>')
+                     f'<p class="muted" style="font-size:.78rem">{e(PERIOD_WORDS[period].capitalize())} vs '
+                     f'{e(BEFORE_WORDS[period])}</p>'
+                     f'<div class="warn">{level_html(level, "quality:" + period, word=False)}<strong>{e(word)}</strong></div>'
+                     f'<table class="kpis"><tbody>{rows}</tbody></table>'
+                     + ranges_html(period_rows(kpis, "quality", period)) + '</div>')
+    parts.append(sparkline(series, q.get("open_normal_low"), q.get("open_normal_high"))
+                 + ranges_html(kpi_rows(kpis, "quality", None), "Normal ranges now") + '</section>')
     return "".join(parts)
 
 
-def order_link(o):
-    return (f'<a href="#order={e(o["id"])}" class="mark lvl-{e(o["level"].replace(" ", "-"))}">'
-            f'<span class="shape" aria-hidden="true">{HTML_SHAPES[o["level"]]}</span> {e(o["id"])}</a>')
+
 
 
 def station_actions_html(m, station):
@@ -1690,33 +2066,151 @@ def render_replay(m):
             '</section>')
 
 
+# The bays of the floor (variant D of the prototype): each station of the ADLC template in 1 bay, in the order of the
+# work. A role that no bay names goes to the last bay.
+BAYS = [
+    ("Control room", "Decides and routes the work.", ["orchestrator", "decision-judge"], False),
+    ("Front desk", "The only stations that talk to people.", ["requests", "hitl", "chores"], False),
+    ("Design office", "Plans, designs and specifies.",
+     ["planner", "specifier", "architect", "designer", "business-domain", "researcher"], False),
+    ("Assembly", "Builds the change and lands it.", ["implementer", "reviewer", "verifier", "merger"], True),
+    ("Inspection", "Finds problems before they ship.", ["security", "code-quality", "ux-quality", "troubleshooter"], False),
+    ("Test bay", "Tests, runs and watches.", ["tester", "operator", "monitoring", "feedback"], False),
+    ("Records office", "Keeps knowledge, board and roadmap true.",
+     ["scribe", "tracker", "plan-auditor", "scheduler", "updater"], False),
+    ("Improvement cell", "Improves the factory itself.", ["retro"], False),
+]
+OTHER_BAY = ("Other stations", "Stations that no bay names, and sessions with no role.")
+TILE_WORDS = {"working": "Working", "standing by": "Standing by", "caution": "Holds work that waits",
+              "serious": "Needs a person", "critical": "Stops the line", "off": "Not running"}
+
+
+def order_link(o):
+    """A work order as a link with its shape (the lists of a station and the hold row)."""
+    return (f'<a href="#order={e(o["id"])}" class="mark lvl-{e(o["level"].replace(" ", "-"))}">'
+            f'{shape_svg(o["level"])} {e(o["id"])}</a>')
+
+
+def crate_link(o):
+    """1 work order on the line: a small square in the shape and colour of its level (the prototype), a link to it."""
+    lv = o["level"] if o["open"] else "off"
+    return (f'<a class="crate {e(lv.replace(" ", "-"))}" href="#order={e(o["id"])}" title="{e(o["id"])}">'
+            f'<span class="sr">{e(o["id"])} ({e(lv)})</span></a>')
+
+
+def session_tiles(m):
+    """1 tile for each session: its level (not live: off; with an open work order: the level of that work order; else
+    standing by), its name, its station and its work order."""
+    level = {o["id"]: o["level"] for o in m["orders"]}
+    tiles = []
+    for b in m["bays"]:
+        lv = "off" if b["state"] != "live" else level.get(b["order"], "standing by") if b["order"] else "standing by"
+        tiles.append({**b, "lv": lv})
+    return tiles
+
+
+def tile_html(t):
+    what = t["order"] or ("free" if t["state"] == "live" else (t["state"] or "not running"))
+    return (f'<a class="tile" href="#station={e(t["station"])}" data-station="{e(t["station"])}" '
+            f'data-lv="{e(t["lv"])}"><span class="tn">{shape_svg(t["lv"])}<span>{e(t["name"])}</span></span>'
+            f'<span class="tw">{e(what)}</span><span class="sr">{e(t["station"])}: {e(TILE_WORDS[t["lv"]])}</span></a>')
+
+
+def line_html(m):
+    """The line of the prototype: 1 box for each stage with its count, its work orders as squares, and a belt to the
+    next stage that moves while the stage works on the live page; the merged stage is dark and gives the count and the
+    last MERGED_MARKS merged work orders (PR 0). Then the hold row."""
+    moving = m["mode"] == "live" and m["run"] == "running"
+    boxes = []
+    for i, stage in enumerate(LINE_STAGES):
+        here, more = line_orders(m, stage)
+        count = len(here) + more
+        working = sum(1 for o in here if o["open"] and o["state"] in WORKING_STATES)
+        held = sum(1 for o in here if o["held"] and o["open"])
+        if stage == "merged":
+            sub = "on main" + (f"; the last {len(here)} shown" if more else "")
+        else:
+            sub = " · ".join(x for x in (f"{working} working" if working else "", f"{held} on hold" if held else "")
+                             if x) or ("nothing here" if not count else f"{count} waiting")
+        rest = f', and {more} more' if more else ""
+        cls = "stage" + (" shipped" if stage == "merged" else "") + (" work" if working and moving else "")
+        boxes.append(f'<div class="{cls}" data-line-stage="{e(stage)}" role="listitem"><span class="sn">{e(stage)}</span>'
+                     f'<span class="sc">{count}</span><span class="crates">{"".join(crate_link(o) for o in here)}</span>'
+                     f'<span class="sw">{e(sub)}{e(rest)}</span></div>')
+        if i < len(LINE_STAGES) - 1:
+            boxes.append(f'<span class="beltx{" moving" if working and moving else ""}" aria-hidden="true"></span>')
+    held = sorted((o for o in m["orders"] if o["held"] and o["open"]), key=lambda o: -LEVELS.index(o["level"]))
+
+    def one(o):
+        return (f'<span>{order_link(o)} · {e(o["state"])} · at the {e(o["station"] or "no station")} · {e(o["reason"])} · '
+                f'{e(order_action(o))}</span>')
+    more = held[HOLD_SHOWN:]
+    hold = ((f'<span class="label">On hold ({len(held)})</span>' + "".join(one(o) for o in held[:HOLD_SHOWN])
+             + (f'<details class="def"><summary>{len(more)} more on hold</summary><div class="holdrow">'
+                f'{"".join(one(o) for o in more)}</div></details>' if more else ""))
+            if held else '<span class="muted">No work order is held.</span>')
+    return ('<div class="panel" role="region" aria-label="The line"><div class="split" style="margin-bottom:10px"><h3>The line</h3>'
+            '<span class="muted" style="font-size:.85rem">Each square is 1 work order: its shape is its level.</span></div>'
+            f'<div class="flow" role="list">{"".join(boxes)}</div><div class="holdrow">{hold}</div></div>')
+
+
+def bays_html(m):
+    """The floor of the prototype: each session as a tile in the bay of its station, the counts and the legend."""
+    tiles = session_tiles(m)
+    named = {r for _, _, roles, _ in BAYS for r in roles}
+    counts = {}
+    for t in tiles:
+        counts[t["lv"]] = counts.get(t["lv"], 0) + 1
+    holding = sum(counts.get(k, 0) for k in ("caution", "serious", "critical"))
+    bays = []
+    for name, what, roles, wide in BAYS + [(OTHER_BAY[0], OTHER_BAY[1], None, False)]:
+        mine = [t for t in tiles if (t["station"] in roles if roles is not None else t["station"] not in named)]
+        if not mine:
+            continue
+        bays.append(f'<div class="bay{" wide" if wide else ""}"><span class="bay-tag">{e(name)}</span>'
+                    f'<span class="bay-what">{e(what)}</span><div class="tiles">{"".join(tile_html(t) for t in mine)}</div></div>')
+    legend = "".join(f'<span>{shape_svg(k)}{e(w)}</span>' for k, w in TILE_WORDS.items())
+    return ('<div class="panel" role="region" aria-label="The floor" style="display:grid;gap:10px"><div class="split"><h3>The floor</h3>'
+            f'<span class="muted num" style="font-size:.85rem">{len(tiles)} sessions · {counts.get("working", 0)} working · '
+            f'{holding} holding work · {counts.get("standing by", 0)} standing by</span></div>'
+            f'<div class="legend">{legend}</div><div class="floorwrap"><div class="bays">{"".join(bays)}</div></div></div>')
+
+
+def drawer(view, name, back, back_words, label, title, body):
+    """A station or a work order as the drawer of the prototype: it opens over the floor, Back or Escape closes it."""
+    return (f'<section data-view="{view}" data-name="{e(name)}" hidden><a class="scrim" href="{back}" tabindex="-1" '
+            f'aria-hidden="true"></a><div class="drawer" role="dialog" aria-label="{e(title)}"><div class="top"><div>'
+            f'<div class="label">{e(label)}</div><h2>{e(title)}</h2></div><a class="back" href="{back}">{e(back_words)}</a>'
+            f'</div>{body}</div></section>')
+
+
 def render_details(m):
-    """The 3 levels under the overview (STORY-451): the floor, each station and each work order. Each is a section with
-    a Back link; the router of the page shows 1 section at a time."""
+    """The 3 levels under the overview (STORY-451) in the form of the prototype: the floor (variant D: the verdict and
+    the top need, the line, the open chores and the bays), and each station and each work order as a drawer over it."""
     f = m["floor"]
-    parts = [render_replay(m), f'<section data-view="floor" hidden><p><a class="back" href="#overview">Back to the overview</a></p>'
-             f'<h2>The floor</h2><div class="verdict">{level_html(f["level"], "floor")} {e(f["sentence"])}</div>']
+    parts = [render_replay(m), '<section data-view="floor" hidden><p><a class="back" href="#overview">Back to the overview</a></p>']
+    top = ""
     if m["needs"]:
         c = m["needs"][0]
-        parts.append(f'<div class="need panel lvl-{e(c["level"].replace(" ", "-"))}">{level_html(c["level"], "top-need:" + str(c["id"]))} '
-                     f'<strong>{e(c["id"])}</strong> {e(c["question"] or "")} <a href="#overview">Answer on the overview</a></div>')
-    parts.append('<h3>The line</h3><div class="line">')
-    for stage in LINE_STAGES:
-        marks = " ".join(order_link(o) for o in m["orders"] if o["stage"] == stage) or '<span class="muted">-</span>'
-        parts.append(f'<div class="stage"><div class="muted">{e(stage)}</div>{marks}</div>')
-    held = [o for o in m["orders"] if o["held"] and o["open"]]
-    parts.append('</div><h3>Held</h3>' + ('<p class="muted">No work order is held.</p>' if not held else ""))
-    for o in held:
-        parts.append(f'<p>{order_link(o)} · {e(o["state"])} · at the {e(o["station"] or "no station")} · '
-                     f'{e(o["reason"])} · {e(order_action(o))}</p>')
-    parts.append('<h3>Open chores</h3>' + chore_rows_html(m, m.get("chores") or []))
-    parts.append('<h3>Bays</h3><div class="bays">')
-    for b in m["bays"]:
-        parts.append(f'<a class="bay lvl-{e(b["level"].replace(" ", "-"))}" data-station="{e(b["station"])}" '
-                     f'href="#station={e(b["station"])}"><span class="shape" aria-hidden="true">{HTML_SHAPES[b["level"]]}</span> '
-                     f'<strong>{e(b["name"])}</strong><div class="muted">{e(b["station"])} · {e(b["state"])}'
-                     + (f' · {e(b["order"])}' if b["order"] else " · free") + '</div></a>')
-    parts.append('</div></section>')
+        top = (f'<div style="margin-top:12px"><div class="label" style="margin-bottom:6px">Top hitl card</div>'
+               f'<div class="need {e(c["level"].replace(" ", "-"))}"><span class="lv">'
+               f'{level_html(c["level"], "top-need:" + str(c["id"]), word=False)}</span><div class="what"><strong>{e(c["id"])}'
+               f'</strong><p class="question">{e(c["question"] or "")}</p></div><div class="acts">'
+               f'<a class="btn primary" href="#overview">Answer on the overview</a></div></div></div>')
+    calm = m["run"] == "running" and LEVELS.index(f["level"]) <= LEVELS.index("working")
+    bulb = '<span class="bulb run" aria-hidden="true"></span>' if calm else \
+        f'<span class="bulb" aria-hidden="true">{shape_svg(f["level"], 20)}</span>'
+    parts.append(f'<div class="panel"><div class="lamp">{bulb}<div><div class="word">{level_html(f["level"], "floor")}</div>'
+                 f'<p class="sentence">{e(f["sentence"])}</p></div></div>{top}</div>')
+    parts.append(line_html(m))
+    chores = m.get("chores") or []
+    shown = chore_rows_html(m, chores[:CHORES_SHOWN])
+    rest = (f'<details class="def"><summary>{len(chores) - CHORES_SHOWN} more open chores</summary>'
+            f'{chore_rows_html(m, chores[CHORES_SHOWN:])}</details>' if len(chores) > CHORES_SHOWN else "")
+    parts.append(f'<div class="panel" role="region" aria-label="Open chores"><h3>Open chores</h3>{shown}{rest}</div>')
+    parts.append(bays_html(m))
+    parts.append(f'<p class="muted" style="font-size:.82rem">The page holds the open work orders and the last {CLOSED_VIEWS} '
+                 'closed ones; <code>sofa-floor terminal order ID</code> gives any other.</p></section>')
     for x in m["stations"]:
         mine, others = station_orders(m, x["station"])
         rows = "".join(f'<li>{order_link(o)} · {e(order_facts(o).split(" · ", 1)[1])}'
@@ -1724,25 +2218,25 @@ def render_details(m):
                        + (f' · {e(order_action(o))}' if o["held"] else "") + '</li>' for o in mine)
         waiting = "".join(f'<li>{order_link(o)} · {e(order_facts(o, held_by=True).split(" · ", 1)[1])}</li>'
                           for o in others)
-        parts.append(f'<section data-view="station" data-name="{e(x["station"])}" hidden>'
-                     f'<p><a class="back" href="#floor">Back to the floor</a></p>'
-                     f'<h2>Station {e(x["station"])}</h2><div class="verdict">{level_html(x["level"], "station:" + str(x["station"]))} '
-                     f'{e(", ".join(x["reasons"]) or "no reason")} · {e(x["sessions"])} session{"s" if x["sessions"] != 1 else ""}</div>'
-                     f'<details class="about"><summary>About the {e(x["station"])} station</summary>'
-                     f'<p>{e(station_about(x["station"]))}</p></details>'
-                     f'<h3>Active work orders</h3>' + (f'<ul>{rows}</ul>' if rows else '<p class="muted">None.</p>')
-                     + '<h3>Waiting on this station</h3>'
-                     + (f'<ul>{waiting}</ul>' if waiting else '<p class="muted">None.</p>')
-                     + station_actions_html(m, x["station"]) + '</section>')
-    for o in m["orders"]:
+        body = (f'<div class="verdict">{level_html(x["level"], "station:" + str(x["station"]))} '
+                f'{e(", ".join(x["reasons"]) or "no reason")} · {e(x["sessions"])} session{"s" if x["sessions"] != 1 else ""}</div>'
+                f'<details class="about"><summary>About the {e(x["station"])} station</summary>'
+                f'<p>{e(station_about(x["station"]))}</p></details>'
+                f'<h3>Active work orders</h3>' + (f'<ul>{rows}</ul>' if rows else '<p class="muted">None.</p>')
+                + '<h3>Waiting on this station</h3>'
+                + (f'<ul>{waiting}</ul>' if waiting else '<p class="muted">None.</p>')
+                + station_actions_html(m, x["station"]))
+        parts.append(drawer("station", x["station"], "#floor", "Back to the floor", "Station",
+                            f'Station {x["station"]}', body))
+    for o in page_orders(m):
         back = f'#station={e(o["station"])}' if o["station"] else "#floor"
-        parts.append(f'<section data-view="order" data-name="{e(o["id"])}" hidden>'
-                     f'<p><a class="back" href="{back}">Back to the {"station" if o["station"] else "floor"}</a></p>'
-                     f'<h2>Work order {e(o["id"])}</h2><div class="verdict">{level_html(o["level"], "order:" + str(o["id"]))} '
-                     f'{e(o["reason"])}</div><p>State {e(o["state"])} · stage {e(o["stage"] or "not on the line")} · '
-                     f'station {e(o["station"] or "none")} · session {e(o["session"] or "none")}'
-                     + (f' · PR {e(o["pr"])}' if o["pr"] else "") + f' · updated {e(show_time(o["updated_at"]))}</p>'
-                     + (f'<p>{e(order_action(o))}</p>' if o["held"] else "") + '</section>')
+        body = (f'<div class="verdict">{level_html(o["level"], "order:" + str(o["id"]))} {e(o["reason"])}</div>'
+                f'<p>State {e(o["state"])} · stage {e(o["stage"] or "not on the line")} · '
+                f'station {e(o["station"] or "none")} · session {e(o["session"] or "none")}'
+                + (f' · PR {e(o["pr"])}' if o["pr"] else "") + f' · updated {e(show_time(o["updated_at"]))}</p>'
+                + (f'<p>{e(order_action(o))}</p>' if o["held"] else ""))
+        parts.append(drawer("order", o["id"], back, f'Back to the {"station" if o["station"] else "floor"}',
+                            "Work order", f'Work order {o["id"]}', body))
     return "".join(parts)
 
 
@@ -1750,10 +2244,10 @@ def render_html(m, snap):
     """The HTML page of MODE artifact or live. The artifact holds the snapshot as given, and no other data."""
     live = m["mode"] == "live"
     title = "Factory Floor"
-    ticker = '<h2>Hand-offs</h2><ul id="ticker" class="panel muted"></ul>' if live else ""
+    ticker = ('<section class="panel" aria-label="Hand-offs"><h2>Hand-offs</h2><ul id="ticker" class="muted"></ul></section>'
+              if live else "")
     data = json.dumps(snap, sort_keys=True).replace("</", "<\\/")
-    legend = " ".join(f'<span class="lvl-{k.replace(" ", "-")}"><span class="shape" aria-hidden="true">{v}</span> {k}</span>'
-                      for k, v in HTML_SHAPES.items())
+    legend = " ".join(f'<span class="lvl lvl-{k.replace(" ", "-")}">{shape_svg(k)} {k}</span>' for k in LEVELS)
     replay_js = (REPLAY_JS.replace("__ROLES__", json.dumps(ROLE_STAGES, sort_keys=True))
                  .replace("__LIVE__", json.dumps(sorted(k for k, v in sofa_state.STATE_STAGES.items()
                                                         if v in ("open", "on hold")))))
@@ -1761,9 +2255,9 @@ def render_html(m, snap):
               + (LIVE_JS if live else ""))
     return (f'<!doctype html><html lang="en"><head><meta charset="utf-8">'
             f'<meta name="viewport" content="width=device-width, initial-scale=1"><title>{title}</title>'
-            f'<style>{CSS}</style></head><body><main data-mode="{e(m["mode"])}">'
-            f'<h1>{title}</h1><div id="floor">{render_floor(m)}</div>{ticker}'
-            f'<p class="legend muted">Levels: {legend}</p></main>'
+            f'<style>{CSS}</style></head><body>{SHAPE_DEFS}<main data-mode="{e(m["mode"])}">'
+            f'<div id="floor">{render_floor(m)}</div>{ticker}'
+            f'<p class="legend muted" style="margin-top:16px">Levels: {legend}</p></main>'
             f'<script type="application/json" id="snapshot">{data}</script>'
             f'<script>{script}</script></body></html>\n')
 

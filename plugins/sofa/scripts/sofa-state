@@ -1878,6 +1878,10 @@ RULE_FIELDS["health"]["supply_watch_d"] = SUPPLY_DAYS
 # the 75th percentile of a daily figure): the token cost, the changes landed and the open problems.
 NORMAL_DAYS = range(7, 91)
 NORMAL_DAYS_DEFAULT = 30
+# PR 0 (floor data): a normal range from the history counts only the days from the first event of its series (the first
+# landed change of the line, the first bug found), and needs this many of them. A day before the history is no data: a
+# young line with 30 days of zeros gave the range 0 to 0, and each change was "above".
+HISTORY_MIN_DAYS = 7
 RULE_FIELDS["health"]["normal_days"] = NORMAL_DAYS
 # STORY-597: the operating policies, the optional rule set `policies` of the floor configuration (CAPABILITY-26). Each
 # policy has a default (Done when 3), so a file with no key policies, or with only some, gives each policy:
@@ -3068,7 +3072,8 @@ def value_section(snap, landed, at, windows=None):
     by `supply_red_d` and `supply_watch_d`, or `no pace yet`. Next: at most 2 verbs, in the order close, spec, unblock,
     build. The stall of STORY-603. The changes landed of each stream on each of the last 7 days, against the normal
     range of the `health.normal_days` days before (STORY-450, default 30; the 25th to 75th percentile of the daily
-    count)."""
+    count). Only the days from the first landed change of the line count, and the range needs HISTORY_MIN_DAYS of
+    them (PR 0)."""
     roadmap = snap.get("roadmap")
     health = snap["rules"]["health"]
     red = health.get("supply_red_d")
@@ -3079,6 +3084,7 @@ def value_section(snap, landed, at, windows=None):
     item_stream = stream_items(roadmap)
     changes = [(landed_stream(ch, item_stream, areas), ch[3], ch[2]) for ch in (landed or {}).values() if ch[3]]
     named = {rid.removeprefix("PLAN-") for _, _, ids in changes for rid in ids}
+    first = min((when for _, when, _ in changes), default=None)  # the start of the history of the line (PR 0)
     end = parse_iso(at)
     stamp = lambda t: t.strftime("%Y-%m-%dT%H:%M:%SZ")  # noqa: E731
     stories = (roadmap or {}).get("stories") or []
@@ -3141,9 +3147,11 @@ def value_section(snap, landed, at, windows=None):
                                                           and stamp(d1 - timedelta(days=1)) < when <= stamp(d1))})
         for back in range(7, 7 + window):
             d1 = end - timedelta(days=back)
+            if first is None or stamp(d1) <= first:
+                continue  # PR 0: a day that ends before the first landed change of the line is no data
             daily.append(sum(1 for st, when, _ in changes if st == stream
                              and stamp(d1 - timedelta(days=1)) < when <= stamp(d1)))
-        q = statistics.quantiles(daily, n=4) if any(daily) else None
+        q = statistics.quantiles(daily, n=4) if len(daily) >= HISTORY_MIN_DAYS and any(daily) else None
         stall = stalls.get(stream) or {}
         out["cards"].append({
             "stream": stream, "periods": periods, "next": nxt, "closest": closest, "done_not_closed": close,
@@ -3198,8 +3206,11 @@ def quality_section(con, scrub, at, rules, windows=None):
     for back in range(6, -1, -1):
         t = stamp(end - timedelta(days=back))
         series.append({"at": t, "open": sum(1 for f, c in rows if f <= t and not (c and c <= t))})
-    history = [stamp(end - timedelta(days=back)) for back in range(7, 7 + normal_days(rules))]
-    if any(f <= history[0] for f, _ in rows):
+    # PR 0: only the days from the first bug found are history, and the range needs HISTORY_MIN_DAYS of them.
+    first = min((f for f, _ in rows), default=None)
+    history = [t for t in (stamp(end - timedelta(days=back)) for back in range(7, 7 + normal_days(rules)))
+               if first is not None and first <= t]
+    if len(history) >= HISTORY_MIN_DAYS:
         q = statistics.quantiles([sum(1 for f, c in rows if f <= t and not (c and c <= t)) for t in history], n=4)
         low, high = round(q[0], 1), round(q[2], 1)
     else:

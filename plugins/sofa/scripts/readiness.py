@@ -27,6 +27,7 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+from datetime import datetime, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -912,6 +913,7 @@ def check_human(repo):
     items.append(check_slack_socket(repo))
     items.append(check_teams(repo))
     items.append(check_floor_config(repo))
+    items.append(check_token_usage(repo))
 
     path = knowledge_path(repo.root)
     if not path:
@@ -962,6 +964,52 @@ def check_floor_config(repo):
     except mod.UsageError as err:
         return item("floor-config", "team", "wrong", str(err), FLOOR_FIX)
     return item("floor-config", "team", "ok", ".claude/sofa-floor.json passes the strict reader")
+
+
+USAGE_FIX = ("check that the sofa mod (hooks/register.tsx) runs sofa-state usage scan at each turn end in each team "
+             "session: its errors go to the debug log as `sofa: heartbeat:` lines")
+
+
+def show_utc(at):
+    """2026-12-01T10:00:00Z -> 2026-12-01 10:00 UTC."""
+    return f"{at[:10]} {at[11:16]} UTC" if isinstance(at, str) and len(at) >= 16 else str(at)
+
+
+def check_token_usage(repo):
+    """The token usage of the team (PR 0, floor data). The Stop hook of the sofa mod runs `sofa-state usage scan` at
+    each turn end; with no scan the cost card of the floor is empty (a second factory: heartbeats and 0 calls). ok with
+    no heartbeat (no team session ran), or with an API call in the 24 h before the last heartbeat. wrong otherwise,
+    with the count of the session logs of the scan. It compares 2 times of the store and no wall clock, reads the store
+    read-only, and never blocks the start, because the team works with no usage data."""
+    db = Path(main_folder(repo.root) or repo.root) / ".sofa" / "state.db"
+    if not db.exists():
+        return item("token-usage", "team", "unknown", "no state store, so no team session ran here", "sofa-state init")
+    try:
+        con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+        try:
+            beat = con.execute("SELECT MAX(at) FROM heartbeats").fetchone()[0]
+            logs = con.execute("SELECT COUNT(*) FROM usage_logs").fetchone()[0]
+            last = con.execute("SELECT MAX(at) FROM usage_calls").fetchone()[0]
+        finally:
+            con.close()
+    except sqlite3.Error:
+        return item("token-usage", "team", "unknown", "the state store cannot be read for its usage tables",
+                    "sofa-state init")
+    if not beat:
+        return item("token-usage", "team", "ok", "no team session has sent a heartbeat")
+    try:
+        since = (datetime.strptime(beat[:19], "%Y-%m-%dT%H:%M:%S") - timedelta(hours=24)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    except ValueError:
+        return item("token-usage", "team", "unknown", "the last heartbeat has no time of the store form", USAGE_FIX)
+    if last and last >= since:
+        return item("token-usage", "team", "ok", f"the last API call is of {show_utc(last)}")
+    if not logs:
+        detail = (f"team sessions ran (the last heartbeat is of {show_utc(beat)}), but no session log is registered "
+                  "for the usage scan, so the floor has no cost data")
+    else:
+        detail = (f"{logs} session log{'s are' if logs != 1 else ' is'} registered, but the usage scan recorded no API "
+                  f"call in the 24 h before the last heartbeat ({show_utc(beat)}), so the floor has no cost data")
+    return item("token-usage", "team", "wrong", detail, USAGE_FIX)
 
 
 TEAMS_FIX = "/sofa:setup (step 5b)"
