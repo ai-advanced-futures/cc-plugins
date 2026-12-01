@@ -1,5 +1,14 @@
 # Changelog
 
+## 18.5.0
+
+STORY-54: in Slack, a card has a quote message. Template version 16.
+
+- `references/roles/hitl.md`, "With Slack": the thread of a card has a new message, the quote message, after the context and before the option messages: the question again as a quote (each line starts with `> `), and the answer line `React with ✅ on the option that you choose, or reply with ✅, decided or confirmed.` hitl posts it also when the card has no context.
+- A reply that holds ✅, from a person of the human team, starts a summary, as `decided` and `confirmed` do, and a reply ✅ to the summary closes the card.
+- `templates/ADLC.md` goes to version 16. Section 7 lists the quote message as item 3 of the Slack messages. The `Emojis` rule allows ✅ in the answer line of the quote message. The `AskUserQuestion` rule says that in Slack the card is a thread of short messages, and each option is 1 message. `templates/MIGRATION.md` has the step 15 → 16.
+- `tests/template.test.sh` checks the new text of section 7 and `hitl.md`, also the sentence for a card with no context. The `hitllive` card test gives the card a context line, and checks 1 quote message with the answer line and each option name in its quoted lines, after the context and before the option messages. The option checks skip the quote message, because its first line names each option.
+
 ## 18.4.0
 
 The published floor page holds a smaller copy of the snapshot.
@@ -42,6 +51,7 @@ The floor page stays small on a line with many closed work orders, its normal ra
 - The new readiness item `token-usage` is `wrong` when team sessions ran and the usage scan recorded no API call in the 24 h before the last heartbeat, so the cost card has no data. It names the count of the session logs of the scan, and says to check that the sofa mod runs at each turn end. It does not block the start.
 - `/sofa:setup` step 5.7 asks for the name of the line and writes it (`sofa-state kv set line.label <name>`), so the floor no longer shows `line-` and the store id.
 - No run stops.
+
 ## 18.2.0
 
 The scripts of the chat-connector (STORY-526): a Slack listener with Socket Mode, and 1 watch for the events of Slack and Teams. The role file and the template row of the chat-connector come in a later version, so no team session starts them yet.

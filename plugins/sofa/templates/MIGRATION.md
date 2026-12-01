@@ -2,6 +2,16 @@
 
 The `sofa:start` skill reads this file when `docs/adlc.md` has a lower `sofa-template-version` than `templates/ADLC.md`. Apply each step from the version of the file to the current version, in order. Keep each value and each repository rule of the file. Ask the user only for the values that a step marks `ask`.
 
+## 15 → 16
+
+In Slack, a card gets a quote message: the question again, with the answer line. This step changes only section 7.
+
+1. Section 7, the list of the Slack messages: add the template item 3 (the quote message), and make the option messages item 4. When the repository section 7 already has a quote message with an answer line, keep it, and show the user the differences from the template.
+2. Section 7, the rule `Emojis`: replace it with the template rule.
+3. Section 7, the rule `AskUserQuestion`: replace it with the template rule.
+4. Section 9: add the row `Migrated to sofa template version 16; a Slack card has a quote message with the answer line`.
+5. Set `<!-- sofa-template-version: 16 -->`.
+
 ## 14 → 15
 
 A card is shorter, and in Slack it is a thread. This step changes only section 7.
