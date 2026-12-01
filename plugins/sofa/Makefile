@@ -14,15 +14,17 @@ TIER ?=
 # snapshot (sofa-state snapshot take and decision log on fixture stores with a scratch bare origin that gets no call, no paid session),
 # worktree (7 live implementer sessions that check a worktree path by station Rule 3 before EnterWorktree, PLAN-STORY-700),
 # logfault (real faults of macOS on the log of sofa-publish, PLAN-STORY-662; no paid session, but CI cannot run it: macOS only).
+# branchupdate (up to 27 live merger, author and auto mode sessions of the update of a PR branch, PLAN-STORY-701; and 1
+# run of sofa-automode apply with no session).
 PYTEST := SOFA_ITEST=1 python3 -m pytest tests/integration -m integration -rs
 
 .PHONY: itest
 itest:
-	@test -n "$(TIER)" || { echo "TIER is required: make itest TIER=rule2|readiness|start|slack|slacklive|skillslive|hitllive|snapshot|worktree|logfault|all"; exit 2; }
+	@test -n "$(TIER)" || { echo "TIER is required: make itest TIER=rule2|readiness|start|slack|slacklive|skillslive|hitllive|snapshot|worktree|logfault|branchupdate|all"; exit 2; }
 ifeq ($(TIER),all)
 	$(PYTEST)
-else ifneq ($(filter $(TIER),rule2 readiness start slack slacklive skillslive hitllive snapshot worktree logfault),)
+else ifneq ($(filter $(TIER),rule2 readiness start slack slacklive skillslive hitllive snapshot worktree logfault branchupdate),)
 	$(PYTEST) -k "test_$(TIER)_"
 else
-	@echo "unknown TIER '$(TIER)': use rule2|readiness|start|slack|slacklive|skillslive|hitllive|snapshot|worktree|logfault|all"; exit 2
+	@echo "unknown TIER '$(TIER)': use rule2|readiness|start|slack|slacklive|skillslive|hitllive|snapshot|worktree|logfault|branchupdate|all"; exit 2
 endif
