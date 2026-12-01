@@ -1,5 +1,14 @@
 # Changelog
 
+## 20.0.1
+
+Text fixes that follow PR 3266 (STORY-526). No template change.
+
+- `references/roles/chat-connector.md`, the person check: a Teams `expired` event has no author, so it gets no person check. For a Teams `closed` event, the check reads the closer that `answer.answer` names (`hitl.md`, "event: closed").
+- `references/roles/chat-connector.md`, the route `orchestrator:answer:`: a Teams `closed` or `expired` event with this route is not a reply, so the chat-connector drops it with the reason `teams-card-end`. Before, a `closed` event of a team member on an answer card went to the orchestrator. An event of a closer who is not on the human team still goes to requests, because the person check comes first.
+- `references/roles/hitl.md`: the route key `hitl:card:<question ID>` also covers the quote message of a card, so a reaction on it has a route.
+- `tests/template.test.sh`: 6 cases for the 3 fixes.
+
 ## 20.0.0
 
 `dispatch.sh --resume` resumes only a stopped session (PLAN-STORY-721, issue 3217). A `claude --bg --resume` of a session whose process still runs starts a copy with a new id, with no `--settings` and in `auto` mode, so the copy has none of the `permissions.deny` rules of the team.

@@ -22,13 +22,13 @@ The watch prints 1 JSON line for each event, with `"chat": "slack"` or `"chat": 
 
 Pick 1 action for each event line: route, answer or drop.
 
-First, the person check, for each event with no route and each event with a route that starts with `orchestrator:answer:`: is the author on the human team? In Slack, the author is in `sofa-people list`. In Teams, `sofa-chat person find --entra-id <author_entra_id>` exits 0. When the author is not on the human team, route the event to requests, because requests interviews a new person. This check wins over each rule below, so a person who is not on the human team never reaches the orchestrator, also with a reply in the thread of an answer.
+First, the person check, for each event with no route and each event with a route that starts with `orchestrator:answer:`: is the author on the human team? A Teams `expired` event has no author, so it gets no person check. For a Teams `closed` event, check the closer that `answer.answer` names (`hitl.md`, "event: closed"). In Slack, the author is in `sofa-people list`. In Teams, `sofa-chat person find --entra-id <author_entra_id>` exits 0. When the author is not on the human team, route the event to requests, because requests interviews a new person. This check wins over each rule below, so a person who is not on the human team never reaches the orchestrator, also with a reply in the thread of an answer.
 
 Then use the `route` of the line:
 
 - A route that starts with `hitl:` goes to hitl.
 - A route that starts with `requests:` goes to requests. This includes `requests:prpost:<n>`, an event of a person on a PR post.
-- A route that starts with `orchestrator:answer:` goes to the orchestrator: a reply in the thread or on the card of an answer of the orchestrator.
+- A route that starts with `orchestrator:answer:` goes to the orchestrator: a reply in the thread or on the card of an answer of the orchestrator. A Teams `closed` or `expired` event with this route is not a reply: drop it with the reason `teams-card-end`.
 
 With no route (`null`), judge the event:
 
