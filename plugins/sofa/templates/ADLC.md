@@ -45,7 +45,7 @@ Keep the GitHub Project and its bindings. Publication is optional: `/sofa:setup`
 
 This template prefers Plan for a new factory. An existing factory with no backend row stays legacy Product; explicit `product` also selects legacy Product. A template update does not import or activate Plan, because the conversion is a separate change that the user approves (`references/planning.md`, "Conversion of a legacy Product factory"). After a conversion, the Product roadmap files are historical input, not a second live plan.
 
-Plan pushes a backup of its data to `origin` after each content write, and the `/sofa:stop` command pushes it at each stop of the team (`references/planning.md`, "Backup and restore"). The backup ref `refs/dolt/data` is the only ref that the team writes outside its branches. No session makes a forced push or a rebase of `main` or of a PR branch.
+Plan pushes a backup of its data to `origin` after each content write, and the `/sofa:stop` command pushes it at each stop of the team (`references/planning.md`, "Backup and restore"). The backup ref `refs/dolt/data` is the only ref that the team writes outside its branches. No session makes a forced push or a rebase of `main`. Only the merger rebases a PR branch and pushes it with `--force-with-lease`, with the steps of its role file ("Update the branch of a PR"), and the review roles check the new head. A team that deletes that sentence turns the update off: the merger sends a conflict or a branch that is not up to date back to the author with `BLOCKED · team`, and the author updates its own branch. `sofa-automode apply` (setup step 4.5) writes the auto mode rule of the update only while this file holds that sentence. Each other session makes no rebase of a pushed branch and no forced push (station Rule 8).
 
 Tools per role. `built-in` means the role uses only the skills of its row.
 
@@ -180,7 +180,7 @@ Plan store of the factory
   → reviewer (code, Proofs block, autonomous decisions), verifier (functions, product line), security and code-quality, at the same time
        request changes → implementer fixes → the same roles again (max 3 rounds)
        after 3 rounds  → decision-judge → hitl ASK
-  → merger: squash merge, also when the PR is behind main (no rebase by the merger; a conflict goes back to the author) → author runs `wrapup`
+  → merger: squash merge, also when the PR is behind main; on a conflict the merger updates the branch (a merge, or a rebase with a lease push) and the review roles check the new head → author runs `wrapup`
   → tester: e2e tests from the verifier scenarios → test PR → reviewer → merger
   → plan-auditor: approved Plan completion after code and required tests merge; Sofa projections and metrics
   → Plan check → SYNC to the tracker, which publishes to the GitHub Project

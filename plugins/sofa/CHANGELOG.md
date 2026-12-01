@@ -1,5 +1,15 @@
 # Changelog
 
+## 17.2.0
+
+PLAN-STORY-701: the merger can update the branch of a PR with a merge or a rebase of `main`, and the author resets its local branch after the update.
+
+- `references/roles/merger.md` has the new section "Update the branch of a PR". On a conflict of the check of step 2, or when GitHub refuses the merge because the branch is not up to date, the merger merges `origin/main` into the head of the PR in a detached worktree and pushes it. When a rebase is best and the branch has no merge commit after `main` (a rebase drops each merge commit and each change inside it), is not the base of an open PR, and has no classic protection and no ruleset rule, it rebases onto `origin/main` and pushes with `git push --force-with-lease=<branch>:<old head> origin HEAD:refs/heads/<branch>`. It does not merge on the old verdicts: the orchestrator sends the new head to the same review roles as in the last round, and the 2 heads to the author.
+- The update has a gate: the merger updates a branch only when the `docs/adlc.md` of the team on `origin/main` holds the words "Only the merger rebases a PR branch and pushes it with". The template holds that sentence, so a new team has the update. A team from an older template keeps the route of before (the merger sends a conflict, or a branch that is not up to date, back to the author with `BLOCKED · team`) until it adds that sentence of the template (section 1, "Plan workspace") to its `docs/adlc.md`.
+- Station Rule 8 has the new subsection "After the merger updates your branch": the author runs 6 commands in its worktree of the branch, and resets with `git reset --keep`, not `--hard`. Before the reset, the author stops when a file that the new head adds meets a local path that git ignores: the same path, a path in an ignored folder, or a file and a folder of the same name (security issue 3190).
+- `references/auto-mode.json` has the new `allow` entry Team branch update, only for the session `<prefix>-merger`, and the `soft_deny` entry Team push rules names that 1 exception. `sofa-automode render` writes the entry and the exception only when the `docs/adlc.md` of the team holds the sentence of the gate. To get the new rules, run `/sofa:setup` (step 4.5, `sofa-automode apply`). After a team adds or deletes the sentence, run `sofa-automode apply` again. Until then, the permission check refuses the lease push, and the merger sends the PR back to the author.
+- No run stops. The template version does not change, and this version adds no migration step.
+
 ## 17.1.0
 
 The attention value of the PR post uses a scale of 1 to 4.

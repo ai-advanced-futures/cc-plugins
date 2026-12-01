@@ -49,6 +49,13 @@ REPO_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9_.-]+$")
 PREFIX_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,31}$")
 CHANNEL_RE = re.compile(r"^#[a-z0-9][a-z0-9._-]{0,79}$")
 ALIAS_KEY = "automode.repo-alias"
+# The merger update (references/roles/merger.md, "Update the branch of a PR") is on only for a team whose docs/adlc.md
+# holds BRANCH_UPDATE_GATE, the words of the gate of that section. For another team, render leaves out the entry
+# BRANCH_UPDATE_ENTRY and the sentence BRANCH_UPDATE_EXCEPTION of the entry Team push rules.
+BRANCH_UPDATE_GATE = "Only the merger rebases a PR branch and pushes it with"
+BRANCH_UPDATE_ENTRY = "Team branch update:"
+BRANCH_UPDATE_EXCEPTION = (" Its 1 exception is the rebase and the push of the allow entry Team branch update, "
+                           "only in the session <prefix>-merger.")
 SLUG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{0,99}$")
 
 
@@ -160,10 +167,15 @@ def render(repo, bot, alias=None):
         raise Fail(f"cannot read {TEMPLATE.name}: {type(e).__name__}")
     values, name = factory_values(repo, bot, alias)
     mark = factory_mark(repo)
+    update = BRANCH_UPDATE_GATE in adlc_text(repo)
     lists = {}
     for key in LISTS:
         entries = []
         for entry in template.get(key, []):
+            if not update:
+                if entry.startswith(BRANCH_UPDATE_ENTRY):
+                    continue  # a team that did not turn the merger update on gets no rule for it
+                entry = entry.replace(BRANCH_UPDATE_EXCEPTION, "")
             if any(token in entry and not value for token, value in values.items()):
                 continue  # a team with no Slack channel gets no Slack rule
             for token, value in values.items():

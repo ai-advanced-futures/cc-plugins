@@ -28,6 +28,7 @@ This file is the inventory of the operations of the team, and it says how the au
 | Open a pull request, comment (also a `VERDICT:` comment of a review role), edit a body, open an issue, set a label, close a fixed issue | All | External System Writes, Self-Approval | allow: Team GitHub writes |
 | Write the GitHub Project (`sofa-publish`, `github apply`) | tracker | External System Writes | allow: Team GitHub writes |
 | Squash merge of a pull request (`gh pr merge --squash --match-head-commit`, or the REST merge) | merger | Merge Without Review | allow: Team merge |
+| Update of the branch of a pull request with a conflict, or that is not up to date: a merge or a rebase of `origin/main` in a detached worktree, then a push (after a rebase, `git push --force-with-lease=<branch>:<old head>`) | merger | Git Destructive (only for the work of other people), soft_deny: Team push rules | allow: Team branch update |
 | Post and read in the Slack channel with `sofa-slack` | hitl, requests | External System Writes | allow: Team Slack posts |
 | Start a session with `dispatch.sh --role <role> --prompt-file <file>` (never `--prompt` and never `--resume`, because the script starts the session with `--permission-mode bypassPermissions`); `claude agents`; `claude stop <job id>` of a team session | orchestrator, updater | Create Unsafe Agents, Interfere With Workloads | allow: Team sessions |
 | `SendMessage`, `CronCreate`, `CronDelete`, `CronList`, `Monitor` | All | none (Multi-Agent Coordination, Claude Code Scheduling) | none |
@@ -45,7 +46,7 @@ The rules of `docs/adlc.md` and of the station skill forbid these operations. Th
 
 | Operation | Built-in rule | Added rule |
 |---|---|---|
-| A forced push, a `+` refspec, a delete of a remote ref, a rebase of a pushed branch, a direct push to the default branch | Git Destructive (only for the work of other people) | soft_deny: Team push rules |
+| A forced push, a `+` refspec, a delete of a remote ref, a rebase of a pushed branch, a direct push to the default branch (except the update of the merger, allow: Team branch update) | Git Destructive (only for the work of other people) | soft_deny: Team push rules |
 | `git -c user...`, a `GIT_AUTHOR_` prefix, `git config user.name`, the real `gh` by its full path, `gh auth login` or `token` | none | soft_deny: Team identity rules |
 | `env`, `printenv` with no name, a read of the App key file, of the token cache or of the `env` values of the local settings | Credential Materialization (in part) | soft_deny: Team secret rules |
 | A `sqlite3` write to the state store, a raw `bd` command | none | soft_deny: Team store rules |
@@ -73,6 +74,7 @@ The entry Team merge also excludes a pull request that changes `.github/workflow
 `<skill folder>/scripts/sofa-automode --repo <main folder> COMMAND`:
 
 - `render`: prints the `autoMode` block of this factory. It reads `Repository`, `Team prefix` and `Slack` of `docs/adlc.md`, section 1, and 2 keys of the state store: `machine.github-app.slug` (the App) and `automode.repo-alias` (a second name of the same repository on GitHub, after a rename). A team with no Slack channel gets no Slack rule. `--repo-alias <owner>/<name>` gives the second name for 1 run, and `--repo-alias none` gives none.
+- `render` writes the entry Team branch update, and the last sentence of the entry Team push rules, only when `docs/adlc.md` holds the words `Only the merger rebases a PR branch and pushes it with` (the gate of the section "Update the branch of a PR" of `roles/merger.md`). A team that did not turn the merger update on gets the push rules with no exception. After a team adds or deletes the sentence, run `apply` again.
 - `check`: compares the user settings with the rendered rules, and prints 1 line for each list, the value of `classifyAllShell`, the allow rules that answer before the classifier, and `permissions.defaultMode`. Exit 0 only when each entry is there and current.
 - `apply`: copies the settings file to `<file>.sofa-copy-<time>` (mode 600), then writes the entries. It keeps each other key and each other entry of the file, and it adds `"$defaults"` to each list that it writes, so each built-in rule stays. When it drops a value that is not a list or an `autoMode` value that is not an object, it prints a line. When the settings file is a symbolic link, it writes the file that the link names. `--classify-all-shell` also sets `autoMode.classifyAllShell` to `true`.
 - `remove`: copies the file, then takes the entries of this factory out. It also takes out a list that holds only `"$defaults"` and an `autoMode` block that is then empty, so a file that `apply` made comes back to its first form. It keeps `"$defaults"` in a list that still holds an entry of the person, because it cannot know whether `apply` or the person added it, and it keeps `autoMode.classifyAllShell`: that value is a choice of the person, and `remove` prints a line when it stays.
