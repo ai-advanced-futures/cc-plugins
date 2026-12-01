@@ -1,5 +1,18 @@
 # Changelog
 
+## 18.2.0
+
+The scripts of the chat-connector (STORY-526): a Slack listener with Socket Mode, and 1 watch for the events of Slack and Teams. The role file and the template row of the chat-connector come in a later version, so no team session starts them yet.
+
+- `scripts/slack-listen` (`start`, `run`, `status`, `stop`) keeps 1 Socket Mode connection, acks each envelope first, and keeps each human event of the channel 1 time in the spool `.sofa/slack-events.jsonl` (mode 600, with no token). It writes a gap line after an outage of more than 5 seconds and reads the missed events with a recovery poll (14 days at most). It runs with `uv` and the lock file `slack-listen.lock` (`slack-sdk` 3.47.0). It sends the app token only to `apps.connections.open`, through `slack_web`, and a redirect stops that call. It accepts a WebSocket address only of a Slack host on port 443, or of this computer in a test.
+- `scripts/chat-watch` (`watch`, `ack`, `drop`, `drops`, `show`, `status`) prints 1 JSON line for each new event of the Slack spool and of the Teams chat inbox (`.sofa/chat/inbox/sofa-hitl/` and `sofa-requests/`), with `"chat"` and `route`. It reads "Slack is set up" from the Slack row of section 1 and "Teams is set up" from `sofa-chat show`, and runs `sofa-chat poller ensure` when Teams is set up. The receipts (`.sofa/chat-receipts.jsonl`) name a Slack event by its `seq` and a Teams event by its key, and hold no text. A restart prints each event that has no receipt again. At the handover, the watch prints again each Teams event that is not done. Each hour it writes the receipts file again with only the live lines, under the lock `.sofa/chat-receipts.lock`, which each receipt append takes too.
+- The plugin monitor `chat-watch` runs the watch when the skill `sofa:chat-watch` runs.
+- `sofa-slack history` reads the top-level messages of the channel. The app manifest turns on Socket Mode and the 4 bot events (`message.channels`, `message.groups`, `reaction_added`, `reaction_removed`); the scopes do not change. A Slack call waits for `Retry-After` after HTTP 429 (`SOFA_SLACK_MAX_WAIT` sets the limit).
+- `sofa-state kv list --prefix <text>` prints the keys that start with the text. It refuses an empty prefix and the prefixes of the keys that are not for the roles (`decision.`, `rows.retired.`, `machine.`, `chat.entra.`, `chat.teams.`), also a shorter prefix of one of them.
+- `readiness.py` has the item `slack-socket`: it finds the `xapp-` token `SLACK_APP_TOKEN` and prints no value. It never blocks a start, and a team with no Slack does not need the token.
+- No run stops. To use Socket Mode, install the new manifest in the Slack app and set `SLACK_APP_TOKEN`.
+- New tests: `tests/slack-listen.test.sh` and `tests/chat-watch.test.sh`, with fake Slack envelopes, a fake Slack API, a fake Socket Mode server, a fake `sofa-chat` and made-up Teams event files.
+
 ## 18.0.0
 
 STORY-467: the reviewer checks the Proofs block first, and the merger has a gate on the heading `## Autonomous decisions`. This is a major version because a PR that merges on 17.2.0 can now stop.

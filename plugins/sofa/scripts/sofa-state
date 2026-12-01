@@ -1597,6 +1597,26 @@ def cmd_kv_set(con, a):
     con.commit()
 
 
+# `kv list --prefix` refuses these prefixes: the keys hold the store id and the floor, the digests of the rows that the
+# operator took out, and the values of the machine. A reader that lists keys must not see them. An empty prefix would
+# list each key, so it is refused too.
+KV_LIST_REFUSED = ("decision.", "rows.retired.", "machine.", "chat.entra.", "chat.teams.")
+
+
+def cmd_kv_list(con, a):
+    """Print `<key>\t<value>` for each key that starts with --prefix, in key order. Read only."""
+    prefix = a.prefix
+    if not prefix:
+        raise UsageError("kv list needs a prefix that is not empty", code=2)
+    if any(prefix.startswith(r) or r.startswith(prefix) for r in KV_LIST_REFUSED):
+        raise UsageError("kv list does not read keys that start with decision., rows.retired., machine., chat.entra. or "
+                         "chat.teams.", code=2)
+    # substr compares the text as it is: LIKE would treat % and _ in the prefix as a pattern, and is not case exact.
+    rows = con.execute("SELECT key, value FROM kv WHERE substr(key, 1, ?) = ? ORDER BY key", (len(prefix), prefix))
+    for row in rows:
+        print(f"{row['key']}\t{row['value']}")
+
+
 def cmd_kv_get(con, a):
     """Print one value. Exit 1 when the key is not there."""
     row = con.execute("SELECT value FROM kv WHERE key = ?", (a.key,)).fetchone()
@@ -4336,6 +4356,8 @@ def build_parser():
     sp.add_argument("value")
     sp = leaf(v, "get", cmd_kv_get, "print a value; exit 1 when the key is not there")
     sp.add_argument("key")
+    sp = leaf(v, "list", cmd_kv_list, "print key and value (tab between) for each key with a prefix")
+    sp.add_argument("--prefix", required=True)
 
     sp = leaf(top, "metrics", cmd_metrics, "print the metrics of one story")
     sp.add_argument("--story", required=True)

@@ -853,12 +853,45 @@ def operator_page(repo, path, pages):
                 "/sofa:setup (step 6, scripts/sofa-people); when its PR is open, merge it, then git fetch origin", True)
 
 
+def local_env_value(root, name):
+    """The variable NAME from the environment, else from the env block of .claude/settings.local.json (git ignores it)."""
+    if os.environ.get(name):
+        return os.environ[name]
+    local = Path(root) / ".claude" / "settings.local.json"
+    return read_json(local).get("env", {}).get(name) if local.exists() else None
+
+
 def slack_token(root):
     """SLACK_BOT_TOKEN from the environment, else from the env block of .claude/settings.local.json (git ignores it)."""
-    if os.environ.get("SLACK_BOT_TOKEN"):
-        return os.environ["SLACK_BOT_TOKEN"]
-    local = Path(root) / ".claude" / "settings.local.json"
-    return read_json(local).get("env", {}).get("SLACK_BOT_TOKEN") if local.exists() else None
+    return local_env_value(root, "SLACK_BOT_TOKEN")
+
+
+def slack_app_token(root):
+    """SLACK_APP_TOKEN (the app-level token of Socket Mode) from the same 2 places as slack_token."""
+    return local_env_value(root, "SLACK_APP_TOKEN")
+
+
+SOCKET_FIX = ("in the Slack app: turn on Socket Mode, make an app-level token with the scope connections:write, "
+              "subscribe the bot events message.channels, message.groups, reaction_added and reaction_removed "
+              "(sofa-slack manifest prints them), and install the app again; then add SLACK_APP_TOKEN to the env "
+              "block of .claude/settings.local.json of the main folder")
+
+
+def check_slack_socket(repo):
+    """The item slack-socket: the listener of the Slack watch needs the app-level token. It never prints the value."""
+    slack = first_token(repo.setup_values().get("Slack", "none"))
+    if not repo.adlc.exists() or slack.startswith("<"):
+        return item("slack-socket", "human", "unknown", "the Slack value of docs/adlc.md is not set; see the item slack", "/sofa:setup")
+    if slack.lower() == "none":
+        return item("slack-socket", "human", "ok", "Slack is none")
+    token = slack_app_token(repo.root)
+    if not token:
+        return item("slack-socket", "human", "missing",
+                    "Slack " + slack + ", but SLACK_APP_TOKEN is not in the environment or .claude/settings.local.json", SOCKET_FIX)
+    if not token.startswith("xapp-"):
+        return item("slack-socket", "human", "wrong",
+                    "SLACK_APP_TOKEN is not an app-level token (it must start with xapp-)", SOCKET_FIX)
+    return item("slack-socket", "human", "ok", "SLACK_APP_TOKEN is set")
 
 
 def check_human(repo):
@@ -876,6 +909,7 @@ def check_human(repo):
         items.append(item("slack", "human", "missing",
                           f"Slack {slack}, but SLACK_BOT_TOKEN is not in the environment or .claude/settings.local.json",
                           "add SLACK_BOT_TOKEN to the env block of .claude/settings.local.json"))
+    items.append(check_slack_socket(repo))
     items.append(check_teams(repo))
     items.append(check_floor_config(repo))
 

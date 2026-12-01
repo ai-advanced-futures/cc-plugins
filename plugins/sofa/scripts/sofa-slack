@@ -27,6 +27,12 @@
            follow each next_cursor. Print 1 JSON line for each message: ts, user, bot_id
            (when Slack gives it) and text. --oldest TS prints only the messages after TS
            (the thread parent too is dropped when it is not after TS).
+  history [--oldest TS] [--limit N] [--channel NAME]
+           Read the top-level messages of the channel as the app (conversations.history with
+           the bot token), newest first, and follow each next_cursor. Print 1 JSON line for
+           each message: ts, user and text, and bot_id, thread_ts, reply_count and
+           latest_reply when Slack gives them. --oldest TS prints only the messages after TS.
+           --limit N (1 to 1000) prints at most N messages.
   reactions --ts TS [--channel NAME]
            Read the reactions of the message TS as the app (reactions.get with the bot
            token). Print 1 JSON line for each reaction: name, count and users.
@@ -47,6 +53,7 @@ is no bot token (the fix is /sofa:setup).
 
 import argparse
 import errno
+import itertools
 import json
 import os
 import re
@@ -59,7 +66,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import readiness as rd  # noqa: E402
-from slack_web import Fail, SlackError, slack_call, slack_pages  # noqa: E402
+from slack_web import Fail, SlackError, find_channel_id, slack_call, slack_pages  # noqa: E402
 
 # Each Slack method that a script of this plugin calls with the bot token, and the bot
 # scopes that it needs. The manifest scopes are the union of these lists, so a scope
@@ -68,12 +75,16 @@ from slack_web import Fail, SlackError, slack_call, slack_pages  # noqa: E402
 METHOD_SCOPES = {
     "auth.test": [],
     "chat.postMessage": ["chat:write"],
+    "conversations.history": ["channels:history", "groups:history"],
     "conversations.list": ["channels:read", "groups:read"],
     "conversations.members": ["channels:read", "groups:read"],
     "conversations.replies": ["channels:history", "groups:history"],
     "reactions.get": ["reactions:read"],
     "users.info": ["users:read"],
 }
+
+# The events that the listener of the Slack watch needs. Thread replies come as message events.
+BOT_EVENTS = ("message.channels", "message.groups", "reaction_added", "reaction_removed")
 
 NAME_MAX = 35          # display_information.name
 DESCRIPTION_MAX = 140  # display_information.description
@@ -114,7 +125,12 @@ def build_manifest(prefix, repo):
         "display_information": {"name": name, "description": description},
         "features": {"bot_user": {"display_name": bot, "always_online": False}},
         "oauth_config": {"scopes": {"bot": scopes()}},
-        "settings": {"org_deploy_enabled": False, "socket_mode_enabled": False, "token_rotation_enabled": False},
+        "settings": {
+            "event_subscriptions": {"bot_events": list(BOT_EVENTS)},
+            "org_deploy_enabled": False,
+            "socket_mode_enabled": True,
+            "token_rotation_enabled": False,
+        },
     }
 
 
@@ -208,15 +224,6 @@ def adlc_channel(root):
         return None
     value = rd.first_token(repo.setup_values().get("Slack", ""))
     return None if not value or value.lower() == "none" or value.startswith("<") else value
-
-
-def find_channel_id(token, name):
-    """The ID of the channel NAME among the channels that the bot can see, or None."""
-    params = {"types": "public_channel,private_channel", "limit": 1000, "exclude_archived": "true"}
-    for channel in slack_pages(token, "conversations.list", params, "channels"):
-        if channel.get("name") == name:
-            return channel["id"]
-    return None
 
 
 def invite_fix(token, name):
@@ -329,6 +336,38 @@ def cmd_replies(args):
         print(json.dumps(line, ensure_ascii=False))
 
 
+HISTORY_LIMIT_MAX = 1000
+HISTORY_PAGE = 200
+
+
+def cmd_history(args):
+    token = bot_token(args.root)
+    if args.oldest:
+        check_ts("--oldest", args.oldest)
+    if not 1 <= args.limit <= HISTORY_LIMIT_MAX:
+        raise Fail(f"--limit must be a whole number from 1 to {HISTORY_LIMIT_MAX}, got {args.limit}", 2)
+    name, channel_id = resolve_channel(token, args)
+    params = {"channel": channel_id, "limit": min(args.limit, HISTORY_PAGE)}
+    if args.oldest:
+        params["oldest"] = args.oldest
+    # list() reads each page before the first line prints, so a failure on page 2 prints no half answer. islice stops
+    # the read at the limit, so a long channel never reaches the cap of slack_pages.
+    def read():
+        return list(itertools.islice(slack_pages(token, "conversations.history", params, "messages"), args.limit))
+
+    messages = read_call(token, name, read)
+    for m in messages:
+        line = {"ts": m.get("ts", ""), "user": m.get("user", "")}
+        for key in ("bot_id",):
+            if m.get(key):
+                line[key] = m[key]
+        line["text"] = m.get("text", "")
+        for key in ("thread_ts", "reply_count", "latest_reply"):
+            if m.get(key) is not None:
+                line[key] = m[key]
+        print(json.dumps(line, ensure_ascii=False))
+
+
 def cmd_reactions(args):
     token = bot_token(args.root)
     check_ts("--ts", args.ts)
@@ -370,6 +409,12 @@ def main():
     p.add_argument("--channel", help="the channel name (default: Slack of docs/adlc.md)")
     p.add_argument("--root", default=".")
     p.set_defaults(run=cmd_replies)
+    p = sub.add_parser("history")
+    p.add_argument("--oldest", help="read only the messages after this time stamp")
+    p.add_argument("--limit", type=int, default=HISTORY_PAGE, help=f"the most messages to print (1 to {HISTORY_LIMIT_MAX}, default {HISTORY_PAGE})")
+    p.add_argument("--channel", help="the channel name (default: Slack of docs/adlc.md)")
+    p.add_argument("--root", default=".")
+    p.set_defaults(run=cmd_history)
     p = sub.add_parser("reactions")
     p.add_argument("--ts", required=True, help="the time stamp of the message")
     p.add_argument("--channel", help="the channel name (default: Slack of docs/adlc.md)")
