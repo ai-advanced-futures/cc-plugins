@@ -110,3 +110,9 @@ material, and the Apache License does not replace them.
 20. value-ip, by Luis F. Amadeo, MIT License.
     The value-ip plugin ports it, with changes.
     The MIT notice is in plugins/value-ip/NOTICE.
+
+21. last30days, by mvanhorn (https://github.com/mvanhorn/last30days-skill), MIT License.
+    The skill skills/last30days is a copy of it, with lint and safety fixes.
+    The source and changes are in skills/last30days/NOTICE.
+    The MIT license is in skills/last30days/LICENSE. The bundled bird-search
+    license remains in skills/last30days/scripts/lib/vendor/bird-search/LICENSE.

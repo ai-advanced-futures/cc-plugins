@@ -1,0 +1,49 @@
+last30days
+
+Source: https://github.com/mvanhorn/last30days-skill
+Commit: 28fc8d4f40f8a9b53278e562075b78fe333ee417
+Version: 4.8.1
+Source path: skills/last30days/
+
+This folder includes the upstream skill, references, scripts, and bundled
+bird-search files. The upstream root LICENSE is copied here as LICENSE.
+The bird-search license remains at scripts/lib/vendor/bird-search/LICENSE.
+README.md and this NOTICE describe this repository's copy.
+
+The skill instructions and references are unchanged. The Python files have
+lint fixes for this repository's F and E9 checks: remove unused imports and
+one unused assignment, add missing typing.Any imports, rename a loop variable
+that shadows dataclasses.field, and remove an f-string prefix with no fields.
+The copy also adds positive PID checks and handles signal-send races for the
+repository's process safety gate. The upstream verification helper uses short
+pytest tracebacks, and trailing whitespace is removed from two scripts.
+No research behavior or output format is tailored.
+
+Files with lint or safety fixes:
+- scripts/last30days.py
+- scripts/lib/bird_x.py
+- scripts/lib/dripstack.py
+- scripts/lib/github.py
+- scripts/lib/hackernews.py
+- scripts/lib/html_render.py
+- scripts/lib/instagram.py
+- scripts/lib/perplexity.py
+- scripts/lib/pinterest.py
+- scripts/lib/pipeline.py
+- scripts/lib/planner.py
+- scripts/lib/polymarket.py
+- scripts/lib/providers.py
+- scripts/lib/query.py
+- scripts/lib/reddit.py
+- scripts/lib/render.py
+- scripts/lib/safari_cookies.py
+- scripts/lib/setup_wizard.py
+- scripts/lib/subproc.py
+- scripts/lib/threads.py
+- scripts/lib/tiktok.py
+- scripts/lib/truthsocial.py
+- scripts/lib/web_fetch_keyless.py
+- scripts/lib/x_judge.py
+- scripts/lib/xai_x.py
+- scripts/verify_v3.py
+- scripts/watchlist.py
