@@ -1,5 +1,25 @@
 # Changelog
 
+## 20.1.0
+
+The floor page has the changes of the operator retest of 2026-12-01.
+
+- The lamp starts with 1 headline: the run state, then the count of the hitl cards that need you ("Running. 4 hitl cards need you."), so a running factory with critical cards no longer reads as a contradiction.
+- Needs you:
+  - It is 1 panel on the right of the page, the whole height, the same on the overview and on the floor. The toggle "Needs you" of the header (with the count and the shape of the worst card) opens and closes it, and the panel has a Close button. With it closed, the content takes the whole width. It opens by itself on a wide screen when a card waits, and the page keeps the choice of the viewer.
+  - Each row gives the question in 3 lines (a click shows all) and 1 short line: the station, the wait and the channel. The details are in a disclosure.
+  - Each option is a button of 1 style, with the recommended one marked.
+  - On the published page, a click marks the option with a check and shows its line to paste into the hitl session. On the live page, the button sends that answer.
+- The overview holds the lamp with the cost beside it, Delivering, the recommendations and the loop. The list of the stations is gone from it: the Floor tab gives each station. "Replay the period" is in the header.
+- The Needs you panel has 2 groups that look apart, each with a button that jumps to it: **To decide** (the hitl cards, which ask for a direction) and **To do** (each open chore: a step that only a person can do, with a box, its station and work order, and **Mark done**). On the live page with hitl running, Mark done sends the request of STORY-464; elsewhere a click marks the box and shows the line to paste. The toggle and the headline count both ("4 hitl cards and 13 chores need you").
+- The floor gives the line and the bays. The open chores are in the panel, and the work that blocks the line is on the tile of each session.
+- Each value of a KPI table is larger and has the colour of its change: green better, amber the same, red worse. The fix rate has the colour of its level.
+- The band has the factory controls.
+  - On the live page with hitl running, Pause or Resume sends 1 request to hitl. These are the new request kinds `pause` and `resume`, and hitl sends `PAUSE` or `RESUME` to the orchestrator.
+  - Elsewhere, the band names `/sofa:pause` and `/sofa:resume`.
+- The published page says how to see it live: run `/sofa:floor live` in the main folder.
+- Each level shape and each session tile has a tooltip with its meaning.
+- No run stops.
 ## 20.0.1
 
 Text fixes that follow PR 3266 (STORY-526). No template change.

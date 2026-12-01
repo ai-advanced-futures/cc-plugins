@@ -123,7 +123,7 @@ def view_model(snap, now, mode):
                        f"Each figure is as of {show_time(snap.get('taken_at'))}."})
     if mode == "artifact":
         alerts.append({"level": "standing by", "text": f"This published page is not live. It shows the snapshot of "
-                       f"{show_time(snap.get('taken_at'))}."})
+                       f"{show_time(snap.get('taken_at'))}. To see it live and act, run /sofa:floor live in the main folder."})
     return {
         "mode": mode,
         "taken_at": snap.get("taken_at"),
@@ -629,7 +629,7 @@ _ANSWER_TEXT = re.compile(r"[^\x00-\x1f\x7f]{1,500}")
 
 # STORY-464: each action of the page is 1 request of 1 kind; hitl sends a chore done on to the chores station and a
 # restart on to the orchestrator.
-REQUEST_KINDS = ["answer", "chore_done", "restart"]
+REQUEST_KINDS = ["answer", "chore_done", "restart", "pause", "resume"]
 
 
 def chore_line(chore, station):
@@ -705,7 +705,13 @@ def make_action_request(snap, kind, form, now):
         return ((form.get(k) or [""])[0]).strip()
     if not any(x.get("role") == "hitl" and x.get("state") == "live" for x in snap.get("sessions") or []):
         return 409, "hitl does not run, so this page sends nothing. Answer in Slack or in the hitl session."
-    if kind == "chore_done":
+    if kind in FACTORY_LINES:
+        run = (snap.get("factory") or {}).get("run")
+        if run != {"pause": "running", "resume": "paused"}[kind]:
+            return 400, ("The factory is not running, so it cannot be paused." if kind == "pause" else
+                         "The factory is not paused.")
+        target, line = "factory", FACTORY_LINES[kind]
+    elif kind == "chore_done":
         target = one("chore")
         chore = next((x for x in snap.get("open_chores") or [] if x.get("id") == target), None)
         if chore is None:
@@ -757,8 +763,8 @@ def send_request(snap, folder, kind, form, now):
     1 request file: no row of the state store, no session, no call to Slack (CONSTRAINT-04)."""
     if snap is None:
         return 503, "The snapshot is not loaded yet."
-    field = {"answer": "question", "chore_done": "chore", "restart": "session"}[kind]
-    target = ((form.get(field) or [""])[0]).strip()
+    field = {"answer": "question", "chore_done": "chore", "restart": "session"}.get(kind)
+    target = ((form.get(field) or [""])[0]).strip() if field else "factory"
     if open_request(read_inbox(folder), target, kind):
         return 409, (f"An answer to {target} is already with hitl." if kind == "answer" else
                      f"A request for {target} is already with hitl.")
@@ -1194,7 +1200,7 @@ CSS = """
 * { box-sizing: border-box; }
 body { margin:0; background:var(--paper); color:var(--ink); font:15px/1.45 var(--sans);
   padding: 16px max(16px, env(safe-area-inset-right, 0px)) 48px max(16px, env(safe-area-inset-left, 0px)); }
-main { max-width: 1180px; margin: 0 auto; }
+main { max-width: 1440px; margin: 0 auto; }
 #floor, .figures, [data-view] { display: grid; gap: 16px; min-width: 0; }
 [hidden] { display: none !important; }
 h1, h2, h3 { font-weight: 600; margin: 0; text-wrap: balance; }
@@ -1272,16 +1278,68 @@ button, input, select { font: inherit; color: inherit; }
 .need input[type="text"] { width: 100%; border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; background: var(--paper); }
 @media (max-width: 640px) { .need { grid-template-columns: auto minmax(0, 1fr); } .need .acts { grid-row: auto; grid-column: 1 / -1; justify-content: flex-start; } }
 pre, .paste { font-family: var(--mono); font-size: .85rem; background: var(--sunk); border-radius: 6px; padding: 10px; white-space: pre-wrap; word-break: break-word; margin: 6px 0 0; color: var(--ink); }
+/* The Needs you panel (the operator, 2026-12-01): the whole height of the right side, on each view, opened and closed
+   by the toggle of the header. Open on a wide screen, the content makes room for it; on a narrow screen it covers it. */
+.top2 { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 16px; align-items: stretch; }
+.top2 > * { min-width: 0; }
+.tools { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; justify-content: flex-end; }
+.needs-toggle { display: inline-flex; gap: 6px; align-items: center; border: 1.5px solid var(--ink); background: var(--panel);
+  border-radius: 6px; padding: 4px 10px; min-height: 32px; cursor: pointer; font-weight: 600; font-size: .88rem; }
+.needs-toggle[aria-expanded="true"] { background: var(--ink); color: var(--paper); }
+.needs-toggle .count { border-radius: 9px; padding: 0 6px; background: var(--sunk); color: var(--ink); }
+.needs-pane { position: fixed; top: 0; right: 0; bottom: 0; width: min(440px, 100%); overflow: auto; z-index: 30;
+  background: var(--paper); border-left: 1px solid var(--line); padding: calc(16px + env(safe-area-inset-top, 0px)) 16px 40px;
+  display: grid; gap: 12px; align-content: start; transform: translateX(100%); visibility: hidden;
+  box-shadow: -8px 0 24px rgba(0, 0, 0, .08); }
+body.ready .needs-pane { transition: transform .2s ease, visibility .2s; }
+body.needs-open .needs-pane { transform: none; visibility: visible; }
+@media (min-width: 1100px) { body.needs-open main { margin-right: 440px; } }
+.needs-pane .need { grid-template-columns: auto minmax(0, 1fr); }
+.needs-toggle .parts { font-weight: 400; font-size: .78rem; opacity: .85; }
+.group { display: grid; gap: 8px; scroll-margin-top: 8px; }
+.jump { display: flex; gap: 6px; flex-wrap: wrap; }
+.group h3 { display: flex; gap: 8px; align-items: center; font-size: .95rem; text-transform: uppercase; letter-spacing: .05em; }
+.group.decide h3::before { content: "?"; display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%;
+  background: var(--ink); color: var(--paper); font-size: .75rem; letter-spacing: 0; }
+.group.todo h3::before { content: ""; width: 14px; height: 14px; border: 2px solid var(--ink); border-radius: 3px; }
+.group .hint { font-size: .82rem; }
+.group.todo { border-top: 1px solid var(--line); padding-top: 12px; }
+ol.chores { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.chore { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 10px; align-items: start; padding: 10px 12px;
+  border: 1px dashed var(--line); border-radius: 6px; background: var(--sunk); }
+.chore .box { width: 16px; height: 16px; border: 2px solid var(--ink); border-radius: 3px; margin-top: 3px; background: var(--panel); }
+.chore .what { font-size: .92rem; }
+.chore .meta { color: var(--muted); font-size: .82rem; font-weight: 400; }
+.chore .acts, .chore .paste, .chore .request { grid-column: 1 / -1; }
+.chore:has(.opt[aria-pressed="true"]) .box, .chore:has(.request) .box { background: var(--run); border-color: var(--run); }
+.needs-pane .need .acts { grid-row: auto; grid-column: 1 / -1; justify-content: flex-start; max-width: none; }
+@media (max-width: 1050px) { .top2 { grid-template-columns: minmax(0, 1fr); } }
+@media (prefers-reduced-motion: reduce) { .needs-pane { transition: none; } }
+/* The lamp headline and the need rows (retest tasks 1 and 2) */
+.headline { font-size: 1.05rem; margin-bottom: 2px; }
+.need .question { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; cursor: pointer; }
+.need .question.open { display: block; }
+.need .meta { color: var(--muted); font-size: .84rem; }
+.opt { display: inline-flex; gap: 6px; align-items: center; text-align: left; border: 1.5px solid var(--ink); background: var(--panel);
+  color: var(--ink); border-radius: 6px; padding: 6px 10px; cursor: pointer; font: inherit; font-size: .88rem; min-height: 36px; }
+.opt:hover { background: var(--sunk); }
+.opt.recd { box-shadow: inset 0 0 0 1.5px var(--ink); font-weight: 600; }
+.opt[aria-pressed="true"] { border-color: var(--run); box-shadow: inset 0 0 0 1.5px var(--run); background: color-mix(in srgb, var(--run) 14%, var(--panel)); }
+.opt[aria-pressed="true"]::before { content: "\\2713"; color: var(--run); font-weight: 700; }
+.request::before { content: "\\2713 "; color: var(--run); font-weight: 700; }
+.ctl { font-size: .85rem; }
+form.factory { display: inline; }
 /* The stream cards */
-.cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 12px; }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 14px; display: grid; gap: 8px; align-content: start; min-width: 0; }
-.card h3 { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; font-size: 1rem; }
+.card h3 { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 8px; align-items: baseline; font-size: 1rem; }
 .card h3 .muted { font-size: .78rem; font-weight: 400; }
 .card [data-period] { display: grid; gap: 8px; }
 .warn { display: flex; gap: 8px; align-items: flex-start; font-size: .88rem; }
 table.kpis { width: 100%; border-collapse: collapse; font-size: .86rem; }
 table.kpis td { padding: 5px 0; border-bottom: 1px solid var(--line); vertical-align: baseline; }
-table.kpis td.v { font-family: var(--mono); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; padding-left: 8px; }
+table.kpis td.v { font-family: var(--mono); font-size: 1.15rem; font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; padding-left: 8px; }
+table.kpis td.v.good { color: var(--run); } table.kpis td.v.same { color: var(--caution); } table.kpis td.v.bad { color: var(--critical); }
 table.kpis td.d { text-align: right; padding-left: 8px; font-size: .8rem; }
 table.kpis td.d span { white-space: nowrap; }
 table.kpis tr:last-child td { border-bottom: 0; }
@@ -1297,15 +1355,11 @@ ul.ranges { margin: 6px 0 0; padding-left: 18px; color: var(--muted); }
 .va { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 16px; align-items: start; }
 .cost-main { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
 .fig-big { font-family: var(--mono); font-size: 1.4rem; font-weight: 500; font-variant-numeric: tabular-nums; }
-.mini-stations { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 4px 12px; font-size: .88rem; }
-.mini-stations a { display: grid; grid-template-columns: 14px minmax(0, 1fr); column-gap: 8px; align-items: center; padding: 4px 0; text-decoration: none; }
-.mini-stations a .lvl { gap: 8px; }
-.mini-stations small { grid-column: 2; color: var(--muted); font-size: .74rem; }
 .recs { margin: 0; padding-left: 18px; font-size: .88rem; display: grid; gap: 4px; }
 @media (max-width: 860px) { .cards, .va { grid-template-columns: minmax(0, 1fr); } }
 /* The floor (variant D): the line and the bays */
 .flow { display: flex; align-items: stretch; overflow-x: auto; padding-bottom: 4px; }
-.stage { flex: 1 0 118px; min-width: 0; border: 1px solid var(--line); background: var(--panel); border-radius: 6px;
+.stage { flex: 1 0 92px; min-width: 0; border: 1px solid var(--line); background: var(--panel); border-radius: 6px;
   padding: 8px 10px 10px; display: grid; gap: 4px; align-content: start; position: relative; overflow: hidden; }
 .stage .sn { font-weight: 600; font-size: .78rem; text-transform: uppercase; letter-spacing: .06em; }
 .stage .sc, .stage .count { font-family: var(--mono); font-size: 1.6rem; line-height: 1; font-variant-numeric: tabular-nums; }
@@ -1443,6 +1497,40 @@ document.addEventListener('click', function (ev) {
   document.querySelectorAll('[data-scope-block]').forEach(function (x) {
     x.hidden = x.getAttribute('data-scope-block') !== sc || x.getAttribute('data-period') !== (window.floorPeriod || 'week'); });
 });
+document.addEventListener('click', function (ev) {
+  var q = ev.target.closest && ev.target.closest('.need .question');
+  if (q) { q.classList.toggle('open'); return; }
+  var j = ev.target.closest && ev.target.closest('[data-jump]');
+  if (j) { var g = document.querySelector('.needs-pane .group.' + j.getAttribute('data-jump'));
+    if (g) { g.scrollIntoView({block: 'start', behavior: 'smooth'}); } return; }
+  var b = ev.target.closest && ev.target.closest('[data-pick]');
+  if (!b) { return; }
+  var row = b.closest('li');
+  row.querySelectorAll('[data-pick]').forEach(function (x) { x.setAttribute('aria-pressed', x === b ? 'true' : 'false'); });
+  var pre = row.querySelector('pre.paste');
+  if (pre) { pre.hidden = false; pre.textContent = 'Paste this line into the hitl session (claude attach):\\n' + b.getAttribute('data-pick'); }
+  try { navigator.clipboard.writeText(b.getAttribute('data-pick')).then(function () {
+    if (pre) { pre.textContent += '\\n(copied)'; } }, function () {}); } catch (err) {}
+});
+(function () {
+  var KEY = 'sofa-floor-needs-open', open = null;
+  try { var v = localStorage.getItem(KEY); if (v !== null) { open = v === '1'; } } catch (err) {}
+  window.syncNeeds = function () {
+    var t = document.querySelector('.needs-toggle');
+    if (open === null) { open = !!t && t.getAttribute('data-count') !== '0' && window.innerWidth >= 1100; }
+    document.body.classList.toggle('needs-open', open);
+    document.querySelectorAll('[data-toggle-needs]').forEach(function (b) { b.setAttribute('aria-expanded', open ? 'true' : 'false'); });
+  };
+  document.addEventListener('click', function (ev) {
+    var b = ev.target.closest && ev.target.closest('[data-toggle-needs]'); if (!b) { return; }
+    open = !document.body.classList.contains('needs-open');
+    try { localStorage.setItem(KEY, open ? '1' : '0'); } catch (err) {}
+    window.syncNeeds();
+    if (open) { var pane = document.getElementById('needs-pane'); if (pane) { pane.focus && pane.setAttribute('tabindex', '-1'); pane.focus(); } }
+  });
+  window.syncNeeds();
+  requestAnimationFrame(function () { document.body.classList.add('ready'); });
+})();
 (function () {
   var prev = '';
   window.route = function () {
@@ -1461,6 +1549,7 @@ document.addEventListener('click', function (ev) {
     document.querySelectorAll('[data-tab]').forEach(function (t) {
       t.setAttribute('aria-current', t.getAttribute('data-tab') === tab ? 'page' : 'false'); });
     window.floorShown = shown;
+    if (window.syncNeeds) { window.syncNeeds(); }
     var back = prev && shown && shown.querySelector('a.back[href="#' + CSS.escape(prev) + '"]');
     var head = shown && shown.querySelector('h2');
     if (back) { back.focus(); } else if (head && kind !== 'overview') { head.setAttribute('tabindex', '-1'); head.focus(); }
@@ -1572,7 +1661,8 @@ def level_html(level, scope, extra="", word=True):
     """The shape and the word of a level, with the attributes that a test and a screen reader read. With WORD False the
     word is only for a screen reader (a need row, a station of the mini list)."""
     shown = f'<span class="word">{e(level)}</span>' if word else f'<span class="sr">{e(level)}</span>'
-    return (f'<span class="lvl lvl-{e(level.replace(" ", "-"))}" data-scope="{e(scope)}" data-level="{e(level)}">'
+    return (f'<span class="lvl lvl-{e(level.replace(" ", "-"))}" data-scope="{e(scope)}" data-level="{e(level)}" '
+            f'title="{e(LEVEL_HINTS[level])}">'
             f'{shape_svg(level)}{shown}{extra}</span>')
 
 
@@ -1600,7 +1690,82 @@ def header_html(m):
             f'<span class="muted">· {e(lines)}</span></h1><nav class="tabs" aria-label="Views">'
             '<a href="#overview" data-tab="overview" aria-current="page">Overview</a>'
             '<a href="#floor" data-tab="floor" aria-current="false">Floor</a></nav></div>'
-            f'<div>{control}</div></header>')
+            f'<div class="tools"><a class="go" href="#replay">Replay the period</a>{control}{needs_toggle(m)}</div></header>')
+
+
+def worst_need(m):
+    return max((c["level"] for c in m["needs"]), key=LEVELS.index, default="standing by")
+
+
+def needs_toggle(m):
+    """The button of the header that opens and closes the Needs you panel (the operator, 2026-12-01): the count of all
+    that waits for the operator, the shape of the worst card, and the split to decide / to do."""
+    n, k = len(m["needs"]), len(m.get("chores") or [])
+    return (f'<button type="button" class="needs-toggle" data-toggle-needs aria-controls="needs-pane" aria-expanded="false" '
+            f'data-count="{n + k}">{shape_svg(worst_need(m))}Needs you <span class="count num">{n + k}</span>'
+            f'<span class="parts">{n} to decide · {k} to do</span></button>')
+
+
+def chore_item(m, x):
+    """1 open chore in the To do group: a box, its words, its station and its work order, and Mark done. On the live
+    page with hitl running, Mark done sends the request of STORY-464; else a click marks it and shows its line to paste."""
+    target = x["id"]
+    req = open_request(m.get("requests") or [], target, "chore_done") if m["mode"] == "live" else None
+    if req is not None:
+        act = request_state_html(req, None)
+    elif m["mode"] == "live" and m.get("hitl_live"):
+        act = (f'<form class="action" method="post" action="chore"><input type="hidden" name="chore" value="{e(target)}">'
+               f'<input type="hidden" name="select" value="{e(m.get("select_spec") or "")}">'
+               '<button type="submit" class="opt">Mark done</button></form>')
+    else:
+        act = (f'<button type="button" class="opt" aria-pressed="false" '
+               f'data-pick="{e(chore_line(target, x["station"]))}">Mark done</button>')
+    meta = " · ".join(v for v in (f"for the {x['station']} station" if x["station"] else "",
+                                  f"work order {x['item']}" if x["item"] else "") if v)
+    return (f'<li class="chore" data-chore="{e(target)}"><span class="box" aria-hidden="true"></span>'
+            f'<div class="what"><strong>{e(x["words"] or target)}</strong><p class="meta">{e(meta)}</p></div>'
+            f'<div class="acts">{act}</div><pre class="paste" hidden></pre></li>')
+
+
+def needs_pane(m):
+    """The Needs you panel (the operator, 2026-12-01): 1 panel on the right of the whole page, the same on the overview
+    and on the floor, that the toggle of the header opens and closes. 2 groups that look apart: To decide (the hitl cards,
+    which ask for a direction) and To do (the open chores, which wait for a Mark done)."""
+    chores = m.get("chores") or []
+    decide = (f'<ol class="needs">{"".join(need_html(m, c) for c in m["needs"])}</ol>' if m["needs"] else
+              '<p class="muted">Nothing waits for a person. hitl asks here and in Slack when it needs you.</p>')
+    todo = (f'<ol class="chores">{"".join(chore_item(m, x) for x in chores)}</ol>' if chores else
+            '<p class="muted">No step waits for a person.</p>')
+    return (f'<aside id="needs-pane" class="needs-pane" aria-label="Needs you"><div class="split"><h2>Needs you</h2>'
+            f'<button type="button" class="btn" data-toggle-needs aria-controls="needs-pane" aria-expanded="false">Close'
+            f'</button></div><div class="jump" role="group" aria-label="Go to a group"><button type="button" '
+            f'class="opt" data-jump="decide">To decide <span class="num">{len(m["needs"])}</span></button><button '
+            f'type="button" class="opt" data-jump="todo">To do <span class="num">{len(chores)}</span></button></div>'
+            f'<section class="group decide" aria-label="To decide"><h3>To decide <span class="muted num">'
+            f'{len(m["needs"])}</span></h3><p class="muted hint">Questions of hitl: choose an option.</p>{decide}</section>'
+            f'<section class="group todo" aria-label="To do"><h3>To do <span class="muted num">{len(chores)}</span></h3>'
+            f'<p class="muted hint">Steps that only a person can do: do it, then Mark done.</p>{todo}</section></aside>')
+
+
+FACTORY_LINES = {"pause": "Pause the factory at a safe point.", "resume": "Continue the work of the paused factory."}
+
+
+def factory_controls(m):
+    """The controls of the factory next to its state (retest task 8). On the live page with hitl running: Pause (a
+    running factory) or Resume (a paused one), each 1 request to hitl, which sends it to the orchestrator; else the
+    commands to run."""
+    hint = '<span class="ctl muted">Pause or resume: /sofa:pause and /sofa:resume in the main folder</span>'
+    if m["mode"] != "live" or not m.get("hitl_live"):
+        return hint
+    req = open_request(m.get("requests") or [], "factory", "pause") or open_request(m.get("requests") or [], "factory", "resume")
+    if req is not None:
+        return f'<span class="ctl request" data-request-state="{e(req["state"])}">{e(req["line"])} · {e(REQUEST_STATES[req["state"]])}</span>'
+    do = {"running": "pause", "paused": "resume"}.get(m["run"])
+    if do is None:
+        return '<span class="ctl muted">Start: /sofa:start in the main folder</span>'
+    return (f'<form class="factory" method="post" action="factory"><input type="hidden" name="do" value="{do}">'
+            f'<input type="hidden" name="select" value="{e(m.get("select_spec") or "")}"><button type="submit" class="btn">'
+            f'{"Pause the factory" if do == "pause" else "Resume the factory"}</button></form>')
 
 
 def band_html(m):
@@ -1624,111 +1789,111 @@ def band_html(m):
     else:
         mark, words = shape_svg("off"), ""
     rows = [f'<div class="bandrow"><span class="grow"><span class="run" data-run="{e(m["run"])}">{mark} '
-            f'<strong>{e(m["run_word"])}.</strong>{e(words)}</span></span><span class="live">{live}</span></div>']
+            f'<strong>{e(m["run_word"])}.</strong>{e(words)}</span></span><span class="live">{live}</span>'
+            f'{factory_controls(m)}</div>']
     for alert in m["alerts"]:
         rows.append(f'<div class="bandrow alert {e(alert["level"].replace(" ", "-"))}" role="status"><span class="grow">'
                     f'{shape_svg(alert["level"])}<span>{e(alert["text"])}</span></span></div>')
     return f'<section class="band {run_cls}" aria-label="Factory">' + "".join(rows) + '</section>'
 
 
+LEVEL_HINTS = {"off": "Not running", "standing by": "Live, with no work now", "working": "Working on a work order",
+               "caution": "Holds work that waits", "serious": "Needs a person", "critical": "Stops the line"}
+
+
+def headline_html(m):
+    """The first line of the lamp (retest task 1): the run state, then what needs the operator, so a running factory
+    with critical cards does not read as 1 contradiction."""
+    n, k = len(m["needs"]), len(m.get("chores") or [])
+    cards = f"{n} hitl card{'s' if n != 1 else ''}"
+    chores = f"{k} chore{'s' if k != 1 else ''}"
+    what = (f"{cards} and {chores} need you." if n and k else f"{cards} need{'s' if n == 1 else ''} you." if n else
+            f"{chores} need{'s' if k == 1 else ''} you." if k else "No hitl card needs you.")
+    return f'<p class="headline"><strong>{e(m["run_word"])}.</strong> {e(what)}</p>'
+
+
 def lamp_html(m, scope="floor"):
-    """The lamp of the prototype: a bulb with the shape of the verdict (green when the factory runs and no station needs
-    a person), the level, the sentence that names its scope, and the level of each line."""
+    """The lamp of the prototype: the headline, a bulb with the shape of the verdict (green when the factory runs and no
+    station needs a person), the level, the sentence that names its scope, and the level of each line."""
     f = m["floor"]
     calm = m["run"] == "running" and LEVELS.index(f["level"]) <= LEVELS.index("working")
     bulb = '<span class="bulb run" aria-hidden="true"></span>' if calm else \
         f'<span class="bulb" aria-hidden="true">{shape_svg(f["level"], 20)}</span>'
     lines = "".join(f'<p class="lines muted">Line {e(x["label"])}: {level_html(x["level"], "line:" + str(x["label"]))} '
                     f'({e(x["state"])})</p>' for x in m["lines"]) if scope == "floor" else ""
-    return (f'<div class="panel"><div class="lamp">{bulb}<div><div class="word">{level_html(f["level"], scope)}</div>'
-            f'<p class="sentence">{e(f["sentence"])}</p>{lines}</div></div></div>')
-
-
-def option_chips(c):
-    """The options of a card, the recommended one first, as the prototype shows them (a static chip, no action)."""
-    opts = sorted(c["options"], key=lambda o: not o.get("recommended"))
-    return "".join(f'<span class="btn{" primary recd" if o.get("recommended") else ""}">{e(o.get("words"))}'
-                   + ('<span class="rectag">recommended</span>' if o.get("recommended") else "") + '</span>' for o in opts)
+    return (f'<div class="panel"><div class="lamp">{bulb}<div>{headline_html(m)}<div class="word">'
+            f'{level_html(f["level"], scope)}</div><p class="sentence">{e(f["sentence"])}</p>{lines}</div></div></div>')
 
 
 def need_acts(m, c):
-    """The actions of 1 need row: on the live page with hitl running, 1 button for each option that sends it at once (the
-    recommended one first); else the options as chips."""
+    """The options of 1 need row (retest task 2): 1 style of button for each option, the recommended one first and
+    marked. On the live page with hitl running, a button sends that answer at once; else a click marks the option and
+    shows its line to paste into the hitl session."""
+    opts = sorted(c["options"], key=lambda o: not o.get("recommended"))
+    if not opts:
+        return ""
+
+    def label(o):
+        return e(o.get("words")) + ('<span class="rectag">recommended</span>' if o.get("recommended") else "")
     if m["mode"] == "live" and m.get("hitl_live") and open_request(m.get("requests") or [], c["id"]) is None:
-        opts = sorted(c["options"], key=lambda o: not o.get("recommended"))
-        buttons = "".join(f'<button type="submit" name="option" value="{e(o["number"])}" class="btn'
-                          f'{" primary recd" if o.get("recommended") else ""}">{e(o.get("words"))}'
-                          + ('<span class="rectag">recommended</span>' if o.get("recommended") else "") + '</button>'
-                          for o in opts)
-        if not buttons:
-            return ""
+        buttons = "".join(f'<button type="submit" name="option" value="{e(o["number"])}" '
+                          f'class="opt{" recd" if o.get("recommended") else ""}">{label(o)}</button>' for o in opts)
         return (f'<form class="answer quick" method="post" action="answer" aria-label="Options of {e(c["id"])}">'
                 f'<input type="hidden" name="question" value="{e(c["id"])}"><input type="hidden" name="select" '
                 f'value="{e(m.get("select_spec") or "")}"><div class="acts">{buttons}</div></form>')
-    chips = option_chips(c)
-    return f'<div class="acts">{chips}</div>' if chips else ""
+    if m["mode"] == "live" and open_request(m.get("requests") or [], c["id"]) is not None:
+        return ""
+    buttons = "".join(f'<button type="button" class="opt{" recd" if o.get("recommended") else ""}" aria-pressed="false" '
+                      f'data-pick="{e(answer_line(c["id"], o["number"], o.get("words")))}">{label(o)}</button>'
+                      for o in opts)
+    return f'<div class="acts" role="group" aria-label="Options of {e(c["id"])}">{buttons}</div>'
 
 
 def need_html(m, c):
-    """1 row of Needs you (the prototype): the shape, the card and its question, the options on the right, and a line
-    with where hitl asked, the wait, the recommendation of hitl and the answer."""
+    """1 row of Needs you: the shape, the card and its question (3 lines, a click shows all), the options, 1 short line
+    (the station, the wait, the channel), and the details in a disclosure (retest task 2: the rows were wordy)."""
     lv = c["level"].replace(" ", "-")
     new = '<span class="new">NEW</span>' if c["new"] else ""
     facts = " · ".join(e(f) for f in need_facts(c)[1:] if f != "NEW")
+    meta = " · ".join(x for x in (f"at the {c['station']}" if c["station"] else "",
+                                  f"waited {age_words(c['waited'])}" if c["waited"] is not None else "",
+                                  f"asked in {c['channel']}" if c["channel"] else "") if x)
     rec = next((o for o in c["options"] if o.get("recommended")), None)
     rec_line = (f'<p class="rec">hitl recommends <strong>{e(rec.get("words"))}</strong>'
                 + (f': {e(c["reason"].rstrip("."))}' if c["reason"] else "") + '.</p>') if rec else ""
     return (f'<li class="need {e(lv)}" data-need="{e(c["id"])}" data-new="{"yes" if c["new"] else "no"}">'
             f'<span class="lv">{level_html(c["level"], "need:" + str(c["id"]), word=False)}</span>'
             f'<div class="what"><strong>{e(c["id"])}</strong>{new}'
-            + (f'<p class="question">{e(c["question"])}</p>' if c["question"] else "") + '</div>'
-            + need_acts(m, c)
-            + f'<div class="why"><p>{facts} · {e(need_action(c))}</p>{rec_line}{answer_html(m, c)}</div></li>')
+            + (f'<p class="question" title="Click to read it all">{e(c["question"])}</p>' if c["question"] else "")
+            + '</div>' + need_acts(m, c)
+            + f'<div class="why"><p class="meta">{e(meta)}</p><pre class="paste" hidden></pre>'
+            f'<details class="more"><summary>Details</summary><p>{facts} · {e(need_action(c))}</p>{rec_line}'
+            f'{answer_html(m, c)}</details></div></li>')
 
 
-def needs_html(m):
-    head = (f'<div class="split"><h2>Needs you</h2><span class="muted num">{len(m["needs"])} open</span></div>'
-            if m["needs"] else '<h2>Needs you</h2>')
-    body = (f'<ol class="needs">{"".join(need_html(m, c) for c in m["needs"])}</ol>' if m["needs"] else
-            '<p class="muted">Nothing waits for a person. hitl asks here and in Slack when it needs you.</p>')
-    return f'<section class="panel" aria-label="Needs you">{head}{body}</section>'
 
-
-def stations_html(m):
-    """The stations of the overview (the prototype): the worst level of each station, a link to it, and its reasons."""
-    items = "".join(f'<a href="#station={e(x["station"])}">{level_html(x["level"], "station:" + str(x["station"]), extra="", word=False)}'
-                    f'<span>{e(x["station"])}</span>'
-                    + (f'<small>{e(", ".join(x["reasons"]))}</small>' if x["reasons"] else "") + '</a>'
-                    for x in m["stations"])
-    return ('<section class="panel" aria-label="Stations"><div class="split"><h2>Stations</h2>'
-            '<a class="btn primary" href="#floor">Open the floor</a></div>'
-            + (f'<div class="mini-stations">{items}</div>' if items else '<p class="muted">No station.</p>')
-            + '<p class="muted" style="font-size:.8rem;margin-top:8px">The worst level of the sessions of each station. '
-            'The floor shows each session and the work on the line.</p>'
-            '<p style="margin-top:8px"><a class="go" href="#replay">Replay the period</a></p></section>')
 
 
 def render_floor(m):
     """The part of the page that a new snapshot replaces: the header, the band and the overview (variant A of the
     prototype: needs you first), then the floor and its drawers (render_details)."""
-    parts = [header_html(m), band_html(m)]
+    parts = [header_html(m), band_html(m), needs_pane(m)]
     if m.get("selected"):
         parts.append(f'<p class="period-note">Period: <strong>{e(selected_words(m["selected"]))}</strong> · each value '
                      'covers it, and the period before has the same length.</p>')
     if m["mode"] == "live":
         parts.append(period_form(m))
     parts.append(f'<div class="figures{" dimmed" if m["dim"] else ""}"><section data-view="overview">')
-    parts.append(lamp_html(m))
-    parts.append(needs_html(m))
     first = first_period(m)
+    cost = render_cost(m["cost"], m.get("kpis"), first) if m.get("cost") else ""
+    # The operator, after the retest: the cost beside the lamp, and the stations in a pane on the left.
+    parts.append(f'<div class="top2">{lamp_html(m)}{cost}</div>')
     cards = [render_value(card, m.get("kpis"), first) for card in (m.get("value") or {}).get("cards") or []]
     if m.get("quality"):
         cards.append(render_quality(m["quality"], m.get("kpis"), first))
     if cards:
         parts.append('<section aria-label="Delivering" style="display:grid;gap:10px"><h2>Delivering</h2>'
                      f'<div class="cards">{"".join(cards)}</div></section>')
-    cost = render_cost(m["cost"], m.get("kpis"), first) if m.get("cost") else ""
-    parts.append(f'<div class="va">{cost or "<div></div>"}{stations_html(m)}</div>')
     recs = recent_recs(m)
     open_recs = sum(1 for r in m.get("recommendations") or [] if not r.get("decision"))
     rec_panel = (f'<section class="panel" aria-label="Recommendations"><h2>Recommendations ({open_recs} open)</h2>' + (
@@ -1778,10 +1943,6 @@ def action_html(m, kind, target, line, label):
     return (shown + f'<form class="action" method="post" action="{action}"><input type="hidden" name="{field}" '
             f'value="{e(target)}"><input type="hidden" name="select" value="{e(m.get("select_spec") or "")}">'
             f'<button type="submit">{e(label)}</button></form>')
-
-
-HOLD_SHOWN = 8
-CHORES_SHOWN = 5
 
 
 def chore_rows_html(m, chores):
@@ -1858,9 +2019,18 @@ def delta_html(d, cls="tr"):
             f'<span class="change change-{e(word)}">{arrow} {e(text)} ({e(word)})</span>')
 
 
-def kpi_row(label, now, before, d, period, fmt=str, cls="tr"):
+TONE = {"better": "good", "same": "same", "worse": "bad"}
+LEVEL_TONE = {"off": "same", "standing by": "good", "working": "good", "caution": "same", "serious": "bad",
+              "critical": "bad"}
+
+
+def kpi_row(label, now, before, d, period, fmt=str, cls="tr", tone=None):
+    """1 row of a KPI table: the label, the value in the colour of its change (or TONE), and the change with the
+    period before (retest task 4: the values were small and had no colour)."""
     prev = "" if before is None else f'<div class="muted">{e(BEFORE_WORDS[period])}: {e(fmt(before))}</div>'
-    return (f'<tr><td>{e(label)}</td><td class="v">{e(fmt(now)) if now is not None else "not measured"}</td>'
+    tone = tone or (TONE[d[2]] if d else "")
+    return (f'<tr><td>{e(label)}</td><td class="v{" " + tone if tone else ""}">'
+            f'{e(fmt(now)) if now is not None else "not measured"}</td>'
             f'<td class="d">{delta_html(d, cls)}{prev}</td></tr>')
 
 
@@ -1997,10 +2167,11 @@ def render_quality(q, kpis=None, first="week"):
         level, word, facts, delta = lines
         p = next((x for x in q.get("periods") or [] if x.get("period") == period), {})
         before = (p.get("previous") or {}).get("fix_rate")
+        tone = LEVEL_TONE.get(level) if p.get("fix_rate") is not None else None
         fix = kpi_row("Fix rate (closed / found)", p.get("fix_rate"), before, delta, period, fmt=lambda v: f"{v:g}",
-                      cls="change") if delta is not None or p.get("fix_rate") is not None else ""
+                      cls="change", tone=tone) if delta is not None or p.get("fix_rate") is not None else ""
         if delta is None:
-            fix = (f'<tr><td>Fix rate (closed / found)</td><td class="v">'
+            fix = (f'<tr><td>Fix rate (closed / found)</td><td class="v{" " + tone if tone else ""}">'
                    f'{e(format(p["fix_rate"], "g")) if p.get("fix_rate") is not None else "not measured"}</td>'
                    f'<td class="d"><div class="muted">No data for {e(BEFORE_WORDS[period])}.</div></td></tr>')
         rows = (fix + f'<tr><td>Problems closed of found</td><td class="v">{e(p.get("closed", 0))} of {e(p.get("found", 0))}'
@@ -2112,6 +2283,7 @@ def session_tiles(m):
 def tile_html(t):
     what = t["order"] or ("free" if t["state"] == "live" else (t["state"] or "not running"))
     return (f'<a class="tile" href="#station={e(t["station"])}" data-station="{e(t["station"])}" '
+            f'title="{e(t["name"])}: {e(TILE_WORDS[t["lv"]])}" '
             f'data-lv="{e(t["lv"])}"><span class="tn">{shape_svg(t["lv"])}<span>{e(t["name"])}</span></span>'
             f'<span class="tw">{e(what)}</span><span class="sr">{e(t["station"])}: {e(TILE_WORDS[t["lv"]])}</span></a>')
 
@@ -2139,19 +2311,12 @@ def line_html(m):
                      f'<span class="sw">{e(sub)}{e(rest)}</span></div>')
         if i < len(LINE_STAGES) - 1:
             boxes.append(f'<span class="beltx{" moving" if working and moving else ""}" aria-hidden="true"></span>')
-    held = sorted((o for o in m["orders"] if o["held"] and o["open"]), key=lambda o: -LEVELS.index(o["level"]))
-
-    def one(o):
-        return (f'<span>{order_link(o)} · {e(o["state"])} · at the {e(o["station"] or "no station")} · {e(o["reason"])} · '
-                f'{e(order_action(o))}</span>')
-    more = held[HOLD_SHOWN:]
-    hold = ((f'<span class="label">On hold ({len(held)})</span>' + "".join(one(o) for o in held[:HOLD_SHOWN])
-             + (f'<details class="def"><summary>{len(more)} more on hold</summary><div class="holdrow">'
-                f'{"".join(one(o) for o in more)}</div></details>' if more else ""))
-            if held else '<span class="muted">No work order is held.</span>')
     return ('<div class="panel" role="region" aria-label="The line"><div class="split" style="margin-bottom:10px"><h3>The line</h3>'
             '<span class="muted" style="font-size:.85rem">Each square is 1 work order: its shape is its level.</span></div>'
-            f'<div class="flow" role="list">{"".join(boxes)}</div><div class="holdrow">{hold}</div></div>')
+            f'<div class="flow" role="list">{"".join(boxes)}</div></div>')
+
+
+
 
 
 def bays_html(m):
@@ -2189,25 +2354,12 @@ def render_details(m):
     the top need, the line, the open chores and the bays), and each station and each work order as a drawer over it."""
     f = m["floor"]
     parts = [render_replay(m), '<section data-view="floor" hidden><p><a class="back" href="#overview">Back to the overview</a></p>']
-    top = ""
-    if m["needs"]:
-        c = m["needs"][0]
-        top = (f'<div style="margin-top:12px"><div class="label" style="margin-bottom:6px">Top hitl card</div>'
-               f'<div class="need {e(c["level"].replace(" ", "-"))}"><span class="lv">'
-               f'{level_html(c["level"], "top-need:" + str(c["id"]), word=False)}</span><div class="what"><strong>{e(c["id"])}'
-               f'</strong><p class="question">{e(c["question"] or "")}</p></div><div class="acts">'
-               f'<a class="btn primary" href="#overview">Answer on the overview</a></div></div></div>')
     calm = m["run"] == "running" and LEVELS.index(f["level"]) <= LEVELS.index("working")
     bulb = '<span class="bulb run" aria-hidden="true"></span>' if calm else \
         f'<span class="bulb" aria-hidden="true">{shape_svg(f["level"], 20)}</span>'
-    parts.append(f'<div class="panel"><div class="lamp">{bulb}<div><div class="word">{level_html(f["level"], "floor")}</div>'
-                 f'<p class="sentence">{e(f["sentence"])}</p></div></div>{top}</div>')
+    parts.append(f'<div class="panel"><div class="lamp">{bulb}<div>{headline_html(m)}<div class="word">'
+                 f'{level_html(f["level"], "floor")}</div><p class="sentence">{e(f["sentence"])}</p></div></div></div>')
     parts.append(line_html(m))
-    chores = m.get("chores") or []
-    shown = chore_rows_html(m, chores[:CHORES_SHOWN])
-    rest = (f'<details class="def"><summary>{len(chores) - CHORES_SHOWN} more open chores</summary>'
-            f'{chore_rows_html(m, chores[CHORES_SHOWN:])}</details>' if len(chores) > CHORES_SHOWN else "")
-    parts.append(f'<div class="panel" role="region" aria-label="Open chores"><h3>Open chores</h3>{shown}{rest}</div>')
     parts.append(bays_html(m))
     parts.append(f'<p class="muted" style="font-size:.82rem">The page holds the open work orders and the last {CLOSED_VIEWS} '
                  'closed ones; <code>sofa-floor terminal order ID</code> gives any other.</p></section>')
@@ -2408,7 +2560,7 @@ def make_handler(live):
 
         def do_POST(self):
             url = urlsplit(self.path)
-            if url.path not in ("/answer", "/chore", "/restart"):
+            if url.path not in ("/answer", "/chore", "/restart", "/factory"):
                 self.send_error(404)
                 return
             size = int(self.headers.get("Content-Length") or 0)
@@ -2416,8 +2568,13 @@ def make_handler(live):
                 self.send_error(413)
                 return
             form = parse_qs(self.rfile.read(size).decode("utf-8", "replace"))
+            do = ((form.get("do") or [""])[0]).strip()
+            if url.path == "/factory" and do not in FACTORY_LINES:
+                self.send_error(400)
+                return
             code, words = (live.answer(form) if url.path == "/answer" else
-                           live.action("chore_done" if url.path == "/chore" else "restart", form))
+                           live.action(do if url.path == "/factory" else
+                                       "chore_done" if url.path == "/chore" else "restart", form))
             back = "./" + (f"?select={((form.get('select') or [''])[0])}" if (form.get("select") or [""])[0] else "")
             if code == 303:
                 self.send_response(303)

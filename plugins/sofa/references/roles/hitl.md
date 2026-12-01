@@ -49,6 +49,7 @@ The operator can answer a card on the live floor page (`sofa-floor serve`). The 
 - The published floor page gives the same line to paste into this session. When the operator pastes it here, handle it the same way, with `--channel claude`.
 - A recommendation of the orchestrator (`REC-<n>`, STORY-600) is a card with the options accept (recommended), change and decline. When the operator answers it, also run `sofa-state recommend decide --id REC-<n> --decision accepted|changed|declined --by human:<login of the operator in sofa-people list>` (with `--change "<the words of the change>"` for a change), then send the `ANSWER` to the orchestrator.
 - The station view of the page also sends 2 other lines (STORY-464). `Chore <id> is done: ...`: send it to the orchestrator for the chores station, which checks the step and runs `sofa-state chore done`. `Restart the stopped session <name> of the <role> station.`: send it to the orchestrator, which restarts the session by section 8. Reply with `sofa-floor inbox reply` as for an answer. You do not mark the chore or start the session yourself, because each write of the store and each start of a session belongs to its station.
+- The band of the page sends 2 more lines. `Pause the factory at a safe point.`: send `PAUSE · user → orchestrator · safe` to the orchestrator. `Continue the work of the paused factory.`: send `RESUME · user → orchestrator · team` to the orchestrator. These are the messages of `/sofa:pause` and `/sofa:resume`. Reply with `sofa-floor inbox reply` when the orchestrator reports.
 
 ## With Slack
 
