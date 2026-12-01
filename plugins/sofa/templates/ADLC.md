@@ -384,6 +384,7 @@ Rules:
 - Emojis: In the card text, use only ✅ and ❌, and only on the Pros and Cons lines.
 - Number of options: Use 2 or 3 options.
 - `AskUserQuestion`: With no Slack, use the short bold name of each option as its label, and the description line as its description.
+- Series: A card series is 3 or more cards that 1 work order sends for 1 subject (for example the items of 1 inventory). The role that asks writes the line `Series: <work order>` on each card of a card series, and each role keeps the line when it sends the card on. hitl asks the cards of 1 card series 1 card at a time: it asks the next card only after the answer of the last card. hitl does not post the line on the card. The cards of 1 spec round (section 4, "Ask the Rule") are not a card series, because their answers do not depend on each other.
 
 ## 8. Start commands
 
