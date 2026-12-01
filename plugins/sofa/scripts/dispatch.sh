@@ -9,7 +9,13 @@
 # then runs `claude --bg` with the model, effort, compact value and output style
 # of that row. It prints one line: `<session id> <session name>`.
 # With --resume it runs only `claude --bg --resume <id> <prompt>`: the session
-# keeps its saved options, and any other option starts a copy.
+# keeps its saved options, and any other option starts a copy. A resume of a
+# session whose process still runs also starts a copy (with no --settings, in
+# auto mode), so the script first runs `sofa_resume.py check` (PLAN-STORY-721):
+# the id must be the full session id, and `claude agents --json --all` must show
+# the session with no pid in 2 reads, DISPATCH_RESUME_SETTLE seconds apart
+# (default 2). After the resume, a printed id whose first 8 characters are not
+# the first 8 characters of the id is a copy: the script stops it and exits 3.
 #
 # The --settings value comes from `sofa-github settings`. When the state store has
 # the GitHub App values of the team, the value also holds an env object, so each gh
@@ -22,7 +28,9 @@
 # values and no output style. A resume gets no new value.
 #
 # Exit 0 when the session started (or on --dry-run), 1 when claude gave no
-# session id, 2 on a bad argument, a bad ADLC file or a broken App setup.
+# session id, 2 on a bad argument, a bad ADLC file or a broken App setup, 3 when
+# the session of --resume still runs (no session started, or the copy stopped),
+# 4 when the state of the session of --resume cannot be read.
 set -euo pipefail
 
 usage='usage: dispatch.sh --adlc <path to docs/adlc.md> --role <role> [--n <number>] (--prompt-file <file> | --prompt <text>) [--resume <session id>] [--cwd <main folder>] [--dry-run]'
@@ -94,6 +102,14 @@ IFS=$'\037' read -r model effort compact style <<<"$row"
 
 name="$prefix-$role"
 [ -z "$n" ] || name="$name-$n"
+
+# PLAN-STORY-721: resume only a stopped session, also on --dry-run.
+resume_helper="$(cd "$(dirname "$0")" && pwd)/sofa_resume.py"
+if [ -n "$resume" ]; then
+  resume_rc=0
+  python3 "$resume_helper" check --session "$resume" --name "$name" --settle "${DISPATCH_RESUME_SETTLE:-2}" --limit "${DISPATCH_RESUME_LIMIT:-30}" || resume_rc=$?
+  [ "$resume_rc" -eq 0 ] || exit "$resume_rc"
+fi
 
 settings=""
 if [ -z "$resume" ]; then
@@ -171,15 +187,27 @@ fi
 
 out="$(cd "$cwd" && "${cmd[@]}" 2>&1 || true)"
 
-# `claude --bg` prints `  claude attach <id>    open in this terminal`.
-# Some builds print `backgrounded · <id> · <name>` instead.
-id="$(printf '%s\n' "$out" | sed -n 's/.*claude attach \([^[:space:]]*\).*/\1/p' | head -1 || true)"
+# `claude --bg` prints `backgrounded · <id> · <name>` for the session that runs
+# now. Some builds print only `  claude attach <id>    open in this terminal`.
+# The note of a copy names the original in a `claude attach <id>` text before
+# that line, so the attach text counts only at the start of a line.
+id="$(printf '%s\n' "$out" | sed -n 's/.*backgrounded[^[:alnum:]]*\([[:alnum:]_-]*\).*/\1/p' | head -1 || true)"
 if [ -z "$id" ]; then
-  id="$(printf '%s\n' "$out" | sed -n 's/.*backgrounded[^[:alnum:]]*\([[:alnum:]_-]*\).*/\1/p' | head -1 || true)"
+  id="$(printf '%s\n' "$out" | sed -n 's/^[[:space:]]*claude attach \([^[:space:]]*\).*/\1/p' | head -1 || true)"
 fi
 if [ -z "$id" ]; then
   echo "dispatch.sh: claude gave no session id for $name:" >&2
   printf '%s\n' "$out" >&2
   exit 1
+fi
+if [ -n "$resume" ] && [ "${id:0:8}" != "${resume:0:8}" ]; then
+  stop_rc=0
+  stopped="$(cd "$cwd" && python3 "$resume_helper" stop --id "${id:0:8}" 2>&1)" || stop_rc=$?
+  if [ "$stop_rc" -eq 0 ]; then
+    echo "dispatch.sh: Claude Code started a copy $id in place of session ${resume:0:8}, because the session still ran; dispatch.sh stopped the copy (${stopped:-no output}). No resume: send the work with SendMessage, or stop the session and run the resume again." >&2
+  else
+    echo "dispatch.sh: Claude Code started a copy $id in place of session ${resume:0:8}, because the session still ran, and the stop of the copy failed (${stopped:-no output}). The copy still runs with no --settings: stop it now with \`claude stop ${id:0:8}\`." >&2
+  fi
+  exit 3
 fi
 echo "$id $name"

@@ -1,5 +1,15 @@
 # Changelog
 
+## 20.0.0
+
+`dispatch.sh --resume` resumes only a stopped session (PLAN-STORY-721, issue 3217). A `claude --bg --resume` of a session whose process still runs starts a copy with a new id, with no `--settings` and in `auto` mode, so the copy has none of the `permissions.deny` rules of the team.
+
+- `dispatch.sh --resume` needs the full session id (the `sessionId` of `claude agents --json`). A short id or an id in upper case exits 2, because Claude Code starts a copy for a short id.
+- Before the settings, the Plan check and the resume, also on `--dry-run`, the new script `scripts/sofa_resume.py check` reads `claude agents --json --all` 2 times, `DISPATCH_RESUME_SETTLE` seconds apart (default 2). A row with a `pid` in a read exits 3 with 1 line that names the session and says: send the work with `SendMessage`, or `claude stop <short id>` and run the resume again. No row, 2 rows, an exit code that is not 0, no JSON, or no answer in `DISPATCH_RESUME_LIMIT` seconds (default 30) exits 4. Each read runs in its own process group.
+- After the resume, `dispatch.sh` reads the id of the `backgrounded · <id>` line first, and a `claude attach <id>` text only at the start of a line, because the note of a copy names the original in a `claude attach` text. When the id is not the first 8 characters of the session id, Claude Code started a copy: `dispatch.sh` runs `claude stop` with the first 8 characters of the copy id and exits 3. When that stop fails, the line says that the copy still runs and gives the `claude stop <first 8 characters of the copy id>` command.
+- `roles/orchestrator.md`: after exit 3 or 4, never use `--resume` again for that session: send the work with `SendMessage` or give the session a fresh restart; after a failed stop of a copy, first stop the copy. `references/auto-mode.md` and `/sofa:setup` step 4.5 give the hold of issue 3217 (D-9577): do not run `sofa-automode apply` with the rules of sofa 17.2.0 or later until Claude Code itself refuses a resume of a session whose process still runs. This version does not end the hold.
+- A run stops that worked before: `dispatch.sh --resume` with a short id, and a resume of a running session. Send the full session id of a stopped session.
+
 ## 19.0.0
 
 PLAN-STORY-713: `dispatch.sh` denies a forced push in each session that is not the merger (issue 3217). This is a major version because a command that runs on 18.6.0 is now refused in a session that `dispatch.sh` starts.
