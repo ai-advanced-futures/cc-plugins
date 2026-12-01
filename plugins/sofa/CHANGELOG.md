@@ -1,5 +1,16 @@
 # Changelog
 
+## 16.0.0
+
+A session checks a worktree before it enters it with a path.
+
+- Station Rule 3: before each `EnterWorktree` with `path`, a session checks that the path is in the worktree folder of the team (`<main folder>/.claude/worktrees/`, with no `..` part and a real path inside that folder). It tests the folder (`test -d`), makes the path real (`realpath`), finds the line `worktree <real path>` in `git worktree list --porcelain`, and makes a missing worktree first with `git worktree add`, with the path after `--`. It makes the worktree from the local branch, else from `origin/<branch>`, and never from `origin/main` for an item with a branch. In auto mode, `EnterWorktree` with a path that is not a worktree stops on a question until a person answers, and no allow rule removes it, so a background session waited with no end.
+- A path outside the worktree folder, a failed `git fetch origin`, a branch name that `git check-ref-format --branch` refuses, an item with no branch that exists, or a failed `git worktree add` gives `BLOCKED · team`, and the session calls neither `EnterWorktree` nor `ExitWorktree`.
+- `git worktree prune` runs only when the record of the path is the only record with a `prunable` line. It removes the record of each worktree whose folder is gone, also the detached worktree of another session, so with another `prunable` record the session sends `BLOCKED · team` with those blocks.
+- The first message of a fresh restart (orchestrator, "A fresh restart") tells the session to check its worktree as station Rule 3 says.
+- A major step: a team that makes its worktrees outside `<main folder>/.claude/worktrees/` now gets `BLOCKED · team` at each enter, because the folder limit is new. Move the worktrees of the team into that folder before the update. For another team, a session that enters a worktree that is there runs 3 more commands (`test -d`, `realpath` and the list), and a session that the shell stops from making the worktree (for example because it is in another worktree) sends `BLOCKED · team`. A team gets the rule with the plugin update. The template does not change.
+- `tests/template.test.sh` checks the sentences of station Rule 3, their order, and that each line that names `EnterWorktree` is in station Rule 3 or names it.
+
 ## 15.35.0
 
 The floor configuration has a guided bootstrap, and the operating loop is off with no file.

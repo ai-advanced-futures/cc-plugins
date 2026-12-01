@@ -135,7 +135,7 @@ The sessions of hitl, requests and monitoring keep their open work only in their
    - The session has an open item. Start with these 2 lines:
      `First message: RESUME · orchestrator → <role> · <item>`
      `You have a fresh start. Continue your open item <item>.`
-     Then add 1 sentence for each value that the store has: `Its branch is <branch>.`, `Its PR is <pr>.`, and `Your worktree is <path>: enter it with the EnterWorktree tool and its path. If that folder is gone, make a new worktree from the branch.` Leave out the sentence of a value that the store does not have. If you also send a `TASK` or a message to the session, put it on the next lines.
+     Then add 1 sentence for each value that the store has: `Its branch is <branch>.`, `Its PR is <pr>.`, and `Your worktree is <path>: check it as station Rule 3 says, then enter it with the EnterWorktree tool and its real path.` Leave out the sentence of a value that the store does not have. If you also send a `TASK` or a message to the session, put it on the next lines.
    - The session has no open item, and you send it a new item or a message: that `TASK` or that message.
    - The session has no open item, and you send it nothing: the first message of a first start of its role. For a timer role (see "Timer roles"), that is `TASK · orchestrator → <role> · timer run`. Then run `sofa-state kv set timer.<role> <UTC time>`. Each other role gets no first message at its first start, so its start prompt has no `First message:` line.
 
