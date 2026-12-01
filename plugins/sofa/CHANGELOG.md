@@ -1,5 +1,13 @@
 # Changelog
 
+## 18.4.0
+
+The published floor page holds a smaller copy of the snapshot.
+
+- The copy keeps each work order that is not closed and each closed work order that the page shows (the last 20, and the merged ones on the line). The new key `page_copy` gives the count of the closed work orders that it left out. Each other key is the snapshot as given. On a line with about 4,000 work orders, the page went from 1.8 MB to 0.64 MB.
+- The snapshot of `sofa-state snapshot take` does not change, and `sofa-floor terminal order ID` still gives any work order.
+- No run stops.
+
 ## 18.3.0
 
 The floor page has the look of the prototype, stays small on a line with many closed work orders, and its normal ranges need history; readiness finds a line with no token usage.

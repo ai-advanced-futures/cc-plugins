@@ -2240,13 +2240,30 @@ def render_details(m):
     return "".join(parts)
 
 
+PAGE_COPY_RULE = ("the page copy of the snapshot keeps each work order that is not closed and each closed one that "
+                  "the page shows; sofa-floor terminal order ID gives any other")
+
+
+def page_snapshot(m, snap):
+    """The copy of SNAP that the page holds (OUT-50): the snapshot as given, but `items` keeps only each work order that
+    is not closed and each closed one that the page shows (page_orders), and the key `page_copy` says how many it left
+    out. A line keeps each closed work order in its store, so without this the block grows with no end."""
+    shown = {o["id"] for o in page_orders(m)}
+    items = snap.get("items") or []
+    kept = [i for i in items if i.get("stage") != "closed" or i.get("id") in shown]
+    if len(kept) == len(items):
+        return snap
+    return {**snap, "items": kept, "page_copy": {"items_left_out": len(items) - len(kept), "rule": PAGE_COPY_RULE}}
+
+
 def render_html(m, snap):
-    """The HTML page of MODE artifact or live. The artifact holds the snapshot as given, and no other data."""
+    """The HTML page of MODE artifact or live. The page holds its copy of the snapshot (page_snapshot), and no other
+    data."""
     live = m["mode"] == "live"
     title = "Factory Floor"
     ticker = ('<section class="panel" aria-label="Hand-offs"><h2>Hand-offs</h2><ul id="ticker" class="muted"></ul></section>'
               if live else "")
-    data = json.dumps(snap, sort_keys=True).replace("</", "<\\/")
+    data = json.dumps(page_snapshot(m, snap), sort_keys=True).replace("</", "<\\/")
     legend = " ".join(f'<span class="lvl lvl-{k.replace(" ", "-")}">{shape_svg(k)} {k}</span>' for k in LEVELS)
     replay_js = (REPLAY_JS.replace("__ROLES__", json.dumps(ROLE_STAGES, sort_keys=True))
                  .replace("__LIVE__", json.dumps(sorted(k for k, v in sofa_state.STATE_STAGES.items()
