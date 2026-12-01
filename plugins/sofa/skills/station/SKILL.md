@@ -62,7 +62,7 @@ Use an answer whose pages are not stale, and name those pages in your PR, spec o
 
 Send every message to the orchestrator with `SendMessage`, in the format of section 5.
 
-Turn exit rule: each turn ends with 1 message to the orchestrator (`DONE`, `REVIEW`, `ASK`, `TASK`, `BLOCKED` or `STATUS`), and a message that repeats the last one for the same item is not sent. The orchestrator sees only messages: a "needs input:" line or a question in your session reaches nobody, because the user does not watch your session. Only `hitl`, `requests` and `chores` talk to humans.
+Turn exit rule: each turn ends with 1 message to the orchestrator (`DONE`, `REVIEW`, `ASK`, `TASK`, `BLOCKED` or `STATUS`), and a message that repeats the last one for the same item is not sent. The orchestrator sees only messages: a "needs input:" line or a question in your session reaches nobody, because the user does not watch your session. Only `hitl`, `requests`, `chat-connector` and `chores` talk to humans.
 
 Before the last message of a work order, of any type (`DONE`, a `REVIEW` with your verdict, an `ANSWER`, a `TASK`), or at its end when no message follows, close its row: `sofa-state item set --id <work order> --state done --session <your name>`. Use `--state cancelled` when the work stopped with no result. Your verdict (`VERDICT: APPROVE` or `VERDICT: CHANGES`) ends your round, so close the row `done`; the next round opens it again (rule 6). When you send an `ASK` and the work goes on after the answer, use `--state waiting --waits-for <text>`. Send `DONE` only when the work ends: a PR of your own that waits for verdicts gets `REVIEW`, and its row stays `in review`. A loop tick that finds nothing makes no row.
 

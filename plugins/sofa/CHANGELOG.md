@@ -1,5 +1,15 @@
 # Changelog
 
+## 18.6.0
+
+The role of the chat-connector (STORY-526), with sofa template version 17. The chat-connector watches Slack and Teams for the team, and routes each event of a person to the role that owns it.
+
+- `references/roles/chat-connector.md`: the start (the listener, the poller, the skill `sofa:chat-watch` and the `Monitor` fallback), the route rules of the event lines, the routes before and after the handover, the answers (only a pleasantry and an `ANSWER` of the orchestrator, posted with `sofa-slack post` or `sofa-chat say`), the drops, the other lines of the watch, `PAUSE` and `RESUME`, and the Slack user step for the app token.
+- The template: the row of `chat-connector` (tier `always` when Slack or Teams is set up), its sentence in `Tiers:`, and version 17. `MIGRATION.md` has the step `16 → 17`. The colour of the role is `yellow`.
+- hitl and requests read the switch `chat.connector.handover`. Before the handover they keep their own chat watches and take the `TASK`s of the chat-connector too (a `ts` compare for Slack, a wake-up for Teams). After it they keep no chat watch. hitl writes the route key `slack.route.<ts>` for each card message, the digest and the PR post, and its digest gives the drops and the heartbeats of the chat watch. requests posts each Slack answer with `sofa-slack post`, and owns the events of a person on a PR post.
+- The chat-connector checks first that the author of an event with no route, or of a reply to an answer of the orchestrator, is on the human team, and routes a person who is not on it to requests only. An answer in the chat holds no session id, path, machine value or store line, and escapes a quoted text of a person.
+- The orchestrator starts the chat-connector only when Slack or Teams is set up, answers a question about the live factory with `ANSWER · orchestrator → chat-connector`, checks the heartbeats and the poller at each status check, and does the chat handover with chores.
+
 ## 18.5.0
 
 STORY-54: in Slack, a card has a quote message. Template version 16.

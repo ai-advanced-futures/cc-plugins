@@ -2,6 +2,18 @@
 
 The `sofa:start` skill reads this file when `docs/adlc.md` has a lower `sofa-template-version` than `templates/ADLC.md`. Apply each step from the version of the file to the current version, in order. Keep each value and each repository rule of the file. Ask the user only for the values that a step marks `ask`.
 
+## 16 → 17
+
+The `chat-connector` role watches Slack and Teams for the team and routes each event of a person to the role that owns it. hitl and requests keep their own chat watches until the orchestrator does the chat handover (`references/roles/orchestrator.md`, "The chat handover"), so this step stops no watch.
+
+1. Section 3: add the template row of `chat-connector` after the row of `requests`.
+2. Section 3, the `Tiers:` paragraph: add the template sentence that starts with `chat-connector is \`always\``.
+3. When Slack is set up (section 1 `Slack` is a channel), give the user the steps of "The Slack user step" of `references/roles/chat-connector.md`: the app token `SLACK_APP_TOKEN` and the Socket Mode events. The user does them in their own terminal and on `api.slack.com`. A team with only Teams needs no step.
+4. Section 9: add the row `Migrated to sofa template version 17; the chat-connector role`.
+5. Set `<!-- sofa-template-version: 17 -->`.
+
+Do not set the key `chat.connector.handover`: only the orchestrator writes it, after the chat handover.
+
 ## 15 → 16
 
 In Slack, a card gets a quote message: the question again, with the answer line. This step changes only section 7.

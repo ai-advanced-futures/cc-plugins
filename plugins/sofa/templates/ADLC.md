@@ -1,6 +1,6 @@
 # ADLC — Agent Development Life Cycle
 
-<!-- sofa-template-version: 16 -->
+<!-- sofa-template-version: 17 -->
 
 This file defines the agent team for this repository.
 The `sofa:start` skill reads this file to start the team.
@@ -100,6 +100,7 @@ Tier: `always` sessions start with the team. `on demand` sessions start at the f
 | orchestrator | `always` | `claude-opus-5-5` | `medium` | `400k` | `Proactive` | 1 | The `sofa:start` skill starts it | station, loop | Messages from all roles | Routed messages, started sessions |
 | hitl | `always` | `claude-sonnet-5-5` | `medium` | `300k` | `Concise` | 1 | Always running | station, loop, slack:* | `ASK` messages, Slack threads | `ANSWER` messages, digest |
 | requests | `always` | `claude-sonnet-5-5` | `medium` | `300k` | `Explanatory` | 1 | Always running | station, loop, knowledge:ask, slack:* | A request from a human | `TASK` to the orchestrator, answers to humans |
+| chat-connector | `always` | `claude-sonnet-5-5` | `low` | `300k` | `Concise` | 1 | Slack is set up (section 1 `Slack` is a channel) or Teams is set up (`sofa-chat show`); then always running | station, chat-watch | Slack events of the spool, Teams events of the chat inbox, `ANSWER` of the orchestrator | `TASK` to hitl, requests or the orchestrator, answers in Slack or Teams |
 | decision-judge | `on demand` | `claude-opus-5-5` | `high` | `400k` | `Concise` | 1 | A `BLOCKED · decision`, or an `ASK` for hitl | station, knowledge:ask | `BLOCKED · decision` cards | `ANSWER`, or `ASK` to hitl |
 | scribe | `on demand` | `claude-sonnet-5-5` | `medium` | `300k` | `Concise` | 1 | A `learn:`, `validate` or `lower` task | station, knowledge:learn, knowledge:validate | Facts, answers, results | Pages in the `knowledge` brain, veracity updates |
 | tracker | `on demand` | `claude-haiku-5-5` | `medium` | `200k` | `Concise` | 1 | The orchestrator asks for assignment, claim coordination, or board publication | station, plan:read, plan:assign, plan:publish | Plan item, actual working station, existing Project | Responsibility, claim report, board publication |
@@ -127,7 +128,7 @@ Tier: `always` sessions start with the team. `on demand` sessions start at the f
 | updater | `on demand` | `claude-haiku-5-5` | `low` | `200k` | `Concise` | 1 | Once a day | station, loop | Installed versions | Updated skills and plugins, reload requests |
 | chores | `on demand` | `claude-sonnet-5-5` | `medium` | `300k` | `Concise` | 1 | A manual step is necessary | station | Chore request | Checked state |
 
-Tiers: orchestrator is `always`, because it starts the team. requests is `always`, because a human can write a request at any time. hitl is `always`, because a human can answer a card or the digest at any time. monitoring is `on demand`, but the orchestrator starts it with the team when section 1 `Environments` names logs or metrics, because a problem can start before the first feature. Each other role is `on demand`: the orchestrator starts it at its trigger.
+Tiers: orchestrator is `always`, because it starts the team. requests is `always`, because a human can write a request at any time. hitl is `always`, because a human can answer a card or the digest at any time. chat-connector is `always` when Slack is set up (section 1 `Slack` is a channel; a missing token does not change this) or Teams is set up (`sofa-chat show` prints `"teams": true`), because a human can write in a chat at any time. With neither, the orchestrator does not start it. monitoring is `on demand`, but the orchestrator starts it with the team when section 1 `Environments` names logs or metrics, because a problem can start before the first feature. Each other role is `on demand`: the orchestrator starts it at its trigger.
 
 Compact at: the size of the context window at which the session compacts its conversation by itself (`--autocompact`, section 8). The value comes from the model: `400k` for Opus, `300k` for Sonnet, `200k` for Haiku. A new row, or a row that changes its model, takes the value of its model.
 
@@ -424,4 +425,4 @@ The orchestrator start prompt is in the `sofa:start` skill. It gives the machine
 
 | Date | Change | Why |
 |---|---|---|
-| `<date>` | Created from the sofa template version 16 | Team setup for `<repo>` |
+| `<date>` | Created from the sofa template version 17 | Team setup for `<repo>` |
