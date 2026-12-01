@@ -1,5 +1,13 @@
 # Changelog
 
+## 17.0.0
+
+PLAN-STORY-662: before its apply, `sofa-publish step` checks that the log can take a line (issue 2922; D-9183 to D-9185, D-9189). This is a major version because 2 runs that work on 16.1.0 now stop.
+
+- When the log cannot take a line (for example a log or a `.sofa/publish` folder with no write permission, or a read-only file system), `step` makes no apply and gives the new outcome word `log-not-writable`, exit 1, with the `errno` name, only on stdout. Before, such a step made the apply and then exited 1 with the line of a file error. The tracker sends `BLOCKED · team` and runs `step` again after the fix. A folder fault with a log that can take a line still publishes.
+- New stop: a log fault that is there at the check and ends during the apply. Before, the step applied and exited 0. To pass: fix the log, then run `step` again: the same part goes on.
+- New stop: a log that is removed during the preview. Before, the step applied, made a new log, and exited 0 (and after a part, the next `step` exited 2 with `no open SYNC`). To pass: do not remove `.sofa/publish/log.jsonl` during a board round; run `base --sync <subject>` to open the `SYNC` again.
+
 ## 16.1.0
 
 hitl asks the cards of a card series 1 card at a time. A card series is 3 or more cards that 1 work order sends for 1 subject, for example the items of 1 inventory.

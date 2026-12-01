@@ -10,6 +10,8 @@ The line holds an outcome word. The role file of the tracker gives the action fo
 After an unknown-create of the apply, the line says if 1 more step is permitted (`retry`). That step waits until 31 seconds
 after the unknown-create line.
 A step needs an open SYNC: a published closes it, and only base opens a new one.
+Before its apply, a step opens the log as an append does, with no write. When the log cannot take a line, the step
+makes no apply and prints the line log-not-writable only to stdout (PLAN-STORY-662).
 A recover runs 1 time for each stop: recovered and recover-failed both count.
 """
 import argparse
@@ -288,6 +290,16 @@ class Files:
                     text = "\n" + text
             handle.write(text.encode("utf-8"))
 
+    def log_takes_a_line(self):
+        """PLAN-STORY-662: open the log with the access of `append`, with no create and no write, and close it. Give the
+        error or None. `step` runs only with an open SYNC, so the log is there (`sync_open` read its `base-saved` line)."""
+        try:
+            handle = os.open(self.log, os.O_RDWR | os.O_APPEND)
+        except OSError as exc:
+            return exc
+        os.close(handle)
+        return None
+
     def close_sync(self):
         """PLAN-STORY-657: a published removes the SYNC preview before its line is written. Give the error or None."""
         try:
@@ -459,6 +471,13 @@ def command_step(plan, files, args):
         line["difference"] = {"pairs": [list(x) for x in found[:MAX_PAIRS]], "count": len(found)}
         line["outcome"] = "difference"
         return finish(files, line)
+    blocked = files.log_takes_a_line()
+    if blocked is not None:
+        # PLAN-STORY-662: the log cannot take a line, so no apply. The line goes only to stdout: an append would fail too.
+        line["outcome"] = "log-not-writable"
+        line["detail"] = f"the log cannot take a line ({errno_name(blocked)}); no apply was made"
+        print(json.dumps({"at": now(), **line}, sort_keys=True))
+        return 1
     started = time.monotonic()
     try:
         _, result, error = ask(plan, ["github", "apply", "--fingerprint", preview["fingerprint"], "--writer", args.writer,
