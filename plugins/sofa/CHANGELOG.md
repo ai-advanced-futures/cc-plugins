@@ -1,5 +1,18 @@
 # Changelog
 
+## 19.0.0
+
+PLAN-STORY-713: `dispatch.sh` denies a forced push in each session that is not the merger (issue 3217). This is a major version because a command that runs on 18.6.0 is now refused in a session that `dispatch.sh` starts.
+
+- `dispatch.sh` adds 62 `permissions.deny` rules to the `--settings` value of each fresh start, except for the role `merger`. The rules deny a `git push` with `--force` (also `--force-with-lease` and `--force-with-lease=<value>`), with a group of short options that has `f` (for example `-f`, `-uf`, `-uvf`, `-4f`), or with a `+` refspec, directly after `git` and after a git option (`-C`, `-c`, `--git-dir`, `--no-pager` and the others). They add to the 2 `Read` deny rules of `sofa-github settings`. A session now gets a `--settings` value also when the team has no App values and its role row has no output style.
+- New stop: in a session that is not the merger, a forced push of a form above is refused, in each permission mode. To pass: push with no force, or give the update of the branch to the merger (`references/roles/merger.md`, "Update the branch of a PR").
+- New stop: a command that starts with `git` and a git option (for example `git -C <path>`) and has the word `push` and then a force flag or a ` +` word in its text is refused, also when it pushes nothing, for example `git -C <path> commit -m "... push --force ..."`. To pass: write the message in a file or a here-document (`git commit -F <file>`), or run `git commit` with no git option.
+- New stop: a push that a later command follows can be refused, for example `git push origin <branch> && rm -f <file>`, also after `;` or on a new line. To pass: run the push as its own command.
+- A wake of a stopped session keeps the rules. A `--resume` of a session that still runs starts a copy with no rules. A session that started on 18.6.0 gets the rules at its next fresh start.
+- `references/auto-mode.md` has the new section "The deny rules of a forced push": a Bash deny rule matches the text of a command, so a shell wrapper (`sh -c`, `bash -c`, `eval`), `git push --mirror`, a `+` refspec in a `-c` config value, an alias and other forms get past it. The rules are a second line of defense, not a full boundary.
+- `dispatch.sh` puts no `autoMode` block in a `--settings` value. The template version does not change, and this version adds no migration step. Do not run `sofa-automode apply` for this version: the team installs the new auto mode rules only when Claude Code itself refuses a `--resume` of a session whose process still runs, because only that closes the copy gap.
+- New live cases in the tier `branchupdate` (`tests/integration/test_merger_rebase_live.py`): `d1` to `d4` and `k2r1` to `k2r8` take the `--settings` value from the real `dispatch.sh --dry-run`.
+
 ## 18.6.0
 
 The role of the chat-connector (STORY-526), with sofa template version 17. The chat-connector watches Slack and Teams for the team, and routes each event of a person to the role that owns it.

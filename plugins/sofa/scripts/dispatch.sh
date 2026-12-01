@@ -17,6 +17,9 @@
 # (exit 3 of sofa-github) the value is the output style alone, as before. Any other
 # exit of sofa-github stops the script, so a team never starts as the person when
 # the App setup is broken. DISPATCH_SOFA_GITHUB names another command in tests.
+# Each session that is not the merger also gets permissions.deny rules for a
+# forced push (PLAN-STORY-713), so it gets a --settings value also with no App
+# values and no output style. A resume gets no new value.
 #
 # Exit 0 when the session started (or on --dry-run), 1 when claude gave no
 # session id, 2 on a bad argument, a bad ADLC file or a broken App setup.
@@ -130,6 +133,31 @@ else
   cmd+=(--autocompact "$compact")
   if [ -n "$plan_workspace" ]; then
     settings="$plan_settings"
+  fi
+  # Each session that is not the merger gets deny rules for a forced push
+  # (PLAN-STORY-713). They add to the deny rules of sofa-github. A Bash rule
+  # matches the text of a command, so they are a second guard, not a full
+  # boundary (references/auto-mode.md, "The deny rules of a forced push").
+  if [ "$role" != "merger" ]; then
+    # A rule has only the wildcard `*` (any text). `git -* push` is `push` after
+    # each git option (`-C`, `-c`, `--git-dir`, `--no-pager`, `-P` ...). Each
+    # group of short options with `f` is a word of the list: `-f` first (also
+    # `-fu`), each group of 2 or 3 of `u`, `v`, `q` and `f` that ends with `f`,
+    # and `-4f`, `-6f`, `-nf`, `-df`.
+    push_deny=()
+    for push in 'git push' 'git -* push'; do
+      push_deny+=("Bash($push *--force*)")
+      for flag in -f -uf -vf -qf -uvf -vuf -uqf -quf -vqf -qvf -4f -6f -nf -df; do
+        push_deny+=("Bash($push $flag*)" "Bash($push * $flag*)")
+      done
+      push_deny+=("Bash($push +*)" "Bash($push * +*)")
+    done
+    settings="$(python3 -I -c '
+import json, sys
+data = json.loads(sys.argv[1] or "{}")
+deny = data.setdefault("permissions", {}).setdefault("deny", [])
+deny.extend(rule for rule in sys.argv[2:] if rule not in deny)
+print(json.dumps(data, separators=(",", ":")))' "$settings" "${push_deny[@]}")" || fail "cannot add the deny rules of a forced push to the settings"
   fi
   [ -z "$settings" ] || cmd+=(--settings "$settings")
   cmd+=(--permission-mode bypassPermissions)

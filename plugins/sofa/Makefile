@@ -14,8 +14,9 @@ TIER ?=
 # snapshot (sofa-state snapshot take and decision log on fixture stores with a scratch bare origin that gets no call, no paid session),
 # worktree (7 live implementer sessions that check a worktree path by station Rule 3 before EnterWorktree, PLAN-STORY-700),
 # logfault (real faults of macOS on the log of sofa-publish, PLAN-STORY-662; no paid session, but CI cannot run it: macOS only).
-# branchupdate (up to 27 live merger, author and auto mode sessions of the update of a PR branch, PLAN-STORY-701; and 1
-# run of sofa-automode apply with no session).
+# branchupdate (up to 27 live merger, author and auto mode sessions of the update of a PR branch, PLAN-STORY-701; 12
+# sessions with the deny rules of a forced push from dispatch.sh, PLAN-STORY-713; and 1 run of sofa-automode apply with
+# no session).
 # decisions (5 live merger sessions and 2 live reviewer sessions on the heading ## Autonomous decisions of a PR body,
 # STORY-467; d4 has 2 turns of 1 session).
 PYTEST := SOFA_ITEST=1 python3 -m pytest tests/integration -m integration -rs
