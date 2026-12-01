@@ -1,5 +1,17 @@
 # Changelog
 
+## 17.1.0
+
+The attention value of the PR post uses a scale of 1 to 4.
+
+- The reviewer gives `Attention: <1 to 4>` in its first `VERDICT` comment, with 4 levels: 1 only for information (no person needs to read it, or a short look is enough), 2 read the focus files, 3 read the focus files with care, 4 a person must read all of it. An `APPROVE` can have the value 4. The value does not change the merge gate.
+- The grade of the hitl post is 1 🟢, 2 🟡, 3 🟠, 4 🔴, and the thread line is `🚦 Attention: <1 to 4>/4`. A value of 5 comes only from a `VERDICT` written before the scale of 1 to 4: hitl posts it as 4, in the grade and in the `🚦 Attention` line. hitl posts a value of 1 to 4 as it is.
+- hitl first checks that the PR number of the `TASK` is only digits, before the first command that holds it. If it is not, hitl runs no command, makes no row, posts nothing, and sends `BLOCKED · team`.
+- A `*` or a `_` of a PR title no longer ends the bold of the title line: hitl writes each `*` of the title as `∗` (U+2217) and each `_` as `＿` (U+FF3F), because Slack has no escape for these 2 characters.
+- The template rule `PR post to Slack` says "the `Attention:` value (1 to 4)". The template version does not change, and this version adds no migration step. A team that copied the rule into its `docs/adlc.md` can change "(1 to 5)" to "(1 to 4)" there.
+- No run stops.
+- `tests/template.test.sh` checks that the reviewer, hitl and the template give the same scale, the rule for a value of 5, that no other text names the scale of 1 to 5, the 2 characters of the title, and the place of the check of the PR number.
+
 ## 17.0.0
 
 PLAN-STORY-662: before its apply, `sofa-publish step` checks that the log can take a line (issue 2922; D-9183 to D-9185, D-9189). This is a major version because 2 runs that work on 16.1.0 now stop.
