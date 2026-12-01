@@ -12,16 +12,17 @@ TIER ?=
 # skillslive (live /sofa:setup sessions, step 2.5, the factory skills; needs the network),
 # hitllive (live hitl sessions that post a card with sofa-slack post, with the fake Slack API),
 # snapshot (sofa-state snapshot take and decision log on fixture stores with a scratch bare origin that gets no call, no paid session),
-# worktree (7 live implementer sessions that check a worktree path by station Rule 3 before EnterWorktree, PLAN-STORY-700).
+# worktree (7 live implementer sessions that check a worktree path by station Rule 3 before EnterWorktree, PLAN-STORY-700),
+# logfault (real faults of macOS on the log of sofa-publish, PLAN-STORY-662; no paid session, but CI cannot run it: macOS only).
 PYTEST := SOFA_ITEST=1 python3 -m pytest tests/integration -m integration -rs
 
 .PHONY: itest
 itest:
-	@test -n "$(TIER)" || { echo "TIER is required: make itest TIER=rule2|readiness|start|slack|slacklive|skillslive|hitllive|snapshot|worktree|all"; exit 2; }
+	@test -n "$(TIER)" || { echo "TIER is required: make itest TIER=rule2|readiness|start|slack|slacklive|skillslive|hitllive|snapshot|worktree|logfault|all"; exit 2; }
 ifeq ($(TIER),all)
 	$(PYTEST)
-else ifneq ($(filter $(TIER),rule2 readiness start slack slacklive skillslive hitllive snapshot worktree),)
+else ifneq ($(filter $(TIER),rule2 readiness start slack slacklive skillslive hitllive snapshot worktree logfault),)
 	$(PYTEST) -k "test_$(TIER)_"
 else
-	@echo "unknown TIER '$(TIER)': use rule2|readiness|start|slack|slacklive|skillslive|hitllive|snapshot|worktree|all"; exit 2
+	@echo "unknown TIER '$(TIER)': use rule2|readiness|start|slack|slacklive|skillslive|hitllive|snapshot|worktree|logfault|all"; exit 2
 endif
