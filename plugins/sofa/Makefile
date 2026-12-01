@@ -23,11 +23,11 @@ PYTEST := SOFA_ITEST=1 python3 -m pytest tests/integration -m integration -rs
 
 .PHONY: itest
 itest:
-	@test -n "$(TIER)" || { echo "TIER is required: make itest TIER=rule2|readiness|start|slack|slacklive|skillslive|hitllive|snapshot|worktree|logfault|branchupdate|decisions|all"; exit 2; }
+	@test -n "$(TIER)" || { echo "TIER is required: make itest TIER=rule2|readiness|start|slack|slacklive|skillslive|hitllive|snapshot|worktree|logfault|branchupdate|decisions|chatrole|all"; exit 2; }
 ifeq ($(TIER),all)
 	$(PYTEST)
-else ifneq ($(filter $(TIER),rule2 readiness start slack slacklive skillslive hitllive snapshot worktree logfault branchupdate decisions),)
+else ifneq ($(filter $(TIER),rule2 readiness start slack slacklive skillslive hitllive snapshot worktree logfault branchupdate decisions chatrole),)
 	$(PYTEST) -k "test_$(TIER)_"
 else
-	@echo "unknown TIER '$(TIER)': use rule2|readiness|start|slack|slacklive|skillslive|hitllive|snapshot|worktree|logfault|branchupdate|decisions|all"; exit 2
+	@echo "unknown TIER '$(TIER)': use rule2|readiness|start|slack|slacklive|skillslive|hitllive|snapshot|worktree|logfault|branchupdate|decisions|chatrole|all"; exit 2
 endif
