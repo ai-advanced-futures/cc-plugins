@@ -1,5 +1,21 @@
 # Changelog
 
+## 21.2.0
+
+`/sofa:floor live` is a local server or a live artifact.
+
+- `/sofa:floor live` and `/sofa:floor live server` do what they did: the page on 127.0.0.1, a new snapshot each 10 seconds, and each hand-off as it happens.
+- `/sofa:floor live artifact` publishes the live artifact. Each person that you share it with opens it on claude.ai from any place, and it changes by itself when a new floor is written:
+  - The page keeps the floor in its database: `floor/state`, and the floor in parts of at most 180 KB, `floor_parts/<n>`.
+  - Each action of the page (an option or the words of an answer, Mark done, Ask for a restart, Pause, Resume) writes 1 item to the request document of the viewer.
+  - Only the owner writes the floor, and a viewer writes and reads only their own requests.
+- At each tick, while `floor.live.url` is set, hitl writes a new floor (only when it changed) and imports the items into its inbox with the checks of the local page. It writes the state and the reply back, so the page shows "hitl has it", then "done". `/sofa:floor live artifact refresh` writes 1 floor from any session; `live artifact stop` stops the writes.
+- New commands of `sofa-floor`:
+  - `live-shell` (`--out` the page, `--rules` its capabilities);
+  - `live-data --out DIR [--since DIGEST]` (exit 3 for a floor that did not change);
+  - `inbox import --file F`.
+- The live artifact needs a session with the `Artifact` and `ArtifactData` tools. A `claude --bg` session has them, and each station of the team is one; a `claude -p` session does not.
+- No run stops.
 ## 21.1.1
 
 - `references/planning.md`: Plan pushes after the `github apply` call that completes a publication, not after each `github apply` call (Plan 0.14.0, PLAN-STORY-752). No run stops.

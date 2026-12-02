@@ -10,6 +10,7 @@ exception is the age of the snapshot against its age limit (CONVENTION-04, STORY
 docs/superpowers/specs/2026-11-26-STORY-452-the-terminal-view-the-published-artifact-and-the-local-live-page-read-the-same-snapshot-design.md.
 """
 import argparse
+import hashlib
 import html
 import importlib.machinery
 import importlib.util
@@ -757,7 +758,7 @@ def make_request(snap, form, now):
             "reply": None}
 
 
-def send_request(snap, folder, kind, form, now):
+def send_request(snap, folder, kind, form, now, extra=None):
     """Send 1 request of KIND (STORY-462, STORY-464, STORY-465) to the inbox of hitl in FOLDER: (303, request id), or
     (HTTP code, words) for a refusal. The live page and the terminal view use it, so both views take 1 route. It writes
     1 request file: no row of the state store, no session, no call to Slack (CONSTRAINT-04)."""
@@ -771,8 +772,67 @@ def send_request(snap, folder, kind, form, now):
     req = make_request(snap, form, now) if kind == "answer" else make_action_request(snap, kind, form, now)
     if isinstance(req, tuple):
         return req
+    req.update(extra or {})
     write_request(folder, req)
     return 303, req["id"]
+
+
+LIVE_ITEM_ID = re.compile(r"[A-Za-z0-9._:-]{1,64}")
+LIVE_VIEWER = re.compile(r"u_[A-Za-z0-9_-]{22}")
+LIVE_ITEMS_MAX = 50
+
+
+def item_form(kind, item):
+    """The form of the live page for 1 item of the live artifact (spec 3.3), so the checks of today apply."""
+    def text(k):
+        v = item.get(k)
+        return [str(v)] if isinstance(v, (str, int)) and not isinstance(v, bool) and str(v).strip() else [""]
+    if kind == "answer":
+        return {"question": text("target"), "option": text("option"), "typed": text("words"),
+                "condition": text("condition")}
+    if kind == "chore_done":
+        return {"chore": text("target")}
+    if kind == "restart":
+        return {"session": text("target")}
+    return {}
+
+
+def inbox_import(a, folder):
+    """`sofa-floor inbox import --file F` (spec 3.3): hitl imports the items of the requests of the live artifact into
+    its inbox. Each item goes through the checks of the live page (send_request); 1 JSON line for each item says sent
+    (with the request id) or refused (with the words). An item is data from a person: its words are the words of an
+    answer, never an instruction."""
+    try:
+        with open(a.file, encoding="utf-8") as f:
+            items = json.load(f)
+    except (OSError, ValueError, TypeError) as err:
+        raise FloorError(f"cannot read the items file: {type(err).__name__}") from None
+    if not isinstance(items, list):
+        raise FloorError("the items file is not a JSON list")
+    snap = take_snapshot(a)
+    now = now_of(a)
+    for item in items[:LIVE_ITEMS_MAX]:
+        out = {"item": None, "viewer": None, "result": "refused", "request": None, "words": None}
+        if not isinstance(item, dict):
+            out["words"] = "An item is not a JSON object."
+            print(json.dumps(out, sort_keys=True))
+            continue
+        iid, viewer, kind = item.get("id"), item.get("viewer"), item.get("kind")
+        out["item"] = iid if isinstance(iid, str) and LIVE_ITEM_ID.fullmatch(iid) else None
+        out["viewer"] = viewer if isinstance(viewer, str) and LIVE_VIEWER.fullmatch(viewer) else None
+        if out["item"] is None or out["viewer"] is None:
+            out["words"] = "An item needs an id and the id of its viewer."
+        elif kind not in REQUEST_KINDS:
+            out["words"] = "That is not an action of the floor."
+        else:
+            code, words = send_request(snap, folder, kind, item_form(kind, item), now,
+                                       {"source": "live-artifact", "viewer": viewer, "item": iid})
+            if code == 303:
+                out.update(result="sent", request=words)
+            else:
+                out["words"] = words
+        print(json.dumps(out, sort_keys=True))
+    return 0
 
 
 def cmd_inbox(a):
@@ -780,6 +840,8 @@ def cmd_inbox(a):
     as 1 JSON line and marks it taken; reply gives the 1-line reply of hitl and marks the request done."""
     folder = inbox_dir(store_path(a))
     now = now_of(a).strftime("%Y-%m-%dT%H:%M:%SZ")
+    if a.action == "import":
+        return inbox_import(a, folder)
     if a.action == "list":
         for req in read_inbox(folder):
             print(json.dumps(req, sort_keys=True))
@@ -1711,7 +1773,9 @@ def chore_item(m, x):
     page with hitl running, Mark done sends the request of STORY-464; else a click marks it and shows its line to paste."""
     target = x["id"]
     req = open_request(m.get("requests") or [], target, "chore_done") if m["mode"] == "live" else None
-    if req is not None:
+    if m["mode"] == "live-artifact":
+        act = req_button("chore_done", target, "Mark done")
+    elif req is not None:
         act = request_state_html(req, None)
     elif m["mode"] == "live" and m.get("hitl_live"):
         act = (f'<form class="action" method="post" action="chore"><input type="hidden" name="chore" value="{e(target)}">'
@@ -1755,6 +1819,10 @@ def factory_controls(m):
     running factory) or Resume (a paused one), each 1 request to hitl, which sends it to the orchestrator; else the
     commands to run."""
     hint = '<span class="ctl muted">Pause or resume: /sofa:pause and /sofa:resume in the main folder</span>'
+    if m["mode"] == "live-artifact":
+        do = {"running": "pause", "paused": "resume"}.get(m["run"])
+        return req_button(do, "factory", "Pause the factory" if do == "pause" else "Resume the factory",
+                          cls="btn") if do else hint
     if m["mode"] != "live" or not m.get("hitl_live"):
         return hint
     req = open_request(m.get("requests") or [], "factory", "pause") or open_request(m.get("requests") or [], "factory", "resume")
@@ -1774,7 +1842,9 @@ def band_html(m):
     run_cls = f"run-{m['run'].replace(' ', '-')}"
     snapshot = (f'<span>Snapshot of {e(show_time(m["taken_at"]))} · <span data-time="{e(m["taken_at"])}">'
                 f'{e(age_words(m["age"] or 0))}</span> old</span>')
-    if m["mode"] == "live":
+    if m["mode"] == "live-artifact":
+        live = ('<span>Live artifact: hitl writes the floor and reads your requests at each tick</span>' + snapshot)
+    elif m["mode"] == "live":
         live = (f'<span><span id="conn">Live</span> · last hand-off '
                 + (f'<span id="last-handoff" data-time="{e(m["last_handoff_at"])}">{e(age_words(m["handoff_age"] or 0))}</span> ago'
                    if m["last_handoff_at"] else '<span id="last-handoff">none yet</span>') + '</span>' + snapshot)
@@ -1825,6 +1895,13 @@ def lamp_html(m, scope="floor"):
             f'{level_html(f["level"], scope)}</div><p class="sentence">{e(f["sentence"])}</p>{lines}</div></div></div>')
 
 
+def req_button(kind, target, label, extra="", cls="opt"):
+    """1 action of the live artifact (spec 3.3): a button with its kind and its target. The page script writes it to the
+    request document of the viewer; hitl imports it at its next tick."""
+    return (f'<button type="button" class="{cls}" data-request="{e(kind)}" data-target="{e(target)}"{extra} '
+            f'aria-pressed="false">{label}</button>')
+
+
 def need_acts(m, c):
     """The options of 1 need row (retest task 2): 1 style of button for each option, the recommended one first and
     marked. On the live page with hitl running, a button sends that answer at once; else a click marks the option and
@@ -1835,6 +1912,10 @@ def need_acts(m, c):
 
     def label(o):
         return e(o.get("words")) + ('<span class="rectag">recommended</span>' if o.get("recommended") else "")
+    if m["mode"] == "live-artifact":
+        buttons = "".join(req_button("answer", c["id"], label(o), f' data-option="{e(o["number"])}"',
+                                     "opt recd" if o.get("recommended") else "opt") for o in opts)
+        return f'<div class="acts" role="group" aria-label="Options of {e(c["id"])}">{buttons}</div>'
     if m["mode"] == "live" and m.get("hitl_live") and open_request(m.get("requests") or [], c["id"]) is None:
         buttons = "".join(f'<button type="submit" name="option" value="{e(o["number"])}" '
                           f'class="opt{" recd" if o.get("recommended") else ""}">{label(o)}</button>' for o in opts)
@@ -1930,6 +2011,8 @@ def action_html(m, kind, target, line, label):
     if m["mode"] == "artifact":
         return (f'<details class="answer"><summary>{e(label)} in the hitl session</summary><p>This page is not live, so '
                 f'it sends nothing. Paste this line into the hitl session:</p><pre>{e(line)}</pre></details>')
+    if m["mode"] == "live-artifact":
+        return req_button(kind, target, e(label))
     if m["mode"] != "live":
         return ""
     req = open_request(m.get("requests") or [], target, kind)
@@ -1966,6 +2049,10 @@ def answer_html(m, c):
         return ('<details class="answer"><summary>Answer in the hitl session</summary><p>This page is not live, so it '
                 'sends nothing. Paste this line into the hitl session (<code>claude attach</code>), with the option or '
                 f'the words of your answer:</p><pre>{e(line)}</pre></details>')
+    if m["mode"] == "live-artifact":
+        return (f'<div class="typed"><label>{"Or type" if c["options"] else "Type"} an answer <input type="text" '
+                f'class="words" maxlength="500"></label> '
+                + req_button("answer", c["id"], "Send to hitl", " data-typed", "btn") + '</div>')
     if m["mode"] != "live":
         return ""
     req = open_request(m.get("requests") or [], c["id"])
@@ -2431,6 +2518,154 @@ def render_html(m, snap):
             f'<script>{script}</script></body></html>\n')
 
 
+# --- the live artifact (spec 2026-12-01-sofa-floor-live-is-a-local-server-or-a-live-artifact-design.md) ---
+
+# 1 document of the database of a page holds at most 256 KiB; the JSON escapes of the HTML add about 7% (the spike).
+LIVE_PART_BYTES = 180 * 1024
+LIVE_CAPABILITIES = {"db": {"rules": [
+    {"path": "floor", "read": "view", "write": "owner"},
+    {"path": "floor_parts", "read": "view", "write": "owner"},
+    {"path": "requests", "read": "admin", "write": "owner"},
+    {"path": "requests/{self}", "read": "interact", "write": "interact"}]}, "user": {}}
+
+
+def live_parts(html_text, limit):
+    """HTML_TEXT in parts of at most LIMIT bytes of UTF-8, never inside a character."""
+    raw = html_text.encode("utf-8")
+    parts, i = [], 0
+    while i < len(raw):
+        j = min(i + limit, len(raw))
+        while j < len(raw) and (raw[j] & 0xC0) == 0x80:
+            j -= 1
+        parts.append(raw[i:j].decode("utf-8"))
+        i = j
+    return parts
+
+
+def cmd_live_data(a):
+    """`sofa-floor live-data --out DIR [--since DIGEST]` (spec 3.2): the floor of the live artifact, the fragment of
+    render_floor in the mode live-artifact, as part-<n>.json and state.json, for 1 ArtifactData batch (state last). It
+    prints the digest; with --since equal to it, it writes nothing and exits 3."""
+    snap = take_snapshot(a)
+    m = view_model(snap, now_of(a), "live-artifact")
+    fragment = render_floor(m)
+    digest = hashlib.sha256(fragment.encode("utf-8")).hexdigest()[:16]
+    print(digest)
+    if a.since and a.since == digest:
+        return 3
+    os.makedirs(a.out, exist_ok=True)
+    parts = live_parts(fragment, LIVE_PART_BYTES)
+    for n, part in enumerate(parts):
+        with open(os.path.join(a.out, f"part-{n}.json"), "w", encoding="utf-8") as f:
+            json.dump({"n": n, "html": part}, f)
+    state = {"taken_at": snap.get("taken_at"), "digest": digest, "parts": len(parts), "run": m["run"],
+             "needs": len(m["needs"]), "chores": len(m.get("chores") or [])}
+    with open(os.path.join(a.out, "state.json"), "w", encoding="utf-8") as f:
+        json.dump(state, f, sort_keys=True)
+    return 0
+
+
+LIVE_ARTIFACT_JS = """
+(function () {
+  var line = document.getElementById('live-line'), mine = document.getElementById('my-requests'), db = null, me = null;
+  function say(t) { line.textContent = t; }
+  function marks(items) {
+    document.querySelectorAll('[data-request]').forEach(function (b) {
+      var hit = items.filter(function (x) { return x.kind === b.getAttribute('data-request') &&
+        x.target === b.getAttribute('data-target') && x.state !== 'done'; });
+      b.setAttribute('aria-pressed', hit.length ? 'true' : 'false');
+    });
+    mine.textContent = '';
+    items.slice(-5).reverse().forEach(function (x) {
+      var li = document.createElement('li');
+      li.textContent = x.kind + ' ' + x.target + ' · ' + ({sent: 'sent', taken: 'hitl has it', done: 'done',
+        refused: 'refused'}[x.state] || x.state) + (x.reply ? ' · hitl: ' + x.reply : '');
+      mine.appendChild(li);
+    });
+  }
+  async function start() {
+    db = await claude.use('db');
+    if (!db) { say('This view cannot read the live floor: sign in on claude.ai.'); return; }
+    var timer = setTimeout(function () { say('Waiting for the first floor from the factory.'); }, 10000);
+    db.doc('floor/state').onSnapshot(async function (snap) {
+      clearTimeout(timer);
+      var s = snap.exists ? snap.data() : null;
+      if (!s || !s.parts) { say('Waiting for the first floor from the factory.'); return; }
+      if (s.stopped_at) { say('This page is not live since ' + String(s.stopped_at).replace('T', ' ').slice(0, 16) + ' UTC.'); }
+      var parts = [];
+      for (var n = 0; n < s.parts; n++) {
+        var d = await db.doc('floor_parts/' + n).get();
+        var v = d.exists ? d.data() : null;
+        if (!v || typeof v.html !== 'string') { say('A part of the floor is missing; the next write repairs it.'); return; }
+        parts.push(v.html);
+      }
+      document.getElementById('floor').innerHTML = parts.join('');
+      if (!s.stopped_at) { say('Live floor of ' + String(s.taken_at || '').replace('T', ' ').slice(0, 16) + ' UTC'); }
+      if (window.stamp) { window.stamp(); }
+      if (window.route) { window.route(); }
+      if (me) { var r = await db.doc('requests/' + me).get(); marks(r.exists ? (r.data().items || []) : []); }
+    }, function () { say('The live floor could not be read.'); });
+    var user = await claude.use('user');
+    if (!user) { return; }
+    me = await user.id();
+    db.doc('requests/' + me).onSnapshot(function (r) { marks(r.exists ? (r.data().items || []) : []); }, function () {});
+  }
+  var busy = false;
+  document.addEventListener('click', async function (ev) {
+    var b = ev.target.closest && ev.target.closest('[data-request]');
+    if (!b || !db || !me || busy) { return; }
+    var item = {id: String(Date.now()) + Math.random().toString(36).slice(2, 6), kind: b.getAttribute('data-request'),
+      target: b.getAttribute('data-target'), at: new Date().toISOString(), state: 'sent'};
+    if (b.hasAttribute('data-option')) { item.option = parseInt(b.getAttribute('data-option'), 10); }
+    if (b.hasAttribute('data-typed')) {
+      var w = b.parentNode.querySelector('input.words');
+      item.words = w ? w.value.trim().slice(0, 500) : '';
+      if (!item.words) { return; }
+    }
+    busy = true;
+    try {
+      var r = await db.doc('requests/' + me).get();
+      var items = (r.exists ? (r.data().items || []) : []).slice(-19);
+      items.push(item);
+      await db.doc('requests/' + me).set({items: items});
+      b.setAttribute('aria-pressed', 'true');
+    } catch (err) { say('Your request was not saved: ' + (err && err.code || 'error')); }
+    busy = false;
+  });
+  start();
+})();
+"""
+
+
+def live_shell():
+    """The page of the live artifact (spec 3.1): the CSS, the shapes and the scripts of the floor, an empty #floor, the
+    subscription to floor/state and the writer of the requests of the viewer."""
+    return ("<title>Factory Floor Live</title>\n"
+            '<meta name="claude:viewport-fit-sides" content="cover">\n'
+            f"<style>{CSS}\n.liveline {{ font-size: .85rem; color: var(--muted); display: flex; gap: 12px; flex-wrap: wrap; "
+            "margin-bottom: 12px; }}\n#my-requests {{ list-style: none; margin: 0; padding: 0; display: flex; gap: 12px; "
+            "flex-wrap: wrap; }}</style>\n"
+            f"{SHAPE_DEFS}\n"
+            '<main data-mode="live-artifact"><div class="liveline"><span id="live-line">Connecting to the live floor'
+            '…</span><ul id="my-requests" aria-label="Your requests"></ul></div>'
+            '<div id="floor"><p class="muted">Waiting for the first floor from the factory.</p></div></main>\n'
+            '<script type="application/json" id="snapshot">{}</script>\n'
+            f'<script>window.floorPeriod = "week";{AGE_JS}{NAV_JS}{LIVE_ARTIFACT_JS}</script>\n')
+
+
+def cmd_live_shell(a):
+    """`sofa-floor live-shell --out FILE` writes the page of the live artifact; `--rules` prints its capabilities."""
+    if a.rules:
+        print(json.dumps(LIVE_CAPABILITIES))
+        return 0
+    if not a.out:
+        print("sofa-floor: live-shell needs --out FILE or --rules", file=sys.stderr)
+        return 2
+    with open(a.out, "w", encoding="utf-8") as f:
+        f.write(live_shell())
+    return 0
+
+
 # --- the local live page ---
 
 def store_path(a):
@@ -2743,8 +2978,10 @@ def main(argv=None):
     r.add_argument("--out", required=True, help="the HTML file to write")
     r.set_defaults(func=cmd_artifact)
     i = sub.add_parser("inbox", parents=[common], help="the inbox of hitl: the answers of the live page (STORY-462)")
-    i.add_argument("action", choices=["take", "reply", "list"],
-                   help="take: print each new answer and mark it taken; reply: give the reply of hitl; list: print all")
+    i.add_argument("action", choices=["take", "reply", "list", "import"],
+                   help="take: print each new answer and mark it taken; reply: give the reply of hitl; list: print all; "
+                        "import: the requests of the live artifact (--file)")
+    i.add_argument("--file", help="import: a JSON list of the request items of the live artifact")
     i.add_argument("--id", help="reply: the id of the request")
     i.add_argument("--text", help="reply: the 1-line reply of hitl")
     i.set_defaults(func=cmd_inbox)
@@ -2753,6 +2990,14 @@ def main(argv=None):
                    help="the period of the brief (default: the selected period when --select gives one, else week)")
     b.add_argument("--out", help="write the brief to this file, not to stdout")
     b.set_defaults(func=cmd_brief)
+    ld = sub.add_parser("live-data", parents=[common], help="write the floor of the live artifact as parts and a state")
+    ld.add_argument("--out", required=True, help="the folder of state.json and part-<n>.json")
+    ld.add_argument("--since", help="the digest of the last write: the same digest writes nothing and exits 3")
+    ld.set_defaults(func=cmd_live_data)
+    ls = sub.add_parser("live-shell", help="write the page of the live artifact, or print its capabilities")
+    ls.add_argument("--out", help="the HTML file of the page")
+    ls.add_argument("--rules", action="store_true", help="print the capabilities to publish the page with")
+    ls.set_defaults(func=cmd_live_shell)
     s = sub.add_parser("serve", parents=[common], help="serve the local live page on 127.0.0.1")
     s.add_argument("--port", type=int, default=0, help="the port (default: a free port)")
     s.add_argument("--interval", type=float, default=10.0, help="seconds between 2 snapshots (default 10)")
