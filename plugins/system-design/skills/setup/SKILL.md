@@ -42,4 +42,5 @@ done only when it returns `CHECKS: PASSED`.
     checks: <each ERROR, WARN, and SKIP line, or "none">
 
 When `docs/product/system-design.md` exists, add: "An old design file exists.
-Run `/system-design:learn`. It offers to migrate the file."
+Run `/system-design:explore`. It offers to migrate the file through
+`system-design:learn`."

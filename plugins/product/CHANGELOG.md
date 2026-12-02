@@ -1,5 +1,12 @@
 # Changelog
 
+## 6.11.2
+
+### Fixed
+- Route an incomplete design in `specifying-stories` to `system-design:explore`
+  for design choices. `system-design:learn` saves supplied findings without an
+  interview. The README names both routes.
+
 ## 6.11.1
 
 ### Fixed

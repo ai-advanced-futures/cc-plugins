@@ -8,8 +8,13 @@ allowed-tools: Read, Grep, Glob, Skill, Bash(uv run *), Bash(git rev-parse *), B
 
 The question is: **$ARGUMENTS**
 
-Never write a page, because the person makes each design change through the
-`system-design:learn` skill. Answer from the graphs only.
+Never write a page, because `system-design:learn` owns design saves.
+Answer from the graphs only.
+
+For a design interview or an open design choice, route to
+`system-design:explore [area]`. To save supplied findings or an accepted
+answer, route to `system-design:learn`. Ask does not conduct the interview
+or save the findings.
 
 ## Normal questions
 

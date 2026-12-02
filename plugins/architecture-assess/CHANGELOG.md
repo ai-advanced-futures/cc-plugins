@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.4
+
+### Fixed
+- Route local review of existing components and completion of a partial design
+  save to `system-design:explore building-blocks`.
+- Supply the saved ADR, the area, existing component IDs, and confirmed row facts
+  to `system-design:learn` for an ADR link row, not an area-only request.
+
 ## 1.0.3
 
 ### Changed

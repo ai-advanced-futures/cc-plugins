@@ -280,8 +280,9 @@ else. It reads and writes only the bundles.
   you accepted, with your `human:<login>`, and it lists each accept. It
   dispatches no agent.
 
-`/system-design:learn` of the `system-design` plugin replaces the old
-`/product:system-design` command.
+`/system-design:explore [area]` of the `system-design` plugin replaces the old
+`/product:system-design` command for design discovery. Use
+`/system-design:learn` to capture supplied findings without an interview.
 
 ### `/product:specifying-stories [FEATURE-ID]`
 

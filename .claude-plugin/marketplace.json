@@ -6,7 +6,7 @@
   },
   "metadata": {
     "description": "Shareable Claude Code dev plugins — workflow, architecture, integrations",
-    "version": "2.46.0"
+    "version": "2.47.0"
   },
   "plugins": [
     {
@@ -47,7 +47,7 @@
     },
     {
       "name": "system-design",
-      "description": "The architecture of a repository as one OKF graph on the brain standard, with system-design:setup, system-design:learn, and system-design:ask. It replaces the system-design skill of the product plugin.",
+      "description": "The architecture of a repository as one OKF graph on the brain standard: system-design:setup makes the graph, system-design:explore guides design choices, system-design:learn saves supplied findings without an interview, and system-design:ask answers from the graphs. It replaces the system-design skill of the product plugin.",
       "source": "./plugins/system-design",
       "strict": false,
       "tags": [

@@ -1,6 +1,6 @@
 # architecture-assess
 
-Assess an existing architecture. Design a new one. Review one decision. Check the delivery readiness of an organization for agentic work. This is version v1.0.3.
+Assess an existing architecture. Design a new one. Review one decision. Check the delivery readiness of an organization for agentic work. This is version v1.0.4.
 
 The plugin puts **business strategy before technical decisions**. It covers all layers from UI to AIOps. It applies one method: the Architecture Principles, together with Fowler, Uncle Bob, Evans DDD, and the Cloud Well-Architected frameworks.
 
@@ -156,7 +156,7 @@ After the run, the skill:
 4. For `design` only: finds the `system-design` plugin with `probe-plugin.sh`, and asks "Save the design in the system-design graph?" On yes, `design_to_graph.py` runs `system_design.py` to make one `Component` page for each component and one `uses` link for each relation. It then runs `knowledge:checking` on the graph `system-design`.
 5. Removes the temp folder.
 
-If the project has no ADR folder, the skill keeps the plain files and names `/architecture:setup`. If the project has no system-design graph, the skill names `/system-design:setup`. If the graph already has a `Component` page, the skill writes no page. It names `/system-design:learn building-blocks` instead, so two runs do not make two pages for one component. The plugin writes no ADR file and no page file by itself.
+If the project has no ADR folder, the skill keeps the plain files and names `/architecture:setup`. If the project has no system-design graph, the skill names `/system-design:setup`. If the graph already has a `Component` page, the skill writes no page. It names `/system-design:explore building-blocks` with the plain file for local review, so two runs do not make two pages for one component. A partial save names the same Explore route for review and completion. To add an ADR link row after a design save, it names `/system-design:learn` with the saved ADR path, the `building-blocks` area, the existing component IDs, and the confirmed row facts. Learn captures those facts without an interview. The plugin writes no ADR file and no page file by itself.
 
 The first principle name in an ADR names the source of the set one time: "Architecture Principle #3 (the principle set of architecture-assess, `docs/frameworks.md`)". This tells the reader that the principle is not a rule of the `architecture` plugin.
 

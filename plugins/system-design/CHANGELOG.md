@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.4.0
+
+- Move the design interview to `/system-design:explore [area]`. Explore reads
+  the design map and asks one choice at a time in blocking order.
+- Change `/system-design:learn` to save supplied findings without an
+  interview. Explore sends all design saves to Learn, which writes pages
+  through `system_design.py` and sends ADR writes to `architecture:learn`.
+- Remove the direct page edit of Learn. When `system_design.py` cannot make
+  a change, Learn leaves the finding unsaved and names it in a Report entry.
+  Before, Learn edited the page by hand.
+- Move the legacy migration offer to Explore. Learn saves the migration
+  only from an explicit request.
+- Route design choices to Explore and supplied findings to Learn in the
+  setup offer, Ask, and the router template. Run setup again to update an
+  existing repository's router block.
+
 ## 0.3.0
 
 - Use `knowledge:ask` as the normal evidence reader before domain page reads. Requires knowledge 2.0.0 or later; the manifest dependency remains `knowledge` because it has no version floor field. The shared reader takes a question only and searches local registered graphs. No plugin-specific ponder is added.

@@ -11,9 +11,13 @@ retain regeneration and both checks. Compound commands retain the write-check pa
 
 - `/system-design:setup`: make the graph, the manifest, the registry entry,
   and the router block.
-- `/system-design:learn [area]`: decide the open areas with the person, in
-  blocking order. It writes an accepted ADR for each decision that is
-  expensive to undo, and migrates `docs/product/system-design.md` after a yes.
+- `/system-design:explore [area]`: read the design map and decide open areas
+  with you, in blocking order, one choice at a time. It sends each save to
+  `system-design:learn`, including a legacy migration that you accept.
+- `/system-design:learn <findings>`: save supplied findings without an
+  interview. It writes design pages through `system_design.py` and sends
+  decisions that are expensive to undo to `architecture:learn` for accepted
+  ADRs. An explicit migration request saves `docs/product/system-design.md`.
 - `/system-design:ask <question>`: answer from the design and follow links
   into the PRD, ADR, and domain graphs.
 

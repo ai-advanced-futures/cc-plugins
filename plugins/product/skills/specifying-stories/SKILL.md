@@ -175,7 +175,7 @@ large bundle fills the context.
 
    Warn one time when the graph is absent, or when an area that the Feature
    touches is `open` or `fog`: "The system design is incomplete for this
-   Feature. Run `/system-design:learn` first for a complete design." Then ask
+   Feature. Run `/system-design:explore` first for a complete design." Then ask
    one question: go on, or stop. It does not refuse.
 
 ## Step 2: list the decisions
