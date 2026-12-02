@@ -36,12 +36,16 @@ With `auto` on, Plan commits and pushes after each successful write of one of th
 
 - `new`, `set`, `body`, `link`, `unlink`, `assign`, and `status` with a new state
 - `migrate --apply`
-- `github configure` and `github apply`
+- `github configure`, and `github apply` when the call completes the publication (see "A `github apply` round")
 - `recover`, when it repairs a record
 
 No push follows `claim`, `heartbeat`, `release`, `expire`, a read command, or a replay of an earlier request. The push runs inside the store lock, because `bd` lets only 1 process use the store at a time: a push outside the lock makes the next command wait inside `bd`, past its own limit. A write and its push hold the lock for at most the lock budget, `PLAN_LOCK_TIMEOUT` minus 20 seconds (100 by default). The push gets the time that is left, at most the limit below. With less than 10 seconds left, Plan skips the push, the data stays pending, and the error starts with `push skipped: the write held the store lock`. The result of the write gets `"backup": {"pushed": true, "remote": "NAME"}`.
 
 With `auto` off, or with no backup remote, Plan makes no push and gives no warning.
+
+#### A `github apply` round
+
+A `github apply` call that does not complete the publication (`complete: false`, with or without `--part`) makes no push: the data stays `pending`, and the `backup` block has `pushed: false` and an error that starts with `push skipped: a github apply part`. The call that completes the publication frees the apply lock, waits 0.25 seconds, waits at most 10 seconds for the store lock, and then pushes with the full push limit in that new lock. The pause after failed pushes applies to this push. A busy lock (`push skipped: the store lock stayed busy`) or a failed push does not change the result or the exit code of the apply.
 
 ### A push that fails
 
@@ -53,7 +57,7 @@ After a failed push, Plan makes no automatic push for a pause. The pause is 60 s
 
 The next push, automatic after the pause or manual, sends all the data and clears `pending`. Thus no retry is necessary for the failed push. `describe` shows the state in `backup`: `remote`, `auto`, `pending`, `last_push_at`, and `last_error`. `status ID` also shows the `backup` block when the profile has one, so a stale backup is visible: `pending: true` and an old `last_push_at`.
 
-One push has a time limit of 45 seconds, which is below the 120-second wait of another session for the store lock. `PLAN_BACKUP_TIMEOUT` sets another limit in seconds. The lock budget limits it more for a long write. A push that reaches the limit is a failed push. The store lock is held during the push.
+One push has a time limit of 45 seconds, which is below the 120-second wait of another session for the store lock. `PLAN_BACKUP_TIMEOUT` sets another limit in seconds. The lock budget limits it more for a long write. The push at the end of a `github apply` round has a lock of its own, so the time of the apply does not limit it. A push that reaches the limit is a failed push. The store lock is held during the push.
 
 ### Manual push
 

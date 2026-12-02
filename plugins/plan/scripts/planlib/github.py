@@ -2012,6 +2012,7 @@ def apply(workspace, fingerprint, writer, client=None, part=False, max_writes=No
         workspace.save_control(control)
 
     def left(stopped, next_at, failure=None):
+        workspace.apply_complete = False  # the lock makes no backup push for this part (PLAN-STORY-752)
         bindings_left = None if due is None else len(due) - bound
         result = {"published": False, "complete": False, "fingerprint": fingerprint, "source_revision": active["source_revision"],
                   "writes": pacer.sent, "items_left": len(changed - finished) + (bindings_left or 0), "bindings_left": bindings_left,
@@ -2196,6 +2197,7 @@ def apply(workspace, fingerprint, writer, client=None, part=False, max_writes=No
                                "at": model.timestamp(), "items": len(selected)}
         _checkpoint(workspace, publication, None, pacer.times())
         succeeded = True
+        workspace.apply_complete = True  # the round push follows the lock (PLAN-STORY-752)
         return {"published": True, "complete": True, "fingerprint": fingerprint, "source_revision": active["source_revision"],
                 "items": len(selected), "writes": pacer.sent}
     except PartEnd as end:

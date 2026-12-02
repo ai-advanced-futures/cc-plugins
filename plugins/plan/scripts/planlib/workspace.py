@@ -61,6 +61,18 @@ MAX_PAUSE = 3600.0  # the longest pause after failed pushes in a row
 MAX_DOUBLINGS = 12  # the pause stops doubling here: 60 s * 2 ** 12 is above MAX_PAUSE, and `2 **` of a huge count would raise
 MAX_FAILURES = 64  # the count of failed pushes in a row stops here, so a state file with a huge value stays safe (issue 3010)
 SKIP_PREFIX = "push skipped: "  # the error of a skipped push starts with this; plan.py reads it to word its warning
+# 5 polls of the lock wait of another session (0.05 seconds each): a session that waits for the store lock gets it before
+# the push at the end of a `github apply` round (PLAN-STORY-752).
+YIELD_SECONDS = 0.25
+# The longest wait of the push at the end of a `github apply` round for the store lock. A short command holds the lock for
+# 3 to 5 seconds, and a long wait makes the last call of the round too long (PLAN-STORY-752).
+ROUND_WAIT_SECONDS = 10.0
+PART_SKIP = ("a github apply part that does not complete the publication makes no push; the part that completes it, "
+             "or a later content write, sends the data")
+
+
+class StoreBusy(PlanError):
+    """The store lock stayed held by another process for the full wait."""
 
 
 def pause_after(failures: int) -> float:
@@ -118,7 +130,7 @@ def store_lock(beads_dir: Path, timeout: float | None = None):
             except BlockingIOError:
                 if time.monotonic() - started >= timeout:
                     # The first sentence is matched by `sofa-publish` (its word `busy`): keep it as it is.
-                    raise PlanError("workspace is busy; no operation started. The store lock is held by another process;"
+                    raise StoreBusy("workspace is busy; no operation started. The store lock is held by another process;"
                                     " run lsof on the file plan.lock in the Beads directory to find it")
                 time.sleep(0.05)
         yield descriptor
@@ -179,6 +191,9 @@ class Workspace:
         self.backup_result = None
         # The result of the 1 Dolt commit at the end of a lock of a deferred-commit operation, or None when none was due.
         self.commit_result: dict | None = None
+        # The result of `github.apply` in this lock: True when it completed the publication, False when it ended with
+        # complete: false, None when it made no normal return (PLAN-STORY-752).
+        self.apply_complete: bool | None = None
 
     @staticmethod
     def _read_profile(profile: Path) -> tuple[Path, dict]:
@@ -442,18 +457,37 @@ class Workspace:
                     self.config = config
         return {"workspace_id": self.id, "configured": True, "backup": self.backup_status(), "saved": "local"}
 
-    def _after_write(self, failed: bool) -> None:
-        """Push after a content write when the profile says so. A failed push never fails the write."""
+    def _after_write(self, failed: bool) -> bool:
+        """Push after a content write when the profile says so. A failed push never fails the write.
+
+        Give True when the push of a `github apply` round is due after the lock ends (PLAN-STORY-752)."""
         block = self.config.get("backup")
         if not (self._wrote and self.operation in CONTENT_OPERATIONS and block and block["auto"]):
-            return
+            return False
         if failed:
             # The command stopped after a write. Record it; the next push sends it.
             try:
                 self._save_state(pending=True)
             except (PlanError, OSError):
                 pass
-            return
+            return False
+        if self.operation in DEFERRED_COMMIT_OPERATIONS:
+            if self.apply_complete is not True:
+                # The next part follows; its data and this data go in 1 push (PLAN-STORY-752, D-9643).
+                self._skipped(block, PART_SKIP)
+                return False
+            # The apply held the lock for most of the lock budget: push after the lock ends, in a new lock (D-9644).
+            # A stop before that push leaves `pending` set.
+            try:
+                self._save_state(pending=True)
+            except (PlanError, OSError):
+                pass
+            return True
+        self._push_due(block)
+        return False
+
+    def _push_due(self, block: dict) -> None:
+        """The pause check and the push of an automatic push, inside the lock budget. The caller holds the lock."""
         failed, failures = self._failed_at(), self._failures()
         pause = pause_after(failures)
         if failed is not None and 0 <= (model.utcnow() - failed).total_seconds() < pause:
@@ -490,9 +524,39 @@ class Workspace:
         self.backup_result = {"pushed": False, "remote": block["remote"], "error": SKIP_PREFIX + detail,
                               **self._stale()}
 
+    def _round_push(self) -> None:
+        """The push at the end of a `github apply` round, in a new store lock (PLAN-STORY-752, D-9644, D-9648).
+
+        It never fails the apply: a busy lock is a skip, and each other error goes into the result block only."""
+        block = self.config.get("backup")
+        time.sleep(YIELD_SECONDS)  # a session that waits for the lock gets it first
+        try:
+            self.backend.validate_local()
+            with store_lock(self.beads_dir, timeout=ROUND_WAIT_SECONDS) as descriptor:
+                leftover = self.beads_dir / LEFTOVERS[0]
+                if leftover.exists() or leftover.is_symlink():
+                    raise PlanError(UNSHARE)
+                self._locked, self._control = True, None
+                self._locked_at = time.monotonic()  # a new lock budget: the time of the apply does not cut the push
+                self.backend.lock_fd = descriptor
+                try:
+                    self._push_due(block)
+                finally:
+                    self._locked, self._control = False, None
+                    self.backend.lock_fd = None
+        except StoreBusy:
+            # No lock is held, and another session can have pushed in the yield: write no state file.
+            self.backup_result = {"pushed": False, "remote": block["remote"],
+                                  "error": SKIP_PREFIX + f"the store lock stayed busy for {ROUND_WAIT_SECONDS:g} seconds "
+                                           "after the last part; a later push sends the data", **self._stale()}
+        except (PlanError, BeadsError, OSError, ValueError) as exc:
+            self.backup_result = {"pushed": False, "remote": block["remote"], "error": one_line(exc), **self._stale()}
+
     @contextmanager
     def lock(self):
         """Serialize the sessions of this machine on one store."""
+        self.apply_complete = None
+        round_due = False
         self.backend.validate_local()
         with store_lock(self.beads_dir) as descriptor:
             leftover = self.beads_dir / LEFTOVERS[0]
@@ -518,18 +582,22 @@ class Workspace:
                 if deferred:
                     self._commit_deferred()
                 # The push runs inside the lock: bd lets 1 process use the store at a time, so a push outside the lock
-                # would make the next call wait in bd, past its own limit (PLAN-STORY-675, E1 and E2).
-                self._after_write(failed=False)
+                # would make the next call wait in bd, past its own limit (PLAN-STORY-675, E1 and E2). A `github-apply`
+                # lock pushes no data: the call that completes the publication pushes after it frees the lock, in a new
+                # lock (PLAN-STORY-752).
+                round_due = self._after_write(failed=False)
             finally:
                 self._locked, self._control, self._wrote = False, None, False
                 self.backend.lock_fd = None
                 self.backend.auto_commit = "on"
+        if round_due:
+            self._round_push()
 
     def _commit_deferred(self) -> None:
         """Make the 1 Dolt commit of a deferred-commit lock. A failed commit never fails the operation: each write is
         durable in the working set, and the next commit of any Plan command (or the backup push) records it."""
         self.commit_result = None
-        self.backend.auto_commit = "on"  # the backup push after it runs as in each other command
+        self.backend.auto_commit = "on"  # each later store write of the call (and the round push) commits as in each other command
         if not self._wrote:
             return
         try:

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.14.0
+
+A minor step: a github apply part that does not complete the publication makes no backup push where 0.13.0 pushed, and the call that completes it can take up to about 55 seconds more (a lock wait of 10 seconds and a push of 45 seconds at most).
+
+- A `github apply` call that ends with `complete: false` (`stopped` with `part-limit`, `hour-budget` or `rate-limit`, with or without `--part`) makes no backup push. It saves `pending: true`, and its `backup` block has `pushed: false` and an error that starts with `push skipped: a github apply part`. It starts no pause after failed pushes (PLAN-STORY-752, D-9643).
+- The `github apply` call that ends with `complete: true` makes no push inside its apply lock. After it frees the lock, it waits 0.25 seconds, so that a session that waits for the lock gets it first, waits at most 10 seconds for the store lock, and pushes 1 time in that new lock with the full push limit (45 seconds by default). The pause after failed pushes applies to this push (D-9644, D-9648).
+- The round push never fails the apply. A busy lock gives `push skipped: the store lock stayed busy for 10 seconds after the last part` and writes no state file, so a good push of another session stays recorded. A failed push gives only the `backup` block and the warning line. The result, the publication record and the exit code of the apply do not change.
+
 ## 0.13.0
 
 - Plan explains PRD concepts and other references in plain English in all user-facing text, including published GitHub issue and board text. Only Milestones, Features, and Stories show IDs, each with its English title.

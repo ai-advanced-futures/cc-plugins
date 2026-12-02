@@ -1,5 +1,9 @@
 # Changelog
 
+## 21.1.1
+
+- `references/planning.md`: Plan pushes after the `github apply` call that completes a publication, not after each `github apply` call (Plan 0.14.0, PLAN-STORY-752). No run stops.
+
 ## 21.1.0
 
 `sofa-state metrics --story <id> --sides`: the measures of each build side of a story (Pilo, 2026-12-02).

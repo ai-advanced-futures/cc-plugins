@@ -63,7 +63,7 @@ Keep the Proofs block of each PR. Its `product` line means that the verifier ran
 
 ## Backup and restore
 
-Plan pushes its data to `origin` (the ref `refs/dolt/data`) after each content write: a create, a change of a state or a field, an import, and `github apply`. A claim, a heartbeat, a release and a read push nothing. The backup is a copy for a restore. No session reads it for work.
+Plan pushes its data to `origin` (the ref `refs/dolt/data`) after each content write: a create, a change of a state or a field, an import, and the `github apply` call that completes a publication. A claim, a heartbeat, a release and a read push nothing. The backup is a copy for a restore. No session reads it for work.
 
 - `/sofa:setup` turns the automatic backup on 1 time: `<skill folder>/scripts/sofa-plan --repo <main folder> backup --remote origin --auto on`. `unshare` turns it on by itself. `describe --json` shows the state in `backup`: `remote`, `auto`, `pending`, `last_push_at` and `last_error`.
 - `<skill folder>/scripts/sofa-plan --repo <main folder> backup` pushes 1 time. The `/sofa:stop` command runs it at each stop of the team (`commands/stop.md`).
