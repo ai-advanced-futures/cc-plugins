@@ -1658,14 +1658,204 @@ def story_metrics(con, story):
     }
 
 
+# The build sides of a story (`metrics --story <id> --sides`). A side is 1 way to build the story: `developer` (the work
+# orders `<story>-dev` and `<story>-dev-<n>`) or `line` (`<story>-build` and `<story>-build-<n>`), with the work orders
+# `PR-<n>-<word>` of each PR that a build work order of the side names.
+_SIDE_ORDER = re.compile(r"-(dev|build)(?:-[0-9]+)?")
+_SIDE_MODES = {"dev": "developer", "build": "line"}
+# The first word after `PR-<n>-` of a work order that is a part of the build: the 4 checks and the merge. Each other
+# word (audit, scenarios, post, a follow-up) is work after the build, and its cost is not a cost of the build.
+_REVIEW_WORDS = ("review", "verify", "quality", "security", "merge")
+_AUDIT_VALUE = re.compile(r"([0-9]{1,6}) ([0-9]{1,6})")
+SIDE_PHASES = ["build", "review", "after"]
+_TOKEN_KINDS = ["input", "cache_write", "cache_read", "output"]
+
+
+def side_orders(con, story):
+    """The work orders of each side of STORY: {mode: [(item row, phase)]}. A cancelled build work order stays in its
+    side, because its calls were a cost of that side."""
+    prefix = story + "-"
+    sides = {}
+    for row in con.execute("SELECT * FROM items WHERE substr(id, 1, length(?)) = ? ORDER BY id", (prefix, prefix)):
+        m = _SIDE_ORDER.fullmatch(row["id"][len(story):])
+        if m:
+            sides.setdefault(_SIDE_MODES[m.group(1)], []).append((row, "build"))
+    for orders in sides.values():
+        for pr in sorted({row["pr"] for row, _ in orders if row["pr"]}):
+            head = f"PR-{pr}-"
+            for row in con.execute("SELECT * FROM items WHERE substr(id, 1, length(?)) = ? ORDER BY id", (head, head)):
+                word = row["id"][len(head):]
+                orders.append((row, "review" if word.startswith(_REVIEW_WORDS) else "after"))
+    return sides
+
+
+def job_phase(job, story, mode, prs):
+    """The phase of a call with no item whose job is JOB, for the side MODE of STORY with the PRs PRS, or None when
+    the job is not of that side. The job of a call is the subject of the last TASK of its station at the time of the
+    call (STORY-520). A job that starts with a build work order of the side is `build`. A job that names exactly 1 PR,
+    a PR of the side, is `build` when it names a fix, `review` when the word after the PR number is a review word or
+    `recheck`, and `after` for each other word. A job that names 2 PRs is of no side, because no rule can split it."""
+    if not job:
+        return None
+    m = _SIDE_ORDER.match(job[len(story):]) if job.startswith(story + "-") else None
+    if m:
+        return "build" if _SIDE_MODES[m.group(1)] == mode else None
+    named = set(_JOB_PR.findall(job))
+    if len(named) != 1 or not named & set(prs):
+        return None
+    if _FIX.search(job):
+        return "build"
+    word = re.sub(r"^.*?[0-9]+[ -]*", "", job, count=1)
+    return "review" if word.startswith(_REVIEW_WORDS + ("recheck",)) else "after"
+
+
+def inferred_calls(con, story, mode, prs, end):
+    """The calls with no item that are calls of the side MODE of STORY, each with its phase (job_phase), and the number
+    of such calls after END. The usage scan gives a call its item from the store at the end of the turn, so a call of a
+    station that closed its work order in that turn, or that holds 2 work orders, has no item. Its job is from the
+    time of the call, so the job decides. A station keeps its job until its next TASK, so a call of the phase `build`
+    or `review` after END (the end of the side; None while a work order of the side is open) is not work on the story:
+    it is counted apart and is a call of no side."""
+    out, late = [], 0
+    for call in con.execute("SELECT * FROM usage_calls WHERE item IS NULL AND job IS NOT NULL ORDER BY at"):
+        phase = job_phase(call["job"], story, mode, prs)
+        if phase and phase != "after" and end and (call["at"] or "") > end:
+            late += 1
+        elif phase:
+            out.append((call, phase))
+    return out, late
+
+
+def story_sides(con, story, models):
+    """The measures of each build side of STORY at the list prices MODELS (a call of a model with no price is counted
+    in `unpriced_calls`, never as 0): the work orders, the PRs, the time, the trips, the defects, the audit results,
+    and the calls, the tokens and the cost of each phase. `hours` runs to the last close of a build or review work order,
+    `hours_to_approval` to the pick-up of the first merge work order (to the end, for a side with none). `usd` and `tokens` are the phases `build` and `review`;
+    the phase `after` (audit, scenarios, post) is given apart. `inferred_calls` are calls with no item that their job
+    gives to the side (inferred_calls); `calls_after_end` are such calls after the end of the side, which no side gets. A side with a call of a model with no price has `coverage: incomplete`."""
+    out = []
+    for mode, orders in sorted(side_orders(con, story).items()):
+        phases = {name: {"calls": 0, "usd": 0.0, "tokens": dict.fromkeys(_TOKEN_KINDS, 0)} for name in SIDE_PHASES}
+        by_model, seen = {}, set()
+        unpriced = inferred = 0
+        prs = sorted({row["pr"] for row, phase in orders if phase == "build" and row["pr"]})
+        calls = [(call, phase, False) for row, phase in orders
+                 for call in con.execute("SELECT * FROM usage_calls WHERE item = ?", (row["id"],))]
+        work = [row for row, phase in orders if phase != "after"]
+        started = min((row["picked_up_at"] for row in work if row["picked_up_at"]), default=None)
+        open_work = [row["id"] for row in work if row["state"] not in CLOSED_STATES]
+        ended = None if open_work else max((row["updated_at"] for row in work if row["updated_at"]), default=None)
+        by_job, late = inferred_calls(con, story, mode, prs, ended)
+        calls += [(call, phase, True) for call, phase in by_job]
+        for call, phase, guessed in calls:
+            if call["message_id"] in seen:
+                continue
+            seen.add(call["message_id"])
+            inferred += 1 if guessed else 0
+            part = phases[phase]
+            part["calls"] += 1
+            for kind in _TOKEN_KINDS:
+                part["tokens"][kind] += call[kind] or 0
+            price = model_price(models, call["model"])
+            if price is None:
+                unpriced += 1
+                continue
+            usd = call_usd(call, price)
+            part["usd"] += usd
+            if phase != "after":
+                by_model[call["model"]] = by_model.get(call["model"], 0.0) + usd
+        span = lambda end: round((parse_iso(end) - parse_iso(started)).total_seconds() / 3600, 2) if started and end else None
+        hours = span(ended)
+        # The approval: the pick-up of the first merge work order of the side (the 4 checks passed at 1 head). A side
+        # with no merge work order (a developer that does not merge) is approved at its end.
+        merges = [row["picked_up_at"] for row, phase in orders
+                  if phase == "review" and "-merge" in row["id"] and row["picked_up_at"]]
+        approved = min(merges) if merges else ended
+        ids = [row["id"] for row, _ in orders]
+        marks = ", ".join("?" for _ in ids)
+        defects = con.execute("SELECT COUNT(*) FROM interactions WHERE story = ? AND kind = 'defect' AND "
+                              + ("by_whom = 'developer'" if mode == "developer" else "by_whom != 'developer'")
+                              + NOT_VOIDED, (story,)).fetchone()[0]
+        audit = {}
+        for pr in prs:
+            head = f"audit.PR-{pr}."
+            for key, value in con.execute("SELECT key, value FROM kv WHERE substr(key, 1, length(?)) = ? ORDER BY key",
+                                          (head, head)):
+                m = _AUDIT_VALUE.fullmatch(value or "")
+                if m:
+                    audit[key[len(head):]] = {"blocking": int(m.group(1)), "non_blocking": int(m.group(2))}
+        for part in phases.values():
+            part["usd"] = round(part["usd"], 4)
+        out.append({
+            "mode": mode,
+            "work_orders": ids,
+            "prs": prs,
+            "started_at": started,
+            "ended_at": ended,
+            "hours": hours,
+            "approved_at": approved,
+            "hours_to_approval": span(approved),
+            "open_work_orders": open_work,
+            "trips": con.execute(f"SELECT COUNT(*) FROM trips WHERE item IN ({marks})", ids).fetchone()[0],
+            "defects": defects,
+            "audit": audit,
+            "calls": phases["build"]["calls"] + phases["review"]["calls"],
+            "tokens": {kind: phases["build"]["tokens"][kind] + phases["review"]["tokens"][kind] for kind in _TOKEN_KINDS},
+            "usd": round(phases["build"]["usd"] + phases["review"]["usd"], 4),
+            "usd_by_model": {model: round(usd, 4) for model, usd in sorted(by_model.items())},
+            "phases": phases,
+            "inferred_calls": inferred,
+            "calls_after_end": late,
+            "unpriced_calls": unpriced,
+            "coverage": "incomplete" if unpriced else "complete",
+        })
+    return out
+
+
+def hitl_wait_hours(con, story):
+    """The hours that the closed asks of STORY were open: the time that the story waited for a person."""
+    total = 0.0
+    for row in con.execute("SELECT opened_at, closed_at FROM asks WHERE story = ? AND closed_at IS NOT NULL", (story,)):
+        if row["opened_at"] and row["closed_at"]:
+            total += (parse_iso(row["closed_at"]) - parse_iso(row["opened_at"])).total_seconds() / 3600
+    return round(total, 2)
+
+
 def cmd_metrics(con, a):
-    """Print the metrics of one story."""
+    """Print the metrics of one story. With --sides, also the measures of each build side of the story (story_sides)
+    at the list prices of the floor configuration. With no floor configuration, no call has a price."""
     m = story_metrics(con, a.story)
+    if a.sides:
+        models = {}
+        try:
+            path, name = floor_config_path(a)
+            models = (read_floor_config(path, name).get("prices") or {}).get("models") or {}
+        except UsageError as e:
+            print(f"sofa-state: no prices, each call is unpriced: {e}", file=sys.stderr)
+        m["hitl_wait_hours"] = hitl_wait_hours(con, a.story)
+        m["sides"] = story_sides(con, a.story, models)
     if a.json:
         print(json.dumps(m))
         return
     for key, value in m.items():
+        if key == "sides":
+            continue
         print(f"{key}: {'' if value is None else value}")
+    for side in m.get("sides", []):
+        print(f"side: {side['mode']}")
+        for key in ("work_orders", "prs"):
+            print(f"  {key}: {' '.join(side[key])}")
+        for key in ("started_at", "ended_at", "hours", "approved_at", "hours_to_approval", "trips", "defects", "calls", "usd", "inferred_calls",
+                    "calls_after_end", "unpriced_calls", "coverage"):
+            print(f"  {key}: {'' if side[key] is None else side[key]}")
+        for kind in _TOKEN_KINDS:
+            print(f"  tokens {kind}: {side['tokens'][kind]}")
+        for model, usd in side["usd_by_model"].items():
+            print(f"  usd {model}: {usd}")
+        for name in SIDE_PHASES:
+            print(f"  phase {name}: calls {side['phases'][name]['calls']}, usd {side['phases'][name]['usd']}")
+        for role, result in side["audit"].items():
+            print(f"  audit {role}: {result['blocking']} blocking, {result['non_blocking']} non-blocking")
 
 
 def age(text, now):
@@ -4372,6 +4562,9 @@ def build_parser():
 
     sp = leaf(top, "metrics", cmd_metrics, "print the metrics of one story")
     sp.add_argument("--story", required=True)
+    sp.add_argument("--sides", action="store_true",
+                    help="also the time, the findings, the tokens and the cost of each build side of the story")
+    sp.add_argument("--config", help=f"with --sides: the floor configuration (default: <main folder>/{FLOOR_CONFIG})")
     sp.add_argument("--json", action="store_true")
 
     sp = leaf(top, "report", cmd_report, "print the dashboard tables")

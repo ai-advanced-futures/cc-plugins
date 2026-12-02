@@ -1,5 +1,15 @@
 # Changelog
 
+## 21.1.0
+
+`sofa-state metrics --story <id> --sides`: the measures of each build side of a story (Pilo, 2026-12-02).
+
+- `scripts/sofa-state`: the new option `--sides` of `metrics --story` adds the key `hitl_wait_hours` (the hours that the closed asks of the story were open) and the key `sides`. A side is 1 way to build the story: `developer` (the work orders `<story>-dev` and `<story>-dev-<n>`) or `line` (`<story>-build` and `<story>-build-<n>`), with the work orders `PR-<n>-<word>` of each PR that a build work order of the side names. Each side gives its work orders, its PRs, `started_at`, `ended_at` and `hours` (from the first pick-up to the last close of a build or review work order; no end while one is open), `approved_at` and `hours_to_approval` (the pick-up of the first `PR-<n>-merge` work order of the side; the end, for a side with no merge work order), its trips, its defects (a defect that `developer` logged is of the developer side, each other defect of the line side), and its calls, tokens and cost in USD at the list prices of `.claude/sofa-floor.json` (`--config` gives another file), for each model and for each phase: `build`, `review` (the words `review`, `verify`, `quality`, `security` and `merge` after `PR-<n>-`) and `after` (each other word, such as `audit` and `scenarios`). `usd`, `calls` and `tokens` of a side are `build` and `review` only.
+- A call with no item: the usage scan gives a call its item from the store at the end of the turn, so a call of a station that closed its work order in that turn, or that holds 2 work orders, has no item. `--sides` gives such a call to a side by its job (the subject of the last `TASK` of its station at the time of the call, STORY-520). A job that starts with a build work order of the side is `build`. A job that names exactly 1 PR, a PR of the side, is `build` when it names a fix, `review` when the word after the PR number is a review word or `recheck`, and `after` for each other word. A job that names 2 PRs goes to no side. `inferred_calls` counts these calls. A station keeps its job until its next `TASK`, so a `build` or `review` call with no item after the end of the side is not work on the story: `calls_after_end` counts it, and no side gets it. A call of a model with no price is in `unpriced_calls`, never 0 USD, and gives `coverage: incomplete`. With no floor configuration, the command passes, each call is unpriced, and stderr says so.
+- The audit result of a PR: the key `audit` of a side reads the `kv` keys `audit.PR-<n>.<role>` with the value `<blocking> <non-blocking>` (2 numbers). A value of another form is left out. The role that audits writes the key with `sofa-state kv set`.
+- With no `--sides`, the output of `metrics --story` does not change.
+- `tests/sofa-state.test.sh`: 25 cases `sides:`. `scripts/CLAUDE.md` names the option.
+
 ## 21.0.1
 
 The migration step 13 → 14 keeps a custom machine value bullet. No template change, and no run stops.
