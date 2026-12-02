@@ -4,13 +4,14 @@ The `sofa:start` skill reads this file when `docs/adlc.md` has a lower `sofa-tem
 
 ## 16 → 17
 
-The `chat-connector` role watches Slack and Teams for the team and routes each event of a person to the role that owns it. hitl and requests keep their own chat watches until the orchestrator does the chat handover (`references/roles/orchestrator.md`, "The chat handover"), so this step stops no watch.
+The `chat-connector` role watches Slack and Teams for the team and routes each event of a person to the role that owns it. hitl and requests keep their own chat watches until the orchestrator does the chat handover (`references/roles/orchestrator.md`, "The chat handover"), so this step stops no watch. This step also adds the rule "PR post to Slack" of the template to a file that does not have it, because no earlier step adds it, and writes the numbers of the file into the 2 rules that cite each other.
 
 1. Section 3: add the template row of `chat-connector` after the row of `requests`.
 2. Section 3, the `Tiers:` paragraph: add the template sentence that starts with `chat-connector is \`always\``.
 3. When Slack is set up (section 1 `Slack` is a channel), give the user the steps of "The Slack user step" of `references/roles/chat-connector.md`: the app token `SLACK_APP_TOKEN` and the Socket Mode events. The user does them in their own terminal and on `api.slack.com`. A team with only Teams needs no step.
-4. Section 9: add the row `Migrated to sofa template version 17; the chat-connector role`.
-5. Set `<!-- sofa-template-version: 17 -->`.
+4. Section 2, the rule "PR post to Slack" of the template. If section 2 has no rule whose text, after its number, starts with `PR post to Slack`, add the template rule at the end of the list, with the number that is 1 more than the highest rule number of section 2. A number that a step left free stays free. If section 2 has such a rule, keep it as it is. Then write the numbers of this file into the 2 rules that cite each other: in the rule whose text starts with `Mention the human team`, the sentence `The PR post of rule <n> mentions nobody.` names the number of the rule `PR post to Slack`, and in the rule `PR post to Slack`, `(the exception to rule <n>)` names the number of the rule `Mention the human team`. If the rule `Mention the human team` does not have that sentence, add the template sentence at its end. Change no other word of the 2 rules, because they can hold the text of this repository. If section 2 has no rule `Mention the human team`, tell the user and write no citation.
+5. Section 9: add the row `Migrated to sofa template version 17; the chat-connector role`.
+6. Set `<!-- sofa-template-version: 17 -->`.
 
 Do not set the key `chat.connector.handover`: only the orchestrator writes it, after the chat handover.
 

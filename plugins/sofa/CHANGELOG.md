@@ -1,5 +1,14 @@
 # Changelog
 
+## 20.2.0
+
+The migration adds the rule "PR post to Slack" (PLAN-STORY-737). No template version change: the template stays at version 17.
+
+- `templates/MIGRATION.md`, step 16 → 17, new item 4: when section 2 of `docs/adlc.md` has no rule whose text starts with `PR post to Slack`, the migration adds the template rule 6 at the end of section 2, with the number that is 1 more than the highest rule number. A file that has the rule keeps it as it is. Then the migration writes the numbers of the file into the 2 rules that cite each other: the sentence `The PR post of rule <n> mentions nobody.` of the rule "Mention the human team", and `(the exception to rule <n>)` of the rule "PR post to Slack". Before, a migrated file got a rule "Mention the human team" that cited a rule 6 that the file did not have. The items 4 and 5 of the step are now items 5 and 6.
+- A team with no Slack (section 1 `Slack` is `none`) gets the rule, and sees no change: the orchestrator starts a PR post only with Slack.
+- A team whose `docs/adlc.md` is already at template version 17 runs no migration. When its section 2 has no rule "PR post to Slack", copy the template rule 6 to the end of section 2 with the next number, add the last sentence of the template rule 4 to its rule "Mention the human team", and write the numbers of your file in the 2 citations.
+- `tests/template.test.sh`: 9 cases for the new item. `tests/integration/test_start_migration_live.py`: the v10 case runs with the template numbers and with 1 more rule of the repository (the new rules are 5, 6 and 7), checks the post rule and the 2 citations, and no longer accepts a mention rule with no citation; the v15 case checks that the file keeps 1 post rule.
+- No run stops.
 ## 20.1.0
 
 The floor page has the changes of the operator retest of 2026-12-01.
