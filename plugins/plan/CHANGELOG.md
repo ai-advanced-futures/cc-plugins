@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.15.0
+
+A minor step: a `github apply` round with many bindings left needs fewer parts, and it has 1 more part at its end (the last check).
+
+- A `--part` call that stops on time (`part-limit`) in its binding loop saves the due bindings that it did not save in its checkpoint, under `binding_queue`, with its fingerprint (PLAN-STORY-754).
+- The next `--part` call with the same fingerprint, no pending or refused create and no `unverified` key is a queue part. It checks the writer with the `PlanRights` query alone, makes no full board read and no GitHub write, and saves the bindings of the queue in the time budget of the part: about 20 bindings in 90 seconds on the fake clock of the tests (4.5 seconds for each binding), where a part with a full board read saved 3 or 4. The real time is evidence from the next large round. It returns `complete: false`, `writes: 0`, `stopped: part-limit`, and `items_left` and `bindings_left` equal to the entries left.
+- The part that saves the last entry returns `bindings_left: 0` and `complete: false`. The next part is a full part: it reads the board, writes a card again when a person changed it during the queue parts, and returns `complete: true`.
+- A Plan edit (also a claim or a heartbeat) gives a full part, which reads the board and refuses the old fingerprint as before. A fingerprint that is not the one of the checkpoint, with the same source, is refused with no board read. A full part drops the queue after its fingerprint check. An apply with no `--part` ignores the queue.
+
 ## 0.14.0
 
 A minor step: a github apply part that does not complete the publication makes no backup push where 0.13.0 pushed, and the call that completes it can take up to about 55 seconds more (a lock wait of 10 seconds and a push of 45 seconds at most).

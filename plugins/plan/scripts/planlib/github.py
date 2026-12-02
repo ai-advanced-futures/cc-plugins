@@ -494,7 +494,8 @@ class Gh:
             by_issue[number] = value
         return by_issue
 
-    def snapshot(self, config):
+    def _rights(self, config):
+        """The `PlanRights` query and its checks: give the login, the repository and the Project."""
         owner, name = config["repo"].split("/")
         rights = self.graphql(RIGHTS, owner=owner, name=name, board=config["owner"], number=config["number"])
         repository = rights.get("repository") or {}
@@ -504,6 +505,15 @@ class Gh:
         login = (rights.get("viewer") or {}).get("login")
         if not isinstance(login, str) or not LOGIN.fullmatch(login) or not repository.get("id") or not project.get("id"):
             raise PlanError("GitHub did not identify the viewer, repository and Project")
+        return login, repository, project
+
+    def viewer(self, config):
+        """The login of the GitHub viewer, from the `PlanRights` query alone: the writer check of a queue part (PLAN-STORY-754)."""
+        return self._rights(config)[0]
+
+    def snapshot(self, config):
+        owner, name = config["repo"].split("/")
+        login, repository, project = self._rights(config)
         issues, seen, cursor, total = [], set(), None, None
         labels, types = [], {}
         for _ in range(MAX_PAGES):
@@ -1642,10 +1652,10 @@ def _desired(workspace, records, selected, found, snapshot, config, display):
     return desired
 
 
-def _read(workspace, client):
+def _local(workspace):
+    """The steps of `_read` that read only the store and the files: no GitHub call (PLAN-STORY-754)."""
     records = model.Records(workspace.records())
     config = _config(records)
-    snapshot = client.snapshot(config)
     publication = copy.deepcopy(workspace.control().get("github_publication") or {})
     active = publication.get("active")
     active = _active_records(records, active) if active else None
@@ -1656,8 +1666,14 @@ def _read(workspace, client):
         bound = copy.deepcopy(model.resolve(records, intent["id"]))
         bound["fields"]["github"] = copy.deepcopy(intent["github"])
         effective = model.Records(bound if record["id"] == bound["id"] else record for record in records)
-    selected, found = _selection(workspace, effective, snapshot, config)
     display = _PublicationText(workspace, effective)
+    return records, config, publication, active, effective, display
+
+
+def _read(workspace, client, local=None):
+    records, config, publication, active, effective, display = local or _local(workspace)
+    snapshot = client.snapshot(config)
+    selected, found = _selection(workspace, effective, snapshot, config)
     desired = _desired(workspace, effective, selected, found, snapshot, config, display)
     return records, config, snapshot, selected, found, desired, publication, active, display
 
@@ -1941,12 +1957,101 @@ def _board(client, snapshot, card, wanted, new):
         client.field(snapshot["project_id"], card["id"], field["id"], typed)
 
 
+QUEUE_KEYS = ("project_item_id", "plan_labels", "plan_dates", "pushed_hash")  # the keys that the check read adds to a binding
+
+
+def _queue_ready(local, fingerprint):
+    """PLAN-STORY-754, decision 2: True when a `--part` call is a queue part. When only the fingerprint does not match, refuse it
+    as a full part does, with no board read."""
+    records, _config, _publication, active, _effective, display = local
+    if not active or active.get("pending_creates") or active.get("refused_creates") or "unverified" in active:
+        return False
+    revisions = {r["id"]: r.get("revision", 0) for r in records}
+    if not _same_source(active, _source(records, display.prd_hash), revisions):
+        return False
+    if fingerprint != active["fingerprint"]:
+        raise PlanError("publication fingerprint changed; preview again before writing")
+    queue = active.get("binding_queue") or {}
+    return queue.get("fingerprint") == fingerprint and bool(queue.get("entries"))
+
+
+def _queue_part(workspace, client, local, fingerprint, writer, started):
+    """A queue part (PLAN-STORY-754): save the bindings of the binding queue with no full board read and no GitHub write. The
+    check read of an earlier part with the same fingerprint found them. The next full part (the last check) reads the board."""
+    records, config, publication, active, _effective, _display = local
+    pacer = client.pacer
+    # The writer check of ADR-0020 decision 5 with the PlanRights query alone. A failed query raises before any checkpoint.
+    if writer != config["writer"] or client.viewer(config) != config["writer"]:
+        raise PlanError("only the configured writer authenticated as the actual GitHub viewer can publish")
+    records = list(records)  # Binding commits replace records.
+    pacer.load(workspace.control().get("github_pace") or [])  # each checkpoint saves the pace: keep the write times
+    pacer.sent, pacer.deadline = 0, started + PART_SECONDS
+    intent = active.get("binding_intent")
+    if intent:
+        _binding(workspace, records, model.resolve(records, intent["id"]), intent["github"], publication, active, pacer.times())
+    queue, before, bound = active["binding_queue"], active.get("progress") or {}, 0
+    entries = queue["entries"]
+
+    def progress():
+        return {"writes": before.get("writes", 0), "bindings": before.get("bindings", 0) + bound,
+                "calls": before.get("calls", 0) + 1, "at": model.timestamp()}
+    error = None
+    try:
+        longest = 0.0
+        while entries:
+            entry = entries[0]
+            current = model.resolve(records, entry["id"])
+            binding = {**(current["fields"].get("github") or {}), **{key: entry[key] for key in QUEUE_KEYS}}
+            if binding != current["fields"].get("github"):
+                # The budget rule of the check read: the first binding of the call always starts.
+                begun = pacer.monotonic()
+                if bound and begun + longest > pacer.deadline:
+                    break
+                # The checkpoint of `_binding` still holds this entry, so after a stop the next queue part finds the binding
+                # saved and removes the entry with no write.
+                _binding(workspace, records, current, binding, publication, active, pacer.times(), final=False)
+                longest = max(longest, pacer.monotonic() - begun)
+                bound += 1
+            entries.pop(0)
+        if not entries:
+            active.pop("binding_queue")
+    except BaseException as exc:
+        error = exc
+        raise
+    finally:
+        try:
+            control = workspace.control()
+            if error is None:
+                # The end checkpoint (D-9221): a call that ends normally with complete: false records it.
+                active["progress"] = progress()
+                publication["last"] = {"complete": False, "fingerprint": fingerprint, "source_revision": active["source_revision"],
+                                       "progress": active["progress"], "at": active["progress"]["at"]}
+                _checkpoint(workspace, publication, active, pacer.times())
+            else:
+                # After an error the stored checkpoint is the proof; change only its progress and the pace.
+                stored = (control.get("github_publication") or {}).get("active")
+                if stored is not None:
+                    stored["progress"] = progress()
+                control["github_pace"] = pacer.times()
+                workspace.save_control(control)
+        except Exception:
+            if error is None:
+                raise
+    workspace.apply_complete = False  # the lock makes no backup push for this part (PLAN-STORY-752)
+    return {"published": False, "complete": False, "fingerprint": fingerprint, "source_revision": active["source_revision"],
+            "writes": 0, "items_left": len(entries), "bindings_left": len(entries), "stopped": "part-limit", "next_at": None}
+
+
 def apply(workspace, fingerprint, writer, client=None, part=False, max_writes=None):
-    """Publish one preview. The caller holds the workspace lock until the checkpoints are saved."""
+    """Publish one preview. The caller holds the workspace lock until the checkpoints are saved. A `--part` call with a binding
+    queue of its fingerprint is a queue part (PLAN-STORY-754): it saves bindings with no full board read."""
     client = client or Gh()
     pacer = client.pacer
     started = pacer.monotonic()
-    records, config, snapshot, selected, found, desired, publication, active, display = _read(workspace, client)
+    local = _local(workspace)
+    if part and _queue_ready(local, fingerprint):
+        return _queue_part(workspace, client, local, fingerprint, writer, started)
+    records, config, snapshot, selected, found, desired, publication, active, display = _read(workspace, client, local)
     read_time = pacer.monotonic() - started  # the check read starts only when a read of this length ends inside the budget
     records = list(records)  # Binding commits replace records; keep the read index immutable.
     if writer != config["writer"] or snapshot["login"] != config["writer"]:
@@ -1959,6 +2064,9 @@ def apply(workspace, fingerprint, writer, client=None, part=False, max_writes=No
     if active:
         if fingerprint != _fingerprint(source, revisions, snapshot, desired, active):
             raise PlanError("publication fingerprint changed; preview again before writing")
+        # A full part drops the binding queue after the fingerprint check (the fingerprint of a replacement preview holds
+        # `active`), and saves a new one only at the end of its own binding loop (PLAN-STORY-754, decision 5).
+        active.pop("binding_queue", None)
         if not _same_source(active, source, revisions):
             # Keep uncertain creates and durable bindings; replace only the accepted source.
             active.update(fingerprint=fingerprint, source=source, revisions=revisions,
@@ -2187,6 +2295,10 @@ def apply(workspace, fingerprint, writer, client=None, part=False, max_writes=No
             # of progress of a call (its first GitHub write or its first binding) always starts, so each part makes progress.
             begun = pacer.monotonic()
             if pacer.deadline is not None and (pacer.sent or bound) and begun + longest > pacer.deadline:
+                # The check read passed for each item, so no GitHub write is left: keep the due bindings that this part did
+                # not save for the queue parts of the same fingerprint (PLAN-STORY-754, decisions 1 and 6).
+                active["binding_queue"] = {"fingerprint": fingerprint, "entries": [
+                    {"id": key, **{name: value[name] for name in QUEUE_KEYS}} for key, value in due[bound:]]}
                 raise PartEnd("part-limit", None)
             _binding(workspace, records, model.resolve(records, identifier), binding, publication, active, pacer.times(), final=False)
             longest = max(longest, pacer.monotonic() - begun)
