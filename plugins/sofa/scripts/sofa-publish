@@ -4,7 +4,8 @@
 Each call makes 1 Plan step and writes 1 JSON line to stdout and to <main folder>/.sofa/publish/log.jsonl.
   base --sync SUBJECT      save the first preview of a SYNC
   step --writer LOGIN --actor ACTOR [--max-writes N]
-                           preview, compare with the SYNC preview, publish at most 1 part
+                           preview, compare with the SYNC preview, publish at most 1 part; after a part with
+                           0 writes, no preview: apply the fingerprint of that part (PLAN-STORY-755)
   recover --actor ACTOR    finish the incomplete write of a stopped part, then check Plan
 The line holds an outcome word. The role file of the tracker gives the action for each word.
 After an unknown-create of the apply, the line says if 1 more step is permitted (`retry`). That step waits until 31 seconds
@@ -363,6 +364,30 @@ def previous_fingerprint(files, sync_preview):
     return sync_preview["fingerprint"]
 
 
+NO_PASSED = "the fingerprint of the last log line is not 64 lower-case hexadecimal characters"
+
+
+def skipped_preview(files):
+    """PLAN-STORY-755: (True, fingerprint or None) when the last log line is a step with `part-done` and 0 writes, else
+    (False, None). The fingerprint is None when it is not 64 lower-case hexadecimal characters. The rule reads the last
+    line that is not blank: a line that does not parse (a torn line) gives a preview."""
+    try:
+        text = files.log.read_text(encoding="utf-8")
+    except (OSError, ValueError):
+        return False, None
+    found = [x for x in text.splitlines() if x.strip()]
+    try:
+        last = json.loads(found[-1]) if found else {}
+    except ValueError:
+        return False, None
+    if not isinstance(last, dict):
+        return False, None
+    if not (last.get("command") == "step" and last.get("outcome") == "part-done" and number(last.get("writes")) == 0):
+        return False, None
+    value = last.get("fingerprint")
+    return True, (value if isinstance(value, str) and FINGERPRINT.fullmatch(value) else None)
+
+
 def sync_open(files):
     """True when the log has a `base-saved` line and no `published` line after the last one (PLAN-STORY-651)."""
     for line in reversed(files.lines()):
@@ -452,25 +477,34 @@ def command_step(plan, files, args):
     line = {"command": "step", "fingerprint_before": before, "fingerprint": None, "same": None, "difference": None,
             "writes": None, "items_left": None, "stopped": None, "next_at": None, "max_writes": writes,
             "seconds_preview": None, "seconds_apply": None, "seconds_wait": None}
+    skip, passed = skipped_preview(files)
+    line["preview_skipped"] = skip
+    if skip and passed is None:
+        line["outcome"], line["detail"] = "refused", NO_PASSED
+        return finish(files, line)
     earlier = open_unknown(files)
     if earlier is not None:
         seconds = retry_wait(earlier)
         if seconds > 0:
             pause(seconds)
         line["seconds_wait"] = round(seconds, 1)
-    started = time.monotonic()
-    preview, failure = read_preview(plan)
-    line["seconds_preview"] = round(time.monotonic() - started, 1)
-    if failure:
-        line["outcome"], line["detail"] = failure
-        return finish(files, line)
-    line["fingerprint"] = preview["fingerprint"]
-    found = compare(sync, preview)
-    line["same"] = not found
-    if found:
-        line["difference"] = {"pairs": [list(x) for x in found[:MAX_PAIRS]], "count": len(found)}
-        line["outcome"] = "difference"
-        return finish(files, line)
+    if skip:
+        # PLAN-STORY-755: the last part wrote nothing, so apply its fingerprint with no preview and no compare.
+        line["fingerprint"] = line["fingerprint_before"] = passed
+    else:
+        started = time.monotonic()
+        preview, failure = read_preview(plan)
+        line["seconds_preview"] = round(time.monotonic() - started, 1)
+        if failure:
+            line["outcome"], line["detail"] = failure
+            return finish(files, line)
+        line["fingerprint"] = preview["fingerprint"]
+        found = compare(sync, preview)
+        line["same"] = not found
+        if found:
+            line["difference"] = {"pairs": [list(x) for x in found[:MAX_PAIRS]], "count": len(found)}
+            line["outcome"] = "difference"
+            return finish(files, line)
     blocked = files.log_takes_a_line()
     if blocked is not None:
         # PLAN-STORY-662: the log cannot take a line, so no apply. The line goes only to stdout: an append would fail too.
@@ -480,7 +514,7 @@ def command_step(plan, files, args):
         return 1
     started = time.monotonic()
     try:
-        _, result, error = ask(plan, ["github", "apply", "--fingerprint", preview["fingerprint"], "--writer", args.writer,
+        _, result, error = ask(plan, ["github", "apply", "--fingerprint", line["fingerprint"], "--writer", args.writer,
                                       "--actor", args.actor, "--part", "--max-writes", str(writes), "--json"])
     except PlanTimeout as exc:
         line["seconds_apply"] = round(time.monotonic() - started, 1)

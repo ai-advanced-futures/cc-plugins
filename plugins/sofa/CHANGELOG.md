@@ -1,5 +1,13 @@
 # Changelog
 
+## 21.2.2
+
+`sofa-publish step` makes no separate preview after a part with 0 writes (PLAN-STORY-755). No option and no outcome word is new, and no run stops.
+
+- `scripts/sofa-publish`: when the last log line that is not blank is a `step` with `part-done` and `writes` 0, `step` makes no `github preview` call and no compare. It applies the `fingerprint` of that line. Plan refuses a changed fingerprint with `fingerprint-changed`, and the next `step` makes a preview. A fingerprint in that line that is not 64 lower-case hexadecimal characters gives `refused` with no preview and no apply. A last line that does not parse gives a preview. Each `step` line has the new key `preview_skipped`. In the line of a skipped preview, `fingerprint` and `fingerprint_before` hold the applied fingerprint, and `seconds_preview`, `same` and `difference` are `null`.
+- A skipped preview writes the Plan value over a board edit of a person with no `difference` (D-9676). `references/roles/tracker.md`: the `STATUS` at the end of a round gives the count of skipped previews and the sum of their `writes`, and says that a board edit can be lost when that sum is more than 0.
+- `references/roles/tracker.md`, `references/planning.md` and `scripts/CLAUDE.md` say the new rule. `tests/test_publish_parts.py`: 6 new tests (13 cases).
+
 ## 21.2.1
 
 A correction of the 20.3.0 entry, and a stricter live check of the slug closer. No run stops.
@@ -23,6 +31,7 @@ A correction of the 20.3.0 entry, and a stricter live check of the slug closer. 
   - `inbox import --file F`.
 - The live artifact needs a session with the `Artifact` and `ArtifactData` tools. A `claude --bg` session has them, and each station of the team is one; a `claude -p` session does not.
 - No run stops.
+
 ## 21.1.1
 
 - `references/planning.md`: Plan pushes after the `github apply` call that completes a publication, not after each `github apply` call (Plan 0.14.0, PLAN-STORY-752). No run stops.
