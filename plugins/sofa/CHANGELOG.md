@@ -1,5 +1,14 @@
 # Changelog
 
+## 20.3.0
+
+PLAN-STORY-743: the chat-connector finds a Teams closer that is a slug of `sofa-people list`.
+
+- `scripts/sofa-chat`: `person find` has a new option `--id VALUE`. VALUE is a slug of `sofa-people list` (first), else an Entra ID in any letter case. It prints the same JSON as before and exits 0; when no person has the value, it exits 1 with `no person page has this slug or Entra id`. `--id` and `--entra-id` exclude each other, and 1 of them is necessary (exit 2 from the parser). An empty or blank `--id` exits 1 with `--id is empty; no person page has an empty value`, and a person page with no stored Entra ID never matches an Entra compare, so an empty value is never "on the human team" (security issue 3350; before the fix `person find --id ""` exited 0 for a page with no Entra ID). `--entra-id` does not change: it matches only an Entra ID, and the author check of the other Teams events keeps it.
+- `references/roles/chat-connector.md` (person check) and `references/roles/hitl.md` ("event: closed"): both files run `sofa-chat person find --id <closer>` for a `closed` event. Before, `chat-connector.md` named only `--entra-id`, so a closer that was a slug exited 1 and the event went to requests as "not on the human team" in about 3 of 5 runs. `chat-connector.md` now says which field names the closer (`answer.answer.by` or `answer.answer.confirmed_by`), and that a `closed` event with no closer value gets no person check.
+- `tests/sofa-chat.test.sh`: the case `personfind`. `tests/template.test.sh`: holds of the 3 new sentences of `chat-connector.md`, of the new bullet of `hitl.md`, and of the usage text of `sofa-chat`. `tests/integration/test_chatrole_teams_live.py`: the stub `sofa-chat` answers `person find --id` as the real command does.
+- No run stops that works today: `--entra-id` gives the same result.
+
 ## 20.2.0
 
 The migration adds the rule "PR post to Slack" (PLAN-STORY-737). No template version change: the template stays at version 17.

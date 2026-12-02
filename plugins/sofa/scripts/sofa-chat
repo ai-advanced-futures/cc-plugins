@@ -21,8 +21,9 @@
            Keep the Entra object id of the person page S in the state store (kv chat.entra.<S>), never
            on the page. S must be a slug of sofa-people list --json; ID must be a GUID that no other
            person has. Then roster sync, when Teams is set up.
-  person find --entra-id ID
-           Print {"slug", "name", "github"} of the person with ID, or exit 1 when no person has it.
+  person find (--id VALUE | --entra-id ID)
+           Print {"slug", "name", "github"} of a person, or exit 1 when no person has the value.
+           --id: VALUE is a slug of sofa-people list (first) or an Entra id. --entra-id: only an Entra id.
   person list
            Print 1 JSON line per person page, with entra_id when the store has it.
   setup-teams --channel KEY --requests-repo OWNER/NAME --answers-repo OWNER/NAME --service-login L
@@ -873,14 +874,27 @@ def cmd_person_set(args):
 
 
 def cmd_person_find(args):
-    wanted = args.entra_id.lower()
     found = people()
+    if args.id is not None:
+        if not args.id.strip():
+            raise Fail("--id is empty; no person page has an empty value", 1)
+        for person in found:
+            if person["slug"] == args.id:
+                return print_person(person)
+    wanted = (args.id if args.id is not None else args.entra_id).lower()
     ids = entra_ids(found)
     for person in found:
-        if ids.get(person["slug"], "").lower() == wanted:
-            print(json.dumps({"slug": person["slug"], "name": person.get("name"), "github": person.get("github")}))
-            return 0
+        entra = ids.get(person["slug"])
+        if entra and entra.lower() == wanted:
+            return print_person(person)
+    if args.id is not None:
+        raise Fail("no person page has this slug or Entra id", 1)
     raise Fail("no person page has this Entra id", 1)
+
+
+def print_person(person):
+    print(json.dumps({"slug": person["slug"], "name": person.get("name"), "github": person.get("github")}))
+    return 0
 
 
 def cmd_person_list(args):
@@ -949,7 +963,9 @@ def main():
     q.add_argument("--entra-id", required=True, help="the Entra object id of the person (a GUID)")
     q.set_defaults(run=cmd_person_set)
     q = person_sub.add_parser("find", parents=[common])
-    q.add_argument("--entra-id", required=True)
+    group = q.add_mutually_exclusive_group(required=True)
+    group.add_argument("--id", help="a slug of sofa-people list, else an Entra object id")
+    group.add_argument("--entra-id", help="only an Entra object id")
     q.set_defaults(run=cmd_person_find)
     q = person_sub.add_parser("list", parents=[common])
     q.set_defaults(run=cmd_person_list)

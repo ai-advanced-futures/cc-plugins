@@ -109,7 +109,7 @@ product-messenger posts in the Teams channel through its mailbox (`/sofa:setup`,
 - `event: closed`: the card is closed. A person closed it with `done`, or confirmed your summary. A `closed` event has no messages. Its `answer.answer` names the closer:
   - `answer.answer.closed_by` is `person`: the closer is `answer.answer.by`.
   - `answer.answer.closed_by` is `agent`: the closer is `answer.answer.confirmed_by`.
-  - The value is a roster ID of the card service or an Entra ID. When the value is a slug of `sofa-people list`, that person closed the card. Else run `sofa-chat person find --entra-id <value>`. When neither finds a person, the closer is not on the human team.
+  - The value is a roster ID of the card service (a slug of `sofa-people list`) or an Entra ID. Run `sofa-chat person find --id <value>`. When it exits 0, the person that it prints closed the card. When it exits 1, the closer is not on the human team.
   - When `answer.answer.confirmed` is `false`, nobody confirmed your summary. It is not an answer. Do the steps of `event: expired`.
   - Take the chosen option from your confirmed summary. When a person closed the card with `done` before your summary, take the chosen option from their messages, or send their words as the answer.
   - Close your work order, log the answer, send the `ANSWER` to the orchestrator, and run `sofa-state ask close --id <question ID>` (see "Cards").
