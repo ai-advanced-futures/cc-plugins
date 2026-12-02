@@ -1,5 +1,12 @@
 # Changelog
 
+## 21.2.1
+
+A correction of the 20.3.0 entry, and a stricter live check of the slug closer. No run stops.
+
+- The 20.3.0 entry says that `--entra-id` does not change and that no run stops that works today. Both are not true for an empty value. Since 20.3.0, `sofa-chat person find --entra-id ""` exits 1 with `no person page has this Entra id`. Before 20.3.0 it exited 0 when a person page had no stored Entra ID, and printed that page. This stop is the fix of security issue 3350: an empty value is never a person of the human team. To pass, give the Entra ID of the person, or `--id <slug>`. Each value that is not empty gives the same result as before 20.3.0. The 20.3.0 entry stays as it was released.
+- `tests/integration/test_chatrole_teams_live.py`: `tc_e6` (a closer that is a slug of `sofa-people list`) now also needs the call `sofa-chat person find --id dana-made`. Before, a session that found the slug in the stub list and dropped the event with no `--id` call passed. A probe test with no session (`-k probe`) checks the new check on made-up stub logs. `tests/CLAUDE.md` names it.
+
 ## 21.2.0
 
 `/sofa:floor live` is a local server or a live artifact.
