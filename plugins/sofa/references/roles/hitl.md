@@ -109,11 +109,13 @@ product-messenger posts in the Teams channel through its mailbox (`/sofa:setup`,
 - `event: closed`: the card is closed. A person closed it with `done`, or confirmed your summary. A `closed` event has no messages. Its `answer.answer` names the closer:
   - `answer.answer.closed_by` is `person`: the closer is `answer.answer.by`.
   - `answer.answer.closed_by` is `agent`: the closer is `answer.answer.confirmed_by`.
+  - A closer with no value is not on the human team: `answer.answer.closed_by` is not `person` or `agent`, or the field that it names is missing, `null`, empty or only spaces. Run no `sofa-chat person find` for it.
   - The value is a roster ID of the card service (a slug of `sofa-people list`) or an Entra ID. Run `sofa-chat person find --id <value>`. When it exits 0, the person that it prints closed the card. When it exits 1, the closer is not on the human team.
   - When `answer.answer.confirmed` is `false`, nobody confirmed your summary. It is not an answer. Do the steps of `event: expired`.
+  - When the closer has no value, the close is not an answer, because only a person of the human team closes a card. When the question is closed already, do nothing more. Else do the steps of `event: expired`. Send no `ANSWER`, do not run `sofa-state ask close`, and send `requests` no `TASK`, because no person is named.
   - Take the chosen option from your confirmed summary. When a person closed the card with `done` before your summary, take the chosen option from their messages, or send their words as the answer.
   - Close your work order, log the answer, send the `ANSWER` to the orchestrator, and run `sofa-state ask close --id <question ID>` (see "Cards").
-  - When the closer is not on the human team, add the line `closed by <value>, not on the human team` to the `ANSWER`. Then send `requests` a `TASK` to interview that person.
+  - When the closer has a value and is not on the human team, add the line `closed by <value>, not on the human team` to the `ANSWER`. Then send `requests` a `TASK` to interview that person.
   - When the question is closed already (for example, answered on the floor page), send no second `ANSWER`.
 - `event: expired`: nobody answered in time. Send `BLOCKED · team` with the question ID and the question. To ask the question again, send a new card with the line `asked again <date>` in the body, because the same text gives the same card ID.
 - An answer from another channel (the floor page or this session) for a Teams card: write `I read: answered on <page or Claude> at <time>: <the chosen option>` to a file, and run `sofa-chat close --card <card id> --summary-file <file>`.

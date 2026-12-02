@@ -1,5 +1,14 @@
 # Changelog
 
+## 21.0.0
+
+PLAN-STORY-749: a Teams `closed` event with no closer value is not on the human team (security issue 3350).
+
+- `references/roles/chat-connector.md` (person check): the sentence "A `closed` event with no closer value gets no person check." is gone. Two sentences take its place: a closer with no value is not on the human team (`answer.answer.closed_by` is not `person` or `agent`, or the field that it names is missing, `null`, empty or only spaces), and `sofa-chat person find` runs for it never. The event goes to requests, as each event of an author who is not on the human team. Before, it went to the drop rules as the close of a person of the human team.
+- `references/roles/hitl.md` ("event: closed"): the same 2 sentences come before the bullet of `person find --id`. A new bullet comes before `Take the chosen option`: a close with no closer value is not an answer. When the question is closed already, hitl does nothing more. Else it does the steps of `event: expired` (`BLOCKED · team` and a new card), and it sends no `ANSWER`, runs no `sofa-state ask close`, and sends requests no `TASK`. The line `closed by <value>, not on the human team` and the interview `TASK` stay for a closer with a value only.
+- `tests/template.test.sh`: holds of the new sentences and bullet in both files, of the 2 orders in `hitl.md`, and a check that neither file has the old sentence. `tests/integration/test_chatrole_teams_live.py`: a 7th event `e7` (a `closed` event with no `by` field) and the test that its first `TASK` goes to requests, with `tc_e3` as the control. `tests/CLAUDE.md` names them.
+- New stop: `hitl.md` refuses as an answer a `closed` event of a card whose closer has no value. The 20.3.0 text took the chosen option and sent the `ANSWER` for it. To pass: a person of the human team closes the card, so `answer.answer.by` (or `confirmed_by` for an agent) has a value, or answer the question on the floor page.
+
 ## 20.3.0
 
 PLAN-STORY-743: the chat-connector finds a Teams closer that is a slug of `sofa-people list`.
