@@ -7,7 +7,9 @@
 #
 # The script reads the team prefix and the row of the role from the ADLC file,
 # then runs `claude --bg` with the model, effort, compact value and output style
-# of that row. It prints one line: `<session id> <session name>`.
+# of that row, and the --permission-mode of the section 1 row `Permission mode`
+# (`auto` or `bypassPermissions`; `auto` when the row is missing). It prints one
+# line: `<session id> <session name>`.
 # With --resume it runs only `claude --bg --resume <id> <prompt>`: the session
 # keeps its saved options, and any other option starts a copy. A resume of a
 # session whose process still runs also starts a copy (with no --settings, in
@@ -70,6 +72,21 @@ fi
 # Section 1 row: | Team prefix | `<prefix>` (session names are ...) |
 prefix="$(sed -n 's/^| *Team prefix *| *`\([^`]*\)`.*/\1/p' "$adlc" | head -1 || true)"
 [ -n "$prefix" ] || fail "no team prefix in $adlc"
+
+# Section 1 row: | Permission mode | `<auto | bypassPermissions>` ... |
+# /sofa:setup asks for it. With no row, the session starts in auto mode.
+mode="$(sed -n 's/^| *Permission mode *| *`\([^`]*\)`.*/\1/p' "$adlc" | head -1 || true)"
+# A row with no value in backticks (no backticks, empty backticks, or a key in
+# another letter case) is an error, not the default: it must not start a
+# session in a mode that the team did not choose.
+if [ -z "$mode" ] && grep -qi '^| *Permission mode *|' "$adlc"; then
+  fail "Permission mode in $adlc must be a row | Permission mode | \`auto\` | or | Permission mode | \`bypassPermissions\` |, got: $(grep -i -m1 '^| *Permission mode *|' "$adlc")"
+fi
+mode="${mode:-auto}"
+case "$mode" in
+  auto|bypassPermissions) ;;
+  *) fail "Permission mode in $adlc must be auto or bypassPermissions, got: $mode" ;;
+esac
 
 # Roles table: find the columns by header name, then the row of the role.
 # Output: model, effort, compact, style, separated by the unit separator byte
@@ -176,7 +193,7 @@ deny.extend(rule for rule in sys.argv[2:] if rule not in deny)
 print(json.dumps(data, separators=(",", ":")))' "$settings" "${push_deny[@]}")" || fail "cannot add the deny rules of a forced push to the settings"
   fi
   [ -z "$settings" ] || cmd+=(--settings "$settings")
-  cmd+=(--permission-mode bypassPermissions)
+  cmd+=(--permission-mode "$mode")
   cmd+=("$prompt")
 fi
 

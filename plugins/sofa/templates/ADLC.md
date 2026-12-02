@@ -21,6 +21,7 @@ The `sofa:setup` skill fills these values.
 | Board publisher | `<the GitHub account of the factory>` |
 | Team prefix | `<prefix>` (session names are `<prefix>-<role>[-n]`) |
 | Orchestrator name | `<prefix>-orchestrator` |
+| Permission mode | `auto` (the `--permission-mode` of each team session that `dispatch.sh` starts: `auto` or `bypassPermissions`; `auto` when the row is missing) |
 | Risk appetite | `<mvp \| early customers \| established>` (section 4, "Decision tables") |
 | Product docs | `docs/product/prd` (requirements; Plan holds the roadmap) |
 | System design | `docs/product/system-design`, or `none` |
@@ -396,10 +397,10 @@ The `sofa:start` skill starts the orchestrator. The orchestrator starts each oth
 <skill folder>/scripts/dispatch.sh --adlc docs/adlc.md --role <role> [--n <n>] --prompt-file <file>
 ```
 
-The script reads the row of the role in section 3 and runs:
+The script reads the row of the role in section 3 and the `Permission mode` row of section 1, and runs:
 
 ```
-claude --bg -n <prefix>-<role>[-n] --model <model> [--effort <effort>] --autocompact <compact at> --settings '{"outputStyle":"<output style>"}' --permission-mode bypassPermissions "<start prompt>"
+claude --bg -n <prefix>-<role>[-n] --model <model> [--effort <effort>] --autocompact <compact at> --settings '{"outputStyle":"<output style>"}' --permission-mode <permission mode> "<start prompt>"
 ```
 
 It prints the session id and the name. The orchestrator gives each session a name that no other session of this repository has, live or stopped (`claude agents --json --all`). The first session of a role has no number. The next sessions take the lowest free number, from `-2`.

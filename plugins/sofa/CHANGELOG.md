@@ -1,5 +1,15 @@
 # Changelog
 
+## 22.0.0
+
+The permission mode of the team sessions is a setup value, and its default is `auto`, not `bypassPermissions`.
+
+- `scripts/dispatch.sh` starts each session with the `--permission-mode` of the new section 1 row `Permission mode` of `docs/adlc.md`: `auto` or `bypassPermissions`. With no row, the session starts in `auto`. Any other value, and a row with no value in backticks (no backticks, empty backticks, or the key in another letter case), exits 2 and starts no session. A `--resume` passes no mode, as before.
+- This can stop a run that works today: a team with no row now starts its sessions in auto mode, where the classifier can deny an action that bypass mode let run. To keep bypass mode, add the row `` | Permission mode | `bypassPermissions` | `` to section 1. The auto mode rules of `/sofa:setup` step 4.5 let the normal operations of the team run; while the hold of issue 3217 stands, only the built-in rules apply.
+- `/sofa:setup` step 3 asks for the permission mode (question 10) and writes the row. `templates/ADLC.md` has the row with `auto`. The template version does not change, and this version adds no migration step.
+- A session that runs now keeps its mode. The new mode applies from its next fresh start with `dispatch.sh`.
+- `tests/dispatch.test.sh`: the exact-flag cases expect `auto`, and 7 new cases check the row (`bypassPermissions`, `auto`, a bad value, a value with no backticks, empty backticks and a key in lower case, which exit 2, and the row of this entry, which gives `bypassPermissions`).
+
 ## 21.2.2
 
 `sofa-publish step` makes no separate preview after a part with 0 writes (PLAN-STORY-755). No option and no outcome word is new, and no run stops.
