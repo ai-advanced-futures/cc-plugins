@@ -1,5 +1,13 @@
 # Changelog
 
+## 21.0.1
+
+The migration step 13 → 14 keeps a custom machine value bullet. No template change, and no run stops.
+
+- `templates/MIGRATION.md`, step 13 → 14, item 5: it now quotes the template 13 text of the 3 bullets `Main folder`, `Skill folder` and `GitHub account`, and it replaces a bullet only when the bullet has that text. It keeps each bullet that has another text, because that text is a value of the repository (the step 10 → 11, item 3, keeps a `GitHub account` text and adds the `<slug>[bot]` sentence at its end). It also tells the session to change each line of the block on its own and never to replace the block as a whole. Before, a session could not check the condition, and in 5 of 12 live runs it replaced a custom `GitHub account` bullet.
+- A file that is already at template version 14 or later runs no step 13 → 14, so it does not change.
+- `tests/template.test.sh`: 1 case for the 7 new texts of the step 13 → 14.
+
 ## 21.0.0
 
 PLAN-STORY-749: a Teams `closed` event with no closer value is not on the human team (security issue 3350).
@@ -27,6 +35,7 @@ The migration adds the rule "PR post to Slack" (PLAN-STORY-737). No template ver
 - A team whose `docs/adlc.md` is already at template version 17 runs no migration. When its section 2 has no rule "PR post to Slack", copy the template rule 6 to the end of section 2 with the next number, add the last sentence of the template rule 4 to its rule "Mention the human team", and write the numbers of your file in the 2 citations.
 - `tests/template.test.sh`: 9 cases for the new item. `tests/integration/test_start_migration_live.py`: the v10 case runs with the template numbers and with 1 more rule of the repository (the new rules are 5, 6 and 7), checks the post rule and the 2 citations, and no longer accepts a mention rule with no citation; the v15 case checks that the file keeps 1 post rule.
 - No run stops.
+
 ## 20.1.0
 
 The floor page has the changes of the operator retest of 2026-12-01.
