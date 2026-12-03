@@ -182,6 +182,15 @@ The floor views and the operating loop read `.claude/sofa-floor.json` of the mai
 6. Leave `health` and `policies` out unless the user asks: each rule then has its default (the router `<skill folder>/scripts/CLAUDE.md` gives each one).
 7. Run `<skill folder>/scripts/sofa-state floor check`, then open a PR with the file, because it is a file of the repository and holds the rules of the owner.
 
+## Step 5.8 — The Board configuration (any time)
+
+The Board is the product dashboard of the repository (spec `docs/superpowers/specs/2026-12-02-sofa-board-is-a-product-dashboard-with-its-own-server-and-live-artifact-design.md`). It reads `.claude/sofa-board.json` of the main folder and the Plan roadmap. With no file it is off, and the readiness item `board-config` is `missing`. When the item is `ok`, skip this step and ask nothing. The file holds the rules of the owner, so propose each value and let the user confirm it, one question at a time with `AskUserQuestion`. The Board needs the Roadmap backend `plan` (step 2.4): with the backend `product`, tell the user that the Board reads only Plan, and stop this step.
+
+1. Run `<skill folder>/scripts/sofa-board init`. It prints a proposal from the roadmap: the title from the name of the repository, the request label that exists on the repository and the request form if there is one. The milestones of the roadmap are on its second output line.
+2. Ask the user, in this order: the title of the page; whether the page shows the forecast; for each milestone, whether it waits for something and what (a reason in words, for `forecast.gated_milestones`); the stories that wait on people outside the team and why (`forecast.outside`); and the paths of a gates file and a waiting file, if the repository has them (`gates.file` and `waiting.file`; the default is none, and a tab with no file does not show).
+3. Run `<skill folder>/scripts/sofa-board init --write`. Write each answer into the file, and run `<skill folder>/scripts/sofa-board check` until it exits 0: it refuses an unknown key, a wrong type and an id that is not in the roadmap, and says each error at once. Open a PR with the file, because it is a file of the repository and holds the rules of the owner.
+4. Ask how the user wants to host the Board now: the artifact (for the product managers, from any place), the server (this computer), both, or later. Run the command of the answer: `/sofa:board live artifact`, `/sofa:board live server`, both, or none. Say that the artifact is private until the user shares it, and that a person who runs the artifact needs the team started (`/sofa:start`) for the session `board-writer`.
+
 ## Step 6 — The human team
 
 The outcome: 1 person page for each person of the human team in the `knowledge` brain, from 1 confirmed table, in 1 PR, with 0 knowledge check errors. The user types only corrections, because `<skill folder>/scripts/sofa-people draft` already gathers what GitHub, git and Slack know. Show each `unavailable` source with its cause.

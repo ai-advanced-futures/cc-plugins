@@ -1,5 +1,14 @@
 # Changelog
 
+## 22.2.0
+
+`/sofa:setup` has a step for the Board configuration, and `sofa:readiness` checks it. No run that works today stops: the new item never blocks the start.
+
+- `skills/setup/SKILL.md`, step 5.8, "The Board configuration (any time)": `sofa-board init`, the questions (the title, the forecast, the gated milestones, the stories that wait on people outside the team, the gates file and the waiting file), `init --write` and `check` until it exits 0, a PR with `.claude/sofa-board.json`, and the choice to host it now (the artifact, the server, both, or later). When `board-config` is `ok`, the step is skipped and asks nothing. With the Roadmap backend `product`, it says that the Board reads only Plan and stops.
+- `scripts/readiness.py`, the item `board-config` (area `team`, `check_board_config`): `missing` with no `.claude/sofa-board.json` in the main folder; `wrong` with the message of the strict reader of `sofa_board.py`, or when the Roadmap backend is not `plan`; `unknown` with no `sofa_board.py` beside `readiness.py`, or when the backend cannot be read; `ok` otherwise. The fix is `/sofa:setup (step 5.8)`. It never blocks, makes no Plan or GitHub call, and writes no file. The ids of the file against the roadmap stay the job of `sofa-board check`.
+- The ADLC template needs no new row: the row of `board-writer` came with 22.1.0 (template version 18).
+- `tests/readiness.test.sh`: 12 new cases (missing, ok, a bad file, the Product backend, no `sofa_board.py`, and that the check changes no file and makes no store). `tests/template.test.sh`: the text of step 5.8.
+
 ## 22.1.0
 
 The Board, the product dashboard of a sofa repository, has its first user-facing parts: `/sofa:board`, the local live server and the live artifact, and the role `board-writer`. No run that works today stops: a team that does not use the Board only gets 1 new template row and 1 migration step.

@@ -913,6 +913,7 @@ def check_human(repo):
     items.append(check_slack_socket(repo))
     items.append(check_teams(repo))
     items.append(check_floor_config(repo))
+    items.append(check_board_config(repo))
     items.append(check_token_usage(repo))
 
     path = knowledge_path(repo.root)
@@ -964,6 +965,45 @@ def check_floor_config(repo):
     except mod.UsageError as err:
         return item("floor-config", "team", "wrong", str(err), FLOOR_FIX)
     return item("floor-config", "team", "ok", ".claude/sofa-floor.json passes the strict reader")
+
+
+BOARD_FIX = "/sofa:setup (step 5.8)"
+
+
+def check_board_config(repo):
+    """The Board configuration `.claude/sofa-board.json` of the main folder (slice G of the sofa Board). `missing` with no
+    file (the Board is off); `wrong` when the strict reader of `sofa_board.py` refuses the file, or when the selected
+    roadmap backend is not Plan (the Board reads only Plan); `unknown` when `sofa_board.py` is not beside readiness.py, or
+    the backend cannot be read; `ok` otherwise. It never blocks the start. It reads the file only: it makes no Plan or
+    GitHub call and writes no file, because `roadmap-backend` already checks Plan, and the ids of the file against the
+    roadmap are the job of `sofa-board check`."""
+    import importlib.machinery
+    import importlib.util
+    main = Path(main_folder(repo.root) or repo.root)
+    if not (main / ".claude" / "sofa-board.json").exists():
+        return item("board-config", "team", "missing",
+                    "no .claude/sofa-board.json: the Board (the product dashboard) is off", BOARD_FIX)
+    script = Path(__file__).resolve().parent / "sofa_board.py"
+    try:
+        loader = importlib.machinery.SourceFileLoader("sofa_board_readiness", str(script))
+        spec = importlib.util.spec_from_loader(loader.name, loader)
+        mod = importlib.util.module_from_spec(spec)
+        loader.exec_module(mod)
+    except (OSError, SyntaxError, ImportError):
+        return item("board-config", "team", "unknown", "sofa-board is not beside readiness.py", "update the sofa plugin")
+    try:
+        mod.read_config(str(main))
+    except mod.BoardError as err:
+        return item("board-config", "team", "wrong", str(err), BOARD_FIX)
+    try:
+        backend = selection(main, known_main=True)[1]
+    except PlanFailure as err:
+        return item("board-config", "team", "unknown", "cannot read the roadmap backend: %s" % err,
+                    "see the item roadmap-backend")
+    if backend != "plan":
+        return item("board-config", "team", "wrong", "the Board reads the Plan roadmap, and the Roadmap backend is %s" % backend,
+                    "select Plan (/sofa:setup, step 2.4), then run /sofa:setup step 5.8 again")
+    return item("board-config", "team", "ok", ".claude/sofa-board.json passes the strict reader, and Plan is selected")
 
 
 USAGE_FIX = ("check that the sofa mod (hooks/register.tsx) runs sofa-state usage scan at each turn end in each team "
