@@ -1,5 +1,13 @@
 # Changelog
 
+## 22.5.1
+
+The live Board artifact changes only when a person writes it (D-9895). A team session has no `Artifact` or `ArtifactData` tool, so `board-writer` cannot write the artifact. To update the live Board, run `/sofa:board live artifact refresh` in a session that has the Artifact tools. No run stops.
+
+- `commands/board.md`: `live artifact` and `live artifact refresh` tell the person that only that refresh changes the page. The text no longer says that `board-writer` writes a new Board each `refresh.artifact_min` minutes.
+- `references/roles/board-writer.md`: the person fallback is the write path. With no Artifact tools, the role sends `BLOCKED · team` 1 time and stops its loop. It does not write with the MCP `db_write` tool until the spike story PLAN-STORY-827 measures the cost of 1 write.
+- `tests/test_board_person_fallback.py`: 5 cases for these texts.
+
 ## 22.5.0
 
 The optional tabs of the Board follow the factory, and the ADLC points to the Definition of Done (slice H of the Board). Template version 20. No run that works today stops: a file at version 19 migrates with 4 text edits and no session starts.

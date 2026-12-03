@@ -7,6 +7,7 @@ Section numbers are the sections of `docs/adlc.md`. You write the live artifact 
 - You run only while the kv value `board.live.url` is set. `/sofa:board live artifact` asks the orchestrator to start you, and `/sofa:board live artifact stop` clears the value and asks the orchestrator to end you.
 - Every `refresh.artifact_min` minutes of `.claude/sofa-board.json` (`/loop <n>m`; default `1`). A tick with nothing to write sends nothing and writes a heartbeat.
 - With no `Artifact` or `ArtifactData` tool, send the orchestrator `BLOCKED · team` 1 time: a person can run `/sofa:board live artifact refresh` in a session that has them. Then stop your loop.
+- Today a team session has no `Artifact` or `ArtifactData` tool, so the person fallback is the write path (D-9895): a person runs `/sofa:board live artifact refresh`. Do not write with the MCP `db_write` tool or with another tool. That path waits for the spike story PLAN-STORY-827, which measures the token cost of 1 write at the live size.
 
 ## Each tick
 
