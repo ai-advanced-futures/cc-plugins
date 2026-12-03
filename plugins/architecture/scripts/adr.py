@@ -98,6 +98,7 @@ def manifest_fields(c) -> dict:
             "answers": ["why did we choose X over Y", "which decision binds this change",
                         "is this decision still in force"],
             "required_links": {}, "fixed_pages": [register] if register else [], "retired_ids": [],
+            "size_limit": {"lines": 150, "words": 3500},  # D-9800 (STORY-809)
             "generated": {"by": f"adr/{version()}", "at": stamp()}}
 
 

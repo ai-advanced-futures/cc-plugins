@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.3
+
+### Added
+- `manifest.md` of the ADR corpus sets `size_limit: {lines: 150, words: 3500}` (D-9800, PLAN-STORY-809), so the `K-size` rule of the knowledge plugin (2.2.1 or later) warns only on an ADR at or above that size.
+- An existing corpus gets the field at its next `adr.py upgrade` (`/architecture:migrate`) or `adr.py init`. An older architecture version removes the field again at its next `init` or `upgrade`.
+
 ## 1.2.2
 
 ### Fixed

@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.2.1
+
+- A brain manifest can set its own `K-size` limit with the optional field `size_limit: {lines: <n>, words: <n>}` (ADR-0029, PLAN-STORY-809). The general check uses it, and 100 lines and 600 words when the manifest sets none.
+- A wrong `size_limit` is a `K-manifest` ERROR: `size_limit must hold lines and words, each a whole number above 0`. Correct the value, or remove the key.
+- The `K-size` warning now names the limit of the graph: `the page has <n> lines and <n> words, and this graph allows fewer than <L> lines and fewer than <W> words.`
+
 ## 2.2.0
 
 - The router files (`CLAUDE.md`) of the plugin move their long reference text into reference files beside them. No behavior changes.

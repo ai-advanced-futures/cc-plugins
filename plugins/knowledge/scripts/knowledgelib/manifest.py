@@ -11,6 +11,7 @@ NAME = "manifest.md"
 FIELDS = ("brain", "plugin", "plugin_version", "ask_skill", "install", "save_code",
           "id_pattern", "id_folders", "answers", "required_links", "fixed_pages")
 VERSION_RE = re.compile(r"^\d+\.\d+\.\d+$")
+SIZE_KEYS = ("lines", "words")
 
 
 def read(bundle) -> dict | None:
@@ -21,6 +22,19 @@ def read(bundle) -> dict | None:
     if page.error:
         raise DataError(f"{file}: {page.error}")
     return page.frontmatter
+
+
+def size_limit(data: dict) -> tuple[int, int] | None:
+    """The K-size limit of the manifest as (lines, words), or None when it sets none (STORY-809)."""
+    value = data.get("size_limit")
+    if value is None:
+        return None
+    return value["lines"], value["words"]
+
+
+def size_limit_ok(value) -> bool:
+    return (isinstance(value, dict) and set(value) == set(SIZE_KEYS)
+            and all(type(value[key]) is int and value[key] > 0 for key in SIZE_KEYS))
 
 
 def problems(data: dict) -> list[str]:
@@ -54,6 +68,8 @@ def problems(data: dict) -> list[str]:
     if "required_links" in data and not (isinstance(links, dict)
                                          and all(isinstance(v, list) for v in links.values())):
         out.append("required_links must map a page type to a list of fields")
+    if data.get("size_limit") is not None and not size_limit_ok(data["size_limit"]):
+        out.append("size_limit must hold lines and words, each a whole number above 0")
     if "retired_ids" in data and not isinstance(data["retired_ids"], list):
         out.append("retired_ids must be a list")
     cite = data.get("cite_folders")

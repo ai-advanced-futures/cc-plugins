@@ -129,8 +129,11 @@ def check_page(root, bundle, data, file) -> list[Issue]:
     if okf.frontmatter_links(fm) and okf.LINKS_START not in page.body:
         add("K-links-block", "type", "the page has links and no LINKS block. Run the regen of the brain.")
     lines, words = okf.size_of(text)
-    if lines >= MAX_LINES or words >= MAX_WORDS:
-        issues.append(Issue(WARN, "K-size", f"the page has {lines} lines and {words} words. Move long text to a linked page.", where, 1))
+    max_lines, max_words = manifest.size_limit(data) or (MAX_LINES, MAX_WORDS)
+    if lines >= max_lines or words >= max_words:
+        issues.append(Issue(WARN, "K-size", f"the page has {lines} lines and {words} words, and this graph allows fewer "
+                                            f"than {max_lines} lines and fewer than {max_words} words. Move long text to "
+                                            "a linked page.", where, 1))
     if folder in (data.get("cite_folders") or []):
         issues += [Issue(WARN, "K-cite", message, where, line)
                    for line, message in cite_check.issues(text, description if isinstance(description, str) else None)]

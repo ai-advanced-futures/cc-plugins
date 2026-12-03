@@ -33,7 +33,8 @@ graphs and inspect linked pages. They do not load a full graph into the reader.
 - The save code writes `links.tsv` at the bundle root. Its first three
   columns are `source`, `relation`, and `target`. A brain can add columns.
 - `manifest.md` is at the bundle root (section 6).
-- A page has fewer than 100 lines and fewer than 600 words. The `LINKS`
+- A page has fewer lines and fewer words than the limit of its graph: the
+  `size_limit` of the manifest, else 100 lines and 600 words. The `LINKS`
   block does not count. A longer page gets a warning.
 
 ## 3. The page
@@ -135,6 +136,10 @@ graphs and inspect linked pages. They do not load a full graph into the reader.
   reads the pages of these folders. With no key, a `null` value, or an empty
   list, the rule is off. A person sets the key by hand. The save code keeps it
   and never writes it.
+- `size_limit`: an optional map with the keys `lines` and `words`, each a whole
+  number above 0. The rule `K-size` uses it in place of 100 lines and 600
+  words. With no key or a `null` value, the default applies. The save code of
+  the brain writes it; the architecture brain writes 150 lines and 3500 words.
 
 Each brain's `setup` writes the brain's router block in `CLAUDE.md` with
 its copy of `claude_md_router.py`.
@@ -199,7 +204,7 @@ it reports the problem and the reason (section 10).
 | `K-link` | ERROR, SKIP | A `/` link or a link into a local graph resolves. SKIP when the graph of the link is a local entry with `"git": false` and its folder is absent in this clone. |
 | `K-remote-link` | WARN, SKIP | A link into a remote graph resolves. SKIP when the hook finds no cache. |
 | `K-unknown-graph` | WARN | A `<graph>:/<path>` link names a graph that is in the registry. |
-| `K-size` | WARN | A page has fewer than 100 lines and fewer than 600 words. |
+| `K-size` | WARN | A page has fewer lines and fewer words than the `size_limit` of the manifest, else fewer than 100 lines and fewer than 600 words. |
 | `K-cite` | WARN | In a folder of `cite_folders`, each line citation has a commit in its sentence, and each PR or issue state has a date or a commit in its sentence. |
 
 - Each linter has one output contract: one line for each finding,
