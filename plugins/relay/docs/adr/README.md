@@ -28,8 +28,9 @@ v4.5.0 and was removed two releases later.
 | [0004](0004-model-tiers-by-failure-mode.md) | Select model tiers by failure mode, not by task difficulty | accepted |
 | [0005](0005-dispatch-axis-is-a-per-role-binding.md) | The engine/agent axis selects a family, not a pipeline mode | accepted |
 | [0006](0006-fail-to-indeterminate.md) | Fail to indeterminate, never to a pass — and make the gate always-on | accepted |
-| [0007](0007-frozen-envelope-tokens.md) | Four envelope tokens are frozen and byte-pinned | accepted |
+| [0007](0007-frozen-envelope-tokens.md) | Four envelope tokens are frozen and byte-pinned | superseded |
 | [0008](0008-superpowers-is-a-hard-dependency.md) | superpowers is a hard dependency, not a vendored copy | accepted |
+| [0009](0009-frozen-envelope-tokens-take-the-normal-version-level.md) | Four envelope tokens stay frozen, and a change to them takes the normal version level | accepted |
 
 ## Adding one
 
