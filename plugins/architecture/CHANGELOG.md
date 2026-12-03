@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.3.0
+
+### Added
+- `.claude/adr.json` has a new key, `gate.mode`: `plugin`, `plugin+repo` or `repo`. A config with `gate.deterministic: true` and no mode is `plugin+repo`. Change it with `/architecture:setup --refresh --gate-mode <mode>`.
+- In `plugin+repo`, regen and `adr.py check` run the vendored `scripts/adr/` copy, so their results match CI. When the vendored copy differs from the plugin copy, `adr.py check` gives 1 warning. A missing vendored script stops regen and the check: run `/architecture:setup --refresh`.
+- In `repo`, the plugin writes ADR content, `index.md`, `links.tsv`, the archive index, `log.md` and `manifest.md`, and runs no lint. The repository tool owns the register block and the LINKS blocks; the plugin adds an empty LINKS block to a new page with links. Set `gate.command` to name the tool.
+- `adr.py regen`, `adr.py init` and `scaffold.py --adopt` add the seed frontmatter to a register in the ADR folder that has none.
+
+### Changed
+- `/architecture:setup --refresh` shows the diff of each vendored file that differs, and writes it only with `--force`.
+- `adr.py` now exits 2 for a `--by` value outside `human:<login>`, `<plugin>/<version>` and `process:<id>`. Pass no `--by`, or one of these forms.
+- `adr_lint.py` and `adr.py check` now give the error `generated-by` for a `generated.by` value outside these forms. In the gate, the error is only for the ADRs that the pull request changes. Run `adr.py upgrade` first: it rewrites such a value to `adr/<version>` in place, keeps the date and each comment, and names each file that it cannot rewrite (`kept <file>: rewrite generated.by by hand`).
+- A project in `plugin+repo` (a project with the deterministic gate) gets the `generated-by` rule in `adr.py check` and in its gate only after `/architecture:setup --refresh --force` writes the new copies `scripts/adr/adr_lib.py` and `scripts/adr/adr_lint.py`, because in that mode `adr.py check` runs the vendored lint. Run `adr.py upgrade` before the refresh, so that the check and the gate find no old stamp.
+
 ## 1.2.3
 
 ### Added

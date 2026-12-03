@@ -18,6 +18,7 @@ scripts/schemas/tests trees, and the register (seeded only when absent;
 adr_index.py --write owns the generated block otherwise).
 """
 import argparse
+import difflib
 import json
 import re
 import subprocess
@@ -26,13 +27,26 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import claude_md_router  # noqa: E402  (same directory)
+from datetime import datetime, timezone  # noqa: E402
 
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 TEMPLATES = PLUGIN_ROOT / "templates"
 VERBATIM = TEMPLATES / "verbatim"
-
 sys.path.insert(0, str(VERBATIM / "scripts"))
-import adr_lib  # noqa: E402
+import adr_lib  # noqa: E402  (the plugin copy, never a vendored one)
+
+
+def register_needs_seed(target: Path, dir_: str, register: str) -> bool:
+    path = target / register
+    return (path.is_file() and path.resolve().parent == (target / dir_).resolve()
+            and not path.read_bytes().startswith(b"---"))
+
+
+def seed_adopted_register(target: Path, dir_: str, register: str, today) -> bool:
+    day = today or datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    seed = (TEMPLATES / "register-seed.md").read_text(encoding="utf-8")
+    return adr_lib.seed_register(target / register, target / dir_, seed, day)
+
 
 TOKEN_NAMES = ("DIR", "REGISTER", "TODAY")
 
@@ -200,6 +214,59 @@ def copy_vendored(target: Path) -> list:
     return written
 
 
+def refresh_vendored(target: Path, force: bool) -> list:
+    """`--refresh` of the vendored files (806 decision 13): write a missing file, show the
+    diff of a differing file, and write a differing file only with `force`."""
+    written, differ = [], []
+    for rel in VERBATIM_FILES:
+        src = VERBATIM / rel
+        dst = target / dest_for(rel)
+        src_bytes = src.read_bytes()
+        if dst.is_file():
+            if dst.read_bytes() == src_bytes:
+                continue
+            old = dst.read_text(encoding="utf-8", errors="replace").splitlines(keepends=True)
+            new = src_bytes.decode("utf-8", errors="replace").splitlines(keepends=True)
+            sys.stdout.writelines(difflib.unified_diff(old, new, dest_for(rel), str(src)))
+            if not force:
+                differ.append(dest_for(rel))
+                continue
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        dst.write_bytes(src_bytes)
+        written.append(dest_for(rel))
+    if differ:
+        print(f"{len(differ)} vendored files differ: pass --force to write them")
+    return written
+
+
+def gate_mode_of(gate: dict) -> str:
+    gate = gate or {}
+    mode = gate.get("mode")
+    if mode is None:
+        return "plugin+repo" if gate.get("deterministic") is True else "plugin"
+    return mode
+
+
+def run_repo_regen(target: Path) -> int:
+    """The regen of `repo` mode (806 decision 12), through the save code."""
+    result = subprocess.run(
+        [sys.executable, str(PLUGIN_ROOT / "scripts" / "adr.py"), "--root", str(target), "regen"],
+        capture_output=True, text=True)
+    sys.stdout.write(result.stdout)
+    sys.stderr.write(result.stderr)
+    return result.returncode
+
+
+def build_index(target: Path, gate: dict) -> int:
+    if gate_mode_of(gate) != "repo":
+        return run_generator(target)
+    code = run_repo_regen(target)
+    if code == 0:
+        command = gate.get("command") or "the repository tool"
+        print(f"NOTE: gate mode repo: run {command} to write the register block and the LINKS blocks")
+    return code
+
+
 def adopt_manifest(gate: dict) -> list:
     """Files adoption writes without modifying an existing corpus."""
     return [".claude/adr.json"] + gate_rows(gate)
@@ -314,6 +381,12 @@ def build_parser() -> argparse.ArgumentParser:
                         help="write the deterministic-tier CI gate job")
     parser.add_argument("--gate-model", action="store_true",
                         help="write the model-tier CI gate job")
+    parser.add_argument("--gate-mode", choices=("plugin", "plugin+repo", "repo"),
+                        help="who regenerates and checks: the plugin, the plugin with a vendored copy, or the repository tool")
+    parser.add_argument("--gate-command",
+                        help="the command of the repository tool (gate mode repo)")
+    parser.add_argument("--force", action="store_true",
+                        help="with --refresh, write each vendored file that differs")
     parser.add_argument("--proposed-verdict", default="error",
                         choices=("error", "warning", "off"),
                         help="how the gate treats an ADR still `proposed` in a changed file")
@@ -338,13 +411,17 @@ def stage_corpus_files(target: Path, register: str, tokens: dict, verb: str) -> 
     return written
 
 
-def stage_gate(target: Path, gate: dict, tokens: dict, verb: str) -> list:
+def stage_gate(target: Path, gate: dict, tokens: dict, verb: str, refresh=None) -> list:
     """Vendor deterministic tooling when the deterministic tier is requested,
     and write adr-gate.yml whenever either tier (deterministic or model) is
     requested."""
     written = []
-    if gate.get("deterministic"):
-        for rel in copy_vendored(target):
+    if refresh is not None:
+        vendored = refresh_vendored(target, refresh) if gate_mode_of(gate) == "plugin+repo" else []
+    else:
+        vendored = copy_vendored(target) if gate.get("deterministic") else []
+    if vendored:
+        for rel in vendored:
             print(f"{verb} {rel}")
             written.append(rel)
     gate_result = write_gate_workflow(target, gate, tokens)
@@ -405,8 +482,14 @@ def main() -> int:
 
     tokens = {"DIR": dir_, "REGISTER": register, "TODAY": today or ""}
     config_path = target / ".claude" / "adr.json"
-    gate = {"deterministic": args.gate_deterministic, "model": args.gate_model,
+    mode = args.gate_mode or ("plugin+repo" if args.gate_deterministic else "plugin")
+    if args.gate_deterministic and mode != "plugin+repo":
+        print("ERROR: --gate-deterministic is --gate-mode plugin+repo", file=sys.stderr)
+        return 1
+    gate = {"mode": mode, "deterministic": mode == "plugin+repo", "model": args.gate_model,
             "proposed_verdict": args.proposed_verdict}
+    if mode == "repo" and args.gate_command:
+        gate["command"] = args.gate_command
 
     if args.dry_run:
         rows = adopt_manifest(gate) if args.adopt else manifest(dir_, register, gate)
@@ -416,6 +499,8 @@ def main() -> int:
             print("  CLAUDE.md  (router block between <!-- adr:router start/end --> markers)")
             print(f"{len(rows) + 1} manifest rows ({len(rows)} files + 1 append)")
         else:
+            if register_needs_seed(target, dir_, register):
+                print(f"  {register} (frontmatter added)")
             for candidate in exclusion_candidates(target, dir_, register):
                 print(f"register.exclude candidate: {candidate}")
             print(f"{len(rows)} manifest rows ({len(rows)} file{'s' if len(rows) != 1 else ''})")
@@ -450,7 +535,24 @@ def main() -> int:
             print(f"ERROR: {e}", file=sys.stderr)
             return 1
         stage_corpus_files(target, register_path, tokens, verb="refreshed")
-        stage_gate(target, config.get("gate") or {}, tokens, verb="refreshed")
+        gate = dict(config.get("gate") or {})
+        old_mode = gate_mode_of(gate)
+        if args.gate_mode or args.gate_command:
+            new_mode = args.gate_mode or old_mode
+            gate["mode"] = new_mode
+            gate["deterministic"] = new_mode == "plugin+repo"
+            gate.pop("command", None)
+            if new_mode == "repo" and args.gate_command:
+                gate["command"] = args.gate_command
+            config["gate"] = gate
+            config_path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
+            print("refreshed .claude/adr.json")
+            if old_mode == "plugin+repo" and new_mode != "plugin+repo":
+                kept = "scripts/adr, schemas/adr and tests/adr"
+                if not gate.get("model") and (target / GATE_DEST).is_file():
+                    kept = f"scripts/adr, schemas/adr, tests/adr and {GATE_DEST}"
+                print(f"NOTE: gate mode {new_mode}: {kept} stay; delete them when CI does not need them")
+        stage_gate(target, gate, tokens, verb="refreshed", refresh=args.force)
         root_result = append_root_block(target, dir_, register_path, tokens)
         print(f"CLAUDE.md {root_result}")
         return 0
@@ -463,10 +565,12 @@ def main() -> int:
         print(f"wrote {config_path.relative_to(target).as_posix()}")
         stage_gate(target, gate, tokens, verb="wrote")
         # Navigation is always on (spec 9.1, D2), also for an adopted corpus.
-        if run_generator(target) != 0:
+        if build_index(target, gate) != 0:
             print("ERROR: the index generator failed; the corpus is not complete",
                   file=sys.stderr)
             return 1
+        if seed_adopted_register(target, dir_, register, today):
+            print(f"seeded the register frontmatter: {register}")
         for candidate in exclusion_candidates(target, dir_, register):
             print(f"register.exclude candidate: {candidate}")
         print("adopted: no existing ADR was modified")
@@ -499,7 +603,7 @@ def main() -> int:
     written.append(".claude/adr.json")
     root_result = append_root_block(target, dir_, register, tokens)
 
-    if run_generator(target) != 0:
+    if build_index(target, gate) != 0:
         print("ERROR: the index generator failed; the corpus is not complete",
               file=sys.stderr)
         return 1

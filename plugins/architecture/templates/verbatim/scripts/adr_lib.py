@@ -12,6 +12,15 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+# The actor pattern of `generated.by`: the same text as the schema and the knowledge check.
+ACTOR_RE = re.compile(r"^(human:[A-Za-z0-9._-]+|process:[A-Za-z0-9._-]+|[A-Za-z0-9._-]+/[A-Za-z0-9._-]+)$")
+ACTOR_FORMS = "use human:<login>, <plugin>/<version>, or process:<id>"
+
+
+def is_actor(value) -> bool:
+    return isinstance(value, str) and ACTOR_RE.fullmatch(value) is not None
+
+
 MAP_AREAS = ("quality", "context", "strategy", "building-blocks", "data", "contracts",
              "conventions", "deployment")
 LIFECYCLES = ("proposed", "accepted", "deprecated", "superseded")
@@ -335,6 +344,22 @@ def set_scalar(text: str, key: str, value: str, comment: str = None) -> str:
     suffix = f" # {comment}" if comment else ""
     lines.insert(insert_at, f"{key}: {_emit(value)}{suffix}{newline}")
     return "".join(lines)
+
+
+def seed_register(register: Path, bundle_dir: Path, seed_text: str, today: str) -> bool:
+    """Put the frontmatter of the seed in front of a register that has none.
+
+    Only for a register file in the bundle folder. Keep each byte of its body.
+    Return True when the file changed."""
+    register, bundle_dir = Path(register), Path(bundle_dir)
+    if not register.is_file() or register.resolve().parent != bundle_dir.resolve():
+        return False
+    body = register.read_bytes().decode("utf-8")
+    if body.startswith("---"):
+        return False
+    head = seed_text.split("---\n", 2)[1].replace("{{TODAY}}", today)
+    register.write_bytes(f"---\n{head}---\n\n{body}".encode("utf-8"))
+    return True
 
 
 def rename_list_item(text: str, key: str, old: str, new: str) -> str:

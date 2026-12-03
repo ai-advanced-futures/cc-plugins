@@ -12,12 +12,18 @@ Regenerate the register from the corpus, then lint.
 ## Method
 
 1. Run the write step from the repository root and print its receipt verbatim. When the
-   arguments hold `--nav`, run the first form. If not, run the second form. When the arguments
-   hold a config path, add `--config <path>` to the form you run.
+   arguments hold no config path, run the save code. It writes with `--nav` each time, and it
+   follows `gate.mode` in `.claude/adr.json`:
 
    ```bash
-   python3 ${CLAUDE_PLUGIN_ROOT}/templates/verbatim/scripts/adr_index.py --write --nav
-   python3 ${CLAUDE_PLUGIN_ROOT}/templates/verbatim/scripts/adr_index.py --write
+   uv run ${CLAUDE_PLUGIN_ROOT}/scripts/adr.py --root "$(git rev-parse --show-toplevel)" regen
+   ```
+
+   When the arguments hold a config path (another corpus), run the plugin script with
+   `--config <path>`. Add `--nav` when the arguments hold `--nav`:
+
+   ```bash
+   python3 ${CLAUDE_PLUGIN_ROOT}/templates/verbatim/scripts/adr_index.py --write --config <path>
    ```
 
    `--nav` writes `index.md`, `links.tsv` and the archive `index.md`, and it turns navigation
@@ -44,8 +50,10 @@ Regenerate the register from the corpus, then lint.
 5. Run the lint and report every error and warning:
 
    ```bash
-   python3 ${CLAUDE_PLUGIN_ROOT}/templates/verbatim/scripts/adr_lint.py
+   uv run ${CLAUDE_PLUGIN_ROOT}/scripts/adr.py --root "$(git rev-parse --show-toplevel)" check
    ```
+
+   With a config path, run `python3 ${CLAUDE_PLUGIN_ROOT}/templates/verbatim/scripts/adr_lint.py --config <path>`.
 
    Never report success while the lint exits non-zero, because a red lint means the register
    does not match the corpus. Report the run as failed and name each failing check.

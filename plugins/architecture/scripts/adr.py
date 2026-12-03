@@ -17,6 +17,7 @@ import json
 import os
 import re
 import shlex
+import subprocess
 import sys
 import tempfile
 from contextlib import redirect_stderr, redirect_stdout
@@ -37,6 +38,14 @@ import adr_new  # noqa: E402
 GRAPH = "adr"
 OPERATIONS = ("Setup", "Learn", "Forget", "Upgrade", "Migrate", "Report")
 ID_PATTERNS = {"sequential": r"^\d{4}[-_].+\.md$", "date": r"^\d{4}-\d{2}-\d{2}-.+\.md$"}
+GATE_MODES = ("plugin", "plugin+repo", "repo")
+# The runtime files of the vendored copy that the vendored-drift warning compares (806 decision 7).
+VENDORED_RUNTIME = {f"scripts/adr/{name}": f"scripts/{name}" for name in
+                    ("adr_lib.py", "adr_new.py", "adr_index.py", "adr_lint.py", "adr_migrate.py")}
+VENDORED_RUNTIME["schemas/adr/adr.schema.json"] = "schemas/adr.schema.json"
+# The link rule of okf.frontmatter_links in the knowledge plugin (K-links-block), which adr.py cannot import.
+GRAPH_LINK_RE = re.compile(r"^([a-z][a-z0-9-]*):(/[^/\s]\S*)$")
+LINK_SKIP_KEYS = ("generated", "verified")
 
 
 class UsageError(Exception):
@@ -136,7 +145,119 @@ def _run_main(module, argv) -> int:
         sys.argv = saved
 
 
+def gate_mode(c) -> str:
+    """The gate mode of decision 1: `gate.mode`, else `plugin+repo` for `gate.deterministic: true`."""
+    gate = c.config.get("gate") or {}
+    mode = gate.get("mode")
+    if mode is None:
+        return "plugin+repo" if gate.get("deterministic") is True else "plugin"
+    if mode not in GATE_MODES:
+        raise UsageError("gate.mode must be plugin, plugin+repo or repo")
+    return mode
+
+
+def gate_command(c) -> str:
+    command = (c.config.get("gate") or {}).get("command")
+    return command if isinstance(command, str) and command.strip() else "the repository tool"
+
+
+def run_vendored(root, name, *argv) -> subprocess.CompletedProcess:
+    """Run a script of the vendored copy in `scripts/adr/`, as CI does (806 decisions 4 to 6)."""
+    path = Path(root) / "scripts" / "adr" / name
+    if not path.is_file():
+        raise UsageError(f"gate mode plugin+repo needs scripts/adr/{name}: run /architecture:setup --refresh")
+    env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
+    return subprocess.run([sys.executable, str(path), *argv], cwd=str(root), capture_output=True,
+                          text=True, env=env, check=False)
+
+
+def vendored_drift(root) -> list[str]:
+    """The runtime vendored files whose bytes differ from the plugin copy."""
+    verbatim = PLUGIN_ROOT / "templates" / "verbatim"
+    out = []
+    for vendored, plugin in VENDORED_RUNTIME.items():
+        path = Path(root) / vendored
+        if path.is_file() and path.read_bytes() != (verbatim / plugin).read_bytes():
+            out.append(vendored)
+    return out
+
+
+def is_link(value: str) -> bool:
+    if value.startswith("/") and not value.startswith("//"):
+        return ".md" in value
+    return bool(GRAPH_LINK_RE.match(value))
+
+
+def has_link(meta) -> bool:
+    def walk(value):
+        if isinstance(value, str):
+            return is_link(value.strip())
+        if isinstance(value, list):
+            return any(walk(item) for item in value)
+        if isinstance(value, dict):
+            return any(walk(item) for item in value.values())
+        return False
+    return any(walk(value) for key, value in (meta or {}).items() if key not in LINK_SKIP_KEYS)
+
+
+def register_is_root_index(c) -> bool:
+    return c.register == (c.dir / adr_index.NAV_INDEX).resolve()
+
+
+def repo_nav_files(c) -> dict:
+    """The knowledge navigation files of `repo` mode (806 decision 9): no ADR page and no register."""
+    context = adr_index.nav_context(c)
+    cycles = adr_index.preflight(context)
+    if cycles:
+        raise DataError("superseded_by chain is a cycle: " + "; ".join(" -> ".join(cycle) for cycle in cycles))
+    if not register_is_root_index(c):
+        stop = adr_index.owner_index_stop(c)
+        if stop:
+            raise UsageError(stop)
+    nav = adr_index.build_navigation(c, context, cycles)
+    prefix = adr_index.corpus_prefix(c)
+    drop = {f"{prefix}{path}" for path in context.by_path}
+    if register_is_root_index(c):
+        drop.add(rel(c.root, c.register))
+    return {name: text for name, text in nav.files.items() if name not in drop}
+
+
+def repo_regen(root) -> None:
+    c = corpus(root)
+    files = repo_nav_files(c)
+    for name, _state in adr_index.stale_files(c, adr_index.Navigation(files=files, cycles=[])):
+        path = c.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(files[name], encoding="utf-8")
+    if register_is_root_index(c) and c.register.is_file():
+        text = c.register.read_text("utf-8")
+        if not text.startswith("---"):
+            c.register.write_text(f"{adr_index.INDEX_FRONTMATTER}\n\n{text}", encoding="utf-8")
+    if not (c.dir / "log.md").exists():
+        (c.dir / "log.md").write_text("# Log\n", encoding="utf-8")
+    for record in adr_index.nav_context(c).by_path.values():
+        text = record.path.read_text("utf-8")
+        if adr_index.LINKS_START in text:
+            continue
+        head, _body = adr_lib.split_frontmatter(text)
+        if head is not None and has_link(yaml.safe_load(head)):
+            block = f"{adr_index.LINKS_START}\n{adr_index.LINKS_END}\n"
+            record.path.write_text(text.rstrip("\n") + "\n\n" + block, encoding="utf-8")
+
+
 def regen_write(root) -> None:
+    mode = gate_mode(corpus(root))
+    if mode == "plugin+repo":
+        result = run_vendored(root, "adr_index.py", "--write", "--nav", "--repo-root", str(root))
+        if result.returncode:
+            raise UsageError("scripts/adr/adr_index.py --write --nav failed: "
+                             + (result.stderr.strip() or result.stdout.strip()))
+        seed(root)
+        return
+    if mode == "repo":
+        repo_regen(root)
+        seed(root)
+        return
     # No caller may ignore a regen failure (a cycle, exit 1, or an owner index, exit 2): each
     # one would otherwise write the manifest and exit 0 over stale navigation. [inferred]
     out, err = io.StringIO(), io.StringIO()
@@ -144,6 +265,51 @@ def regen_write(root) -> None:
         code = _run_main(adr_index, ["--write", "--nav", "--repo-root", str(root)])
     if code:
         raise DataError(f"adr_index.py --write --nav failed: {err.getvalue().strip() or out.getvalue().strip()}")
+    seed(root)
+
+
+def seed(root) -> bool:
+    """Seed the register frontmatter after a good index run (the run can make a register with none)."""
+    c = corpus(root)
+    if register_is_root_index(c):
+        return False  # the root index of the bundle allows only okf_version (K-root-index)
+    text = (PLUGIN_ROOT / "templates" / "register-seed.md").read_text("utf-8")
+    return adr_lib.seed_register(c.register, c.dir, text, stamp()[:10])
+
+
+def rewrite_generated_by(path, value) -> bool:
+    """Rewrite only the `by:` line of a block `generated:` mapping, in place.
+
+    Keep each other byte, also comments. Return False, and change nothing,
+    when `by` is not a plain one-line scalar under a block mapping."""
+    text = path.read_bytes().decode("utf-8")
+    front, _body = adr_lib.split_frontmatter(text)
+    try:
+        root_node = yaml.compose(front)
+    except yaml.YAMLError:
+        return False
+    if not isinstance(root_node, yaml.MappingNode):
+        return False
+    fields = [node for name, node in root_node.value if name.value == "generated"]
+    if len(fields) != 1 or not isinstance(fields[0], yaml.MappingNode) or fields[0].flow_style:
+        return False
+    nodes = [node for name, node in fields[0].value if name.value == "by"]
+    if len(nodes) != 1:
+        return False
+    node = nodes[0]
+    if (not isinstance(node, yaml.ScalarNode) or node.style not in (None, "'", '"')
+            or node.start_mark.line != node.end_mark.line):
+        return False
+    offset = text.index(front)
+    start, end = offset + node.start_mark.index, offset + node.end_mark.index
+    if start == end and text[start - 1:start] == ":":
+        value = " " + value
+    new = text[:start] + value + text[end:]
+    candidate, _ = adr_lib.split_frontmatter(new)
+    if (yaml.safe_load(candidate) or {}).get("generated", {}).get("by") != value:
+        return False
+    path.write_bytes(new.encode("utf-8"))
+    return True
 
 
 def stale(root) -> list[str]:
@@ -311,14 +477,19 @@ def cmd_upgrade(args) -> int:
         meta.setdefault("generated", {"by": "process:adr-upgrade", "at": f"{record.date or stamp()[:10]}T00:00:00Z"})
         if not meta.get("description"):
             meta["description"] = adr_lib.description_draft(body)
+        updated = False
         if meta != before:
             record.path.write_text("---\n" + adr_lib.dump_frontmatter(meta) + "---\n" + body, encoding="utf-8")
+            updated = True
+        generated = meta.get("generated")
+        if isinstance(generated, dict) and not adr_lib.is_actor(generated.get("by")):
+            if rewrite_generated_by(record.path, f"adr/{version()}"):
+                updated = True
+            else:
+                changes.append(f"kept {record.filename}: rewrite generated.by by hand")
+        if updated:
             changes.append(f"updated {record.filename}")
-    register = c.register
-    if register.is_file() and not register.read_text("utf-8").startswith("---"):
-        seed = (PLUGIN_ROOT / "templates" / "register-seed.md").read_text("utf-8")
-        head = seed.split("---\n", 2)[1].replace("{{TODAY}}", stamp()[:10])
-        register.write_text(f"---\n{head}---\n\n" + register.read_text("utf-8"), encoding="utf-8")
+    if seed(args.root):
         changes.append("added the register frontmatter")
     if not (c.dir / "log.md").exists():
         (c.dir / "log.md").write_text("# Log\n", encoding="utf-8")
@@ -572,19 +743,64 @@ def cmd_resolve(args) -> int:
     return 0
 
 
+def repo_stale(root) -> list[str]:
+    c = corpus(root)
+    files = repo_nav_files(c)
+    return sorted(name for name, _state in adr_index.stale_files(c, adr_index.Navigation(files=files, cycles=[])))
+
+
+def vendored_check(root) -> int:
+    """`regen --check` in `plugin+repo` (806 decision 5)."""
+    result = run_vendored(root, "adr_index.py", "--check", "--repo-root", str(root))
+    if result.returncode == 0:
+        return 0
+    if result.returncode == 1:
+        print(f"STALE: {rel(root, corpus(root).register)}")
+        sys.stdout.write(result.stdout)
+        sys.stdout.write(result.stderr)
+        return 1
+    raise UsageError(f"scripts/adr/adr_index.py --check failed: {result.stderr.strip() or result.stdout.strip()}")
+
+
 def cmd_regen(args) -> int:
+    c = corpus(args.root)
+    mode = gate_mode(c)
     if args.check:
-        paths = stale(args.root)
+        if mode == "plugin+repo":
+            return vendored_check(args.root)
+        paths = repo_stale(args.root) if mode == "repo" else stale(args.root)
         for path in paths:
             print(f"STALE: {path}")
         return 1 if paths else 0
     regen_write(args.root)
+    if mode == "repo":
+        print(f"NOTE: gate mode repo: the repository tool owns the register block and the LINKS blocks "
+              f"({gate_command(c)}); they stay stale until it runs")
     return 0
 
 
 def cmd_check(args) -> int:
+    c = corpus(args.root)
+    mode = gate_mode(c)
     argv = ["--repo-root", str(args.root)] + (["--strict"] if args.strict else [])
-    return _run_main(adr_lint, argv)
+    if mode == "repo":
+        print(f"WARN: .claude/adr.json:1 [gate-mode-repo] the repository tool owns the register block, "
+              f"the LINKS blocks and their check ({gate_command(c)}); they stay stale until it runs")
+        return 0
+    if mode == "plugin":
+        return _run_main(adr_lint, argv)
+    result = run_vendored(args.root, "adr_lint.py", *argv)
+    sys.stdout.write(result.stdout)
+    sys.stderr.write(result.stderr)
+    code = result.returncode
+    drift = vendored_drift(args.root)
+    if drift:
+        print(f"WARN: scripts/adr:1 [vendored-drift] the vendored copy differs from "
+              f"{PLUGIN_ROOT / 'templates' / 'verbatim'} ({', '.join(drift)}): regen and check run the "
+              f"vendored copy; run /architecture:setup --refresh to see the diff")
+        if args.strict and code == 0:
+            code = 1
+    return code
 
 
 def cmd_log(args) -> int:
@@ -658,6 +874,10 @@ def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     args.root = args.root.resolve()
     try:
+        by = getattr(args, "by", None)
+        if by is not None and not adr_lib.is_actor(by):
+            raise UsageError(f"--by {by!r} is not an actor: {adr_lib.ACTOR_FORMS}")
+        gate_mode(corpus(args.root))
         return args.run(args)
     except (UsageError, adr_lib.CorpusError, adr_lib.FrontmatterError, yaml.YAMLError) as error:
         print(f"ERROR: {error}", file=sys.stderr)

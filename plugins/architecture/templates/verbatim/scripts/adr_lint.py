@@ -496,6 +496,29 @@ def description_missing_issues(adrs, changed):
     return issues
 
 
+def generated_by_issues(adrs, changed):
+    """`generated-by`: a `generated.by` value that is not an actor.
+
+    With `--changed` (the gate), only the files that it names, so an old
+    stamp stops only a pull request that changes that ADR (NEED-05).
+    """
+    names = None if changed is None else {Path(name).name for name in changed}
+    issues = []
+    for record in adrs:
+        if record.source == "legacy" or record.frontmatter_error:
+            continue
+        if names is not None and record.filename not in names:
+            continue
+        generated = record.meta.get("generated")
+        if not isinstance(generated, dict) or "by" not in generated:
+            continue
+        value = generated["by"]
+        if not adr_lib.is_actor(value):
+            issues.append(Issue(ERROR, record.relative_path, "generated-by",
+                                f"`generated.by` {value!r} is not an actor: {adr_lib.ACTOR_FORMS}"))
+    return issues
+
+
 def gated_issues(corpus, adrs, changed, records=None):
     """The rules of section 10.1 that run only when navigation is on (D16).
 
@@ -528,6 +551,7 @@ def lint(corpus, changed=None):
         if adr.source != "legacy" and not adr.frontmatter_error:
             check_description(adr, issues)
             issues.extend(check_schema(adr, schema, corpus.id_scheme))
+    issues.extend(generated_by_issues(adrs, changed))
     seen = {}
     for adr in adrs:
         key = adr.prefix if corpus.id_scheme == "sequential" else adr.filename

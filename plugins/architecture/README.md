@@ -146,6 +146,30 @@ Explorer does not claim to recover missing session history.
 - **Model** — `claude -p "/architecture:check"`, run only when `secrets.ANTHROPIC_API_KEY` is present, with
   `continue-on-error: true` so a finding never fails the check.
 
+### The gate mode
+
+`gate.mode` in `.claude/adr.json` names who regenerates and checks the ADR graph. Setup asks it
+(`--gate-mode`). Change it with `/architecture:setup --refresh --gate-mode <mode>`.
+
+| Mode | Regen | `adr.py check` |
+|---|---|---|
+| `plugin` (the default) | the plugin scripts | the plugin lint |
+| `plugin+repo` | the vendored copy in `scripts/adr/` | the vendored lint, and 1 `vendored-drift` warning when the vendored copy differs from the plugin copy |
+| `repo` | only `index.md`, `links.tsv`, the archive index and `log.md` | no lint: 1 `gate-mode-repo` warning, exit 0 |
+
+- A config with `gate.deterministic: true` and no `gate.mode` is `plugin+repo`. Each other config
+  with no mode is `plugin`. Another value stops each command with exit 2.
+- In `plugin+repo`, a missing vendored script stops regen and the check (exit 2). Run
+  `/architecture:setup --refresh`. `--refresh` shows the diff of each vendored file that differs,
+  and writes it only with `--force`.
+- In `repo`, the repository tool owns the register block, the LINKS blocks and their check. Name
+  its command in `gate.command` (`--gate-command`). The plugin adds an empty LINKS block to an ADR
+  page with links; the tool fills it. The tool keeps the register frontmatter, `index.md`,
+  `links.tsv`, the archive index, `log.md`, `manifest.md` and the LINKS markers as the plugin
+  wrote them.
+- `--strict` has 1 exception: in `repo`, `adr.py check --strict` exits 0 with its `gate-mode-repo`
+  line, so a CI job that runs it does not fail.
+
 ## Format and graph
 
 ```
@@ -223,6 +247,7 @@ stops the tool call and shows the finding.
   },
   "id_scheme": "sequential",
   "gate": {
+    "mode": "plugin",
     "deterministic": false,
     "model": false,
     "proposed_verdict": "error"
@@ -335,7 +360,7 @@ with exit 2 and the message `schema-unsupported: <keyword> at <path>`.
 
 ## New lint rules
 
-8 rules join the rules of 0.2.0. A rule marked "gated" runs only when navigation is on.
+9 rules join the rules of 0.2.0. A rule marked "gated" runs only when navigation is on.
 
 | Rule | Level | Gated | Fires when |
 |---|---|---|---|
@@ -347,6 +372,7 @@ with exit 2 and the message `schema-unsupported: <keyword> at <path>`.
 | `graph-cycle` | error | yes | a `superseded_by` chain comes back to itself |
 | `target-missing` | warning | yes | a stored relation target does not exist |
 | `yaml-shape` | error | yes | a list value has a YAML form that the parser reads wrongly |
+| `generated-by` | error | no | a `generated.by` value is not an actor |
 
 ## Runtime and optional gate
 

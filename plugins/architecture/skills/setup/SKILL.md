@@ -32,7 +32,9 @@ test -f .claude/adr.json && cat .claude/adr.json
 
 If `.claude/adr.json` exists, a corpus is already configured -- read `dir` from it, run Step 7
 (the CLAUDE.md router) with the stored values, then report the existing setup. Offer `--refresh`;
-it refreshes a vendored copy only when the stored gate enables it.
+it refreshes a vendored copy only in gate mode `plugin+repo`. It shows the diff of each vendored
+file that differs and writes it only with `--force`. `--refresh --gate-mode <mode>` (and
+`--gate-command`) changes the mode.
 
 Otherwise, probe for an ADR-shaped folder. Check the corpus-path hint from `$ARGUMENTS` first,
 then the common shapes: `docs/adr`, `docs/architecture/adrs`, `doc/adr`, `adr`.
@@ -69,10 +71,17 @@ Ask with `AskUserQuestion`, once:
   changes every link that points at the file, so confirm it separately before running it.
 - **Abort** -- stop, no files written.
 
-Also offer the optional PR/CI gate here, whichever path was chosen: ask whether to add
-`--gate-deterministic`, or skip (the default). `--gate-deterministic` vendors the scripts, schema,
-tests, and CI workflow. The deterministic tier runs `adr_lint.py` and `adr_index.py --check` with
-no install step. The optional model tier (`--gate-model`, with the deterministic gate) runs
+Also ask the gate mode here, whichever path was chosen. Pass it as `--gate-mode <mode>`:
+
+- `plugin` (the default): no vendored copy. The plugin regenerates and checks.
+- `plugin+repo`: vendor the scripts, schema, tests, and CI workflow for CI. Plugin regen and check
+  run that vendored copy, so their results match CI. The CI job runs `adr_lint.py` and
+  `adr_index.py --check` with no install step. `--gate-deterministic` is the same as this mode.
+- `repo`: the repository tool owns the register block, the LINKS blocks and their check. Ask the
+  command of the tool and pass it as `--gate-command "<command>"`. Tell the person that the tool
+  fills the register block and each LINKS block, also an empty block that the plugin added. The
+  tool keeps as the plugin wrote them: the register frontmatter, `index.md`, `links.tsv`, the
+  archive index, `log.md`, `manifest.md`, and the LINKS markers. The optional model tier (`--gate-model`, with the deterministic gate) runs
 `/architecture:check` in CI only when `secrets.ANTHROPIC_API_KEY` is present, and its result is
 advisory.
 
@@ -94,15 +103,16 @@ this.
 
 Run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/scaffold.py"` with the chosen mode and print its
 receipt verbatim. Append
-`--gate-deterministic` and/or `--gate-model` (and `--proposed-verdict <error|warning|off>` if the
+`--gate-mode <mode>` (with `--gate-command` for `repo`) and/or `--gate-model` (and `--proposed-verdict <error|warning|off>` if the
 person wants a non-default verdict) to any of these when step 3 asked for the gate:
 
 - Greenfield: `--target <root> --dir <dir> --today <YYYY-MM-DD>`
 - Adopt: `--target <root> --dir <dir> --id-scheme <sequential|date> --adopt --today <YYYY-MM-DD>`.
   Without `--gate-deterministic`, adoption writes only `.claude/adr.json`.
 - A prior corpus already scaffolded and the person wants it brought current:
-  `--target <root> --refresh --today <YYYY-MM-DD>` (the gate, if any, is re-read from the existing
-  `.claude/adr.json` and refreshed to match -- `--refresh` takes no gate flags of its own).
+  `--target <root> --refresh --today <YYYY-MM-DD>` (the gate is re-read from the existing
+  `.claude/adr.json` and refreshed to match; `--refresh` takes only `--gate-mode`,
+  `--gate-command` and `--force`).
 - Migrate: run the Adopt command above first, then run
   `python3 "${CLAUDE_PLUGIN_ROOT}/templates/verbatim/scripts/adr_migrate.py" [--rename]` from the
   repository root. Show the diff (`git diff -- <dir>`) before saying the migration is done.
@@ -119,9 +129,11 @@ the refusal protects files that the person already has.
 ## Step 6 -- run the gates and report the receipt
 
 ```bash
-python3 "${CLAUDE_PLUGIN_ROOT}/templates/verbatim/scripts/adr_index.py" --write --repo-root "$(git rev-parse --show-toplevel)"
-python3 "${CLAUDE_PLUGIN_ROOT}/templates/verbatim/scripts/adr_lint.py" --repo-root "$(git rev-parse --show-toplevel)"
+uv run ${CLAUDE_PLUGIN_ROOT}/scripts/adr.py --root "$(git rev-parse --show-toplevel)" regen
+uv run ${CLAUDE_PLUGIN_ROOT}/scripts/adr.py --root "$(git rev-parse --show-toplevel)" check
 ```
+
+`adr.py` follows `gate.mode` in `.claude/adr.json`: `plugin` runs the plugin scripts, `plugin+repo` runs the vendored copy in `scripts/adr/`, and `repo` writes only the navigation files and runs no lint. In `repo`, `check` prints 1 `gate-mode-repo` warning and exits 0.
 
 Print each command with its exit code. Setup is done only when both are green. On any non-zero
 exit, report FAILED with the full output.

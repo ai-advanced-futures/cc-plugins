@@ -56,6 +56,8 @@ For a retirement without partial relationship comments, use `adr.py set`: status
 so the save code writes `status: deprecated` for either retired lifecycle. Set the old record's
 lifecycle rather than status alone, because only accepted records count as coverage.
 
+Pass no `--by`: the save code writes `adr/<version>`. Pass `--by human:<login>` only for a change that a person made. Let the save code write `generated`, because `adr.py check` gives an error for a hand-written value outside the 3 forms.
+
 Run `git rev-parse --show-toplevel` separately. Replace `ROOT` with that absolute repository
 path, `OLD_ADR` with the old filename, and `DATE` with today's date in `YYYY-MM-DD` form.
 Use the expanded plugin path. For deprecation, save the state change:
@@ -83,9 +85,11 @@ preserve the body and reference values. Stop and report a failed save.
 Run both gates and report their output:
 
 ```bash
-python3 ${CLAUDE_PLUGIN_ROOT}/templates/verbatim/scripts/adr_index.py --write
-python3 ${CLAUDE_PLUGIN_ROOT}/templates/verbatim/scripts/adr_lint.py
+uv run ${CLAUDE_PLUGIN_ROOT}/scripts/adr.py --root "$(git rev-parse --show-toplevel)" regen
+uv run ${CLAUDE_PLUGIN_ROOT}/scripts/adr.py --root "$(git rev-parse --show-toplevel)" check
 ```
+
+`adr.py` follows `gate.mode` in `.claude/adr.json`: `plugin` runs the plugin scripts, `plugin+repo` runs the vendored copy in `scripts/adr/`, and `repo` writes only the navigation files and runs no lint.
 
 The amend is done only when the lint exits 0. When it exits non-zero, report the amend as
 failed and name each error.
