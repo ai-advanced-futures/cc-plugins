@@ -34,7 +34,8 @@ If `.claude/adr.json` exists, a corpus is already configured -- read `dir` from 
 (the CLAUDE.md router) with the stored values, then report the existing setup. Offer `--refresh`;
 it refreshes a vendored copy only in gate mode `plugin+repo`. It shows the diff of each vendored
 file that differs and writes it only with `--force`. `--refresh --gate-mode <mode>` (and
-`--gate-command`) changes the mode.
+`--gate-command`) changes the mode. In mode `repo`, `--refresh` keeps the stored `--gate-command`
+when you do not give it again.
 
 Otherwise, probe for an ADR-shaped folder. Check the corpus-path hint from `$ARGUMENTS` first,
 then the common shapes: `docs/adr`, `docs/architecture/adrs`, `doc/adr`, `adr`.

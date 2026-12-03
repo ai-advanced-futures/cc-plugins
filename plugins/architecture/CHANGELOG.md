@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.3
+
+### Fixed
+- `setup --refresh --gate-mode repo` keeps the stored `gate.command` when `--gate-command` is absent; it removed it before. When the new mode is not `repo`, `--refresh` still removes `gate.command` (PLAN-STORY-847).
+
 ## 1.3.2
 
 ### Fixed

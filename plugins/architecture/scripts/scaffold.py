@@ -541,8 +541,9 @@ def main() -> int:
             new_mode = args.gate_mode or old_mode
             gate["mode"] = new_mode
             gate["deterministic"] = new_mode == "plugin+repo"
-            gate.pop("command", None)
-            if new_mode == "repo" and args.gate_command:
+            if new_mode != "repo":
+                gate.pop("command", None)
+            elif args.gate_command:
                 gate["command"] = args.gate_command
             config["gate"] = gate
             config_path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
