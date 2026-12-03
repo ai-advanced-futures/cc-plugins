@@ -749,7 +749,8 @@ DONE_MAX_ROWS = 40
 DONE_SKIP_DIRS = ("node_modules/", ".git/", "vendor/", ".export/", "dist/", "build/")
 DONE_TEXT_TYPES = (".md", ".json", ".yml", ".yaml", ".txt", ".rst")
 DONE_NAME_STRONG = re.compile(r"definition[-_ ]?of[-_ ]?done|(^|[^a-z])dod([^a-z]|$)")
-DONE_NAME_WEAK = re.compile(r"checklist|acceptance|pull[-_]request[-_]template|contributing|quality[-_ ]?gate|exit[-_ ]criteria|gates?\.json")
+# the weak names match the file name without its extension, never a folder: a product that is about checklists has a folder of them
+DONE_NAME_WEAK = re.compile(r"(^|[-_ ])checklist$|^acceptance|^pull[-_]request[-_]template$|^contributing$|quality[-_ ]?gate|exit[-_ ]criteria|^gates?$")
 DONE_TEXT = re.compile(r"definition of done|done means|exit criteria|quality gate", re.I)
 DONE_WORKFLOW = re.compile(r"^\.github/workflows/[^/]+\.ya?ml$")
 
@@ -766,15 +767,15 @@ def done_candidates(files, read):
             continue
         if DONE_NAME_STRONG.search(low):
             rows.append((0, path, "the file name says it"))
-        elif DONE_NAME_WEAK.search(low):
+        elif DONE_NAME_WEAK.search(os.path.splitext(os.path.basename(low))[0]):
             rows.append((1, path, "the file name says it"))
         elif DONE_WORKFLOW.match(path):
-            rows.append((3, path, "a CI workflow (the checks that run)"))
+            rows.append((2, path, "a CI workflow (the checks that run)"))
         elif low.endswith(DONE_TEXT_TYPES):
             text = read(path)
             if text is not None and len(text) <= DONE_MAX_BYTES and DONE_TEXT.search(text):
-                rows.append((2, path, "the text says Definition of done"))
-    rows.sort(key=lambda r: (r[0], r[1]))
+                rows.append((3, path, "the text says Definition of done"))
+    rows.sort(key=lambda r: (r[0], r[1].count("/"), r[1]))
     return [{"path": p, "why": w} for _, p, w in rows[:DONE_MAX_ROWS]]
 
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.5.4
+
+`sofa-board discover` gives fewer wrong files on a product that is itself about checklists (found by running it on the Close Conductor repository). A checklist name counts only as the file name, never as a folder, so the code and the notes of a checklist feature are not listed. Among files of the same strength the shallower path comes first, and the CI workflows come before the texts that say Definition of done, so the 40 lines do not cut them off. No run stops.
+
 ## 22.5.3
 
 The Board reads a Plan store that has publication events. No run stops.
