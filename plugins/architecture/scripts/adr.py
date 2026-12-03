@@ -52,6 +52,10 @@ class UsageError(Exception):
     pass
 
 
+class AmbiguousKey(UsageError):
+    """2 or more ADRs in subfolders of the archive have the name of the key."""
+
+
 class DataError(Exception):
     pass
 
@@ -330,6 +334,13 @@ def find(root, key) -> Path:
     for folder in [c.dir] + ([c.archive] if c.archive is not None else []):
         if (folder / name).is_file():
             return folder / name
+    if c.archive is not None and c.archive.is_dir():
+        nested = sorted(p for p in c.archive.rglob("*.md") if p.name == name and p.is_file())
+        if len(nested) > 1:
+            raise AmbiguousKey(f"{len(nested)} ADRs are named {name}: "
+                             + ", ".join(rel(root, p) for p in nested) + ". Rename or remove one.")
+        if nested:
+            return nested[0]
     raise UsageError(f"no ADR is named {key}")
 
 
@@ -572,6 +583,8 @@ def link_target(root, field, value, remove=False) -> str:
     c = corpus(root)
     try:
         target = find(root, value).relative_to(c.dir).as_posix()
+    except AmbiguousKey:
+        raise
     except UsageError:
         target = None
     if target is not None and target in {r.relative_path for r in adr_lib.relationship_corpus(c).values()}:

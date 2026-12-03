@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.5
+
+### Fixed
+- `adr.py` finds an ADR in a subfolder of the archive folder by its key, as the check does. Before, `set`, `link`, `unlink`, `remove` and `resolve` stopped with `no ADR is named KEY`, and `link` to `related` or `deviates_from` stored the bare key. When 2 or more subfolders of the archive hold an ADR with the name of the key, and the ADR folder and the top of the archive have none, each command exits 2, names each path, and writes nothing (PLAN-STORY-850).
+
 ## 1.3.4
 
 ### Fixed
