@@ -597,7 +597,15 @@ def cmd_link(args, remove=False) -> int:
         values = adr_lib.refs(meta, args.field)
         if remove and args.target not in values:
             raise UsageError(f"{args.key} has no {args.field} link to {args.target}")
-        meta[args.field] = [v for v in values if v != args.target] if remove else values + [args.target]
+        if remove:
+            meta[args.field] = [v for v in values if v != args.target]
+        elif args.target in values:
+            print(f"no change: {args.key} already has a {args.field} link to {args.target}", file=sys.stderr)
+            print(rel(args.root, path))
+            return 0
+        else:
+            old = [i for i, v in enumerate(values) if link_target(args.root, args.field, v, remove=True) == args.target]
+            meta[args.field] = values[:old[0]] + [args.target] + values[old[0] + 1:] if old else values + [args.target]
     save(args.root, path, meta, body, actor(args))
     print(rel(args.root, path))
     return 0

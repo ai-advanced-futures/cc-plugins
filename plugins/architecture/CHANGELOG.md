@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.4
+
+### Fixed
+- `adr.py link` adds no second copy of a link that the field already holds, and puts the stored path in the place of an older form of the same ADR. When the field already holds the link, `link` exits 0, prints `no change: KEY already has a FIELD link to TARGET` on stderr, and changes no file (PLAN-STORY-849).
+
 ## 1.3.3
 
 ### Fixed
