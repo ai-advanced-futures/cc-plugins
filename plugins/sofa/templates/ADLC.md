@@ -1,6 +1,6 @@
 # ADLC — Agent Development Life Cycle
 
-<!-- sofa-template-version: 17 -->
+<!-- sofa-template-version: 18 -->
 
 This file defines the agent team for this repository.
 The `sofa:start` skill reads this file to start the team.
@@ -106,6 +106,7 @@ Tier: `always` sessions start with the team. `on demand` sessions start at the f
 | scribe | `on demand` | `claude-sonnet-5-5` | `medium` | `300k` | `Concise` | 1 | A `learn:`, `validate` or `lower` task | station, knowledge:learn, knowledge:validate | Facts, answers, results | Pages in the `knowledge` brain, veracity updates |
 | tracker | `on demand` | `claude-haiku-5-5` | `medium` | `200k` | `Concise` | 1 | The orchestrator asks for assignment, claim coordination, or board publication | station, plan:read, plan:assign, plan:publish | Plan item, actual working station, existing Project | Responsibility, claim report, board publication |
 | plan-auditor | `on demand` | `claude-sonnet-5-5` | `high` | `300k` | `Concise` | 1 | Each merge on `main`, and every 30 minutes | station, loop, plan:read, plan:status, wrapup | Merges, selected Plan, state store | Checked Plan corrections, Sofa projections and metrics |
+| board-writer | `on demand` | `claude-haiku-5-5` | `low` | `200k` | `Concise` | 1 | The kv value `board.live.url` is set (`/sofa:board live artifact`); then it runs until `/sofa:board live artifact stop` | station, loop | `sofa-board live-data`, `board.live.versions` | The documents `board/state` and `board_parts/*` of the live Board |
 | merger | `on demand` | `claude-sonnet-5-5` | `medium` | `300k` | `Concise` | 1 | All reviews of a PR are in | station | PR number and verdicts | Merged PR, or `BLOCKED` |
 | monitoring | `on demand` | `claude-sonnet-5-5` | `medium` | `300k` | `Concise` | 1 | An environment with logs or metrics exists, or a feature is `done` | station, loop, plan:read, plan:status | Logs, metrics, traces, evals | Checked `released` states, problem reports |
 | scheduler | `cron` | `claude-haiku-5-5` | `low` | — | — | — | Every 5 minutes (system cron) | bg-watch | Session states | Restarted sessions |
@@ -129,7 +130,7 @@ Tier: `always` sessions start with the team. `on demand` sessions start at the f
 | updater | `on demand` | `claude-haiku-5-5` | `low` | `200k` | `Concise` | 1 | Once a day | station, loop | Installed versions | Updated skills and plugins, reload requests |
 | chores | `on demand` | `claude-sonnet-5-5` | `medium` | `300k` | `Concise` | 1 | A manual step is necessary | station | Chore request | Checked state |
 
-Tiers: orchestrator is `always`, because it starts the team. requests is `always`, because a human can write a request at any time. hitl is `always`, because a human can answer a card or the digest at any time. chat-connector is `always` when Slack is set up (section 1 `Slack` is a channel; a missing token does not change this) or Teams is set up (`sofa-chat show` prints `"teams": true`), because a human can write in a chat at any time. With neither, the orchestrator does not start it. monitoring is `on demand`, but the orchestrator starts it with the team when section 1 `Environments` names logs or metrics, because a problem can start before the first feature. Each other role is `on demand`: the orchestrator starts it at its trigger.
+Tiers: orchestrator is `always`, because it starts the team. requests is `always`, because a human can write a request at any time. hitl is `always`, because a human can answer a card or the digest at any time. chat-connector is `always` when Slack is set up (section 1 `Slack` is a channel; a missing token does not change this) or Teams is set up (`sofa-chat show` prints `"teams": true`), because a human can write in a chat at any time. With neither, the orchestrator does not start it. monitoring is `on demand`, but the orchestrator starts it with the team when section 1 `Environments` names logs or metrics, because a problem can start before the first feature. board-writer is `on demand`, but the orchestrator starts it only while the kv value `board.live.url` is set, and ends it when the value is cleared, because it writes the live artifact of the Board and has no other job. Each other role is `on demand`: the orchestrator starts it at its trigger.
 
 Compact at: the size of the context window at which the session compacts its conversation by itself (`--autocompact`, section 8). The value comes from the model: `400k` for Opus, `300k` for Sonnet, `200k` for Haiku. A new row, or a row that changes its model, takes the value of its model.
 
@@ -426,4 +427,4 @@ The orchestrator start prompt is in the `sofa:start` skill. It gives the machine
 
 | Date | Change | Why |
 |---|---|---|
-| `<date>` | Created from the sofa template version 17 | Team setup for `<repo>` |
+| `<date>` | Created from the sofa template version 18 | Team setup for `<repo>` |

@@ -35,6 +35,7 @@ def _load(name, file):
 sofa_plan = _load("sofa_plan", "sofa_plan.py")
 sofa_board = _load("sofa_board", "sofa_board.py")
 sofa_board_serve = _load("sofa_board_serve", "sofa_board_serve.py")
+sofa_board_live = _load("sofa_board_live", "sofa_board_live.py")
 BoardError = sofa_board.BoardError
 
 
@@ -294,6 +295,45 @@ def cmd_serve(a):
     return 0
 
 
+def cmd_live_shell(a):
+    """`live-shell --out FILE` writes the page of the live artifact; `--rules` prints its capabilities."""
+    if a.rules:
+        print(json.dumps(sofa_board_live.LIVE_CAPABILITIES))
+        return 0
+    if not a.out:
+        raise BoardError("live-shell needs --out FILE or --rules")
+    with open(a.out, "w", encoding="utf-8") as f:
+        f.write(sofa_board_live.shell_page())
+    return 0
+
+
+def cmd_live_data(a):
+    """`live-data --out DIR [--since CHANGE] [--since-at TIME]`: the parts and the state of the live artifact. It prints the
+    change digest. It writes nothing and exits 3 when the content is the content of SINCE and the last write is young."""
+    if a.cache:
+        raise BoardError("live-data reads Plan and GitHub live; it takes no --cache")
+    if not a.out:
+        raise BoardError("live-data needs --out DIR")
+    root, profile = find_root(a)
+    cfg = sofa_board.read_config(root)
+    live = sofa_board_serve.Live(cfg, Src(a, root, profile, cfg),
+                                 guard=lambda data: sofa_board.private_found(data, guard_values(root)))
+    memo_path = os.path.join(root, ".sofa", "board-live-memo.json")
+    live.memo.update(sofa_board_live.load_memo(memo_path))
+    live.tick()
+    if live.data is None:
+        raise BoardError("the read failed: %s" % live.error)
+    sofa_board_live.save_memo(memo_path, live.memo)
+    change = sofa_board_live.change_digest(live.data)
+    print(change)
+    since, since_at = sofa_board_live.parse_since(a.since, a.since_at)
+    now = dt.datetime.now(dt.timezone.utc)
+    if sofa_board_live.unchanged(change, since, since_at, now, a.quiet_min):
+        return 3
+    sofa_board_live.write_live(a.out, live.data, change, now)
+    return 0
+
+
 def cmd_page(a):
     """The page and its data file, in 1 folder: board.html (the template with the stamp) and data.json beside it."""
     src = os.path.abspath(a.data)
@@ -340,6 +380,15 @@ def main(argv=None):
     s = sub.add_parser("serve")
     s.add_argument("--port", type=int, default=0, help="the port; 0 lets the system choose")
     s.add_argument("--interval", type=float, default=sofa_board_serve.TICK_EVERY, help="seconds between the cheap detectors")
+    s = sub.add_parser("live-shell", help="write the page of the live artifact, or print its capabilities")
+    s.add_argument("--out")
+    s.add_argument("--rules", action="store_true")
+    s = sub.add_parser("live-data", help="write the data of the live artifact as parts and a state")
+    s.add_argument("--out")
+    s.add_argument("--since", help="the change digest of the last successful write")
+    s.add_argument("--since-at", help="the time (ISO, with an offset) of that write")
+    s.add_argument("--quiet-min", type=float, default=sofa_board_live.QUIET_MINUTES,
+                   help="write again with a new stamp when the last write is older than this (minutes)")
     s = sub.add_parser("page")
     s.add_argument("--data", required=True, help="the data.json of `sofa-board data`")
     s.add_argument("--out", required=True, help="the page to write; data.json goes in the same folder")
@@ -347,11 +396,11 @@ def main(argv=None):
     s = sub.add_parser("check-page")
     s.add_argument("page")
     a = p.parse_args(argv)
-    for name in ("cache", "save", "write", "force", "allow_stale"):
+    for name in ("cache", "save", "write", "force", "allow_stale", "out", "rules", "since", "since_at", "quiet_min"):
         if not hasattr(a, name):
             setattr(a, name, None)
     try:
-        return {"init": cmd_init, "check": cmd_check, "data": cmd_data, "serve": cmd_serve, "page": cmd_page, "check-page": cmd_check_page}[a.cmd](a)
+        return {"init": cmd_init, "check": cmd_check, "data": cmd_data, "serve": cmd_serve, "live-shell": cmd_live_shell, "live-data": cmd_live_data, "page": cmd_page, "check-page": cmd_check_page}[a.cmd](a)
     except (BoardError, sofa_plan.PlanFailure) as e:
         return stop(str(e))
 

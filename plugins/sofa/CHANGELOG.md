@@ -1,5 +1,16 @@
 # Changelog
 
+## 22.1.0
+
+The Board, the product dashboard of a sofa repository, has its first user-facing parts: `/sofa:board`, the local live server and the live artifact, and the role `board-writer`. No run that works today stops: a team that does not use the Board only gets 1 new template row and 1 migration step.
+
+- `/sofa:board [live server | live artifact [refresh | stop]]` (`commands/board.md`). `live server` runs `scripts/sofa-board serve` (127.0.0.1, a change of Plan, GitHub or `main` reaches an open page in about 30 seconds). `live artifact` publishes the page with the capabilities of `live-shell --rules`, sets the kv value `board.live.url`, and asks the orchestrator to start `board-writer`. It asks the user before it publishes, because publishing is visible.
+- `scripts/sofa-board serve` (slice E): a local server with detectors for the head of `origin/main`, the merge gate, the optional files, Plan and GitHub. It builds the data again only when an input changed, keeps the forecast by the digest of its inputs, and answers only its own `Host`. A read that fails keeps the last data and says why: the text of a `BoardError` and of a `PlanFailure` is shown (it was lost when the command and the server loaded 2 copies of the module).
+- `scripts/sofa-board live-shell [--out FILE | --rules]` and `live-data --out DIR [--since DIGEST] [--since-at TIME] [--quiet-min N]` (slice F). `live-data` writes `state.json` and the parts `part-<n>.json` that `board-writer` sets as `board_parts/<digest>-<n>` and `board/state`. The digest of the text names the parts, so a page never joins 2 versions. Each part document, written with the escapes of non-ASCII text, is at most `LIVE_PART_BYTES` (`split_parts` of 22.0.1). It exits 3 and writes nothing for a Board that did not change, and writes again with a new stamp after 30 quiet minutes, so the page does not show a quiet Board as stale. The forecast memo is kept in `.sofa/board-live-memo.json`.
+- The role `board-writer` (`references/roles/board-writer.md`): `on demand`, `claude-haiku-5-5`, `low`, a loop of `refresh.artifact_min` minutes, only while `board.live.url` is set. It writes the parts, then `board/state` last, then `board.live.versions`, then deletes the parts that the new state does not name. The orchestrator starts it with the team when `board.live.url` is set, and on `TASK · user → orchestrator · board-writer start` and `stop`.
+- Template version 18: `templates/ADLC.md` has the row of `board-writer` and its sentence in `Tiers:`, `templates/MIGRATION.md` has the step 17 → 18, and `references/colours.md` gives `board-writer` the colour `orange`.
+- Not verified: `board-writer` in a live `claude --bg` session with `Artifact` and `ArtifactData` (the spike of the spec, section 9, point 1), and `live-data` against a live Plan and GitHub. The factory machine has them. `tests/test_sofa_board_live.py` and `tests/template.test.sh` check the files, the order of the writes and the role text.
+
 ## 22.0.1
 
 The live artifact writes its floor only when the work changes, and each part document fits the limit of 1 document (PLAN-STORY-782, PLAN-STORY-783). No option, key or exit code is new.

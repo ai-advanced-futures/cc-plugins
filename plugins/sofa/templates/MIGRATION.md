@@ -2,6 +2,17 @@
 
 The `sofa:start` skill reads this file when `docs/adlc.md` has a lower `sofa-template-version` than `templates/ADLC.md`. Apply each step from the version of the file to the current version, in order. Keep each value and each repository rule of the file. Ask the user only for the values that a step marks `ask`.
 
+## 17 → 18
+
+The `board-writer` role writes the live artifact of the Board (`/sofa:board live artifact`). It runs only while the kv value `board.live.url` is set, so this step starts no session and a team that does not use the Board changes nothing else.
+
+1. Section 3: add the template row of `board-writer` before the row of `merger`.
+2. Section 3, the `Tiers:` paragraph: add the template sentence that starts with `board-writer is \`on demand\``, before the sentence that starts with `Each other role`.
+3. Section 9: add the row `Migrated to sofa template version 18; the board-writer role`.
+4. Set `<!-- sofa-template-version: 18 -->`.
+
+Do not set the key `board.live.url`: only `/sofa:board live artifact` writes it.
+
 ## 16 → 17
 
 The `chat-connector` role watches Slack and Teams for the team and routes each event of a person to the role that owns it. hitl and requests keep their own chat watches until the orchestrator does the chat handover (`references/roles/orchestrator.md`, "The chat handover"), so this step stops no watch. This step also adds the rule "PR post to Slack" of the template to a file that does not have it, because no earlier step adds it, and writes the numbers of the file into the 2 rules that cite each other.

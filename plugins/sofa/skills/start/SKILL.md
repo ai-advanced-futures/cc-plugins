@@ -78,7 +78,7 @@ The result: `docs/adlc.md` and `docs/adlc/roles/` on `main` meet the current `te
    The launcher is <launcher name>. Send it a DONE message when all always sessions of the team are ready.
    ```
 
-4. Wait for the `DONE` message from the orchestrator. It names the live sessions: the orchestrator, each `always` role (the `chat-connector` only when Slack or Teams is set up: section 1 `Slack` is a channel, or `sofa-chat show` prints `"teams": true`), and monitoring when section 1 `Environments` names logs or metrics. The other roles are `on demand`: the orchestrator starts each one at its first trigger.
+4. Wait for the `DONE` message from the orchestrator. It names the live sessions: the orchestrator, each `always` role (the `chat-connector` only when Slack or Teams is set up: section 1 `Slack` is a channel, or `sofa-chat show` prints `"teams": true`), monitoring when section 1 `Environments` names logs or metrics, and `board-writer` when the kv value `board.live.url` is set. The other roles are `on demand`: the orchestrator starts each one at its first trigger.
 5. Tell the user which sessions run (the names from the `DONE`), and how to work with the team:
    - `claude agents --cwd <main folder>` shows the sessions of this repository in their role colours. Open the orchestrator, hitl or requests from there, or with `claude attach <name>`.
    - `/sofa:status` opens the dashboard; `/sofa:floor` publishes the floor artifact or opens its live page; `/sofa:request <text>` gives the team new work.

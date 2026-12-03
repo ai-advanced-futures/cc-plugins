@@ -52,6 +52,16 @@ def stable(data):
     return d
 
 
+# The errors whose text is written for the reader: a BoardError, and a PlanFailure (a fixed text of sofa_plan.py). They are
+# found by name, because the command loads its own copy of each module, so an `isinstance` with the class of this module
+# is false for an error that the readers of the command raise.
+SAYS_WHY = ("BoardError", "PlanFailure")
+
+
+def says_why(error):
+    return any(c.__name__ in SAYS_WHY for c in type(error).__mro__)
+
+
 class Live:
     """The current data of the Board. SRC gives the readers:
 
@@ -86,7 +96,7 @@ class Live:
             return self._tick()
         except Exception as e:  # a reader can fail in any way; the server must keep serving the last data
             with self.lock:
-                self.error = str(e) if isinstance(e, sofa_board.BoardError) else "the read failed (%s)" % type(e).__name__
+                self.error = str(e) if says_why(e) else "the read failed (%s)" % type(e).__name__
             return False
 
     def _tick(self):
