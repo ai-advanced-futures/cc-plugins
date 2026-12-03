@@ -41,8 +41,23 @@ def _brain(clone, graph, probe_find):
     return data, found[0]
 
 
+def _finders(root):
+    """The brain finder and the K-fresh finder of a remote write. Both read the installs that Claude Code recorded
+    for the project of the user (root), never the projects of the clone (D-9914). The brain finder keeps the cache
+    steps after them, as brain-check does. The K-fresh finder has no cache steps, as the local K-fresh (D-9799)."""
+    projects = probe.projects_of(root)
+
+    def brain(name, path):
+        return probe.find(name, path, projects=projects)
+
+    def fresh(name, path):
+        return probe.find(name, path, projects=projects, cache=False)
+
+    return brain, fresh
+
+
 def checkout(root, graphs, name, probe_find=None, fresh=False) -> Path:
-    probe_find = probe_find or probe.find
+    probe_find = probe_find or _finders(root)[0]
     graph = registry.require(graphs, name)
     if not graph.remote:
         raise UsageError(f"{name} is a local graph")
@@ -68,7 +83,7 @@ def checkout(root, graphs, name, probe_find=None, fresh=False) -> Path:
     return clone
 
 
-def run_checks(clone, data, plugin_root, probe_find) -> list[str]:
+def run_checks(clone, data, plugin_root, probe_find, fresh_find=None) -> list[str]:
     from knowledgelib import general_check
 
     failures = []
@@ -79,7 +94,7 @@ def run_checks(clone, data, plugin_root, probe_find) -> list[str]:
     if brain.returncode != 0:
         failures.append(f"the brain check of {data['plugin']} failed:\n{brain.stdout}{brain.stderr}")
     try:
-        issues = general_check.check_all(clone, [data["brain"]], probe_find=probe_find)
+        issues = general_check.check_all(clone, [data["brain"]], probe_find=fresh_find or probe_find)
     except UsageError as error:
         return failures + [f"the general check cannot run: {error}"]
     failures += [issue.text() for issue in issues if issue.level == ERROR]
@@ -87,14 +102,16 @@ def run_checks(clone, data, plugin_root, probe_find) -> list[str]:
 
 
 def publish(root, graphs, name, branch, title, body, probe_find=None, gh=None) -> str:
-    probe_find = probe_find or probe.find
+    fresh_find = probe_find
+    if probe_find is None:
+        probe_find, fresh_find = _finders(root)
     gh = gh or os.environ.get("KNOWLEDGE_GH", "gh")
     graph = registry.require(graphs, name)
     clone = work_root() / remote.slug(graph.repo)
     if not (clone / ".git").is_dir():
         raise UsageError(f"no clone of {name}. Run remote-checkout first.")
     data, plugin_root = _brain(clone, graph, probe_find)
-    failures = run_checks(clone, data, plugin_root, probe_find)
+    failures = run_checks(clone, data, plugin_root, probe_find, fresh_find)
     if failures:
         raise DataError("the checks failed in the clone, so nothing is pushed:\n" + "\n".join(failures))
     base = _default_branch(clone)

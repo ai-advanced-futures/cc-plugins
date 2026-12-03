@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.2.3
+
+- A write to a remote graph runs K-fresh with the install of the project, not the newest cache folder. `remote-checkout` and `remote-publish` read the installs that Claude Code recorded for the project of the user. With no recorded install and no home install, K-fresh gives `SKIP` and the write goes on (PLAN-STORY-846).
+
 ## 2.2.2
 
 - K-fresh of the knowledge check now runs the copy of a brain plugin that is installed for the project (an install of local or project scope, then of user scope, from `installed_plugins.json`), not the newest folder of the plugin cache. With no install for the project, K-fresh gives `SKIP: K-fresh (no installed <plugin> for this project)`. `scripts/probe-plugin.sh` gets the options `--project <dir>` and `--no-cache`; a call with no option finds a plugin as before (PLAN-STORY-800).
