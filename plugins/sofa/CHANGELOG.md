@@ -1,5 +1,12 @@
 # Changelog
 
+## 22.5.3
+
+The Board reads a Plan store that has publication events. No run stops.
+
+- `sofa-board data`, `live-data` and `serve` read only the Plan events that have the key `action`. Before, an event with no `action` (the tracker `github-binding` event that it writes when it publishes an item) stopped them with "the read failed (KeyError)". Such an event changes no date of the data, so the creation time of an item is no longer the time of its publication (PLAN-STORY-824).
+- Tests: `test_sofa_board.py`.
+
 ## 22.5.2
 
 Setup is the guide to the Board, and step 5.9 finds the files of the Definition of Done. No run stops.

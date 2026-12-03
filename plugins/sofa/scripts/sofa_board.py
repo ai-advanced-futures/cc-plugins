@@ -444,7 +444,9 @@ def build_data(cfg, items, prs, desc, reqs, *, now, head, head_time, repo_url, g
     for i in items:
         if typ(i) != "Story":
             continue
-        f, state, evs = i["fields"], i["effective_state"], i.get("events", [])
+        # only the events with an action count; the tracker writes `github-binding` events with no action
+        f, state = i["fields"], i["effective_state"]
+        evs = [e for e in i.get("events", []) if "action" in e]
         status = lambda s: [parse_ts(e["at"]) for e in evs if e["action"] == "status" and e["result"].get("state") == s]
         t_ready, t_done = status("ready"), status("done")
         t_claim = [parse_ts(e["at"]) for e in evs if e["action"] == "claim"]
