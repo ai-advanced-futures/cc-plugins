@@ -18,7 +18,8 @@ import json
 import os
 import time
 
-# 1 document of the database of a page holds at most 256 KiB; the JSON escapes of the HTML add about 7% (the floor spike).
+# The bytes of 1 part document as written (`{"n", "html"}` as JSON), not of its text: under 200,000 (criterion 87 of the
+# floor) and under 262,144, the limit of 1 document of the database of a page (PLAN-STORY-783).
 LIVE_PART_BYTES = 180 * 1024
 
 # A comment line that keeps a server-sent-events connection open when no event is due, and how often it is sent.
@@ -27,15 +28,28 @@ SSE_BEAT_EVERY = 15.0
 
 
 def split_parts(text, limit):
-    """TEXT in parts of at most LIMIT bytes of UTF-8, never inside a character. The parts joined are TEXT."""
-    raw = text.encode("utf-8")
-    parts, i = [], 0
-    while i < len(raw):
-        j = min(i + limit, len(raw))
-        while j < len(raw) and (raw[j] & 0xC0) == 0x80:
-            j -= 1
-        parts.append(raw[i:j].decode("utf-8"))
-        i = j
+    """TEXT in parts whose document `json.dumps({"n": n, "html": part})`, as `write_parts` writes it, has at most LIMIT
+    bytes (PLAN-STORY-783, decision 6). A character goes into the part while its JSON cost (the length of `json.dumps`
+    of the character less the 2 quotes: 1, 2, 6 or 12) fits in LIMIT less the bytes of the document with no text. So a
+    part never ends inside a character, and the parts joined are TEXT. A LIMIT with no room for the next character
+    raises ValueError."""
+    costs, parts, start = {}, [], 0
+    while start < len(text):
+        room = limit - len(json.dumps({"n": len(parts), "html": ""}))
+        end, used = start, 0
+        while end < len(text):
+            ch = text[end]
+            cost = costs.get(ch)
+            if cost is None:
+                cost = costs[ch] = len(json.dumps(ch)) - 2
+            if used + cost > room:
+                break
+            used += cost
+            end += 1
+        if end == start:
+            raise ValueError(f"a part document of {limit} bytes has no room for the next character")
+        parts.append(text[start:end])
+        start = end
     return parts
 
 
@@ -52,7 +66,7 @@ def write_parts(out_dir, parts, file_name):
     for n, part in enumerate(parts):
         name = file_name(n)
         with open(os.path.join(out_dir, name), "w", encoding="utf-8") as f:
-            json.dump({"n": n, "html": part}, f)
+            f.write(json.dumps({"n": n, "html": part}))  # the bytes that split_parts counts (PLAN-STORY-783, decision 7)
         names.append(name)
     return names
 

@@ -1,5 +1,15 @@
 # Changelog
 
+## 22.0.1
+
+The live artifact writes its floor only when the work changes, and each part document fits the limit of 1 document (PLAN-STORY-782, PLAN-STORY-783). No option, key or exit code is new.
+
+- `sofa-floor live-data --since` exits 3 when no work on the floor changed, so a hitl tick with no change writes nothing. The figures and the replay of the live artifact refresh at least each `health.snapshot_max_age_seconds` (1800 seconds by default).
+- Each part document of `sofa-floor live-data` is at most 180 KiB as written, also for a floor with text that is not ASCII, so each write fits the limit of 1 document.
+- `scripts/sofa-floor`: the digest is `live_digest` of the view model (`live_key`: no clock value, only the level words of the figure sections, and the key `refresh`), not of the HTML. After the update, the first tick writes 1 time, because the digest has a new value. A floor with text that is not ASCII can have more parts.
+- `scripts/sofa_live.py`, shared with the Board: `split_parts` counts the bytes of the part document `json.dumps({"n": n, "html": part})`, not of the text, and raises `ValueError` when the limit has no room for the next character. `write_parts` writes those bytes.
+- The band of the live artifact and `commands/floor.md` say when hitl writes the floor. `tests/test_floor_views.py`: 7 new tests (8 cases) and 2 changed tests. `tests/test_sofa_live.py`: the split tests count the part document, with 1 new test.
+
 ## 22.0.0
 
 The permission mode of the team sessions is a setup value, and its default is `auto`, not `bypassPermissions`.
