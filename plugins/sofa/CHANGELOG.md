@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.5.5
+
+`/sofa:board guide` explains the Board in plain words, so the explanation does not depend on a setup step that skips itself when its readiness item is `ok` (a repository that already has `.claude/sofa-board.json` and its checklist file never sees step 5.8 or step 5.9). The guide says what the Board is, the 2 live views and who refreshes the artifact, that an older dashboard can run side by side, which files the Board reads and how to change them with `/sofa:setup`, and what an upgrade does and does not start. `/sofa:board live server` points to the guide after it prints the address. No run stops.
+
 ## 22.5.4
 
 `sofa-board discover` gives fewer wrong files on a product that is itself about checklists (found by running it on the Close Conductor repository). A checklist name counts only as the file name, never as a folder, so the code and the notes of a checklist feature are not listed. Among files of the same strength the shallower path comes first, and the CI workflows come before the texts that say Definition of done, so the 40 lines do not cut them off. No run stops.
