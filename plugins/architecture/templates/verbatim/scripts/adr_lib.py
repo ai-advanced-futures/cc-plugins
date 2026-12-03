@@ -547,6 +547,16 @@ class Adr:
     partial_superseded_by: set[str] = None
 
 
+def leaves_base(path: str) -> bool:
+    """True when a normalised relative path climbs above the folder it is relative to.
+
+    `adr_index.resolve_target` uses it so that a link target outside the repository
+    is never a document of it, and `adr_lint` uses it to tell an escaping reference
+    from a dangling one.
+    """
+    return path == ".." or path.startswith("../")
+
+
 def refs(meta: dict, key: str = "related"):
     value = (meta or {}).get(key)
     if value is None:

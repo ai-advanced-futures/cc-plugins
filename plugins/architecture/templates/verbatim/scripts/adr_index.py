@@ -149,10 +149,13 @@ def resolve_target(corpus, records, author_relative: str, value: str):
         if record is not None and record.relative_path == candidate:
             return ("archive" if _is_archived(corpus, candidate) else "live"), candidate, anchor
     rooted = posixpath.normpath(body)
-    if (corpus.root / rooted).is_file():                         # step 6
+    # A target outside the repository is never a document of it. Without this rule, a
+    # repository checked out inside another one (a git worktree below `.claude/worktrees/`)
+    # finds the file of the outer checkout, and its LINKS block differs from CI's.
+    if not adr_lib.leaves_base(rooted) and (corpus.root / rooted).is_file():  # step 6
         return "doc", rooted, anchor
     beside = posixpath.normpath(f"{prefix}{author_dir}/{body}")  # step 7
-    if (corpus.root / beside).is_file():
+    if not adr_lib.leaves_base(beside) and (corpus.root / beside).is_file():
         return "doc", beside, anchor
     return "missing", rooted, anchor                             # step 8
 

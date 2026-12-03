@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.2
+
+### Fixed
+- `adr_index.py` does not resolve a link target to a file outside the repository. Steps 6 and 7 of `resolve_target` skip a path that starts with `../` after normalisation, and the target is `missing`. `adr_lib.leaves_base` holds the test, and `adr_lint.py` uses the same function to tell an escaping reference from a dangling one. Before, a repository checked out inside another one (a git worktree below `.claude/worktrees/`) resolved `../../../data/CLAUDE.md` to the file of the outer checkout, so the LINKS block and `links.tsv` written there differed from those of CI, and `adr_index.py --check` failed in CI.
+- In a checkout inside a folder that holds the target file, `adr_lint.py --strict` and `adr.py check --strict` now exit 1 for a doc target that leaves the repository root, as they already do in CI. Point the target at a file of the repository, for example `/data/CLAUDE.md`.
+- A project with the deterministic gate (`--gate-deterministic`) gets this fix in its copies `scripts/adr/adr_index.py`, `adr_lib.py` and `adr_lint.py` only when `/architecture:setup --refresh` runs.
+
 ## 1.2.1
 
 - Use the Sofa HITL question format in Architecture Explore, with source context, one question, options, pros and cons, and one recommended option.

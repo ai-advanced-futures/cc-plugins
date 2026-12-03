@@ -314,7 +314,7 @@ def check_reference_resolution(corpus, records):
                 rooted = posixpath.normpath(cleaned)
                 if resolved in real or rooted in real:
                     continue
-                rule = ("escaping-reference" if resolved == ".." or resolved.startswith("../")
+                rule = ("escaping-reference" if adr_lib.leaves_base(resolved)
                         else "dangling-reference")
                 issues.append(Issue(ERROR, record.relative_path, rule,
                                     f"`{ref}` resolves to no case-exact ADR path"))
