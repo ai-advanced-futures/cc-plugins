@@ -5,8 +5,8 @@
 ## Public envelope contract
 
 The following four tokens are **frozen** — their exact byte sequences are pinned in
-`tests/unit/skill-structure/test_envelope_tokens.py` and must not change without a major
-version bump:
+`tests/unit/skill-structure/test_envelope_tokens.py`. A change to them takes the version
+level of the D-9797 test, with a CHANGELOG line that names the change (ADR-0009):
 
 1. **`ROLE_DONE`** — bare terminal token. Emitted on its own line as the last output line
    when a role completes successfully. No suffix, no argument.

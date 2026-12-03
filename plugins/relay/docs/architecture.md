@@ -100,8 +100,9 @@ before 4.18.0.
 
 ## The envelope — a typed ABI over model output
 
-Roles terminate by emitting a parseable envelope. Four token forms are **frozen**
-and require a major bump to change:
+Roles terminate by emitting a parseable envelope. Four token forms are **frozen**:
+their bytes are pinned by a test, and a change to them takes the version level of the D-9797
+test, with a CHANGELOG line that names the change (ADR-0009):
 
 | Token | Meaning |
 |---|---|

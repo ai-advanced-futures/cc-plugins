@@ -3,6 +3,11 @@
 All notable changes to relay are documented here. This project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## 5.5.6 — 2026-12-03
+
+### Changed
+- `docs/dispatch-contract.md` and `docs/architecture.md`: a change of the 4 frozen envelope tokens (`ROLE_DONE`, `BLOCKED:`, `NEEDS_DECISION:` and the `KEY=VALUE` envelope grammar) no longer needs a major version. It takes the version level of the repository version rule, which is a patch in most cases, with a CHANGELOG line that names the change (D-9874, ADR-0009). `tests/unit/skill-structure/test_envelope_tokens.py` still pins the bytes of the tokens.
+
 ## 5.5.5 — 2026-11-17
 
 ### Fixed
