@@ -111,7 +111,7 @@ green, push, mark addressed.
   with a human twice, because the human has the final word;
 - a change **cannot be validated green locally** and can't be resolved;
 - **no eligible approver** can be identified or requested (branch-protection dead-end);
-- *if the skill syncs the base:* a **semantic** rebase conflict, as opposed to the
+- *if the skill syncs the base:* a **semantic** merge conflict, as opposed to the
   trivial/mechanical ones it resolves autonomously;
 - *if the skill retries a unit:* the unit exhausted its **attempt cap**, or the only way to pass
   is to stop the check from looking (suppress, baseline, exclude, delete).

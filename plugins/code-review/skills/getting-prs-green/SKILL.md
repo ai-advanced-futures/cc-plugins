@@ -27,8 +27,9 @@ away. Green is the terminal state. This skill does not merge and does not approv
 It is safe to run with `getting-prs-approved` and `getting-prs-merged` on the same PR, because
 all its state is on GitHub: the pushed commits, their `pr-flow-green:` attempt trailers (Step 4),
 and the check rollup. **Two copies of *this* skill on one PR is the unsafe case** — they share no
-claim marker and race on `--force-with-lease`. Before the first fix round, read the attempt
-trailers on `origin/$HEAD_REF`, and stop if another run is mid-round.
+claim marker and race on the push of the PR branch. Before the first fix round, read the attempt
+trailers on `origin/$HEAD_REF`, and stop if another run is mid-round. When GitHub refuses a push,
+the other copy pushed first: stop and report.
 
 ## Step 0 — Resolve and check out the PR
 
@@ -72,14 +73,15 @@ jq -r '[.statusCheckRollup[]
 ```
 
 **`TERMINAL`** — every normalized entry is `SUCCESS`/`NEUTRAL`/`SKIPPED`, none are
-`QUEUED`/`IN_PROGRESS`/`PENDING`/`EXPECTED`, and `mergeStateStatus` is not `BEHIND`. Report and
-stop. (`BLOCKED` on approval is fine — that's `getting-prs-approved`'s job, not a red check.)
+`QUEUED`/`IN_PROGRESS`/`PENDING`/`EXPECTED`, and `mergeStateStatus` is not `BEHIND`, or it is
+`BEHIND` and `base_strict.py` gave `update` false. Report and stop. (`BLOCKED` on approval is fine — that's `getting-prs-approved`'s job, not a red check.)
 
 **`NEW_WORK`**, in priority order:
 
-1. **Base drift** — `mergeStateStatus == BEHIND` or `mergeable == CONFLICTING`. Always first,
-   because checks run against the merge of the branch and its base: on a stale branch, a red or
-   a green result is not reliable.
+1. **Base drift** — `mergeable == CONFLICTING`, or `mergeStateStatus == BEHIND` and
+   `base_strict.py` (base-sync) gave `update` true. `BEHIND` with `update` false is not drift.
+   Always first, because checks run against the merge of the branch and its base: on a stale
+   branch, a red or a green result is not reliable.
 2. **Failing checks** — every normalized entry in `FAILURE`, `TIMED_OUT`, `ACTION_REQUIRED`,
    `CANCELLED`, or `ERROR`, minus any that hit the caps in Step 4.
 
@@ -90,7 +92,8 @@ still computing: read it again at the next wake.
 ## Step 2 — Sync the branch with its base
 
 Follow [base-sync.md](../../references/base-sync.md), then return to Step 1 — a sync re-triggers
-CI, so the failing set you had is stale.
+CI, so the failing set you had is stale. In the strict check of base-sync, run the script at
+`${CLAUDE_PLUGIN_ROOT}/scripts/base_strict.py`, because the shell does not set that variable.
 
 ## Step 3 — Fix the failing checks (one batched round)
 
@@ -118,9 +121,10 @@ Then **one fix pass covers all of them together**, on the PR branch:
 2. Run the contract's full gate set (loop-engine's gate), not a filtered subset, because a
    partial run passes on stale artifacts.
 3. **Red gate → do not commit, do not push.** Return what's still failing.
-4. Green → commit on the PR branch (no new branches), then a **single**
-   `git push --force-with-lease`. A stale lease means someone else pushed: **stop and report**.
-   Never `--force`, and do not retry, because both overwrite the other person's commits.
+4. Green → commit on the PR branch (no new branches), then a **single** plain push:
+   `git push origin "HEAD:refs/heads/$HEAD_REF"`. When GitHub refuses it, someone else pushed:
+   **stop and report**. Do not retry and never force the push, because both remove the other
+   person's commits.
 
 **Fix the code, never the evidence**: do not suppress, baseline, or exclude a finding to make
 a check green, because a hidden finding is still a defect. This forbids `NOSONAR`-style

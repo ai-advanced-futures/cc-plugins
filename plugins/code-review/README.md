@@ -144,7 +144,7 @@ what it needs directly — one level deep, so nothing is reached only through an
 |------|-----------------|---------|
 | `references/github-access.md` | Resolving `$REPO`/`$N`/`$HEAD_REF`/`$BASE_REF`, and the `gh`-vs-MCP probe | all five executor skills; `bootstrapping` for the `gh` probe |
 | `references/loop-engine.md` | The shared control loop: pacing, the GitHub-thread ledger, worker liveness, the local gate, escalation | the three `getting-prs-*` skills |
-| `references/base-sync.md` | `update-branch` vs. conflict rebase, worktree hygiene, `--force-with-lease` | `getting-prs-green`, `getting-prs-merged` |
+| `references/base-sync.md` | `update-branch` with the strict check, the conflict merge, worktree hygiene, the plain push | `getting-prs-green`, `getting-prs-merged` |
 
 Skill-specific detail stays next to its skill: `reviewing-prs/references/posting.md` (loaded only
 when a posting flag is passed) and `getting-prs-approved/references/codeowners.md`.

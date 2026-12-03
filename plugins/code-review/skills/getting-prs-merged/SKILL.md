@@ -50,13 +50,16 @@ gh pr view $N --repo "$REPO" --json mergeStateStatus,mergeable
 # mergeable:        MERGEABLE | CONFLICTING | UNKNOWN
 ```
 
-`BEHIND` or `CONFLICTING` → sync (Step 3). `BLOCKED` or `CLEAN` with no drift → nothing to do;
+`BEHIND` or `CONFLICTING` → sync (Step 3). `BEHIND` and `base_strict.py` (base-sync) gave
+`update` false → nothing to do; report "behind the base; the base does not ask for up-to-date
+branches, so no update", and sleep. `BLOCKED` or `CLEAN` with no drift → nothing to do;
 approval and checks are other skills' jobs, so sleep. `UNKNOWN` → recheck next wake.
 
 ## Step 3 — Keep the branch fresh (per round)
 
 Follow [base-sync.md](../../references/base-sync.md). Keep auto-merge enabled throughout — GitHub
-lands the merge as soon as its own gates pass.
+lands the merge as soon as its own gates pass. In the strict check of base-sync, run the script at
+`${CLAUDE_PLUGIN_ROOT}/scripts/base_strict.py`, because the shell does not set that variable.
 
 ## Step 4 — Sleep or finish
 
