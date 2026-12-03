@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.0.1
+
+- The hook finds the root of a Bash command from the `cwd` of the hook input, and uses `CLAUDE_PROJECT_DIR` only when the input has no `cwd`. In a worktree session, the hook now checks the ddd bundle of the worktree.
+- In a worktree session, the hook now exits 2 when the graph of the worktree has an error, where it checked the main checkout before. Correct the page in the worktree, then run the command again.
+
 ## 2.0.0
 
 - Use `knowledge:ask` as the normal evidence reader before domain page reads. Requires knowledge 2.0.0 or later; the manifest dependency remains `knowledge` because it has no version floor field. The shared reader takes a question only and searches local registered graphs. No plugin-specific ponder is added.

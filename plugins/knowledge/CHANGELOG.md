@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.1.2
+
+- The hook finds the root of a Bash command from the `cwd` of the hook input, and uses `CLAUDE_PROJECT_DIR` only when the input has no `cwd`. In a worktree session, the hook now checks the graph of the worktree, and takes the change list of the worktree.
+- In a worktree session, the hook now exits 2 when the graph of the worktree has an error, where it checked the main checkout before. Correct the page in the worktree, then run the command again.
+
 ## 2.1.1
 
 - Add `docs/brain-studio.md`: what the Brain Studio is, its members, the hand-offs between them, and how `sofa` uses the brains. No code changes.

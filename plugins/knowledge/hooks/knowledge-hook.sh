@@ -31,6 +31,9 @@
 # checks everything and shows every warning, as it did before the list.
 # The hook keeps the K-size and K-cite warnings of the changed files, and it counts the others
 # (each rule has its own count line).
+# The root of a Bash command is the git root of the session folder (the cwd of
+# the hook input), so a session in a worktree checks that worktree. An input
+# with no cwd uses CLAUDE_PROJECT_DIR.
 #
 #   no finding                    exit 0, no output
 #   warnings or SKIP lines only   exit 0, the lines as additionalContext
@@ -135,7 +138,8 @@ case "$tool" in
   Bash)
     command="$(printf '%s' "$input" | json_get '.tool_input.command' 'd.get("tool_input", {}).get("command")')"
     runs_save_script "$command" || exit 0
-    root="$(git -C "${CLAUDE_PROJECT_DIR:-$PWD}" rev-parse --show-toplevel 2>/dev/null)" || exit 0
+    cwd="$(printf '%s' "$input" | json_get '.cwd' 'd.get("cwd")')"
+    root="$(git -C "${cwd:-${CLAUDE_PROJECT_DIR:-$PWD}}" rev-parse --show-toplevel 2>/dev/null)" || exit 0
     [ -f "$root/.claude/knowledge.json" ] || exit 0
     ;;
   Write|Edit)

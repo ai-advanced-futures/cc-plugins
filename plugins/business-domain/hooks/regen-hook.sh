@@ -26,6 +26,9 @@
 # command does not run `ddd.py`. This hook runs after each Write, Edit, and
 # Bash call in each repository where the plugin is installed, so that path
 # starts no Python import.
+# The root of a Bash command is the git root of the session folder (the cwd of
+# the hook input), so a session in a worktree checks that worktree. An input
+# with no cwd uses CLAUDE_PROJECT_DIR.
 #
 #   check gives no finding            exit 0, no output
 #   check gives warnings or SKIP only exit 0, the lines as additionalContext
@@ -197,7 +200,8 @@ case "$tool" in
     command="$(printf '%s' "$input" | json_get '.tool_input.command' 'd.get("tool_input", {}).get("command")')"
     runs_save_script "$command" || exit 0
     read_only_command "$command" && exit 0
-    root="$(git -C "${CLAUDE_PROJECT_DIR:-$PWD}" rev-parse --show-toplevel 2>/dev/null)" || exit 0
+    cwd="$(printf '%s' "$input" | json_get '.cwd' 'd.get("cwd")')"
+    root="$(git -C "${cwd:-${CLAUDE_PROJECT_DIR:-$PWD}}" rev-parse --show-toplevel 2>/dev/null)" || exit 0
     [ -f "$root/.claude/ddd.json" ] || exit 0
     path="$root/.claude/ddd.json"
     ;;
