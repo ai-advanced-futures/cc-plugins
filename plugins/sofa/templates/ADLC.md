@@ -1,6 +1,6 @@
 # ADLC — Agent Development Life Cycle
 
-<!-- sofa-template-version: 19 -->
+<!-- sofa-template-version: 20 -->
 
 This file defines the agent team for this repository.
 The `sofa:start` skill reads this file to start the team.
@@ -33,6 +33,9 @@ The `sofa:setup` skill fills these values.
 | Run | `<how a verifier runs the product as a user: a terminal for a CLI, a browser (Playwright) for a web app>` |
 | Environments | `<name: how to reach it, how to deploy, where the logs and metrics are; one line per environment, or none>` |
 | Healthy window | `24h` (how long a feature must run as expected in production before `monitoring` sets it `released`) |
+| Definition of done | `<where the project defines it: a path, an ADR, a URL, or none>` |
+| Done checklist file | `<the path of the file that the Board reads for the Definition of done, or none>` (set by `/sofa:setup`, step 5.9) |
+| Exemptions | `<where the list of rules that are skipped for now is kept, or none>` |
 | Reference program | `<a program whose behavior is a source for inferred rows, with its pinned version, or none>` |
 | Slack | `<channel name, or none>` (the token is in the environment, never in this file, because this file is in the repository) |
 
@@ -155,6 +158,7 @@ The work of each role is in `<skill folder>/references/roles/<role>.md` and, if 
 | GitHub Project publication from Plan; board from `main` for legacy Product | tracker, as the board publisher of section 1 |
 | The Board configuration `.claude/sofa-board.json` (the rules of the owner; a file of the repository) | A person, by a PR (`/sofa:setup`, step 5.8) |
 | The live Board artifact (the documents `board/state` and `board_parts/*`) | board-writer |
+| The Done checklist file (the path of the row `Done checklist file`; a file of the repository) | A person, by a PR (`/sofa:setup`, step 5.9) |
 | Plan claims and heartbeats | the actual working station |
 | Roadmap release state | monitoring |
 | `adr` brain (`docs/adr`) | architect |
@@ -431,4 +435,4 @@ The orchestrator start prompt is in the `sofa:start` skill. It gives the machine
 
 | Date | Change | Why |
 |---|---|---|
-| `<date>` | Created from the sofa template version 19 | Team setup for `<repo>` |
+| `<date>` | Created from the sofa template version 20 | Team setup for `<repo>` |

@@ -14,7 +14,7 @@ Model, in plain words:
   * Order of work: the stories on the road to the focus story, then milestone order.
   * Work already in review or merged finishes within 1 to 6 hours.
 Scenarios: pace = how many implementers work at the same time; weight = how much longer a story outside the first
-milestone takes; gate = "now" (a gated milestone cannot start) or "access" (it opens after 3 days).
+milestone takes; gate = "now" (a gated milestone cannot start) or "access" (it opens after `gate_opens_after_h` hours, 72 by default).
 """
 from __future__ import annotations
 
@@ -63,6 +63,7 @@ def simulate(stories, features, miles, durations, spec_rates, now, rules, outsid
     gated = dict(rules["gated_milestones"])
     after = dict(rules["after_milestone"])
     outside = dict(rules["outside"], **(outside_extra or {}))
+    gate_open_h = rules.get("gate_opens_after_h", GATE_OPEN_H)
     base = rules.get("base_milestone")
     S = {s["id"]: s for s in stories}
     F = {f["id"]: f for f in features}
@@ -128,7 +129,7 @@ def simulate(stories, features, miles, durations, spec_rates, now, rules, outsid
                             a = avail.get(x)
                             if a is None or a > t or x in outside:
                                 continue
-                            if s["milestone"] in gated and (gate == "now" or t < GATE_OPEN_H):
+                            if s["milestone"] in gated and (gate == "now" or t < gate_open_h):
                                 continue
                             if any(b in S and (b not in finish or finish[b] > t) for b in s["blockedBy"]):
                                 continue
@@ -186,7 +187,7 @@ def simulate(stories, features, miles, durations, spec_rates, now, rules, outsid
     totals = {k: v["band"][-1] for k, v in out.items()}
     return {"enabled": True, "horizonDays": 14, "sims": SIMS, "seed": SEED, "startedAt": now.isoformat(),
             "implementers": list(implementers), "weights": list(rules["weights"]),
-            "gatedMilestones": gated, "gateOpensAfterHours": GATE_OPEN_H,
+            "gatedMilestones": gated, "gateOpensAfterHours": gate_open_h,
             "afterMilestone": after, "outside": outside,
             "scenarios": out, "totals": totals,
             "inputs": {"durationsHours": [round(d, 1) for d in durations], "specsPerDay": spec_rates,

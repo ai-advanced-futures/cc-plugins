@@ -1,5 +1,15 @@
 # Changelog
 
+## 22.5.0
+
+The optional tabs of the Board follow the factory, and the ADLC points to the Definition of Done (slice H of the Board). Template version 20. No run that works today stops: a file at version 19 migrates with 4 text edits and no session starts.
+
+- The Board: the Waiting tab also shows the open questions (`hitl`) and the open steps for a person (`chores`) of the state store, as a role and never a login, with a private value hidden. The Definition of done tab and the stage dialogs show the checks of each stage and the panels of "how a change is proved". A gate with the status `exempt` shows its date. A story dialog shows whether e2e tests exist when `source.e2e_pattern` is set. The stage `released` says the release rule of the ADLC. The hours before a gated milestone opens come from `forecast.gate_opens_after_h` (default 72).
+- The Board reads the checklist file from the row `Done checklist file` of `docs/adlc.md`; `gates.file` of `.claude/sofa-board.json` overrides the row.
+- `templates/ADLC.md`: the rows `Definition of done`, `Done checklist file` and `Exemptions` after `Healthy window`, and a row in "Who writes which file". `templates/MIGRATION.md`: the step 19 → 20.
+- `sofa:setup`: step 3 asks 2 plain-word questions (how work is judged finished; where the skipped rules are kept), and the new step 5.9 builds the checklist file in plain words, any time. New readiness item `definition-of-done` (it never blocks the start).
+- Tests: `test_sofa_board*.py`, `board_page_browser_check.py`, `readiness.test.sh` and `template.test.sh` for each change above.
+
 ## 22.4.0
 
 The ADLC template names the Board, the product dashboard, so it is not taken for the GitHub Project that the ADLC also calls the board. Template version 19. No run stops: a file at version 18 migrates with 4 text edits and no session starts.

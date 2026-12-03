@@ -2,6 +2,15 @@
 
 The `sofa:start` skill reads this file when `docs/adlc.md` has a lower `sofa-template-version` than `templates/ADLC.md`. Apply each step from the version of the file to the current version, in order. Keep each value and each repository rule of the file. Ask the user only for the values that a step marks `ask`.
 
+## 19 → 20
+
+The template points to where the project defines its Definition of done, and names the file that the Board reads for it. This step changes only section 1, section 3 and section 9, and starts no session.
+
+1. Section 1: add the 3 rows `Definition of done`, `Done checklist file` and `Exemptions` after the row `Healthy window`, each with the value `none`. `/sofa:setup` (step 5.9) asks for the real values later.
+2. Section 3, "Who writes which file": add the template row that starts with `| The Done checklist file`, before the row that starts with `| Plan claims and heartbeats`.
+3. Section 9: add the row `Migrated to sofa template version 20; the Definition of done rows`.
+4. Set `<!-- sofa-template-version: 20 -->`.
+
 ## 18 → 19
 
 The template names the Board, the product dashboard, where it also uses the word "board" for the GitHub Project, so a reader does not take one for the other. This step changes only section 1, section 3 and section 9, and starts no session.

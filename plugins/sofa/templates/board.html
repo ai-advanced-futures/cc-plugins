@@ -227,6 +227,7 @@ footer { margin-top: 22px; font-size: 12px; color: var(--muted); max-width: 110c
     done: { what: "Code is on main. Includes stories whose code merged but Plan has not closed yet." },
     released: { what: "Plan marks it released." }
   };
+  var KIND = { tool: ["ok", "Tool"], rule: ["plain", "Team rule"], planned: ["plain", "Planned"], open: ["imp", "⚠ Not defined"] };
   var GSTAT = { met: ["ok", "✓ Met"], partial: ["plain", "Partial"], planned: ["plain", "Planned"], decided: ["plain", "Decided, not built"], exempt: ["plain", "Exempt"], waiting: ["imp", "⚠ Waiting on people"], notdefined: ["imp", "⚠ Not defined"] };
 
   var D, S = {}, F = {}, M = {}, W = {}, FC = null, FCON = false, FIRST_MS = null, ADAPTER = null, STARTED = false;
@@ -294,6 +295,21 @@ footer { margin-top: 22px; font-size: 12px; color: var(--muted); max-width: 110c
     events: { note: "live from the factory machine", ageLimitMin: 2 },
     snapshot: { note: "live artifact, about a minute behind", ageLimitMin: 120 }
   };
+  /* The text of the delay before a gated milestone opens: hours under 48, else rounded days. */
+  function delayText(hours) { return hours < 48 ? hours + " h" : Math.round(hours / 24) + " days"; }
+  /* The label of an exempt gate: "Exempt", or "Exempt by Dec 31" when the target date is set (from noon, so the zone cannot move the day). */
+  function exemptLabel(target) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(target || "")) return "Exempt";
+    var d = new Date(target + "T12:00:00");
+    if (isNaN(d.getTime())) return "Exempt";
+    return "Exempt by " + d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  }
+  /* What the ADLC says about a release, as 1 sentence or 2; the empty string when the ADLC says nothing. */
+  function releaseText(rel) {
+    if (!rel) return "";
+    return "Plan marks a story released after " + rel.healthyWindow + " running healthy in production." +
+      (rel.environments === "none" ? " No environment exists yet, so nothing is released." : "");
+  }
   /* adapter-math:end */
 
   /* ---------- attention ---------- */
@@ -476,7 +492,7 @@ footer { margin-top: 22px; font-size: 12px; color: var(--muted); max-width: 110c
       '<div class="k">Milestone</div><div>' + esc(M[s.milestone] ? M[s.milestone].title : "") + "</div>" +
       '<div class="k">Owner</div><div>' + esc(owner(s.owner)) + "</div>" +
       '<div class="k">Spec</div><div>' + (s.hasSpec ? "merged" : "not yet") + "</div>" +
-      '<div class="k">Acceptance criteria</div><div>' + s.criteria + " in Plan</div>" +
+      '<div class="k">Acceptance criteria</div><div>' + s.criteria + " in Plan" + (D.e2e ? " · e2e tests: " + (D.e2e.indexOf(id) >= 0 ? "yes" : "none yet") : "") + "</div>" +
       (r && !isDone(s) ? '<div class="k">Forecast</div><div>' + fpct(r[0]) + " chance done by " + esc(endLabel()) + "</div>" : "") + "</div>";
     if (a) b += '<div class="callout' + (a.lvl === "crit" ? " crit" : "") + '" style="margin-top:12px">' + a.why.map(esc).join("<br>") + "</div>";
     if (s.blockedBy.length) b += "<h4>Depends on</h4><ul>" + s.blockedBy.map(function (x) { var bs = S[x]; return "<li>" + (bs && isDone(bs) ? "✓ " : "◌ ") + esc(bs ? bs.title : x) + ' <span class="mono">' + esc(x) + "</span></li>"; }).join("") + "</ul>";
@@ -499,8 +515,10 @@ footer { margin-top: 22px; font-size: 12px; color: var(--muted); max-width: 110c
     return modal(f.title, id, b);
   }
   function stageModal(k) {
-    var c = COLS[CI[k]], e = EXIT[k], g = D.gates;
-    var b = '<p class="lead">' + esc(e.what) + "</p>";
+    var c = COLS[CI[k]], e = EXIT[k], g = D.gates, sg = (g && g.stages && g.stages[k]) || {};
+    var what = sg.what || (k === "released" && D.release && D.release.healthyWindow ? releaseText(D.release) : e.what);
+    var b = '<p class="lead">' + esc(what) + "</p>";
+    if ((sg.checks || []).length) b += "<h4>To leave this stage</h4><ul>" + sg.checks.map(function (x) { var kd = KIND[x.kind] || KIND.open; return "<li>" + tag(kd[0], kd[1]) + " " + esc(x.text) + "</li>"; }).join("") + "</ul>";
     var gs = g ? (g.gates || []).filter(function (x) { return x.stage === k; }) : [];
     if (gs.length) b += "<h4>Gates checked here (" + gs.length + ")</h4>" + gateRows(gs, true);
     if (g && g.companyDone && (k === "done" || k === "released")) b += '<p class="small muted" style="margin-top:10px">' + esc(g.companyDone) + "</p>";
@@ -519,6 +537,7 @@ footer { margin-top: 22px; font-size: 12px; color: var(--muted); max-width: 110c
     return '<div class="rows">' + gs.map(function (g) {
       var key = g.level + g.n, st = GSTAT[g.status] || ["plain", g.status];
       if (g.level === "periodic" && g.status === "notdefined") st = ["plain", "Not scheduled"];
+      if (g.status === "exempt") st = ["plain", exemptLabel(g.target)];
       var open = ST.gopen[key];
       var more = "";
       if (open) {
@@ -532,6 +551,13 @@ footer { margin-top: 22px; font-size: 12px; color: var(--muted); max-width: 110c
     var c = {}; gs.forEach(function (g) { var k = g.level === "periodic" && g.status === "notdefined" ? "sched" : g.status; c[k] = (c[k] || 0) + 1; });
     var order = [["met", "ok", "✓ met"], ["partial", "plain", "partial"], ["planned", "plain", "planned"], ["decided", "plain", "decided"], ["exempt", "plain", "exempt"], ["sched", "plain", "not scheduled"], ["waiting", "imp", "⚠ waiting"], ["notdefined", "imp", "⚠ not defined"]];
     return '<div class="sumline">' + order.filter(function (o) { return c[o[0]]; }).map(function (o) { return tag(o[1], c[o[0]] + " " + o[2]); }).join("") + "</div>";
+  }
+  function panelHtml(p) {
+    var rows = '<div class="rows">' + p.rows.map(function (r) {
+      return '<div class="row" style="grid-template-columns:minmax(0,1fr) auto"><div><div class="nm">' + esc(r.name) + "</div>" + (r.today ? '<div class="tx">' + esc(r.today) + "</div>" : "") + "</div>" + (r.tag ? tag("plain", r.tag) : "") + "</div>";
+    }).join("") + "</div>", lead = p.lead ? '<div class="lead">' + esc(p.lead) + "</div>" : "";
+    if (p.collapsed) return '<div class="panel" style="margin-top:14px"><details class="sec"><summary>' + esc(p.title) + " (" + p.rows.length + ")</summary>" + lead + rows + "</details></div>";
+    return '<div class="panel" style="margin-top:14px"><h3>' + esc(p.title) + " (" + p.rows.length + ")</h3>" + lead + rows + "</div>";
   }
   function renderDone() {
     var g = D.gates || {}, G = g.gates || [], meta = g.levels || {}, order = [], by = {};
@@ -551,6 +577,7 @@ footer { margin-top: 22px; font-size: 12px; color: var(--muted); max-width: 110c
       if (m.collapsed || lvl === "periodic") return '<div class="panel"><details class="sec"><summary>' + esc(title) + " (" + gs.length + ") " + gateSummary(gs).replace('class="sumline"', 'class="sumline" style="margin:0"') + "</summary>" + leadHtml + gateRows(gs) + "</details></div>";
       return '<div class="panel"><h3>' + esc(title) + " (" + gs.length + ")</h3>" + leadHtml + gateSummary(gs) + gateRows(gs) + "</div>";
     }).join("") + "</div>";
+    h += (g.panels || []).map(panelHtml).join("");
     if (g.sources) h += '<p class="small muted">' + esc(g.sources) + "</p>";
     return h;
   }
@@ -561,7 +588,7 @@ footer { margin-top: 22px; font-size: 12px; color: var(--muted); max-width: 110c
     var blocks = (w.blocks || []).map(function (x) { return '<span class="storychip" data-story="' + esc(x) + '" title="' + esc(S[x] ? S[x].title : x) + '">' + esc(x.replace("PLAN-STORY-", "S-")) + "</span>"; }).join(" ") +
       (w.milestones || []).map(function (m) { return ' <span class="small muted">' + esc(M[m] ? M[m].title : m) + "</span>"; }).join(";");
     var more = open ? '<div class="more">' + (w.note ? esc(w.note) + "<br>" : "") + (w.text ? "Spec: " + esc(w.text) + "<br>" : "") + (w.effect ? "Effect: " + esc(w.effect) + "<br>" : "") + "Source: " + esc(w.source || "") + (w.stories && w.stories.length ? " · mentions " + esc(w.stories.join(", ")) : "") + "</div>" : "";
-    return '<div class="row" style="grid-template-columns:minmax(0,1fr) auto"><button class="x" data-wait="' + esc(w.id) + '" aria-expanded="' + !!open + '"><div class="nm">' + esc(w.title) + '</div><div class="tx">' + esc(w.team) + (blocks ? " · holds " + blocks : "") + ' <span class="mono">' + esc(w.id) + "</span></div>" + more + "</button>" + sev + "</div>";
+    return '<div class="row" style="grid-template-columns:minmax(0,1fr) auto"><button class="x" data-wait="' + esc(w.id) + '" aria-expanded="' + !!open + '"><div class="nm">' + esc(w.title) + '</div><div class="tx">' + esc(w.team) + (w.origin === "factory" ? " " + tag("plain", "From the factory") : "") + (blocks ? " · holds " + blocks : "") + ' <span class="mono">' + esc(w.id) + "</span></div>" + more + "</button>" + sev + "</div>";
   }
   function renderWaiting() {
     var crit = D.waiting.filter(function (w) { return w.status === "open" && w.severity === "critical"; }),
@@ -569,7 +596,7 @@ footer { margin-top: 22px; font-size: 12px; color: var(--muted); max-width: 110c
         cond = D.waiting.filter(function (w) { return w.status === "conditional"; }),
         done = D.waiting.filter(function (w) { return w.status === "done"; });
     var teams = {}; imp.concat(crit).forEach(function (w) { teams[w.team] = (teams[w.team] || 0) + 1; });
-    var h = '<p class="lead">Steps only a person or another team can do, from the waiting file of the repository. Click a row for the exact text.</p>';
+    var h = '<p class="lead">Steps only a person or another team can do, from the state store of the factory and from the waiting file of the repository. Click a row for the exact text.</p>';
     if (crit.length) h += '<div class="panel wgroup" style="margin-bottom:14px;border-color:var(--crit-line)"><h3 class="count-crit">⛔ Critical: stops work across the team</h3><div class="rows">' + crit.map(wRow).join("") + "</div></div>";
     h += '<div class="grid2"><div class="panel wgroup"><h3>⚠ Open (' + imp.length + ')</h3><div class="rows">' + imp.sort(function (a, b) { return a.team.localeCompare(b.team); }).map(wRow).join("") + "</div></div>";
     h += '<div class="stack"><div class="panel"><h3>By team</h3><table>' + Object.keys(teams).sort(function (a, b) { return teams[b] - teams[a]; }).map(function (t) { return "<tr><td>" + esc(t) + '</td><td class="num">' + teams[t] + "</td></tr>"; }).join("") + "</table></div>";
@@ -610,7 +637,7 @@ footer { margin-top: 22px; font-size: 12px; color: var(--muted); max-width: 110c
     var gateTitle = gated.map(function (id) { return (M[id] ? M[id].title : id) + ": " + FC.gatedMilestones[id]; }).join("; ");
     var h = '<div class="bar"><span class="small muted">Implementers</span><span class="seg">' + FC.implementers.map(function (v) { return sel("impl", v, v); }).join("") + '</span>' +
       '<span class="small muted">Story size outside the first milestone</span><span class="seg">' + FC.weights.map(function (v) { return sel("weight", v, v + "×"); }).join("") + "</span>" +
-      (gated.length ? '<span class="small muted" title="' + esc(gateTitle) + '">Gated milestones</span><span class="seg">' + sel("gate", "now", "Closed") + sel("gate", "access", "Open in 3 days") + "</span>" : "") + "</div>";
+      (gated.length ? '<span class="small muted" title="' + esc(gateTitle) + '">Gated milestones</span><span class="seg">' + sel("gate", "now", "Closed") + sel("gate", "access", "Open in " + delayText(FC.gateOpensAfterHours)) + "</span>" : "") + "</div>";
     h += '<div class="grid2"><div class="panel"><h3>Stories done by ' + esc(endLabel()) + '</h3><div class="big"><div><div class="n">~' + t[1] + '</div><div class="l">middle estimate, of ' + total + '</div></div><div><div class="n">' + t[0] + "–" + t[2] + '</div><div class="l">likely range</div></div><div><div class="n">' + Math.min.apply(null, vals) + "–" + Math.max.apply(null, vals) + '</div><div class="l">if later stories are ' + FC.weights[0] + "× to " + FC.weights[FC.weights.length - 1] + "× bigger</div></div></div>" +
       chartBar(false, f) + '<div class="chartbox" id="chartbox">' + chart(f) + "</div>" + chartLegend() + chartTable(f) +
       '<p class="small muted" style="margin:8px 0 0">A range, not a promise: it rests on the history so far, and Plan holds no size estimates.</p></div>';

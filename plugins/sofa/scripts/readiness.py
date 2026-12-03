@@ -914,6 +914,7 @@ def check_human(repo):
     items.append(check_teams(repo))
     items.append(check_floor_config(repo))
     items.append(check_board_config(repo))
+    items.append(check_definition_of_done(repo))
     items.append(check_token_usage(repo))
 
     path = knowledge_path(repo.root)
@@ -1004,6 +1005,46 @@ def check_board_config(repo):
         return item("board-config", "team", "wrong", "the Board reads the Plan roadmap, and the Roadmap backend is %s" % backend,
                     "select Plan (/sofa:setup, step 2.4), then run /sofa:setup step 5.8 again")
     return item("board-config", "team", "ok", ".claude/sofa-board.json passes the strict reader, and Plan is selected")
+
+
+DOD_FIX = "/sofa:setup (step 5.9)"
+
+
+def check_definition_of_done(repo):
+    """The Definition of done file that the Board reads (slice H of the sofa Board): the file that `gates.file` of
+    `.claude/sofa-board.json` names, else the one that the row `Done checklist file` of docs/adlc.md names. `missing` when
+    neither names a file; `wrong` when the row is a placeholder, the file cannot be read, or the strict reader of
+    `sofa_board.py` refuses it; `unknown` when `sofa_board.py` is not beside readiness.py; `ok` otherwise. With no Board
+    file the row alone decides, and a Board file that the reader refuses is the job of `board-config`. It never blocks the
+    start, makes no Plan or GitHub call, and writes no file."""
+    import importlib.machinery
+    import importlib.util
+    main = Path(main_folder(repo.root) or repo.root)
+    script = Path(__file__).resolve().parent / "sofa_board.py"
+    try:
+        loader = importlib.machinery.SourceFileLoader("sofa_board_readiness_dod", str(script))
+        spec = importlib.util.spec_from_loader(loader.name, loader)
+        mod = importlib.util.module_from_spec(spec)
+        loader.exec_module(mod)
+    except (OSError, SyntaxError, ImportError):
+        return item("definition-of-done", "team", "unknown", "sofa-board is not beside readiness.py", "update the sofa plugin")
+    cfg = json.loads(json.dumps(mod.DEFAULTS))
+    if (main / ".claude" / "sofa-board.json").exists():
+        try:
+            cfg = mod.read_config(str(main))
+        except mod.BoardError:
+            pass  # the item board-config reports it; the row of the ADLC decides here
+    try:
+        path, source = mod.checklist_path(cfg, str(main))
+        if path is None:
+            return item("definition-of-done", "team", "missing",
+                        "the row `Done checklist file` of docs/adlc.md is none or absent, and .claude/sofa-board.json sets no gates.file: "
+                        "the Board shows no Definition of done", DOD_FIX)
+        mod.load_gates_doc(str(main), cfg)
+    except mod.BoardError as err:
+        return item("definition-of-done", "team", "wrong", str(err), DOD_FIX)
+    return item("definition-of-done", "team", "ok",
+                "%s passes the strict reader (from %s)" % (path, "docs/adlc.md" if source == "adlc" else ".claude/sofa-board.json"))
 
 
 USAGE_FIX = ("check that the sofa mod (hooks/register.tsx) runs sofa-state usage scan at each turn end in each team "

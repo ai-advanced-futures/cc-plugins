@@ -108,12 +108,12 @@ class Live:
             plan = self._plan
         github_due = self._github is None or now - self._github_at >= self.github_every
         github = self.src.github() if github_due else self._github
-        head, gate, files = self.src.head(), self.src.gate(), self.src.files()
+        head, gate, files, ctx = self.src.head(), self.src.gate(), self.src.files(), self.src.context()
         if plan_due:
             self._plan, self._plan_at = plan, now
         if github_due:
             self._github, self._github_at = github, now
-        key = sofa_live.digest16(json.dumps([plan, github, head, gate, files], sort_keys=True, default=str))
+        key = sofa_live.digest16(json.dumps([plan, github, head, gate, files, ctx], sort_keys=True, default=str))
         stamp = dt.datetime.now(dt.timezone.utc)
         if key == self._key and self.data is not None:
             if not plan_due:
@@ -123,7 +123,8 @@ class Live:
         prs, reqs, repo_url = github
         data = sofa_board.build_data(self.cfg, items, prs, desc, reqs, now=stamp, head=head[0], head_time=head[1],
                                      repo_url=repo_url, gate=gate, gates_doc=files[0], waiting_rows=files[1],
-                                     title_default=self.src.title(), forecast_memo=self.memo)
+                                     title_default=self.src.title(), forecast_memo=self.memo,
+                                     store_rows=ctx["store"], repo_files=ctx["tree"], release=ctx["release"])
         self.builds += 1
         data = json.loads(sofa_board.serialize(data))  # the scrub: no Slack form, no claim token
         kinds = self.guard(data)

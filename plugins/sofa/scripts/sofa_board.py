@@ -53,9 +53,10 @@ DEFAULTS = {
     "title": None,
     "timezone": "+00:00",
     "history_days": 30,
-    "source": {"requests_label": "sofa:request", "request_form": None},
+    "source": {"requests_label": "sofa:request", "request_form": None, "e2e_pattern": None},
     "forecast": {"enabled": True, "min_done": 5, "implementers": [1, 2, 4], "weights": [1, 2, 3, 5],
-                 "focus_story": None, "gated_milestones": {}, "after_milestone": {}, "outside": {}},
+                 "focus_story": None, "gated_milestones": {}, "after_milestone": {}, "outside": {},
+                 "gate_opens_after_h": 72},
     "gates": {"file": None},
     "waiting": {"file": None},
     "refresh": {"server_s": 30, "artifact_min": 1},
@@ -100,7 +101,9 @@ SCHEMA = {
     "history_days": (_in_range(1, 3650), "a whole number from 1 to 3650"),
     "source": {"requests_label": (_opt_text, "a text or null"),
                "request_form": (lambda x: x is None or (isinstance(x, str) and x.startswith("https://")),
-                                "an https URL or null")},
+                                "an https URL or null"),
+               "e2e_pattern": (lambda x: x is None or (_text(x) and "{n}" in x),
+                               "a path pattern that holds {n} (the number of the story), or null")},
     "forecast": {"enabled": (lambda x: isinstance(x, bool), "true or false"),
                  "min_done": (_in_range(0, 100000), "a whole number from 0"),
                  "implementers": (lambda x: _num_list(x, True) and all(v <= 16 for v in x), "a list of whole numbers from 1 to 16"),
@@ -108,7 +111,8 @@ SCHEMA = {
                  "focus_story": (_opt_text, "a story id or null"),
                  "gated_milestones": (_text_map, "an object of milestone id to the reason in words"),
                  "after_milestone": (_text_map, "an object of milestone id to the milestone it follows"),
-                 "outside": (_text_map, "an object of story id to the reason in words")},
+                 "outside": (_text_map, "an object of story id to the reason in words"),
+                 "gate_opens_after_h": (_in_range(1, 8760), "a whole number of hours from 1 to 8760")},
     "gates": {"file": (_opt_text, "a path or null")},
     "waiting": {"file": (_opt_text, "a path or null")},
     "refresh": {"server_s": (_in_range(5, 3600), "a whole number of seconds from 5 to 3600"),
@@ -203,9 +207,11 @@ def proposal(root, items, labels=(), form_exists=False, repo_url=None):
     name = os.path.basename(os.path.realpath(root)) or "Repository"
     cfg = {"schema_version": SCHEMA_VERSION, "title": "%s Board" % name, "timezone": "+00:00", "history_days": 30,
            "source": {"requests_label": "sofa:request" if "sofa:request" in labels else None,
-                      "request_form": (repo_url + "/issues/new?template=factory-request.yml") if (form_exists and repo_url) else None},
+                      "request_form": (repo_url + "/issues/new?template=factory-request.yml") if (form_exists and repo_url) else None,
+                      "e2e_pattern": None},
            "forecast": {"enabled": True, "min_done": 5, "implementers": [1, 2, 4], "weights": [1, 2, 3, 5],
-                        "focus_story": None, "gated_milestones": {}, "after_milestone": {}, "outside": {}},
+                        "focus_story": None, "gated_milestones": {}, "after_milestone": {}, "outside": {},
+                        "gate_opens_after_h": 72},
            "gates": {"file": None}, "waiting": {"file": None}, "refresh": {"server_s": 30, "artifact_min": 1}}
     return cfg
 
@@ -395,9 +401,12 @@ def build_requests(issues, comments_of, team_login, now, label_days=REQUEST_DAYS
 
 
 def build_data(cfg, items, prs, desc, reqs, *, now, head, head_time, repo_url, gate=None, gates_doc=None,
-               waiting_rows=None, title_default="Board", forecast_memo=None):
+               waiting_rows=None, title_default="Board", forecast_memo=None, store_rows=None, repo_files=None,
+               release=None):
     """The data of the Board, as a dict, from made-up or real inputs. It reads no file and runs no command.
 
+    STORE_ROWS are the open asks and chores of the state store (they join the waiting rows), REPO_FILES the paths of the
+    main branch (for the e2e pattern), RELEASE what the ADLC says about a release (`release_of`).
     FORECAST_MEMO is a dict that the caller keeps between calls: the forecast is the slow part, so it is run again only
     when its inputs changed (the memo keeps the last result, and its `startedAt` is the time of this call)."""
     tz = offset_of(cfg["timezone"])
@@ -506,7 +515,7 @@ def build_data(cfg, items, prs, desc, reqs, *, now, head, head_time, repo_url, g
     }
 
     n_done = sum(1 for s in stories if s["col"] in ("done", "released"))
-    waiting = list(waiting_rows or [])
+    waiting = list(waiting_rows or []) + waiting_from_store(store_rows or [], stories, features, miles)
     if not fc["enabled"]:
         forecast = {"enabled": False, "reason": "the forecast is off in %s" % CONFIG_PATH}
     elif n_done < fc["min_done"]:
@@ -562,7 +571,7 @@ def build_data(cfg, items, prs, desc, reqs, *, now, head, head_time, repo_url, g
 
     last_push = ((desc or {}).get("backup") or {}).get("last_push_at")
     form = cfg["source"]["request_form"]
-    return {
+    data = {
         "asOf": now.isoformat(), "mainHead": head, "mainHeadTime": head_time, "planLastPush": last_push,
         "title": cfg["title"] or title_default, "timezone": cfg["timezone"],
         "counts": {"milestones": len(miles), "epics": len(epics), "features": len(features), "stories": len(stories),
@@ -580,8 +589,11 @@ def build_data(cfg, items, prs, desc, reqs, *, now, head, head_time, repo_url, g
         "requests": [dict(r, u=r.get("u") if (r.get("u") or "").startswith((repo_url or "") + "/issues/")
                           and ISSUE_URL.match(r.get("u") or "") else "") for r in reqs][:REQUEST_ROWS],
         "requestForm": form, "requestLabel": cfg["source"]["requests_label"],
-        "mergeGate": gate,
+        "mergeGate": gate, "release": release,
     }
+    if cfg["source"]["e2e_pattern"]:
+        data["e2e"] = e2e_stories(cfg["source"]["e2e_pattern"], repo_files or [], [s["id"] for s in stories])
+    return data
 
 
 # ---------------------------------------------------------------- the merge gate (state store, read only)
@@ -634,6 +646,86 @@ def load_gate(root):
     return out if (out["gates"] or out["progress"]) else None
 
 
+TITLE_MAX = 300
+
+
+def load_store_rows(root):
+    """The open asks and the open chores of the state store (opened read only), for the Waiting tab.
+
+    A row is `{"kind": "ask"|"chore", "id", "target", "text", "priority"}`. The text is the question of an ask or the
+    words of a chore; it is None when the store has no `question` column. Never the person, the channel or a login.
+    With no state store, or one that cannot be read, it returns no rows.
+    """
+    import sqlite3
+    db = os.path.join(root, ".sofa", "state.db")
+    if not os.path.exists(db):
+        return []
+    out = []
+    try:
+        con = sqlite3.connect("file:%s?mode=ro" % db, uri=True, timeout=5)
+        try:
+            cols = {r[1] for r in con.execute("pragma table_info(asks)")}
+            q = "question" if "question" in cols else "null"
+            for rid, story, prio, text in con.execute(
+                    "select id, story, priority, %s from asks where closed_at is null order by opened_at, id" % q):
+                out.append({"kind": "ask", "id": rid, "target": story, "text": text, "priority": prio})
+            for rid, item, words in con.execute(
+                    "select id, item, words from chores where state = 'open' order by opened_at, id"):
+                out.append({"kind": "chore", "id": rid, "target": item, "text": words, "priority": None})
+        finally:
+            con.close()
+    except sqlite3.Error:
+        return []
+    return out
+
+
+def hide_values(rows, values):
+    """Copies of the rows with each private value of `values` ((kind, value) pairs, as guard_values gives them)
+    replaced by `[hidden]` in the text. A value under GUARD_MIN_CHARS characters is not searched."""
+    pats = [re.compile(re.escape(v), re.I) for _kind, v in values if isinstance(v, str) and len(v) >= GUARD_MIN_CHARS]
+    out = []
+    for r in rows:
+        r = dict(r)
+        if isinstance(r.get("text"), str):
+            for p in pats:
+                r["text"] = p.sub("[hidden]", r["text"])
+        out.append(r)
+    return out
+
+
+def waiting_from_store(rows, stories, features, milestones):
+    """The Waiting rows of the open asks and chores. A row ties to the Plan item equal to its target, else to the story
+    whose id and `-` start it (a work order). A row with no match gives no row. The team is a role, never a person."""
+    story_ids = sorted((s["id"] for s in stories), key=len, reverse=True)
+    by_story = {s["id"]: s for s in stories}
+    feature_ids = {f["id"] for f in features}
+    milestone_ids = {m["id"] for m in milestones}
+    out = []
+    for r in rows:
+        t = r.get("target") or ""
+        story = t if t in by_story else next((i for i in story_ids if t.startswith(i + "-")), None)
+        blocks, feature, ms = [], None, []
+        if story:
+            blocks, feature = [story], by_story[story].get("feature")
+        elif t in feature_ids:
+            feature = t
+            blocks = [s["id"] for s in stories if s.get("feature") == t and s.get("col") not in ("done", "released")]
+        elif t in milestone_ids:
+            ms = [t]
+        else:
+            continue
+        first = (r.get("text") or "").strip().split("\n")[0].strip()[:TITLE_MAX]
+        ask = r["kind"] == "ask"
+        out.append({"id": "%s:%s" % (r["kind"], r["id"]),
+                    "title": first or ("A question for a person" if ask else "A step for a person"),
+                    "status": "open",
+                    "severity": "critical" if r.get("priority") == "blocks code now" else "important",
+                    "team": "A person, via hitl" if ask else "A person, via the chores station",
+                    "origin": "factory", "source": "state store: " + r["kind"], "note": None, "text": "",
+                    "feature": feature, "milestones": ms, "blocks": blocks, "stories": list(blocks)})
+    return out
+
+
 def optional_json(root, rel_path, what):
     """The JSON of a file that the configuration names, from inside the repository. None when no path is set."""
     if not rel_path:
@@ -650,9 +742,104 @@ def optional_json(root, rel_path, what):
         raise BoardError("the %s file is not JSON" % what) from None
 
 
+def story_number(story_id):
+    """The number at the end of a story id as a whole number, or None when the id has no trailing digits."""
+    m = re.search(r"([0-9]+)$", story_id)
+    return int(m.group(1)) if m else None
+
+
+def e2e_regex(pattern, number):
+    """The pattern of `source.e2e_pattern` as a regular expression for 1 story number (use it with `fullmatch`).
+    `{n}` is the number with any leading zeros and never a longer number, `*` is any text without `/`, `?` is 1 character."""
+    out = []
+    for part in re.split(r"(\{n\}|\*|\?)", pattern):
+        if part == "{n}":
+            out.append(r"(?<![0-9])0*%d(?![0-9])" % number)
+        elif part == "*":
+            out.append("[^/]*")
+        elif part == "?":
+            out.append("[^/]")
+        else:
+            out.append(re.escape(part))
+    return re.compile("".join(out))
+
+
+def e2e_stories(pattern, files, story_ids):
+    """The sorted ids of the stories that have 1 or more file of FILES that the pattern names."""
+    found = set()
+    for sid in story_ids:
+        number = story_number(sid)
+        if number is None:
+            continue
+        rx = e2e_regex(pattern, number)
+        if any(rx.fullmatch(f) for f in files):
+            found.add(sid)
+    return sorted(found)
+
+
+ADLC_PATH = "docs/adlc.md"
+
+
+def adlc_row(root, name):
+    """The value of the row NAME of the table of section 1 of docs/adlc.md: the first text in backticks of its cell, else the
+    whole cell. None with no file, no such row or an empty cell."""
+    try:
+        with open(os.path.join(root, ADLC_PATH), encoding="utf-8") as f:
+            text = f.read()
+    except OSError:
+        return None
+    m = re.search(r"^\|\s*%s\s*\|\s*(.*?)\s*\|\s*$" % re.escape(name), text, re.M)
+    if not m:
+        return None
+    tick = re.search(r"`([^`]*)`", m.group(1))
+    return ((tick.group(1) if tick else m.group(1)).strip()) or None
+
+
+def checklist_path(cfg, root):
+    """Where the Definition of done checklist is: (path, "config") when `gates.file` of the Board file names it (an
+    override), else (path, "adlc") from the row `Done checklist file` of docs/adlc.md, else (None, None). `none` and a
+    missing row mean no file; a `<...>` placeholder is an error."""
+    if cfg["gates"]["file"]:
+        return cfg["gates"]["file"], "config"
+    value = adlc_row(root, "Done checklist file")
+    if value is None or value.lower() == "none":
+        return None, None
+    if "<" in value or ">" in value:
+        raise BoardError("the row `Done checklist file` of %s is a placeholder" % ADLC_PATH)
+    return value, "adlc"
+
+
+def load_gates_doc(root, cfg):
+    """The checked gates file of the repository (see CHECKLIST_PATH), or None."""
+    return gates_doc_of(optional_json(root, checklist_path(cfg, root)[0], "gates"))
+
+
+def release_of(root):
+    """What the ADLC says about a release: the `Healthy window` row, and whether the `Environments` row is `none`.
+    None when the ADLC has neither row."""
+    window, env = adlc_row(root, "Healthy window"), adlc_row(root, "Environments")
+    if window is None and env is None:
+        return None
+    return {"healthyWindow": window, "environments": "none" if env and env.lower() == "none" else "set"}
+
+
 WAITING_STATUS = ("open", "done", "conditional")
 WAITING_SEVERITY = ("important", "critical")
 GATE_STATUS = ("met", "partial", "planned", "decided", "exempt", "waiting", "notdefined")
+STAGE_KEYS = ("backlog", "ready", "implementing", "review", "done", "released")
+CHECK_KINDS = ("tool", "rule", "planned", "open")
+TARGET_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+
+
+def _is_date(value):
+    """A real calendar date in the form YYYY-MM-DD, with ASCII digits and nothing after it."""
+    if not (isinstance(value, str) and TARGET_DATE.fullmatch(value)):
+        return False
+    try:
+        dt.date.fromisoformat(value)
+    except ValueError:
+        return False
+    return True
 
 
 def waiting_rows_of(doc):
@@ -673,6 +860,7 @@ def waiting_rows_of(doc):
         seen.add(r["id"])
         row = dict({"status": "open", "severity": "important", "note": None, "text": "", "feature": None,
                     "milestones": [], "blocks": [], "stories": []}, **r)
+        row["origin"] = "file"
         if row["status"] not in WAITING_STATUS:
             raise BoardError("waiting row %d: `status` must be one of %s" % (n, ", ".join(WAITING_STATUS)))
         if row["severity"] not in WAITING_SEVERITY:
@@ -705,7 +893,58 @@ def gates_doc_of(doc):
             raise BoardError("the gates file: `%s` must be a text" % key)
     if "levels" in doc and not (isinstance(doc["levels"], dict) and all(isinstance(v, dict) for v in doc["levels"].values())):
         raise BoardError("the gates file: `levels` must be an object of objects")
+    for n, g in enumerate(doc["gates"], 1):
+        if "target" in g and not _is_date(g["target"]):
+            raise BoardError("gate %d: `target` must be a date like 2026-12-31" % n)
+    if "stages" in doc:
+        _check_stages(doc["stages"])
+    if "panels" in doc:
+        _check_panels(doc["panels"])
     return doc
+
+
+def _check_stages(stages):
+    if not isinstance(stages, dict):
+        raise BoardError("the gates file: `stages` must be an object of stage keys")
+    for key, stage in stages.items():
+        if key not in STAGE_KEYS:
+            raise BoardError("the gates file: `stages` holds a key that is not one of %s" % ", ".join(STAGE_KEYS))
+        if not isinstance(stage, dict):
+            raise BoardError("the gates file: `stages.%s` must be an object" % key)
+        if "what" in stage and not _text(stage["what"]):
+            raise BoardError("the gates file: `stages.%s.what` must be a text" % key)
+        if "checks" in stage:
+            checks = stage["checks"]
+            if not isinstance(checks, list) or not all(isinstance(c, dict) for c in checks):
+                raise BoardError("the gates file: `stages.%s.checks` must be a list of objects" % key)
+            for c in checks:
+                if c.get("kind") not in CHECK_KINDS:
+                    raise BoardError("the gates file: a check of `stages.%s` has a `kind` that is not one of %s"
+                                     % (key, ", ".join(CHECK_KINDS)))
+                if not _text(c.get("text")):
+                    raise BoardError("the gates file: a check of `stages.%s` needs a `text`" % key)
+
+
+def _check_panels(panels):
+    if not isinstance(panels, list) or not all(isinstance(p, dict) for p in panels):
+        raise BoardError("the gates file: `panels` must be a list of objects")
+    for n, p in enumerate(panels, 1):
+        if not _text(p.get("title")):
+            raise BoardError("panel %d: `title` must be a text" % n)
+        for key in ("lead",):
+            if key in p and not _text(p[key]):
+                raise BoardError("panel %d: `%s` must be a text" % (n, key))
+        if "collapsed" in p and not isinstance(p["collapsed"], bool):
+            raise BoardError("panel %d: `collapsed` must be true or false" % n)
+        rows = p.get("rows")
+        if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
+            raise BoardError("panel %d: `rows` must be a list of objects" % n)
+        for r in rows:
+            if not _text(r.get("name")):
+                raise BoardError("panel %d: each row needs a `name`" % n)
+            for key in ("tag", "today"):
+                if key in r and not _text(r[key]):
+                    raise BoardError("panel %d: `%s` of a row must be a text" % (n, key))
 
 
 # ---------------------------------------------------------------- the page

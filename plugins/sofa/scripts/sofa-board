@@ -186,6 +186,11 @@ def cmd_init(a):
     return 0
 
 
+def list_repo_files(root, ref):
+    """The paths of the files of REF (for example `origin/main`), from `git ls-tree`."""
+    return [line for line in run(["git", "ls-tree", "-r", "--name-only", ref], root).split("\n") if line]
+
+
 def cmd_check(a):
     root, profile = find_root(a)
     cfg = sofa_board.read_config(root)
@@ -193,8 +198,10 @@ def cmd_check(a):
     problems = sofa_board.check_against_roadmap(cfg, items)
     for p in problems:
         print("FAIL: %s" % p)
-    sofa_board.gates_doc_of(sofa_board.optional_json(root, cfg["gates"]["file"], "gates"))
+    sofa_board.load_gates_doc(root, cfg)
     sofa_board.waiting_rows_of(sofa_board.optional_json(root, cfg["waiting"]["file"], "waiting"))
+    path, source = sofa_board.checklist_path(cfg, root)
+    print("gates file: %s" % ("none" if path is None else "%s (from %s)" % (path, "docs/adlc.md" if source == "adlc" else sofa_board.CONFIG_PATH)))
     print("PASS" if not problems else "%d failures" % len(problems))
     return 1 if problems else 0
 
@@ -215,9 +222,12 @@ def cmd_data(a):
     data = sofa_board.build_data(
         cfg, items, prs, desc, reqs, now=now, head=head, head_time=head_time, repo_url=repo.get("url") or "",
         gate=sofa_board.load_gate(root),
-        gates_doc=sofa_board.gates_doc_of(sofa_board.optional_json(root, cfg["gates"]["file"], "gates")),
+        gates_doc=sofa_board.load_gates_doc(root, cfg),
         waiting_rows=sofa_board.waiting_rows_of(sofa_board.optional_json(root, cfg["waiting"]["file"], "waiting")),
-        title_default="%s Board" % name)
+        title_default="%s Board" % name,
+        store_rows=sofa_board.hide_values(sofa_board.load_store_rows(root), guard_values(root)),
+        repo_files=list_repo_files(root, "HEAD") if cfg["source"]["e2e_pattern"] else [],
+        release=sofa_board.release_of(root))
     text = sofa_board.serialize(data)
     kinds = sofa_board.private_found(json.loads(text), guard_values(root))
     if kinds:
@@ -262,8 +272,15 @@ class Src:
         return sofa_board.load_gate(self.root)
 
     def files(self):
-        return (sofa_board.gates_doc_of(sofa_board.optional_json(self.root, self.cfg["gates"]["file"], "gates")),
+        return (sofa_board.load_gates_doc(self.root, self.cfg),
                 sofa_board.waiting_rows_of(sofa_board.optional_json(self.root, self.cfg["waiting"]["file"], "waiting")))
+
+    def context(self):
+        """The store rows (private values hidden), the file paths of the main branch (only when an e2e pattern is set) and
+        the release rule of the ADLC."""
+        return {"store": sofa_board.hide_values(sofa_board.load_store_rows(self.root), guard_values(self.root)),
+                "tree": list_repo_files(self.root, "origin/main") if self.cfg["source"]["e2e_pattern"] else [],
+                "release": sofa_board.release_of(self.root)}
 
     def title(self):
         return "%s Board" % (os.path.basename(os.path.realpath(self.root)) or "Repository")
