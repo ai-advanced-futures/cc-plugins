@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.4.0
+
+- `getting-prs-approved` asks only the reviewers of the `Review route` of the PR flow section of the contract. With no route, it waits 1 wake for the review request of GitHub, then stops and reports. It never asks each collaborator with write access, and it stops on a draft PR. To get review requests, name the reviewers in `Review route`.
+- `reviewing-prs --approve` reads the PR flow section (`references/pr-flow.md`). With no section, it comments and does not approve when the running account, one of its teams, or an email owner owns a changed path in the CODEOWNERS file of the base branch. To approve such PRs, set `Unattended approval: full`, or add the paths to `Allowed paths`.
+- `/code-review:setup` writes the PR flow section (section 5 of the contract) and asks for the level and the review route.
+- The new script `scripts/pr_flow.py` reads the section, the PR, and the CODEOWNERS file, and gives the approve decision and the route action.
+
 ## 1.3.0
 
 - The base sync of `getting-prs-green` and `getting-prs-merged` merges the base into a conflicted PR branch in a temporary worktree (`git merge --no-ff --no-commit`), and no longer rebases it. A semantic conflict or a red gate aborts the merge and pushes nothing.

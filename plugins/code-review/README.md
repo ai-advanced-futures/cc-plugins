@@ -62,7 +62,7 @@ the default branch before you expect a change in reviews.
 
 ## The contract — `.claude/code-review/contract.md`
 
-Markdown, human-editable, read by **all** executor skills. Four sections:
+Markdown, human-editable, read by **all** executor skills. Five sections:
 
 1. **The Bar** — what a finding must clear to be reported: *real* (concretely true in this
    diff, with evidence) **and** *impactful if left unattended*. Report or drop, and report the
@@ -84,6 +84,10 @@ Markdown, human-editable, read by **all** executor skills. Four sections:
    its bare skill name (`reviewing-<concern>`) via the Skill tool. The registry lists this repo's
    lenses. The two built-in lenses (`/code-review` and the plugin's own
    `reviewing-goal-achievement`) run on every review and need no row.
+5. **PR flow** — the unattended-approval level (`advisory`, `owner-safe`, or `full`), the
+   allowed paths, the code-owner protection, and the review route. `--approve` reads it before
+   it approves, and `getting-prs-approved` reads it before it asks for a review. No section means
+   `owner-safe`. [references/pr-flow.md](references/pr-flow.md) gives the format.
 
 ## Half 2 — Execute
 
@@ -102,7 +106,7 @@ Shipped skills that run the review against the generated contract:
   |------|--------|
   | *(none)* | In-session report. No GitHub writes. |
   | `--comment` | Post the report to the PR as a comment. Uncommitted changes to tracked files disable the post. |
-  | `--approve` | Post it **and** approve when the report has no must-fix finding — should-fix entries and notes are posted with the approval, not against it. A must-fix finding degrades it to a comment, and says why. It approves only when the goal verdict is `achieved` or `partially achieved`, and only when `/code-review` gave a result. [posting.md](skills/reviewing-prs/references/posting.md) holds the full list of approve conditions. |
+  | `--approve` | Post it **and** approve when the report has no must-fix finding — should-fix entries and notes are posted with the approval, not against it. A must-fix finding degrades it to a comment, and says why. It approves only when the goal verdict is `achieved` or `partially achieved`, and only when `/code-review` gave a result. It comments and does not approve when the PR flow section of the contract protects a changed path, for example a path that the running account owns in CODEOWNERS. [posting.md](skills/reviewing-prs/references/posting.md) holds the full list of approve conditions. |
   | `--pr <number>` | Names which PR the posting flags target, when the branch doesn't resolve to one. On its own it writes nothing. It reviews the working tree either way, and refuses to post if that tree isn't the PR's head. |
 
   These flags are also how `scheduling-pr-reviews` posts: the loop picks a posture and then calls
@@ -144,6 +148,7 @@ what it needs directly — one level deep, so nothing is reached only through an
 |------|-----------------|---------|
 | `references/github-access.md` | Resolving `$REPO`/`$N`/`$HEAD_REF`/`$BASE_REF`, and the `gh`-vs-MCP probe | all five executor skills; `bootstrapping` for the `gh` probe |
 | `references/loop-engine.md` | The shared control loop: pacing, the GitHub-thread ledger, worker liveness, the local gate, escalation | the three `getting-prs-*` skills |
+| `references/pr-flow.md` | The format of the PR flow section of the contract, read by `scripts/pr_flow.py` | `reviewing-prs`, `getting-prs-approved`, `bootstrapping` |
 | `references/base-sync.md` | `update-branch` with the strict check, the conflict merge, worktree hygiene, the plain push | `getting-prs-green`, `getting-prs-merged` |
 
 Skill-specific detail stays next to its skill: `reviewing-prs/references/posting.md` (loaded only

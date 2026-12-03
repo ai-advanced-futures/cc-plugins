@@ -16,7 +16,7 @@ round, until an approval that actually satisfies branch protection lands — the
   per-comment triage.
 - [../../references/github-access.md](../../references/github-access.md) — resolving `$REPO`,
   `$N`, `$ME`, and probing access.
-- [references/codeowners.md](references/codeowners.md) — Step 1's approver parsing.
+- [references/codeowners.md](references/codeowners.md) — the CODEOWNERS read of the route check in Step 1.
 
 Take the local gate from the contract (loop-engine), because each repo has its own gates.
 
@@ -31,25 +31,29 @@ from `scheduling-pr-reviews`, which reviews *other* people's PRs on a cron.
 
 Per [github-access.md](../../references/github-access.md).
 
-## Step 1 — Find an approver and request review (once, up front)
+## Step 1 — Ask the right reviewers (once, up front)
 
-Before looping, make sure someone who can actually *unblock* the PR has been asked:
+Before looping, run the route check. It reads the PR flow section of the contract
+(`${CLAUDE_PLUGIN_ROOT}/references/pr-flow.md`), the PR, its review requests, its reviews, and the
+CODEOWNERS file of the base branch ([references/codeowners.md](references/codeowners.md)):
 
 ```bash
-gh pr view $N --repo "$REPO" \
-  --json reviewDecision,reviewRequests,latestReviews,files,mergeStateStatus
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/pr_flow.py" route --repo "$REPO" --pr "$N" \
+  --me "$ME" --contract .claude/code-review/contract.md
 ```
 
-- `reviewDecision` (`REVIEW_REQUIRED` / `APPROVED` / `CHANGES_REQUESTED`) is the authoritative
-  "does an approval unblock merge" signal.
-- **Eligible approvers** = CODEOWNERS for the changed paths (parse and match per
-  [references/codeowners.md](references/codeowners.md), against `files`) **plus** write-access
-  collaborators:
-  `gh api repos/$REPO/collaborators --jq '.[]|select(.permissions.push).login'`.
-- **Request review** from eligible owners not already in `reviewRequests` or `latestReviews`:
-  `gh pr edit $N --repo "$REPO" --add-reviewer <login>` for a user, `--add-reviewer <org>/<team>`
-  for a team. No `@` in either form.
-- **No eligible approver identifiable or requestable → escalate** (branch-protection dead-end).
+Do the row of its `action`:
+
+| `action` | What Step 1 does |
+|---|---|
+| `stop` | Report "PR #N is a draft: no review request, and the PR stays a draft". Stop with no wake, and leave the PR a draft, because the author marks it ready. |
+| `request` | `gh pr edit $N --repo "$REPO" --add-reviewer <entry>` for each entry of `reviewers` (`login` or `org/team`, no `@`), then go to the loop. |
+| `loop` | Go to the loop. |
+| `wait` | Schedule the wake (loop engine), and run Step 1 again at the next wake. |
+| `escalate` | Escalate with the `reason` (loop engine escalation). |
+
+A non-zero exit, or output that is not JSON, is `escalate` with the error. Ask nobody that the
+route check did not name.
 
 ## Step 2 — The loop hooks
 

@@ -162,8 +162,8 @@ change the verdict. Without dedupe, a repeating caller posts the same review on 
 
 Approve only when every condition in the canonical list under *Post* holds. Two of them are about
 content: the report has no `### Must fix` entry, and the `**Goal check:**` line reads `achieved` or
-`partially achieved`. Do not add a gate here, because the caller that passed the flag already
-decided that approval is in scope.
+`partially achieved`. The PR flow section of the contract is the 1 gate of this step: the caller
+decided that approval is in scope, and the contract decides on which paths.
 
 These never withhold approval:
 
@@ -198,6 +198,34 @@ Each case below withholds approval. Post a comment instead, and record the recei
 
 The Goal check sentence names the missing source, so the author knows to write the PR body.
 
+- **The PR flow does not allow the approval.** Run this only when each other approve condition
+  holds:
+
+  ```bash
+  python3 "${CLAUDE_PLUGIN_ROOT}/scripts/pr_flow.py" approve --repo "$REPO" --pr "$N" \
+    --me "$ME" --contract .claude/code-review/contract.md
+  ```
+
+  A non-zero exit, output that is not JSON, or `"approve": false` withholds the approval. The
+  receipt comes from the JSON:
+  - `paths` is not empty: `**Posted:** commented, approval withheld — protected path: <path> (<why>)`,
+    one `<path> (<why>)` for each entry, separated by `, `. Write at most 5, then `and <k> more`.
+  - `reason` is `PR flow is advisory`: `**Posted:** commented, approval withheld — PR flow is advisory`.
+  - else: `**Posted:** commented, approval withheld — PR flow check failed: <reason>`, with the
+    `reason` text after `PR flow check failed: `, or the exit code and the error.
+
+  Put 1 `**PR flow:**` line in the comment, after the `**Goal check:**` line. It names each path
+  with its `why`, or the reason, and then says: "To allow an unattended approval on these paths,
+  set `Unattended approval: full`, or add the paths to `Allowed paths`, in the PR flow section of
+  `.claude/code-review/contract.md` on the base branch. A new commit is reviewed with the new section
+  after that change merges."
+
+  A run at the same head after a change of the section does not approve, because *Dedupe* keys
+  on the head and the intent, and the withheld run wrote `cr=ok`. The person who changed the
+  section can approve the open PR. The script reads the section from the base branch, never from
+  the PR head, so a PR cannot change the gate of its own approval. The next head after the merge
+  of a section change uses the new section.
+
 ## Post
 
 **Build the body in a file. Do not inline it into `--body "…"`**, because bash runs command
@@ -228,6 +256,7 @@ plugin points here. Approve only when every condition below holds:
 - the report carries no `**Run caveat:**` line
 - the `code-review` receipt row does not read `no result`
 - the `**Goal check:**` line reads `achieved` or `partially achieved`
+- the PR flow allows the approval: `pr_flow.py approve` exits 0 and prints `"approve": true`
 
 Should-fix entries and notes go into the approval body.
 
@@ -276,6 +305,9 @@ rule never removes an approval and never overrides the goal gate:
   The row tells the author why approval was withheld, because the marker is not visible. Do not
   put the full report in that body. Record `**Posted:** commented, approval withheld — <reason>`,
   with `<reason>` from the *Approve condition* section.
+- When the PR flow withholds the approval, post one comment at the new head, as for the other
+  withheld cases: the brief `prior findings still stand` reply, then the `**PR flow:**` line,
+  then the marker line. Record the PR flow receipt of the *Approve condition* section.
 
 Never `gh pr review --request-changes`, because this review is advisory and never blocks a merge.
 If a write is denied, put the denial in the receipt. Do not retry through another path, because
@@ -300,6 +332,9 @@ Append exactly one `**Posted:**` line to the Step 6 report. At the post step, it
 **Posted:** commented, approval withheld — goal undetermined (head 1a2b3c4)
 **Posted:** commented, approval withheld — code review gave no result (head 1a2b3c4)
 **Posted:** commented, approval withheld — no contract, built-in lenses only (head 1a2b3c4)
+**Posted:** commented, approval withheld — protected path: <path> (<why>)[, <path> (<why>)…] (head 1a2b3c4)
+**Posted:** commented, approval withheld — PR flow is advisory (head 1a2b3c4)
+**Posted:** commented, approval withheld — PR flow check failed: <reason> (head 1a2b3c4)
 **Posted:** skipped — already reviewed at head 1a2b3c4
 **Posted:** skipped — code review still gave no result at head 1a2b3c4
 **Posted:** write denied — <the denial, verbatim> (head 1a2b3c4)

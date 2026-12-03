@@ -1,6 +1,6 @@
 ---
 name: reviewing-prs
-description: Reviews the current branch's PR diff against this repo's own code-review contract — its bar for what counts as a finding, deterministic-gate exclusions, repo invariants, and a registry of lens skills — then emits a local advisory report, optionally posting it to the PR (--comment) or approving the PR when every approve condition holds, such as no must-fix finding and a goal verdict of achieved or partially achieved (--approve). Every run always includes two built-in lenses — Claude Code's /code-review skill on the PR diff, and the plugin's code-review:reviewing-goal-achievement lens. With no contract, it asks whether to run /code-review:setup first or to review with the two built-in lenses only. Use when asked to review a PR or the current branch, run the code-review review, or post or approve a review on a PR. Repo-agnostic, reading the contract written by /code-review:setup. Reviews the diff only, never the checks or the merge state. Advisory only, never blocking.
+description: Reviews the current branch's PR diff against this repo's own code-review contract — its bar for what counts as a finding, deterministic-gate exclusions, repo invariants, and a registry of lens skills — then emits a local advisory report, optionally posting it to the PR (--comment) or approving the PR when every approve condition holds, such as no must-fix finding, a goal verdict of achieved or partially achieved, and a PR flow section that protects no changed path (--approve). Every run always includes two built-in lenses — Claude Code's /code-review skill on the PR diff, and the plugin's code-review:reviewing-goal-achievement lens. With no contract, it asks whether to run /code-review:setup first or to review with the two built-in lenses only. Use when asked to review a PR or the current branch, run the code-review review, or post or approve a review on a PR. Repo-agnostic, reading the contract written by /code-review:setup. Reviews the diff only, never the checks or the merge state. Advisory only, never blocking.
 argument-hint: "[--pr <number>] [--comment | --approve]"
 allowed-tools:
   - Bash(git diff:*)
@@ -18,6 +18,8 @@ allowed-tools:
   - Bash(gh pr review:*)
   - Bash(gh repo view:*)
   - Bash(gh api user:*)
+  - Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/pr_flow.py:*)
+  - Bash(python3 "${CLAUDE_PLUGIN_ROOT}/scripts/pr_flow.py":*)
   - Bash(gh api graphql:*)
   - Bash(gh api repos/*/issues/*/comments:*)
   - Bash(gh api repos/*/pulls/*/reviews:*)
@@ -63,7 +65,7 @@ out of the invocation text first, binding `--pr`'s value to `$PR`.
 |------|--------|
 | *(none)* | Step 6 report in-session. **No GitHub writes.** The default. |
 | `--comment` | Also post the report to the PR as a comment. Uncommitted changes to tracked files disable the post (posting.md *Preconditions*). |
-| `--approve` | Post **and** approve when every approve condition in posting.md holds. Otherwise it degrades to a comment, or to no post when a posting precondition fails. This is the scheduled loop's *Approve-when-clean* posture for one PR. Implies `--comment`. |
+| `--approve` | Post **and** approve when every approve condition in posting.md holds, the PR flow section of the contract included. Otherwise it degrades to a comment, or to no post when a posting precondition fails. This is the scheduled loop's *Approve-when-clean* posture for one PR. Implies `--comment`. |
 | `--pr <number>` | Names which PR the posting flags target, when the branch doesn't resolve to one — e.g. a loop reviewing someone else's PR from a temp worktree. Writes nothing on its own, and does **not** fetch that PR: the diff still comes from the working tree, so its head must already be checked out. Step 7 verifies that. |
 
 - `--comment --approve` together is the normal scheduled call. Treat the pair as `--approve`.
@@ -116,7 +118,7 @@ Go straight to no-contract mode without the question when no person can answer i
 - `--approve` degrades to a comment in this mode, because no contract set the bar. posting.md
   owns the receipt wording for that case.
 
-With a contract present, hold all four sections for the whole session:
+With a contract present, hold all five sections for the whole session:
 
 1. **The Bar** — a finding must be *real* (concretely true in this diff, with evidence) **and**
    *impactful if left unattended*. Report or drop, silently. Each reported finding is then
@@ -126,6 +128,8 @@ With a contract present, hold all four sections for the whole session:
    listed gate already owns, because the gate reports it already.
 3. **Repo invariants** — the repo-specific rules the lenses defend.
 4. **Lens registry** — the active lenses (Step 3).
+5. **PR flow** — the unattended-approval level and the review route. Only the post step reads
+   it, through `scripts/pr_flow.py approve` (posting.md). No section means `owner-safe`.
 
 An older contract can say "no severity ladder", and its section 3 invariants can carry no
 `[blocking]` or `[advisory]` marker. Apply the Step 5 four-part test to it anyway; "no severity

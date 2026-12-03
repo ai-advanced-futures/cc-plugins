@@ -9,7 +9,7 @@ allowed-tools: Bash, Read, Grep, Glob, Write, Edit, AskUserQuestion
 
 This skill makes a PR-review system in the repository it runs in. It writes these files there:
 
-- `.claude/code-review/contract.md` — the single source of truth (four sections).
+- `.claude/code-review/contract.md` — the single source of truth (five sections).
 - `.claude/skills/reviewing-<concern>/SKILL.md` — one generated lens per confirmed concern.
 - `REVIEW.md` — one marked block at the repo root, built from the contract (Step 5d).
 - `CLAUDE.md` — one marked router block (Step 5c).
@@ -207,8 +207,8 @@ source here.
 
 ## Step 4 — Interrogate the user (AskUserQuestion)
 
-Ask five questions, with defaults from the mining. `AskUserQuestion` takes at most four questions
-in one call, so ask items 1–4 in the first call and item 5 in a second call. Step 5 writes each
+Ask seven questions, with defaults from the mining. `AskUserQuestion` takes at most four questions
+in one call, so ask items 1–4 in the first call and items 5–7 in a second call. Step 5 writes each
 confirmed answer unchanged into the contract or into `REVIEW.md`.
 
 1. **Confirm / drop concerns** — multi-select over the proposed set, plus an "add another" path for
@@ -232,6 +232,12 @@ confirmed answer unchanged into the contract or into `REVIEW.md`.
    Anthropic's Code Review service on GitHub. Confirm the failure statements and the skip paths
    from Step 3, and ask for the nit limit. Default: 5. Give the user one way to decline the
    REVIEW.md block. Default: write it.
+6. **Unattended approval** — the level of `--approve` for the PR flow section: `advisory` (only
+   comments), `owner-safe` (comments when the running account, one of its teams, or an email
+   owner owns a changed path in CODEOWNERS), or `full` (only the protection globs stop it).
+   Default: `owner-safe`.
+7. **Review route** — the people (`@login`) or teams (`@org/team`) that `getting-prs-approved`
+   asks for a review. Default: `none` (wait for the review request of GitHub, then escalate).
 
 ## Step 5 — Generate
 
@@ -239,7 +245,7 @@ Make the parent directories first (`mkdir -p .claude/code-review .claude/skills`
 
 ### 5a — The contract (`.claude/code-review/contract.md`)
 
-Fill the four-section archetype from `${CLAUDE_PLUGIN_ROOT}/templates/the-bar.md`:
+Fill the five-section archetype from `${CLAUDE_PLUGIN_ROOT}/templates/the-bar.md`:
 
 1. **The Bar** — keep the archetype's generic definition (a finding must be *real* AND *impactful*).
    Change its impact categories to the concerns and invariants of this repo. Remove the template's
@@ -285,6 +291,12 @@ Fill the four-section archetype from `${CLAUDE_PLUGIN_ROOT}/templates/the-bar.md
    | reviewing-security | `auth/**`, `gateway/**` | `.claude/skills/reviewing-security` |
    | reviewing-graphql-contract | `**/*.graphql`, `changes-public-api` | `.claude/skills/reviewing-graphql-contract` |
    ```
+
+5. **PR flow** — section 5 of the template, `## 5. PR flow`, in the format of
+   `${CLAUDE_PLUGIN_ROOT}/references/pr-flow.md`. Write the answers of Step 4 items 6 and 7 as
+   `Unattended approval` and `Review route`, and write `Allowed paths: none` and
+   `Code-owner protection: codeowners`. In update mode, keep an existing section as written,
+   unless the user changed an answer.
 
 In update mode, apply the Step 1 fold-in rule.
 
@@ -453,6 +465,7 @@ Contract:  .claude/code-review/contract.md
   Gates:      pnpm build, pnpm lint, pnpm typecheck, pnpm test
   Invariants: 3
   Lenses:     4
+  PR flow: <level> (allowed: <globs | none>; protection: <items>; route: <entries | none>)
 
 CLAUDE.md router: written <path> | unchanged <path> | skipped (declined) | FAILED exit <n>
 REVIEW.md:        written <path> | unchanged <path> | skipped (declined) | FAILED exit <n> | OVER LIMIT (bytes=<n> links=<n>)

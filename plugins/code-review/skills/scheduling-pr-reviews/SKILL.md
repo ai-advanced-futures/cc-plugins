@@ -25,7 +25,8 @@ Ask these three together. Do not ask for the target repo, because Step 1 resolve
 3. **Review-action posture** — show both, with no pre-selected default:
    - **Comment-only** — post findings for a human to approve. The loop does not approve.
    - **Approve-when-clean** — also approve a PR when every approve condition of `reviewing-prs`
-     holds. Otherwise the loop posts a comment, for example on a PR we authored, or posts nothing
+     holds, the PR flow section of the contract included. Otherwise the loop posts a comment, for
+     example on a PR we authored or on a protected path, or posts nothing
      and its receipt says why. Should-fix entries and notes go out with the approval.
 
 ## Step 3 — Map the frequency to a cron expression

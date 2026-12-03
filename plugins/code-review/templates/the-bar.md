@@ -4,8 +4,8 @@
 
 The single source of truth for PR review in this repo. People can edit it. The executor skills
 (`reviewing-prs` and the lifecycle skills) and every generated `reviewing-<concern>` lens read
-this file. Four sections: **the Bar**, **Deterministic gates**, **Repo invariants**, and the
-**Lens registry**.
+this file. Five sections: **the Bar**, **Deterministic gates**, **Repo invariants**, the
+**Lens registry**, and the **PR flow**.
 
 ---
 
@@ -209,3 +209,16 @@ skill) and `code-review:reviewing-goal-achievement`, run on every review. They n
 | reviewing-naming   | `touches-data-model`, `renames-component`   | `.claude/skills/reviewing-naming` |
 | reviewing-security | `auth/**`, `gateway/**`                      | `.claude/skills/reviewing-security` |
 | reviewing-graphql-contract | `**/*.graphql`, `**/schema.ts`      | `.claude/skills/reviewing-graphql-contract` |
+
+---
+
+## 5. PR flow
+
+`references/pr-flow.md` of the code-review plugin gives the format. `reviewing-prs --approve` and
+`getting-prs-approved` Step 1 read this section with `scripts/pr_flow.py`. No section gives the
+defaults below.
+
+- Unattended approval: owner-safe
+- Allowed paths: none
+- Code-owner protection: codeowners
+- Review route: none
