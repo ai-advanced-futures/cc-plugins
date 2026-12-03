@@ -34,7 +34,9 @@ UX Design Orchestrator (/ux-hci-design:ux-design skill)
 - When an agent needs an answer, it writes its open questions to `<output_dir>/open-questions.md` and returns. The skill asks these questions and calls the agent again.
 - No helper may use the `Agent` tool: its `disallowed-tools` names it, and an `Agent` call of a helper runs in the background in an interactive session. The skill `ux-design` starts all helpers with the `Skill` tool, in the main conversation.
 - Only `ux-prototype-builder` has the `Skill` tool (`Skill(tailwind-plus:advise)`).
-- Each helper has these `allowed-tools` (the builder has 1 more, the `Skill` grant above): `Edit(/.ux-artifacts/**)` (it approves `Write` and `Edit` in that folder) and `Read` of the skills and the schemas of the plugin. Its `disallowed-tools` names each other tool, among them `Bash`, `AskUserQuestion` and `mcp__*`, but not `Edit` (a reviewer called `Edit` on its own file in 2 of 6 live runs, and a denied name refuses that call). Measured in Claude Code 2.1.322 (8 live runs, 1 for each helper): a forked helper still lists `Agent`, `Bash` and `Skill`, in spite of this field. So the list records the intent, and the permission mode is the real limit: Claude Code refuses a call outside the grants in `-p`, and asks the person in an interactive session. A helper can still try a call of a tool that is not granted, for example `Bash`, and Claude Code refuses it.
+- Each helper has these `allowed-tools`: `Edit(/.ux-artifacts/**)` (it approves `Write` and `Edit` in that folder) and `Read` of the skills and the schemas of the plugin. The builder has 1 more grant, the `Skill` grant above.
+- The `disallowed-tools` of each helper names each other tool, among them `Bash`, `AskUserQuestion` and `mcp__*`, but not `Edit`, because a denied name refuses that call and a reviewer needs `Edit` on its own file.
+- The `disallowed-tools` field records the intent. The permission mode is the real limit: Claude Code refuses a call outside the grants in `-p`, and asks the person in an interactive session. A helper can still try a tool that is not granted, for example `Bash`, and Claude Code refuses it. The measurements are in `plugins/ux-hci-design/docs/AGENTS-evidence.md`.
 - An agent writes its files to `<output_dir>` and nothing else. It does not write the brain `docs/ux-hci-design/`. After each phase, the skill `ux-design` saves the files as pages (`ux_graph.py ingest`) and removes the files that it read. Before it starts an agent, the skill puts a copy of each saved input file in `<output_dir>/inputs/` (`ux_graph.py view --out`), and gives the agent that path. The agents have no Bash, so they cannot run the save code.
 
 ---
@@ -233,20 +235,7 @@ Each start gives the helper these fields in `args`:
 
 The agent reads `method_file` first.
 
-```python
-def dispatch_agent(phase, context):
-    if phase == "empathize":
-        return "ux-hci-design:ux-researcher"
-    elif phase == "define":
-        return "ux-hci-design:ux-artifact-generator"
-    elif phase == "ideate":
-        return "ux-hci-design:ux-concept-designer"
-    elif phase == "prototype":
-        return "ux-hci-design:ux-prototype-builder"
-    elif phase == "test":
-        # the skill starts the reviewers first, then ux-evaluator merges their findings
-        return "ux-hci-design:ux-evaluator"
-```
+The phase-to-helper map is the tree at the top of this file. In the TEST phase the skill starts the reviewers first, then `ux-evaluator`, which merges their findings.
 
 ---
 
@@ -254,11 +243,11 @@ def dispatch_agent(phase, context):
 
 All agents follow these quality criteria:
 
-1. **Evidence-based**: Each finding links to specific components.
-2. **Actionable**: Each finding has clear guidance for the fix.
-3. **Prioritized**: Findings are ranked by severity.
-4. **Traceable**: The audit trail is complete.
-5. **Framework-aligned**: Each finding cites an established theory.
+1. **Evidence-based**: Each finding names the component it is about.
+2. **Actionable**: Each finding states the change that fixes it.
+3. **Prioritized**: Findings are ranked by severity, with the severity scale of the reviewer.
+4. **Traceable**: Each finding has its source, so a reader can find the file and the rule that gave it.
+5. **Framework-aligned**: Each finding cites a rule of the framework of its reviewer (WCAG criterion, Nielsen heuristic H1-H10, Microsoft guideline G1-G18, or Rams principle).
 
 ---
 

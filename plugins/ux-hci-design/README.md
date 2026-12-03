@@ -1,12 +1,16 @@
 # ux-hci-design
 
-**Version:** 1.9.0
+**Version:** 1.10.0
 **Author:** Luis F. Amadeo (the original plugin). ai-advanced-futures ported it to this marketplace.
 **License:** MIT (see `NOTICE`)
 
 `ask` requires knowledge 2.0.0 or later. A single known read query, including
 `regen --check`, leaves the brain hook without regeneration or checks. Writes
 retain regeneration and both checks. Compound commands retain the write-check path.
+
+## Changes in v1.10.0
+
+`docs/AGENTS.md` moves its evidence detail into `docs/AGENTS-evidence.md`. No behavior changes.
 
 ## Changes in v1.9.0
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## 6.12.0
+
+The test router (`tests/CLAUDE.md`) moves their long reference text into reference files beside them. No behavior changes.
+
 ## 6.11.2
 
 ### Fixed

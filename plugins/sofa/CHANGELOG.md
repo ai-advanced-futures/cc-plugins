@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.3.0
+
+The router files (`CLAUDE.md`) of the plugin move their long reference text into reference files beside them. No behavior changes. `scripts/CLAUDE.md` still gives the default of each floor `health` and `policies` rule.
+
 ## 22.2.0
 
 `/sofa:setup` has a step for the Board configuration, and `sofa:readiness` checks it. No run that works today stops: the new item never blocks the start.

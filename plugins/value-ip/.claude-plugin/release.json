@@ -21,8 +21,11 @@
     "yolo_safe": true,
     "handoff_file": ".value-ip/value-ip-handoff.json"
   },
-  "version": "1.4.0",
+  "version": "1.5.0",
   "release_notes": {
+    "v1.5.0": [
+      "docs: the `scripts/` and `tests/` folders have `CLAUDE.md` routers. No behavior changes"
+    ],
     "v1.4.0": [
       "feat: the result of each run is a graph. `scripts/vip_graph.py` is the save code and the brain check of the value-ip graph (docs/value-ip/): `ingest` turns a result file of `value-ip:analyze` into one Run page, one page for each differentiator, verdict and gap, with typed `run` links; `verify-run` is a person's confirmation; `results` reads one run",
       "feat: the skills `setup`, `learn` and `ask`, the brain hook, the schema, and `knowledge` as a dependency",

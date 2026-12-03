@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.16.0
+
+The test router (`tests/CLAUDE.md`) moves their long reference text into reference files beside them. No behavior changes.
+
 ## 0.15.0
 
 A minor step: a `github apply` round with many bindings left needs fewer parts, and it has 1 more part at its end (the last check).

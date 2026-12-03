@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.2.0
+
+- The router files (`CLAUDE.md`) of the plugin move their long reference text into reference files beside them. No behavior changes.
+
 ## 2.1.2
 
 - The hook finds the root of a Bash command from the `cwd` of the hook input, and uses `CLAUDE_PROJECT_DIR` only when the input has no `cwd`. In a worktree session, the hook now checks the graph of the worktree, and takes the change list of the worktree.

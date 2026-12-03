@@ -1,5 +1,9 @@
 # value-ip
 
+## What's New in v1.5.0
+
+- **docs:** the `scripts/` and `tests/` folders have `CLAUDE.md` routers. No behavior changes.
+
 ## What's New in v1.4.0
 
 - **feat:** the result of each run is also a graph. `/value-ip:learn` turns the result file in `.value-ip/results/` into pages in `docs/value-ip/`: one Run page, one Differentiator page for each claim that survived the debate, one Verdict page and one Gap page for each result the run did not produce. Each page links to its Run page. The result file stays as it was.
