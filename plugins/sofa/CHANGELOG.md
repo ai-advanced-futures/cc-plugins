@@ -1,5 +1,14 @@
 # Changelog
 
+## 22.5.2
+
+Setup is the guide to the Board, and step 5.9 finds the files of the Definition of Done. No run stops.
+
+- `sofa-board discover`: lists the tracked files that may hold a Definition of done (a file named for it, a checklist or template, a text that says it, the CI workflows). `sofa:setup` step 3 and step 5.9 run it, show the list in plain words, and build the first checklist from all the files the user confirms, with the source of each item. The row `Definition of done` may name several files, separated by commas.
+- A missing `.claude/sofa-board.json` now stops `sofa-board` and `/sofa:board` with a line that points to `/sofa:setup` (step 5.8), not to `init --write` alone, which skips the questions.
+- `sofa:setup` step 5.8 explains how to use the Board later (the local server, the live artifact and its refresh by a person, D-9895) and that an older dashboard can run side by side until it is removed.
+- Tests: `test_sofa_board.py` and `template.test.sh`.
+
 ## 22.5.1
 
 The live Board artifact changes only when a person writes it (D-9895). A team session has no `Artifact` or `ArtifactData` tool, so `board-writer` cannot write the artifact. To update the live Board, run `/sofa:board live artifact refresh` in a session that has the Artifact tools. No run stops.

@@ -191,6 +191,28 @@ def list_repo_files(root, ref):
     return [line for line in run(["git", "ls-tree", "-r", "--name-only", ref], root).split("\n") if line]
 
 
+def cmd_discover(a):
+    """Print the tracked files that may hold a Definition of done, 1 line each: the path, a tab, and why."""
+    try:
+        root = str(sofa_plan.main_repo(a.repo))
+    except sofa_plan.PlanFailure as e:
+        raise BoardError(str(e)) from None
+    files = [f for f in run(["git", "ls-files"], root).split("\n") if f]
+
+    def read(path):
+        try:
+            with open(os.path.join(root, path), encoding="utf-8", errors="replace") as f:
+                return f.read(sofa_board.DONE_MAX_BYTES + 1)
+        except OSError:
+            return None
+    found = sofa_board.done_candidates(files, read)
+    for c in found:
+        print("%s\t%s" % (c["path"], c["why"]))
+    if not found:
+        print("no file looks like a Definition of done")
+    return 0
+
+
 def cmd_check(a):
     root, profile = find_root(a)
     cfg = sofa_board.read_config(root)
@@ -390,6 +412,7 @@ def main(argv=None):
     s.add_argument("--write", action="store_true")
     s.add_argument("--force", action="store_true")
     s = sub.add_parser("check")
+    s = sub.add_parser("discover", help="list the files of the repository that may hold a Definition of done")
     s = sub.add_parser("data")
     s.add_argument("--out", required=True)
     s.add_argument("--save", help="write those answers to this folder")
@@ -417,7 +440,7 @@ def main(argv=None):
         if not hasattr(a, name):
             setattr(a, name, None)
     try:
-        return {"init": cmd_init, "check": cmd_check, "data": cmd_data, "serve": cmd_serve, "live-shell": cmd_live_shell, "live-data": cmd_live_data, "page": cmd_page, "check-page": cmd_check_page}[a.cmd](a)
+        return {"init": cmd_init, "check": cmd_check, "discover": cmd_discover, "data": cmd_data, "serve": cmd_serve, "live-shell": cmd_live_shell, "live-data": cmd_live_data, "page": cmd_page, "check-page": cmd_check_page}[a.cmd](a)
     except (BoardError, sofa_plan.PlanFailure) as e:
         return stop(str(e))
 

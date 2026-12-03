@@ -177,7 +177,7 @@ def read_config(root):
         with open(path, encoding="utf-8") as f:
             text = f.read()
     except FileNotFoundError:
-        raise BoardError("%s does not exist; run `sofa-board init --write`" % CONFIG_PATH) from None
+        raise BoardError("%s does not exist; run /sofa:setup (step 5.8), which asks the questions and writes it" % CONFIG_PATH) from None
     except OSError:
         raise BoardError("cannot read %s" % CONFIG_PATH) from None
     return parse_config(text)
@@ -740,6 +740,40 @@ def optional_json(root, rel_path, what):
         raise BoardError("cannot read the %s file" % what) from None
     except ValueError:
         raise BoardError("the %s file is not JSON" % what) from None
+
+
+DONE_MAX_BYTES = 200000
+DONE_MAX_ROWS = 40
+DONE_SKIP_DIRS = ("node_modules/", ".git/", "vendor/", ".export/", "dist/", "build/")
+DONE_TEXT_TYPES = (".md", ".json", ".yml", ".yaml", ".txt", ".rst")
+DONE_NAME_STRONG = re.compile(r"definition[-_ ]?of[-_ ]?done|(^|[^a-z])dod([^a-z]|$)")
+DONE_NAME_WEAK = re.compile(r"checklist|acceptance|pull[-_]request[-_]template|contributing|quality[-_ ]?gate|exit[-_ ]criteria|gates?\.json")
+DONE_TEXT = re.compile(r"definition of done|done means|exit criteria|quality gate", re.I)
+DONE_WORKFLOW = re.compile(r"^\.github/workflows/[^/]+\.ya?ml$")
+
+
+def done_candidates(files, read):
+    """The files of a repository that may hold a Definition of done, strongest first, at most DONE_MAX_ROWS:
+    `[{"path", "why"}]`. FILES are the tracked paths; READ(path) gives the text of a file or None. A file name that
+    says it, a name of a checklist or a template, a text that says it (only a text file of at most DONE_MAX_BYTES), and
+    the CI workflows. A change log, a vendor folder and a file that cannot be read by its text are not searched."""
+    rows = []
+    for path in files:
+        low = path.lower()
+        if any(("/" + d) in "/" + low for d in DONE_SKIP_DIRS) or os.path.basename(low).startswith("changelog"):
+            continue
+        if DONE_NAME_STRONG.search(low):
+            rows.append((0, path, "the file name says it"))
+        elif DONE_NAME_WEAK.search(low):
+            rows.append((1, path, "the file name says it"))
+        elif DONE_WORKFLOW.match(path):
+            rows.append((3, path, "a CI workflow (the checks that run)"))
+        elif low.endswith(DONE_TEXT_TYPES):
+            text = read(path)
+            if text is not None and len(text) <= DONE_MAX_BYTES and DONE_TEXT.search(text):
+                rows.append((2, path, "the text says Definition of done"))
+    rows.sort(key=lambda r: (r[0], r[1]))
+    return [{"path": p, "why": w} for _, p, w in rows[:DONE_MAX_ROWS]]
 
 
 def story_number(story_id):
