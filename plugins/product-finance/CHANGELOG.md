@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.16.1
+
+- K-fresh of the knowledge check now runs the copy of a brain plugin that is installed for the project (an install of local or project scope, then of user scope, from `installed_plugins.json`), not the newest folder of the plugin cache. With no install for the project, K-fresh gives `SKIP: K-fresh (no installed <plugin> for this project)`. `scripts/probe-plugin.sh` gets the options `--project <dir>` and `--no-cache`; a call with no option finds a plugin as before (PLAN-STORY-800).
+
 ## 0.16.0
 
 - **feat:** `/product-finance:health-check` runs `rule_of_40.py` and takes an optional `--target 40|50|60` (also a bare 40, 50 or 60). Without it, the target that `setup` stored applies; without both, the target is 40. The command runs the script in this session before it dispatches `financial-analyst`, and saves the output to `.product-finance/rule-of-40-run.json` and `.product-finance/rule-of-40-run.md`. The agent copies these files into the report and the health check JSON, and runs no script.

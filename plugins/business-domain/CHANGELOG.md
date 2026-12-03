@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.2
+
+- K-fresh of the knowledge check now runs the copy of a brain plugin that is installed for the project (an install of local or project scope, then of user scope, from `installed_plugins.json`), not the newest folder of the plugin cache. With no install for the project, K-fresh gives `SKIP: K-fresh (no installed <plugin> for this project)`. `scripts/probe-plugin.sh` gets the options `--project <dir>` and `--no-cache`; a call with no option finds a plugin as before (PLAN-STORY-800).
+
 ## 2.0.1
 
 - The hook finds the root of a Bash command from the `cwd` of the hook input, and uses `CLAUDE_PROJECT_DIR` only when the input has no `cwd`. In a worktree session, the hook now checks the ddd bundle of the worktree.

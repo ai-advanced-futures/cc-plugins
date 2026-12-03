@@ -200,7 +200,7 @@ it reports the problem and the reason (section 10).
 | `K-provenance` | ERROR | `generated` and each `verified` entry hold `by` (an actor form) and `at` (a time with an offset). |
 | `K-id` | ERROR | Each page in `id_folders` matches `id_pattern`, or `fixed_pages` names it. |
 | `K-links-block` | ERROR | A page with frontmatter links has a `LINKS` block. |
-| `K-fresh` | ERROR, SKIP | The `regen --check` of the brain finds no stale file. SKIP when the plugin is not found. |
+| `K-fresh` | ERROR, SKIP | The `regen --check` of the copy of the brain that is installed for the project finds no stale file. It takes an install of local or project scope for the project, then an install of user scope, and never the newest cache folder. With no install, it gives `SKIP: K-fresh (no installed <plugin> for this project)`. |
 | `K-link` | ERROR, SKIP | A `/` link or a link into a local graph resolves. SKIP when the graph of the link is a local entry with `"git": false` and its folder is absent in this clone. |
 | `K-remote-link` | WARN, SKIP | A link into a remote graph resolves. SKIP when the hook finds no cache. |
 | `K-unknown-graph` | WARN | A `<graph>:/<path>` link names a graph that is in the registry. |
@@ -227,7 +227,12 @@ it reports the problem and the reason (section 10).
 - Code that needs another plugin finds it with its copy of
   `probe-plugin.sh <name> <probe-path>`. The probe tries the sibling folder
   first (`<own root>/../<name>`), and uses it only when its `plugin.json`
-  names the plugin. Then it tries the installed places. In a check, a probe
+  names the plugin. Then it tries the installed places. With
+  `--project <dir>` (0 or more times), it first tries the installs that
+  `installed_plugins.json` records for each project (scope local, then
+  project), then the home install, then the installs of user scope. With
+  `--no-cache`, it does not try the cache folders. K-fresh gives the
+  project folders of its root and `--no-cache`. In a check, a probe
   miss gives one SKIP line for each rule that needs the other plugin. It never
   tries a folder of the project, because Claude Code installs no plugin there.
   It refuses a plugin name that is not a-z, 0-9 and - (a letter or a digit

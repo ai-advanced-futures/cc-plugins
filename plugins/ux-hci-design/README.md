@@ -1,12 +1,16 @@
 # ux-hci-design
 
-**Version:** 1.10.0
+**Version:** 1.10.1
 **Author:** Luis F. Amadeo (the original plugin). ai-advanced-futures ported it to this marketplace.
 **License:** MIT (see `NOTICE`)
 
 `ask` requires knowledge 2.0.0 or later. A single known read query, including
 `regen --check`, leaves the brain hook without regeneration or checks. Writes
 retain regeneration and both checks. Compound commands retain the write-check path.
+
+## Changes in v1.10.1
+
+K-fresh of the knowledge check runs the copy of a brain plugin that is installed for the project, not the newest cache folder. With no install for the project, it gives a SKIP line (PLAN-STORY-800).
 
 ## Changes in v1.10.0
 

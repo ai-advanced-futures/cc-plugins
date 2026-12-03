@@ -65,14 +65,35 @@ def install_place(root, name) -> bool:
     return config is not None and root.is_relative_to((config / "plugins" / "cache").resolve())
 
 
-def find(name: str, probe_path: str) -> Path | None:
+def find(name: str, probe_path: str, projects=(), cache: bool = True) -> Path | None:
+    """The root of the plugin, or None. `projects` give the installs of this project first (STORY-800).
+    With cache=False the probe does not try the cache folders, so only a recorded install counts."""
     check(name, probe_path)
-    result = subprocess.run(["bash", str(SCRIPT), name, probe_path], capture_output=True, text=True)
+    command = ["bash", str(SCRIPT), name, probe_path]
+    for project in projects:
+        command += ["--project", str(Path(project).resolve())]
+    if not cache:
+        command.append("--no-cache")
+    result = subprocess.run(command, capture_output=True, text=True)
     out = result.stdout.strip()
     root = Path(out) if result.returncode == 0 and out else None
     if root is not None and not install_place(root, name):
         raise DataError(f"the probe gave {root}, which is not an install place of {name}")
     return root
+
+
+def projects_of(root) -> list[Path]:
+    """The folders that Claude Code can record as the project of root, in order: root, then the main folder of its
+    git repository when that is another folder (a linked worktree; plan_script of sofa uses the main folder)."""
+    root = Path(root).resolve()
+    try:
+        result = subprocess.run(["git", "-C", str(root), "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                                capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return [root]
+    common = Path(result.stdout.strip()) if result.returncode == 0 and result.stdout.strip() else None
+    main = common.parent.resolve() if common is not None and common.name == ".git" else root
+    return [root] if main == root else [root, main]
 
 
 def inside(plugin_root, rel) -> Path:

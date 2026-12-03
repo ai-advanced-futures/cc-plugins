@@ -2,13 +2,17 @@
 
 Find market opportunities with Jobs To Be Done (JTBD) and numbers. The plugin guides you from one job statement to ranked opportunities, customer segments and a validated price.
 
-**Version:** 1.12.0
+**Version:** 1.12.1
 **Author:** ai-advanced-futures
 **License:** MIT (see `NOTICE`)
 
 `ask` requires knowledge 2.0.0 or later. A single known read query, including
 `regen --check`, leaves the brain hook without regeneration or checks. Writes
 retain regeneration and both checks. Compound commands retain the write-check path.
+
+## Changes in v1.12.1
+
+K-fresh of the knowledge check runs the copy of a brain plugin that is installed for the project, not the newest cache folder. With no install for the project, it gives a SKIP line (PLAN-STORY-800).
 
 ## Changes in v1.12.0
 

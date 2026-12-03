@@ -205,7 +205,7 @@ def check_fresh(root, name, bundle, data, probe_find) -> list[Issue]:
     except DataError as error:
         return [Issue(ERROR, "K-fresh", f"{name}: {error}", shown(root, bundle / manifest.NAME))]
     if found is None:
-        return [Issue(SKIP, "K-fresh", f"{name}: the plugin {data['plugin']} is not installed, so the generated files are not checked")]
+        return [Issue(SKIP, "K-fresh", f"no installed {data['plugin']} for this project")]
     save_code = found[1]
     command = [sys.executable, str(save_code), "--root", str(root), "regen", "--check"]
     result = subprocess.run(command, capture_output=True, text=True)
@@ -227,7 +227,8 @@ def check_fresh(root, name, bundle, data, probe_find) -> list[Issue]:
 
 
 def check_graph(root, graphs, name, cache_only=False, probe_find=None) -> list[Issue]:
-    probe_find = probe_find or probe.find
+    # K-fresh runs the copy that is installed for this project, and never the newest cache folder (STORY-800).
+    probe_find = probe_find or (lambda plugin, path: probe.find(plugin, path, projects=probe.projects_of(root), cache=False))
     graph = graphs[name]
     if graph.remote:
         bundle = links.bundle_dir(root, graph, cache_only)
@@ -284,7 +285,8 @@ def cmd_brain_root(args) -> int:
     data = manifest.read(bundle)
     if data is None:
         raise DataError(f"{args.graph} has no manifest.md")
-    found = probe.locate(data.get("plugin"), data.get("save_code"))
+    found = probe.locate(data.get("plugin"), data.get("save_code"),
+                         lambda plugin, path: probe.find(plugin, path, projects=probe.projects_of(args.root)))
     if found is None:
         return 1
     print(found[0])
@@ -319,7 +321,7 @@ def cmd_brain_check(args) -> int:
             if pair in seen:
                 continue
             seen.add(pair)
-            found = probe.locate(*pair)
+            found = probe.locate(*pair, lambda plugin, path: probe.find(plugin, path, projects=probe.projects_of(args.root)))
             if found is None:
                 raise DataError(f"the plugin {pair[0]} of {name} is not installed")
         except DataError as error:

@@ -4,6 +4,10 @@ All notable changes to the pricing plugin will be documented in this file.
 
 The first heading is the version in `.claude-plugin/plugin.json`. A test checks that they agree.
 
+## 1.13.10
+
+- K-fresh of the knowledge check now runs the copy of a brain plugin that is installed for the project (an install of local or project scope, then of user scope, from `installed_plugins.json`), not the newest folder of the plugin cache. With no install for the project, K-fresh gives `SKIP: K-fresh (no installed <plugin> for this project)`. `scripts/probe-plugin.sh` gets the options `--project <dir>` and `--no-cache`; a call with no option finds a plugin as before (PLAN-STORY-800).
+
 ## 1.13.9
 
 - **fix:** The 4 agentic skills (`cost-amplifier-diagnostic`, `value-metric-tree-walk`, `pattern-selection-agentic`, `sensitivity-stress`) run their library call and write their file in a headless run in the default mode. Each skill writes an input file in `.pricing` with the Write tool and runs 1 new script (`amplifier_readout.py`, `tree_walk.py`, `pattern_selection.py`, `sensitivity_stress.py`). The script calls the library, checks the result against the Charter schema, and writes the output file. Each skill has an `allowed-tools` line with the 2 quote forms of the `Bash` rule of its script and `Edit(/.pricing/**)`, and the `tools:` line goes. Before, the 4 skills had no grant and no command for the library call, and 4 of 4 headless runs wrote no file. The 3 files of 1 project folder have 1 `engagement_id`. The `pattern-selection-agentic` text now gives the output that its schema accepts (`pattern_id`, `acv_band`, `rationale`). The `sensitivity-stress` file has the 6 keys of `S1S5Result`, and the text no longer names a schema file that does not exist. A number that is not finite in an input file gives 1 error line (STORY-325).

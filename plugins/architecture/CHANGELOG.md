@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.1
+
+- K-fresh of the knowledge check now runs the copy of a brain plugin that is installed for the project (an install of local or project scope, then of user scope, from `installed_plugins.json`), not the newest folder of the plugin cache. With no install for the project, K-fresh gives `SKIP: K-fresh (no installed <plugin> for this project)`. `scripts/probe-plugin.sh` gets the options `--project <dir>` and `--no-cache`; a call with no option finds a plugin as before (PLAN-STORY-800). A test keeps the decoded form of a double-quoted page title with an escaped quote in `index.md`, the LINKS block and `archive/index.md` after `regen`.
+
 ## 1.3.0
 
 ### Added

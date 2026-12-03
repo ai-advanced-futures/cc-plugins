@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.2
+
+- K-fresh of the knowledge check now runs the copy of a brain plugin that is installed for the project (an install of local or project scope, then of user scope, from `installed_plugins.json`), not the newest folder of the plugin cache. With no install for the project, K-fresh gives `SKIP: K-fresh (no installed <plugin> for this project)`. `scripts/probe-plugin.sh` gets the options `--project <dir>` and `--no-cache`; a call with no option finds a plugin as before (PLAN-STORY-800).
+
 ## 0.12.1
 
 - Text only: `value-ip` is now a plugin of this marketplace, so the README, the build command and the strategy analyst no longer call it a plugin from outside. Nothing that runs has changed.
