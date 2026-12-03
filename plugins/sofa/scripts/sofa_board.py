@@ -1,0 +1,704 @@
+"""The engine of the sofa Board (slice C of the spec
+`docs/superpowers/specs/2026-12-02-sofa-board-is-a-product-dashboard-with-its-own-server-and-live-artifact-design.md`,
+ADR-0024). It is the generic form of `build_board_data.py`, `slack_forms.py` and `check_page.py` of the Close Conductor
+status board. The standard library only. `sofa-board` is the command line of this module.
+
+It reads: the Plan roadmap (through `sofa_plan`), GitHub (`gh`), git and the state store (read only). It writes the data
+file that the caller names, and nothing else: no Plan write, no GitHub write, no change of the repository.
+
+The pure part (`build_data`) takes the inputs as values, so a test runs it with made-up Plan and GitHub answers.
+"""
+from __future__ import annotations
+
+import collections
+import datetime as dt
+import importlib.machinery
+import importlib.util
+import json
+import os
+import re
+import statistics
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+
+
+def _load(name, file):
+    loader = importlib.machinery.SourceFileLoader(name, os.path.join(HERE, file))
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader(name, loader))
+    loader.exec_module(module)
+    return module
+
+
+sofa_board_forecast = _load("sofa_board_forecast", "sofa_board_forecast.py")
+
+CONFIG_PATH = ".claude/sofa-board.json"
+SCHEMA_VERSION = 1
+REQUEST_DAYS = 14   # a closed request stays on the board this many days
+REQUEST_ROWS = 50   # at most this many request rows
+PLAN_ID = re.compile(r"\bPLAN-(?:STORY|FEATURE|EPIC|MILESTONE|TASK)-\d+\b")
+ISSUE_URL = re.compile(r"^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/issues/\d+$")
+OFFSET = re.compile(r"^([+-])(\d{2}):(\d{2})$")
+GUARD_MIN_CHARS = 4
+
+
+class BoardError(Exception):
+    """A stop with a message that holds no private value."""
+
+
+# ---------------------------------------------------------------- the configuration
+
+DEFAULTS = {
+    "schema_version": SCHEMA_VERSION,
+    "title": None,
+    "timezone": "+00:00",
+    "history_days": 30,
+    "source": {"requests_label": "sofa:request", "request_form": None},
+    "forecast": {"enabled": True, "min_done": 5, "implementers": [1, 2, 4], "weights": [1, 2, 3, 5],
+                 "focus_story": None, "gated_milestones": {}, "after_milestone": {}, "outside": {}},
+    "gates": {"file": None},
+    "waiting": {"file": None},
+    "refresh": {"server_s": 30, "artifact_min": 1},
+}
+
+
+def _is_int(x):
+    return isinstance(x, int) and not isinstance(x, bool)
+
+
+def _is_num(x):
+    return (isinstance(x, (int, float)) and not isinstance(x, bool)) and x == x and x not in (float("inf"), float("-inf"))
+
+
+def _text(x):
+    return isinstance(x, str) and x.strip() != ""
+
+
+def _opt_text(x):
+    return x is None or _text(x)
+
+
+def _text_map(x):
+    return isinstance(x, dict) and all(_text(k) and _text(v) for k, v in x.items())
+
+
+def _num_list(x, integer=False):
+    ok = _is_int if integer else _is_num
+    return isinstance(x, list) and len(x) > 0 and all(ok(v) and v > 0 for v in x)
+
+
+def _in_range(lo, hi):
+    return lambda x: _is_int(x) and lo <= x <= hi
+
+
+# key -> (test, what the value must be). The nested objects list their keys the same way.
+SCHEMA = {
+    "schema_version": (lambda x: x == SCHEMA_VERSION, "1"),
+    "title": (_opt_text, "a text or null"),
+    "timezone": (lambda x: isinstance(x, str) and bool(OFFSET.match(x)) and offset_of(x) is not None,
+                 "an offset like -05:00"),
+    "history_days": (_in_range(1, 3650), "a whole number from 1 to 3650"),
+    "source": {"requests_label": (_opt_text, "a text or null"),
+               "request_form": (lambda x: x is None or (isinstance(x, str) and x.startswith("https://")),
+                                "an https URL or null")},
+    "forecast": {"enabled": (lambda x: isinstance(x, bool), "true or false"),
+                 "min_done": (_in_range(0, 100000), "a whole number from 0"),
+                 "implementers": (lambda x: _num_list(x, True) and all(v <= 16 for v in x), "a list of whole numbers from 1 to 16"),
+                 "weights": (_num_list, "a list of numbers above 0"),
+                 "focus_story": (_opt_text, "a story id or null"),
+                 "gated_milestones": (_text_map, "an object of milestone id to the reason in words"),
+                 "after_milestone": (_text_map, "an object of milestone id to the milestone it follows"),
+                 "outside": (_text_map, "an object of story id to the reason in words")},
+    "gates": {"file": (_opt_text, "a path or null")},
+    "waiting": {"file": (_opt_text, "a path or null")},
+    "refresh": {"server_s": (_in_range(5, 3600), "a whole number of seconds from 5 to 3600"),
+                "artifact_min": (_in_range(1, 1440), "a whole number of minutes from 1 to 1440")},
+}
+
+
+def offset_of(text):
+    m = OFFSET.match(text or "")
+    if not m:
+        return None
+    h, mi = int(m.group(2)), int(m.group(3))
+    if h > 14 or mi > 59:
+        return None
+    return dt.timezone((1 if m.group(1) == "+" else -1) * dt.timedelta(hours=h, minutes=mi))
+
+
+def _check_object(doc, schema, where, errors):
+    for key in doc:
+        if key not in schema:
+            errors.append("%s: unknown key %r" % (where or "file", key))
+    for key, rule in schema.items():
+        if key not in doc:
+            continue
+        place = "%s.%s" % (where, key) if where else key
+        if isinstance(rule, dict):
+            if not isinstance(doc[key], dict):
+                errors.append("%s: must be an object" % place)
+            else:
+                _check_object(doc[key], rule, place, errors)
+        else:
+            test, what = rule
+            if not test(doc[key]):
+                errors.append("%s: must be %s" % (place, what))
+
+
+def parse_config(text):
+    """The configuration from the text of the file, with the defaults filled in. Raises BoardError with each problem."""
+    try:
+        doc = json.loads(text)
+    except ValueError:
+        raise BoardError("%s is not JSON" % CONFIG_PATH) from None
+    if not isinstance(doc, dict):
+        raise BoardError("%s must hold a JSON object" % CONFIG_PATH)
+    errors = []
+    _check_object(doc, SCHEMA, "", errors)
+    if errors:
+        raise BoardError("%s: %s" % (CONFIG_PATH, "; ".join(errors)))
+    cfg = json.loads(json.dumps(DEFAULTS))
+    for key, value in doc.items():
+        if isinstance(value, dict) and isinstance(cfg[key], dict):
+            cfg[key].update(value)
+        else:
+            cfg[key] = value
+    return cfg
+
+
+def read_config(root):
+    """The configuration of the repository. With no file the Board is not set up: raise BoardError."""
+    path = os.path.join(root, CONFIG_PATH)
+    try:
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+    except FileNotFoundError:
+        raise BoardError("%s does not exist; run `sofa-board init --write`" % CONFIG_PATH) from None
+    except OSError:
+        raise BoardError("cannot read %s" % CONFIG_PATH) from None
+    return parse_config(text)
+
+
+def check_against_roadmap(cfg, items):
+    """The ids that the file names must be in the roadmap. Returns the list of problems (empty: all good)."""
+    ids = {}
+    for i in items:
+        ids.setdefault(i["fields"].get("type"), set()).add(i["id"])
+    miles, stories = ids.get("Milestone", set()), ids.get("Story", set())
+    fc, errors = cfg["forecast"], []
+    for key in ("gated_milestones",):
+        errors += ["forecast.%s: %r is not a milestone of the roadmap" % (key, m) for m in fc[key] if m not in miles]
+    for m, pre in fc["after_milestone"].items():
+        for x in (m, pre):
+            if x not in miles:
+                errors.append("forecast.after_milestone: %r is not a milestone of the roadmap" % x)
+    errors += ["forecast.outside: %r is not a story of the roadmap" % s for s in fc["outside"] if s not in stories]
+    if fc["focus_story"] and fc["focus_story"] not in stories:
+        errors.append("forecast.focus_story: %r is not a story of the roadmap" % fc["focus_story"])
+    return errors
+
+
+def proposal(root, items, labels=(), form_exists=False, repo_url=None):
+    """What `sofa-board init` proposes, from the roadmap and the repository. It is a config dict, not yet written."""
+    name = os.path.basename(os.path.realpath(root)) or "Repository"
+    cfg = {"schema_version": SCHEMA_VERSION, "title": "%s Board" % name, "timezone": "+00:00", "history_days": 30,
+           "source": {"requests_label": "sofa:request" if "sofa:request" in labels else None,
+                      "request_form": (repo_url + "/issues/new?template=factory-request.yml") if (form_exists and repo_url) else None},
+           "forecast": {"enabled": True, "min_done": 5, "implementers": [1, 2, 4], "weights": [1, 2, 3, 5],
+                        "focus_story": None, "gated_milestones": {}, "after_milestone": {}, "outside": {}},
+           "gates": {"file": None}, "waiting": {"file": None}, "refresh": {"server_s": 30, "artifact_min": 1}}
+    return cfg
+
+
+def milestones_of(items):
+    return sorted(({"id": i["id"], "title": i["fields"].get("title")} for i in items if i["fields"].get("type") == "Milestone"),
+                  key=lambda m: m["id"])
+
+
+# ---------------------------------------------------------------- the scrub (no login, no Slack form, no token, no `<`)
+
+MEMBER_ID = r"[UW]0[0-9A-Z]{8,}"
+_TAIL = r"(?:/(?:[^\s<>|()\[\]]*[^\s<>|()\[\].,;:!?'\"])?)?"
+SLACK_URL = r"(?:(?:https?://)?(?:[A-Za-z0-9-]+\.)*slack\.com\b" + _TAIL + r"|slack://[^\s<>|()\[\]]*[^\s<>|()\[\].,;:!?'\"])"
+SLACK_FORMS = (
+    (re.compile(r"<" + SLACK_URL + r"\|([^<>]*)>", re.I), lambda m: m.group(1) or "(Slack link)"),
+    (re.compile(r"<" + SLACK_URL + r">", re.I), lambda m: "(Slack link)"),
+    (re.compile(r"\[([^\]]*)\]\(" + SLACK_URL + r"\)", re.I), lambda m: m.group(1) or "(Slack link)"),
+    (re.compile(r"<@[UW][0-9A-Z]{8,}(?:\|[^<>]*)?>"), lambda m: "(Slack member)"),
+    (re.compile(SLACK_URL, re.I), lambda m: "(Slack link)"),
+    (re.compile(MEMBER_ID), lambda m: "(Slack member)"),
+)
+SLACK_CHECKS = (
+    ("slack.com", re.compile(r"slack\.com", re.I)),
+    ("slack://", re.compile(r"slack://", re.I)),
+    ("a Slack member ID", re.compile(MEMBER_ID)),
+)
+
+
+def strip_text(text):
+    for pattern, repl in SLACK_FORMS:
+        text = pattern.sub(repl, text)
+    return text
+
+
+def slack_hits(text):
+    return [name for name, pattern in SLACK_CHECKS if pattern.search(text)]
+
+
+def strip_tokens(obj):
+    """Remove each claim token."""
+    if isinstance(obj, dict):
+        return {k: strip_tokens(v) for k, v in obj.items() if k != "claim_token"}
+    if isinstance(obj, list):
+        return [strip_tokens(v) for v in obj]
+    return obj
+
+
+def strip_slack(obj):
+    """Change each Slack link and member ID in the strings of OBJ. A dict key stays: the check finds an ID in a key."""
+    if isinstance(obj, dict):
+        return {k: strip_slack(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [strip_slack(v) for v in obj]
+    if isinstance(obj, str):
+        return strip_text(obj)
+    return obj
+
+
+def strings(x):
+    """Each key and each string value of parsed JSON."""
+    if isinstance(x, dict):
+        for k, v in x.items():
+            yield str(k)
+            yield from strings(v)
+    elif isinstance(x, list):
+        for v in x:
+            yield from strings(v)
+    elif isinstance(x, str):
+        yield x
+
+
+def private_found(data, values):
+    """The kinds of the private values that the strings of DATA hold (a letter case does not matter). No value leaves."""
+    texts = [t.lower() for t in strings(data)]
+    kinds = []
+    for kind, value in values:
+        v = value.lower()
+        if len(v) >= GUARD_MIN_CHARS and any(v in t for t in texts) and kind not in kinds:
+            kinds.append(kind)
+    return kinds
+
+
+def serialize(data):
+    """The data file text: each `<` is its JSON escape, so the text never holds a tag."""
+    return json.dumps(strip_slack(data), indent=1).replace("<", "\\u003c")
+
+
+# ---------------------------------------------------------------- the data
+
+def parse_ts(ts):
+    return dt.datetime.fromisoformat(ts.replace("Z", "+00:00"))
+
+
+def median_hours(deltas):
+    h = [d.total_seconds() / 3600 for d in deltas]
+    return round(statistics.median(h), 1) if h else None
+
+
+TITLE = re.compile(r"^(\w+)(?:\(([^)]*)\))?!?:")
+
+
+def pr_kind(pr):
+    m = TITLE.match(pr["title"])
+    typ, scope = (m.group(1), m.group(2)) if m else ("?", None)
+    if scope == "scratch" or "never merged" in pr["title"] or "do not merge" in pr["title"]:
+        return "scratch"
+    if typ == "test":
+        return "test"
+    if typ == "docs" and scope == "spec":
+        return "spec"
+    if typ in ("feat", "fix", "refactor", "perf", "ci", "build"):
+        return "code"
+    return "other"
+
+
+CLAIMED_STATES = ("claimed", "in_progress")
+CODE_KINDS = ("code", "test")
+
+
+def open_pr_moves(state, ev):
+    """True when an open PR moves a story of this Plan state to In review."""
+    if state in CLAIMED_STATES:
+        return bool(ev["open"])
+    return state == "ready" and any(row.get("k") in CODE_KINDS for row in ev["open"])
+
+
+def story_column(state, ev):
+    """The board column of a story from its Plan state and its PR evidence.
+
+    The Plan state decides. An open PR moves a story to In review only from a state that work can be on: a claimed or
+    in-progress story with any open PR, a ready story with an open code or test PR. A backlog, blocked or cancelled
+    story stays in Backlog, and a blocked story is not in Ready.
+    """
+    if state in ("done", "released"):
+        return "released" if state == "released" else "done"
+    if state == "in_review" or open_pr_moves(state, ev):
+        return "review"
+    if state in CLAIMED_STATES and ev["merged_code"]:
+        return "merged"
+    if state in CLAIMED_STATES:
+        return "implementing"
+    if state == "ready":
+        return "ready"
+    return "backlog"
+
+
+def id_pattern(kind_of):
+    """A pattern for the ids of the stories and features of the roadmap, as whole words (an imported id too).
+    An id that is the start of a longer id does not match: `S-1` is not in `S-10`."""
+    ids = sorted((i for i, k in kind_of.items() if k in ("Story", "Feature")), key=len, reverse=True)
+    if not ids:
+        return None
+    return re.compile(r"(?<![A-Za-z0-9_-])(?:%s)(?![A-Za-z0-9_-])" % "|".join(re.escape(i) for i in ids))
+
+
+def build_requests(issues, comments_of, team_login, now, label_days=REQUEST_DAYS):
+    """The requests channel from the issue list. COMMENTS_OF(number) gives the comments of an issue.
+    The board shows no login: only the number, the title, the stage, the Plan ids and the link."""
+    team = (team_login or "").lower()
+    since = (now - dt.timedelta(days=label_days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    out = []
+    for i in issues:
+        if i.get("pull_request") is not None:
+            continue
+        if i["state"] == "closed" and (i.get("closed_at") or "") < since:
+            continue
+        user = i.get("user") or {}
+        if i.get("author_association") not in ("MEMBER", "COLLABORATOR") or user.get("type") != "User":
+            continue
+        if (user.get("login") or "").lower() == team:
+            continue
+        comments = comments_of(i["number"]) if i.get("comments") else []
+        own = [c for c in comments if (c.get("user") or {}).get("login", "").lower() == team]
+        taken = any((c.get("body") or "").startswith("REQUEST · ") for c in own)
+        ids = sorted({m for c in own for m in PLAN_ID.findall(c.get("body") or "")})
+        if i["state"] == "open":
+            stage = "clarifying" if taken else ("answered" if own else "open")
+        elif i.get("state_reason") == "completed":
+            stage = "planned" if ids else "closed"
+        else:
+            stage = "not planned"
+        url = i.get("html_url") or ""
+        out.append({"n": int(i["number"]), "t": i["title"], "u": url if ISSUE_URL.match(url) else "",
+                    "stage": stage, "ids": ids, "createdAt": i["created_at"], "closedAt": i.get("closed_at")})
+    return sorted(out, key=lambda r: -r["n"])[:REQUEST_ROWS]
+
+
+def build_data(cfg, items, prs, desc, reqs, *, now, head, head_time, repo_url, gate=None, gates_doc=None,
+               waiting_rows=None, title_default="Board"):
+    """The data of the Board, as a dict, from made-up or real inputs. It reads no file and runs no command."""
+    tz = offset_of(cfg["timezone"])
+    local_day = lambda ts: ts.astimezone(tz).strftime("%Y-%m-%d")
+    typ = lambda i: i["fields"].get("type")
+    rel = lambda i, t: [r["target"] for r in i.get("relationships", []) if r["type"] == t]
+    fc = cfg["forecast"]
+
+    story_prs, feature_spec_prs = collections.defaultdict(list), collections.defaultdict(list)
+    kind_of = {i["id"]: i["fields"].get("type") for i in items}
+    named = id_pattern(kind_of)
+    for p in prs:
+        k = pr_kind(p)
+        if k == "scratch":
+            continue
+        for sid in set(named.findall(p["title"])) if named else ():
+            if kind_of[sid] == "Story":
+                story_prs[sid].append((k, p))
+            elif kind_of[sid] == "Feature" and k == "spec":
+                feature_spec_prs[sid].append(p)
+
+    def evidence(story_id):
+        ev = {"open": [], "merged_code": [], "merged_test": [], "merged_spec": []}
+        for k, p in story_prs.get(story_id, []):
+            row = {"n": p["number"], "t": p["title"], "u": p["url"], "m": p["mergedAt"], "k": k}
+            if p["state"] == "OPEN" and k in ("code", "test", "other"):
+                ev["open"].append(row)
+            elif p["state"] == "MERGED":
+                key = {"code": "merged_code", "test": "merged_test", "spec": "merged_spec"}.get(k)
+                if key:
+                    ev[key].append(row)
+        return ev
+
+    stories = []
+    for i in items:
+        if typ(i) != "Story":
+            continue
+        f, state, evs = i["fields"], i["effective_state"], i.get("events", [])
+        status = lambda s: [parse_ts(e["at"]) for e in evs if e["action"] == "status" and e["result"].get("state") == s]
+        t_ready, t_done = status("ready"), status("done")
+        t_claim = [parse_ts(e["at"]) for e in evs if e["action"] == "claim"]
+        ev = evidence(i["id"])
+        merged = [parse_ts(r["m"]) for r in ev["merged_code"] + ev["merged_test"] if r["m"]]
+        completed = max(merged) if (state in ("done", "released") and merged) else (t_done[-1] if t_done else None)
+        stories.append({
+            "id": i["id"], "title": f["title"], "feature": f.get("parent"), "milestone": f.get("milestone"),
+            "state": state, "col": story_column(state, ev), "owner": f.get("owner"),
+            "blockedBy": sorted(set(rel(i, "blocked_by")) | set(f.get("blocked_by") or [])),
+            "hasSpec": bool(f.get("spec")), "spec": f.get("spec"),
+            "createdAt": evs[0]["at"] if evs else None,
+            "readyAt": t_ready[0].isoformat() if t_ready else None,
+            "claimedAt": t_claim[0].isoformat() if t_claim else None,
+            "completedAt": completed.isoformat() if completed else None,
+            "openPrs": ev["open"], "mergedPrs": ev["merged_code"] + ev["merged_test"],
+            "criteria": len(i.get("criteria") or []),
+        })
+    S = {s["id"]: s for s in stories}
+
+    epics = {i["id"]: i["fields"]["title"] for i in items if typ(i) == "Epic"}
+    features = []
+    for i in items:
+        if typ(i) != "Feature":
+            continue
+        f = i["fields"]
+        features.append({
+            "id": i["id"], "title": f["title"], "epic": epics.get(f.get("parent")), "milestone": f.get("milestone"),
+            "owner": f.get("owner"), "blockedBy": rel(i, "blocked_by"), "specDir": f.get("spec"),
+            "specMergedAt": min((p["mergedAt"] for p in feature_spec_prs.get(i["id"], []) if p["mergedAt"]), default=None),
+            "stories": sorted(s["id"] for s in stories if s["feature"] == i["id"]),
+            "tags": f.get("tags") or [],
+        })
+    miles = [{"id": i["id"], "title": i["fields"]["title"], "target": i["fields"].get("target_date"),
+              "planProgress": i.get("progress")} for i in items if typ(i) == "Milestone"]
+    for m in miles:
+        m["stories"] = sum(1 for s in stories if s["milestone"] == m["id"])
+        m["featuresN"] = sum(1 for f in features if f["milestone"] == m["id"])
+    miles.sort(key=lambda m: m["id"])
+
+    # history: throughput and scope, from the first day that has any event to today
+    done_by_day = collections.Counter(local_day(parse_ts(s["completedAt"])) for s in stories
+                                      if s["completedAt"] and s["col"] in ("done", "released"))
+    created_by_day = collections.Counter(local_day(parse_ts(s["createdAt"])) for s in stories if s["createdAt"])
+    spec_by_day = collections.Counter(local_day(parse_ts(f["specMergedAt"])) for f in features if f["specMergedAt"])
+    days = sorted(set(done_by_day) | set(created_by_day) | set(spec_by_day))
+    today = now.astimezone(tz).date()
+    timeline, cum_done, cum_scope = [], 0, 0
+    if days:
+        day = dt.date.fromisoformat(days[0])
+        while day <= today:
+            k = day.isoformat()
+            cum_done += done_by_day.get(k, 0)
+            cum_scope += created_by_day.get(k, 0)
+            timeline.append({"day": k, "done": done_by_day.get(k, 0), "cumDone": cum_done,
+                             "created": created_by_day.get(k, 0), "cumScope": cum_scope,
+                             "specsMerged": spec_by_day.get(k, 0)})
+            day += dt.timedelta(days=1)
+    today_k = today.isoformat()
+    first_done = min(done_by_day) if done_by_day else None
+    # complete days (not today) from the first done story: the days the team could have finished work
+    rates = [t["done"] for t in timeline if first_done and first_done <= t["day"] < today_k] or [0]
+    lead = {
+        "readyToDoneHours": median_hours([parse_ts(s["completedAt"]) - parse_ts(s["readyAt"]) for s in stories
+                                          if s["readyAt"] and s["completedAt"] and s["col"] == "done"]),
+        "claimToDoneHours": median_hours([parse_ts(s["completedAt"]) - parse_ts(s["claimedAt"]) for s in stories
+                                          if s["claimedAt"] and s["completedAt"] and s["col"] == "done"]),
+    }
+
+    n_done = sum(1 for s in stories if s["col"] in ("done", "released"))
+    waiting = list(waiting_rows or [])
+    if not fc["enabled"]:
+        forecast = {"enabled": False, "reason": "the forecast is off in %s" % CONFIG_PATH}
+    elif n_done < fc["min_done"]:
+        forecast = {"enabled": False, "reason": "not enough history yet", "done": n_done, "minDone": fc["min_done"]}
+    else:
+        durations = [max((parse_ts(s["completedAt"]) - parse_ts(s["claimedAt"])).total_seconds() / 3600, 0.5)
+                     for s in stories if s["col"] == "done" and s["claimedAt"] and s["completedAt"]] or [4.0]
+        first_spec = min(spec_by_day) if spec_by_day else None
+        spec_rates = [t["specsMerged"] for t in timeline if first_spec and first_spec <= t["day"] <= today_k] or [1]
+        held = {}
+        for w in waiting:
+            if w.get("status") == "open":
+                for x in w.get("blocks", []):
+                    held.setdefault(x, w.get("team"))
+        rules = dict(fc, base_milestone=miles[0]["id"] if miles else None)
+        forecast = sofa_board_forecast.simulate(stories, features, miles, durations, spec_rates, now, rules,
+                                                outside_extra={k: v for k, v in held.items() if v})
+
+    path = []
+    if fc["focus_story"] and fc["focus_story"] in S:
+        chain, seen = [], set()
+
+        def walk(x):
+            if x in seen or x not in S:
+                return
+            seen.add(x)
+            for b in S[x]["blockedBy"]:
+                walk(b)
+            chain.append(x)
+        walk(fc["focus_story"])
+        path = [x for x in chain if S[x]["col"] not in ("done", "released")]
+
+    # a done story that is older than history_days leaves the rows, and stays in the counts and the timeline
+    cutoff = (today - dt.timedelta(days=cfg["history_days"])).isoformat()
+    kept = [s for s in stories if not (s["col"] in ("done", "released") and s["completedAt"]
+                                       and local_day(parse_ts(s["completedAt"])) < cutoff)]
+    hidden = len(stories) - len(kept)
+    keep_ids = {s["id"] for s in kept}
+    for f in features:
+        f["storiesHidden"] = sum(1 for x in f["stories"] if x not in keep_ids)
+        f["stories"] = [x for x in f["stories"] if x in keep_ids]
+
+    last_push = ((desc or {}).get("backup") or {}).get("last_push_at")
+    form = cfg["source"]["request_form"]
+    return {
+        "asOf": now.isoformat(), "mainHead": head, "mainHeadTime": head_time, "planLastPush": last_push,
+        "title": cfg["title"] or title_default, "timezone": cfg["timezone"],
+        "counts": {"milestones": len(miles), "epics": len(epics), "features": len(features), "stories": len(stories),
+                   "storiesHidden": hidden,
+                   "prsMerged": sum(1 for p in prs if p["state"] == "MERGED"),
+                   "prsOpen": sum(1 for p in prs if p["state"] == "OPEN")},
+        "milestones": miles,
+        "features": sorted(features, key=lambda f: f["id"]),
+        "stories": sorted(kept, key=lambda s: s["id"]),
+        "timeline": timeline, "rates": rates, "lead": lead,
+        "forecast": forecast,
+        "demo": {"story": fc["focus_story"], "path": path},
+        "waiting": waiting,
+        "gates": gates_doc,
+        "requests": [dict(r, u=r.get("u") if (r.get("u") or "").startswith((repo_url or "") + "/issues/")
+                          and ISSUE_URL.match(r.get("u") or "") else "") for r in reqs][:REQUEST_ROWS],
+        "requestForm": form,
+        "mergeGate": gate,
+    }
+
+
+# ---------------------------------------------------------------- the merge gate (state store, read only)
+
+OPEN_ROW = ("backlog", "ready", "in progress", "in review", "fix round", "waiting", "blocked")
+GATE_LABEL = re.compile(r"^gate ([A-Za-z0-9][A-Za-z0-9._-]{0,19})(?=$| )(?: \(([0-9a-f]{7,40})\))?")
+MERGE_ROW = re.compile(r"^PR-([0-9]{1,6})-merge$")
+SLOT = re.compile(r"^([a-z0-9][a-z0-9-]{0,40}) ([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)$")
+GATE_KV = re.compile(r"^tree=([0-9a-f]{7,40}) done=([0-9]{1,3}) total=([0-9]{1,3}) start=([0-9T:Z-]{20})(?: file=([A-Za-z0-9_]{1,60}))?$")
+
+
+def load_gate(root):
+    """The merge gate that runs now, from the rows that the merger writes to the state store (opened read only).
+
+    Only numbers, ids, labels and times that match a strict form leave this function, never the free text of a row.
+    With no state store, or one that cannot be read, it returns None.
+    """
+    import sqlite3
+    db = os.path.join(root, ".sofa", "state.db")
+    if not os.path.exists(db):
+        return None
+    try:
+        con = sqlite3.connect("file:%s?mode=ro" % db, uri=True, timeout=5)
+        rows = con.execute("select id, state, waits_for, updated_at from items where id like 'PR-%-merge'").fetchall()
+        kv = dict(con.execute("select key, value from kv where key in ('stack.slot', 'merger.gate')").fetchall())
+        con.close()
+    except sqlite3.Error:
+        return None
+    gates = {}
+    for rid, state, waits, updated in rows:
+        m, g = MERGE_ROW.match(rid or ""), GATE_LABEL.match(waits or "")
+        if not (m and g and state in OPEN_ROW):
+            continue
+        x = gates.setdefault(g.group(1), {"label": "gate " + g.group(1), "tree": g.group(2), "prs": [], "since": None})
+        x["tree"] = x["tree"] or g.group(2)
+        x["prs"].append(int(m.group(1)))
+        if updated and re.match(r"^[0-9T:Z.+-]{20,32}$", updated) and (x["since"] is None or updated < x["since"]):
+            x["since"] = updated
+    out = {"gates": [], "slot": None, "progress": None}
+    for x in sorted(gates.values(), key=lambda v: v["since"] or ""):
+        x["prs"].sort()
+        out["gates"].append(x)
+    s = SLOT.match(kv.get("stack.slot") or "")
+    if s:
+        out["slot"] = {"holder": s.group(1), "since": s.group(2)}
+    p = GATE_KV.match(kv.get("merger.gate") or "")
+    if p and int(p.group(2)) <= int(p.group(3)):
+        out["progress"] = {"tree": p.group(1), "done": int(p.group(2)), "total": int(p.group(3)),
+                           "start": p.group(4), "file": p.group(5)}
+    return out if (out["gates"] or out["progress"]) else None
+
+
+def optional_json(root, rel_path, what):
+    """The JSON of a file that the configuration names, from inside the repository. None when no path is set."""
+    if not rel_path:
+        return None
+    full = os.path.realpath(os.path.join(root, rel_path))
+    if os.path.commonpath([full, os.path.realpath(root)]) != os.path.realpath(root):
+        raise BoardError("%s file is outside the repository" % what)
+    try:
+        with open(full, encoding="utf-8") as f:
+            return json.load(f)
+    except OSError:
+        raise BoardError("cannot read the %s file" % what) from None
+    except ValueError:
+        raise BoardError("the %s file is not JSON" % what) from None
+
+
+def waiting_rows_of(doc):
+    """The rows of the waiting file: a list, or an object with the list under `rows`. Each row is an object."""
+    if doc is None:
+        return []
+    rows = doc.get("rows") if isinstance(doc, dict) else doc
+    if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
+        raise BoardError("the waiting file must hold a list of objects, or an object with the list under `rows`")
+    return [dict({"status": "open", "note": None, "text": "", "feature": None, "milestones": [], "blocks": []}, **r)
+            for r in rows]
+
+
+# ---------------------------------------------------------------- the check of a built page
+
+PAGE_LIMIT = 100_000
+STAMP = re.compile(r'<meta name="board:as-of" content="([^"]+)">\s*<meta name="board:main-head" content="([0-9a-f]{7,40})">')
+
+
+def check_page(page_path, node=None):
+    """The problems of a built page and of the data.json beside it (empty list: it passes)."""
+    import pathlib
+    import shutil
+    import subprocess
+    import tempfile
+    page_path = pathlib.Path(page_path)
+    page = page_path.read_text(encoding="utf-8")
+    fails = []
+    if "window.__BOARD_DATA__" in page:
+        fails.append("the page has inlined data")
+    size = len(page.encode("utf-8"))
+    if size > PAGE_LIMIT:
+        fails.append("the page is %d bytes, more than %d: the data must stay in data.json" % (size, PAGE_LIMIT))
+    if "claim_token" in page:
+        fails.append("the page holds a claim_token")
+    fails += ["the page holds %s" % n for n in slack_hits(page)]
+    stamp = STAMP.search(page)
+    if not stamp:
+        fails.append("the page has no board:as-of and board:main-head stamp")
+    scripts = re.findall(r"<script>\n(\(function \(\) \{.*?)</script>", page, re.S)
+    if len(scripts) != 1:
+        fails.append("expected 1 main script, found %d" % len(scripts))
+    elif (node or shutil.which("node")):
+        with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False) as f:
+            f.write(scripts[0])
+        r = subprocess.run([node or "node", "--check", f.name], capture_output=True, text=True)
+        pathlib.Path(f.name).unlink()
+        if r.returncode:
+            fails.append("the main script does not parse")
+    data_path = page_path.parent / "data.json"
+    if not data_path.is_file():
+        fails.append("no data.json beside the page")
+        return fails
+    text = data_path.read_text(encoding="utf-8")
+    if "<" in text:
+        fails.append("data.json holds '<'")
+    if "claim_token" in text:
+        fails.append("data.json holds a claim_token")
+    try:
+        data = json.loads(text)
+    except ValueError:
+        fails.append("data.json is not JSON")
+        return fails
+    fails += ["data.json holds %s" % n for n in slack_hits("\n".join(strings(data)))]
+    if not isinstance(data, dict):
+        fails.append("data.json is not a JSON object")
+    elif stamp and (data.get("asOf"), data.get("mainHead")) != stamp.groups():
+        fails.append("the stamp of the page is not the asOf and mainHead of data.json")
+    return fails

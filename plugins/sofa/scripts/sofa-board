@@ -1,0 +1,264 @@
+#!/usr/bin/env python3
+"""sofa-board: the sofa Board, a product dashboard (slice C of the spec
+docs/superpowers/specs/2026-12-02-sofa-board-is-a-product-dashboard-with-its-own-server-and-live-artifact-design.md).
+
+  init [--write [--force]]   print the proposed .claude/sofa-board.json from the roadmap, or write it
+  check                      read the file with the strict reader and check its ids against the roadmap
+  data --out FILE            build the data file (Plan, GitHub, git and the state store; read only)
+  check-page PAGE            check a built page and the data.json beside it
+
+It writes only the file that the caller names (`init --write`: the configuration; `data --out`: the data).
+It writes nothing to Plan, to GitHub or to git. Exit 0 ok, 1 a failed check, 2 a stop (a message with no private value).
+"""
+import argparse
+import datetime as dt
+import importlib.machinery
+import importlib.util
+import json
+import os
+import sqlite3
+import sys
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+
+
+def _load(name, file):
+    loader = importlib.machinery.SourceFileLoader(name, os.path.join(HERE, file))
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader(name, loader))
+    loader.exec_module(module)
+    return module
+
+
+sofa_plan = _load("sofa_plan", "sofa_plan.py")
+sofa_board = _load("sofa_board", "sofa_board.py")
+BoardError = sofa_board.BoardError
+
+
+def stop(message):
+    print("sofa-board: %s" % message, file=sys.stderr)
+    return 2
+
+
+def run(cmd, cwd, limit=120):
+    rc, out, err = sofa_plan.run(cmd, cwd=cwd, limit=limit)
+    if rc:
+        raise BoardError("%s failed" % " ".join(cmd[:3]))
+    return out
+
+
+def read_cache(cache, name, default=None):
+    path = os.path.join(cache, name)
+    if not os.path.exists(path):
+        return default
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def plan_records(a, root, profile):
+    """list and describe of the Plan roadmap, with each claim token removed. Plan is read only here.
+    With --cache, the answers come from the folder (list.json and describe.json)."""
+    if a.cache:
+        items = read_cache(a.cache, "list.json")
+        if not isinstance(items, list):
+            raise BoardError("the cache folder has no list.json")
+        return sofa_board.strip_tokens(items), sofa_board.strip_tokens(read_cache(a.cache, "describe.json"))
+    plan = sofa_plan.Plan(root, profile, env=dict(os.environ, PLAN_ACTOR="human:board-readonly"))
+    items = plan.read("list")
+    if not isinstance(items, list):
+        raise BoardError("Plan list did not return a list")
+    try:
+        desc = plan.describe()
+    except sofa_plan.PlanFailure:
+        desc = None
+    return sofa_board.strip_tokens(items), sofa_board.strip_tokens(desc)
+
+
+def find_root(a):
+    try:
+        if a.cache:
+            return str(sofa_plan.main_repo(a.repo)), None
+        root, backend, profile = sofa_plan.selection(a.repo)
+    except sofa_plan.PlanFailure as e:
+        raise BoardError(str(e)) from None
+    if backend != "plan":
+        raise BoardError("the roadmap backend is not plan; the Board reads the Plan roadmap")
+    return str(root), profile
+
+
+def load_inputs(a, root, profile, cfg, now):
+    """The Plan, GitHub and repository answers: from a cache folder, or live. --save writes them (tokens already out)."""
+    if a.cache:
+        items, desc = plan_records(a, root, profile)
+        return items, read_cache(a.cache, "prs.json", []), desc, read_cache(a.cache, "requests.json", []), \
+            read_cache(a.cache, "repo.json", {"url": ""})
+    items, desc = plan_records(a, root, profile)
+    prs = json.loads(run(["gh", "pr", "list", "--state", "all", "--limit", "1000", "--json",
+                          "number,title,state,isDraft,createdAt,mergedAt,closedAt,headRefName,url"], root))
+    url = run(["gh", "repo", "view", "--json", "url", "--jq", ".url"], root, 60).strip()
+    team = run(["gh", "api", "user", "--jq", ".login"], root, 60).strip()
+    reqs = []
+    label = cfg["source"]["requests_label"]
+    if label:
+        def pages(path):
+            got = json.loads(run(["gh", "api", "--paginate", "--slurp", path], root))
+            return [x for page in got for x in page]
+        issues = pages("repos/{owner}/{repo}/issues?labels=%s&state=all&per_page=100" % label)
+        reqs = sofa_board.build_requests(
+            issues, lambda n: pages("repos/{owner}/{repo}/issues/%d/comments?per_page=100" % n), team, now)
+    if a.save:
+        os.makedirs(a.save, exist_ok=True)
+        for n, v in (("list.json", items), ("prs.json", prs), ("describe.json", desc), ("requests.json", reqs),
+                     ("repo.json", {"url": url})):
+            with open(os.path.join(a.save, n), "w", encoding="utf-8") as f:
+                json.dump(v, f)
+    return items, prs, desc, reqs, {"url": url}
+
+
+def check_main(root, allow_stale):
+    """The Board shows facts of main: the checkout is at origin/main, unless the caller says otherwise."""
+    sofa_plan.run(["git", "fetch", "-q", "origin", "main"], cwd=root, limit=120)
+    head = run(["git", "rev-parse", "HEAD"], root).strip()
+    try:
+        origin = run(["git", "rev-parse", "origin/main"], root).strip()
+    except BoardError:
+        raise BoardError("origin/main is not known; fetch it, or pass --allow-stale") from None
+    if head != origin and not allow_stale:
+        raise BoardError("the checkout is at %s, not origin/main %s: update the main checkout, or pass --allow-stale"
+                         % (head[:7], origin[:7]))
+
+
+def guard_values(root):
+    """The values that the data must not hold: the home folder, the repository path and, when a state store exists,
+    the values of `sofa-state` that no snapshot may hold. Returns (kind, value) pairs."""
+    values = [("a path", os.environ.get("HOME") or ""), ("a path", root), ("a path", os.path.realpath(root))]
+    db = os.path.join(root, ".sofa", "state.db")
+    if os.path.exists(db):
+        state = _load("sofa_state", "sofa-state")
+        try:
+            con = sqlite3.connect("file:%s?mode=ro" % db, uri=True, timeout=5)
+            try:
+                values += list(state.private_values(con, db, 30))
+            finally:
+                con.close()
+        except (sqlite3.Error, Exception) as e:  # a guard that cannot run must stop the build
+            raise BoardError("the private-value guard could not read the state store (%s)" % type(e).__name__) from None
+    return [(k, v.strip()) for k, v in values if len((v or "").strip()) >= sofa_board.GUARD_MIN_CHARS]
+
+
+def cmd_init(a):
+    root, profile = find_root(a)
+    items, _ = plan_records(a, root, profile)
+    labels, form, url = [], False, None
+    if a.cache:
+        repo = read_cache(a.cache, "repo.json", {})
+        labels, form, url = repo.get("labels", []), bool(repo.get("form")), repo.get("url")
+    else:
+        try:
+            url = run(["gh", "repo", "view", "--json", "url", "--jq", ".url"], root, 60).strip()
+            labels = [x["name"] for x in json.loads(run(["gh", "label", "list", "--json", "name", "--limit", "200"], root, 60))]
+            form = os.path.exists(os.path.join(root, ".github", "ISSUE_TEMPLATE", "factory-request.yml"))
+        except BoardError:
+            pass  # no GitHub: the proposal has no label and no form
+    cfg = sofa_board.proposal(root, items, labels, form, url)
+    text = json.dumps(cfg, indent=2) + "\n"
+    if not a.write:
+        print(text, end="")
+        print("milestones of the roadmap: %s" % json.dumps(sofa_board.milestones_of(items)), file=sys.stderr)
+        return 0
+    path = os.path.join(root, sofa_board.CONFIG_PATH)
+    if os.path.exists(path) and not a.force:
+        return stop("%s exists; pass --force to replace it" % sofa_board.CONFIG_PATH)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+    print("wrote %s" % sofa_board.CONFIG_PATH)
+    return 0
+
+
+def cmd_check(a):
+    root, profile = find_root(a)
+    cfg = sofa_board.read_config(root)
+    items, _ = plan_records(a, root, profile)
+    problems = sofa_board.check_against_roadmap(cfg, items)
+    for p in problems:
+        print("FAIL: %s" % p)
+    sofa_board.optional_json(root, cfg["gates"]["file"], "gates")
+    sofa_board.waiting_rows_of(sofa_board.optional_json(root, cfg["waiting"]["file"], "waiting"))
+    print("PASS" if not problems else "%d failures" % len(problems))
+    return 1 if problems else 0
+
+
+def cmd_data(a):
+    root, profile = find_root(a)
+    cfg = sofa_board.read_config(root)
+    if not a.cache:
+        check_main(root, a.allow_stale)
+    now = dt.datetime.now(dt.timezone.utc)
+    items, prs, desc, reqs, repo = load_inputs(a, root, profile, cfg, now)
+    problems = sofa_board.check_against_roadmap(cfg, items)
+    if problems:
+        raise BoardError("%s does not match the roadmap: %s" % (sofa_board.CONFIG_PATH, "; ".join(problems)))
+    head = run(["git", "rev-parse", "--short", "HEAD"], root).strip()
+    head_time = run(["git", "log", "-1", "--format=%cI", "HEAD"], root).strip()
+    name = os.path.basename(os.path.realpath(root)) or "Repository"
+    data = sofa_board.build_data(
+        cfg, items, prs, desc, reqs, now=now, head=head, head_time=head_time, repo_url=repo.get("url") or "",
+        gate=sofa_board.load_gate(root),
+        gates_doc=sofa_board.optional_json(root, cfg["gates"]["file"], "gates"),
+        waiting_rows=sofa_board.waiting_rows_of(sofa_board.optional_json(root, cfg["waiting"]["file"], "waiting")),
+        title_default="%s Board" % name)
+    text = sofa_board.serialize(data)
+    kinds = sofa_board.private_found(json.loads(text), guard_values(root))
+    if kinds:
+        raise BoardError("the data holds %s; nothing was written" % ", ".join(kinds))
+    out = os.path.abspath(a.out)
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    tmp = out + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(text)
+    os.replace(tmp, out)
+    print("wrote %s %d bytes" % (a.out, len(text.encode("utf-8"))))
+    cols = {}
+    for s in data["stories"]:
+        cols[s["col"]] = cols.get(s["col"], 0) + 1
+    print("columns: %s" % json.dumps(cols, sort_keys=True))
+    print("forecast: %s" % ("on" if data["forecast"].get("enabled") else data["forecast"].get("reason")))
+    return 0
+
+
+def cmd_check_page(a):
+    fails = sofa_board.check_page(a.page)
+    for x in fails:
+        print("FAIL: %s" % x)
+    print("PASS" if not fails else "%d failures" % len(fails))
+    return 1 if fails else 0
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="sofa-board", description=__doc__.split("\n")[0])
+    p.add_argument("--repo", default=".")
+    p.add_argument("--cache", help="read list.json, describe.json, prs.json, requests.json and repo.json from this folder, "
+                                   "not from Plan and GitHub (for a test and a replay)")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("init")
+    s.add_argument("--write", action="store_true")
+    s.add_argument("--force", action="store_true")
+    s = sub.add_parser("check")
+    s = sub.add_parser("data")
+    s.add_argument("--out", required=True)
+    s.add_argument("--save", help="write those answers to this folder")
+    s.add_argument("--allow-stale", action="store_true")
+    s = sub.add_parser("check-page")
+    s.add_argument("page")
+    a = p.parse_args(argv)
+    for name in ("cache", "save", "write", "force", "allow_stale"):
+        if not hasattr(a, name):
+            setattr(a, name, None)
+    try:
+        return {"init": cmd_init, "check": cmd_check, "data": cmd_data, "check-page": cmd_check_page}[a.cmd](a)
+    except (BoardError, sofa_plan.PlanFailure) as e:
+        return stop(str(e))
+
+
+if __name__ == "__main__":
+    sys.exit(main())
