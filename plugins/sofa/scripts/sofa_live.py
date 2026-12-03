@@ -1,0 +1,106 @@
+"""The code that the live views of the sofa dashboards share: the floor (`sofa-floor`) and the Board (`sofa-board`).
+
+It names neither dashboard. It holds only what both need to send a page its data while the page is open:
+
+- the split of a document into parts that fit one document of the artifact database, and the digest of a document;
+- the files that a writer sends to the artifact database (`write_parts`);
+- the server-sent events of a local live server (`sse_event`, `stream_events`);
+- the script of a live artifact page that joins the parts again (`join_parts_js`).
+
+A dashboard keeps its own names (its collections, its state document, its file names) and passes them in. The move of this
+code out of `sofa-floor` changes no output of the floor (spec
+docs/superpowers/specs/2026-12-02-sofa-board-is-a-product-dashboard-with-its-own-server-and-live-artifact-design.md,
+section 5, slice B). The script has no `.py` suffix in the callers' folder, so a caller loads this module by its path, as
+`sofa-floor` loads `sofa-state`. The module imports only the standard library.
+"""
+import hashlib
+import json
+import os
+import time
+
+# 1 document of the database of a page holds at most 256 KiB; the JSON escapes of the HTML add about 7% (the floor spike).
+LIVE_PART_BYTES = 180 * 1024
+
+# A comment line that keeps a server-sent-events connection open when no event is due, and how often it is sent.
+SSE_BEAT = b": beat\n\n"
+SSE_BEAT_EVERY = 15.0
+
+
+def split_parts(text, limit):
+    """TEXT in parts of at most LIMIT bytes of UTF-8, never inside a character. The parts joined are TEXT."""
+    raw = text.encode("utf-8")
+    parts, i = [], 0
+    while i < len(raw):
+        j = min(i + limit, len(raw))
+        while j < len(raw) and (raw[j] & 0xC0) == 0x80:
+            j -= 1
+        parts.append(raw[i:j].decode("utf-8"))
+        i = j
+    return parts
+
+
+def digest16(text):
+    """The digest of TEXT that names a version of a document: the first 16 hexadecimal digits of its SHA-256."""
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+
+
+def write_parts(out_dir, parts, file_name):
+    """Write each part as `{"n": <n>, "html": <part>}` to OUT_DIR, in the file that FILE_NAME(n) names. OUT_DIR is made
+    when it is not there. It returns the file names, in the order of the parts."""
+    os.makedirs(out_dir, exist_ok=True)
+    names = []
+    for n, part in enumerate(parts):
+        name = file_name(n)
+        with open(os.path.join(out_dir, name), "w", encoding="utf-8") as f:
+            json.dump({"n": n, "html": part}, f)
+        names.append(name)
+    return names
+
+
+def sse_event(name, data):
+    """The bytes of 1 server-sent event: its NAME and DATA as 1 line of JSON."""
+    return f"event: {name}\ndata: {json.dumps(data)}\n\n".encode("utf-8")
+
+
+def stream_events(handler, step, pause=0.5, beat_every=SSE_BEAT_EVERY):
+    """Serve 1 server-sent-events connection on HANDLER (a `BaseHTTPRequestHandler`) until the client goes away.
+
+    It sends the headers, then loops: it calls `STEP(send)`, where `send(name, data)` writes 1 event and flushes; when no
+    byte went out for BEAT_EVERY seconds it writes a comment line (`SSE_BEAT`); then it sleeps PAUSE seconds. A closed
+    connection (`BrokenPipeError`, `ConnectionResetError`) ends the loop with no error."""
+    handler.send_response(200)
+    handler.send_header("Content-Type", "text/event-stream")
+    handler.send_header("Cache-Control", "no-cache")
+    handler.end_headers()
+
+    def send(name, data):
+        handler.wfile.write(sse_event(name, data))
+        handler.wfile.flush()
+
+    beat = time.monotonic()
+    try:
+        while True:
+            step(send)
+            if time.monotonic() - beat > beat_every:
+                handler.wfile.write(SSE_BEAT)
+                handler.wfile.flush()
+                beat = time.monotonic()
+            time.sleep(pause)
+    except (BrokenPipeError, ConnectionResetError):
+        return
+
+
+def join_parts_js(collection, id_expr="n", what="floor"):
+    """The script lines of a live artifact page that read the parts of the document `s` (its state: `s.parts` is the
+    number of parts) from the database `db` into the array `parts`, one document `COLLECTION/<id>` for each part. ID_EXPR
+    is the JavaScript expression of the id of part `n` (`n` for the floor; the Board names a part with its digest). A part
+    that is not there says that WHAT is missing through `say` and returns, so a reader never shows half a document. The
+    lines belong inside an `async function`, where `db`, `s` and `say` are defined."""
+    return ("      var parts = [];\n"
+            "      for (var n = 0; n < s.parts; n++) {\n"
+            f"        var d = await db.doc('{collection}/' + {id_expr}).get();\n"
+            "        var v = d.exists ? d.data() : null;\n"
+            "        if (!v || typeof v.html !== 'string') { "
+            f"say('A part of the {what} is missing; the next write repairs it.'); return; }}\n"
+            "        parts.push(v.html);\n"
+            "      }")

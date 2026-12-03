@@ -10,7 +10,6 @@ exception is the age of the snapshot against its age limit (CONVENTION-04, STORY
 docs/superpowers/specs/2026-11-26-STORY-452-the-terminal-view-the-published-artifact-and-the-local-live-page-read-the-same-snapshot-design.md.
 """
 import argparse
-import hashlib
 import html
 import importlib.machinery
 import importlib.util
@@ -31,6 +30,9 @@ STATE = os.path.join(HERE, "sofa-state")
 _loader = importlib.machinery.SourceFileLoader("sofa_state", STATE)
 sofa_state = importlib.util.module_from_spec(importlib.util.spec_from_loader("sofa_state", _loader))
 _loader.exec_module(sofa_state)
+_loader = importlib.machinery.SourceFileLoader("sofa_live", os.path.join(HERE, "sofa_live.py"))
+sofa_live = importlib.util.module_from_spec(importlib.util.spec_from_loader("sofa_live", _loader))
+_loader.exec_module(sofa_live)
 
 LEVELS = sofa_state.VERDICT_LEVELS  # off, standing by, working, caution, serious, critical (CONVENTION-02)
 # The shape of each level (CONVENTION-02): the terminal glyph, and the glyph of the HTML views.
@@ -2521,25 +2523,13 @@ def render_html(m, snap):
 # --- the live artifact (spec 2026-12-01-sofa-floor-live-is-a-local-server-or-a-live-artifact-design.md) ---
 
 # 1 document of the database of a page holds at most 256 KiB; the JSON escapes of the HTML add about 7% (the spike).
-LIVE_PART_BYTES = 180 * 1024
+# The value and the split are shared with the Board (sofa_live.py); the name stays here so that a test can set it.
+LIVE_PART_BYTES = sofa_live.LIVE_PART_BYTES
 LIVE_CAPABILITIES = {"db": {"rules": [
     {"path": "floor", "read": "view", "write": "owner"},
     {"path": "floor_parts", "read": "view", "write": "owner"},
     {"path": "requests", "read": "admin", "write": "owner"},
     {"path": "requests/{self}", "read": "interact", "write": "interact"}]}, "user": {}}
-
-
-def live_parts(html_text, limit):
-    """HTML_TEXT in parts of at most LIMIT bytes of UTF-8, never inside a character."""
-    raw = html_text.encode("utf-8")
-    parts, i = [], 0
-    while i < len(raw):
-        j = min(i + limit, len(raw))
-        while j < len(raw) and (raw[j] & 0xC0) == 0x80:
-            j -= 1
-        parts.append(raw[i:j].decode("utf-8"))
-        i = j
-    return parts
 
 
 def cmd_live_data(a):
@@ -2549,15 +2539,12 @@ def cmd_live_data(a):
     snap = take_snapshot(a)
     m = view_model(snap, now_of(a), "live-artifact")
     fragment = render_floor(m)
-    digest = hashlib.sha256(fragment.encode("utf-8")).hexdigest()[:16]
+    digest = sofa_live.digest16(fragment)
     print(digest)
     if a.since and a.since == digest:
         return 3
-    os.makedirs(a.out, exist_ok=True)
-    parts = live_parts(fragment, LIVE_PART_BYTES)
-    for n, part in enumerate(parts):
-        with open(os.path.join(a.out, f"part-{n}.json"), "w", encoding="utf-8") as f:
-            json.dump({"n": n, "html": part}, f)
+    parts = sofa_live.split_parts(fragment, LIVE_PART_BYTES)
+    sofa_live.write_parts(a.out, parts, lambda n: f"part-{n}.json")
     state = {"taken_at": snap.get("taken_at"), "digest": digest, "parts": len(parts), "run": m["run"],
              "needs": len(m["needs"]), "chores": len(m.get("chores") or [])}
     with open(os.path.join(a.out, "state.json"), "w", encoding="utf-8") as f:
@@ -2592,13 +2579,7 @@ LIVE_ARTIFACT_JS = """
       var s = snap.exists ? snap.data() : null;
       if (!s || !s.parts) { say('Waiting for the first floor from the factory.'); return; }
       if (s.stopped_at) { say('This page is not live since ' + String(s.stopped_at).replace('T', ' ').slice(0, 16) + ' UTC.'); }
-      var parts = [];
-      for (var n = 0; n < s.parts; n++) {
-        var d = await db.doc('floor_parts/' + n).get();
-        var v = d.exists ? d.data() : null;
-        if (!v || typeof v.html !== 'string') { say('A part of the floor is missing; the next write repairs it.'); return; }
-        parts.push(v.html);
-      }
+__JOIN_PARTS__
       document.getElementById('floor').innerHTML = parts.join('');
       if (!s.stopped_at) { say('Live floor of ' + String(s.taken_at || '').replace('T', ' ').slice(0, 16) + ' UTC'); }
       if (window.stamp) { window.stamp(); }
@@ -2634,7 +2615,7 @@ LIVE_ARTIFACT_JS = """
   });
   start();
 })();
-"""
+""".replace("__JOIN_PARTS__", sofa_live.join_parts_js("floor_parts", "n", "floor"))
 
 
 def live_shell():
@@ -2826,36 +2807,23 @@ def make_handler(live):
             self.end_headers()
             self.wfile.write(body)
 
-        def send_event(self, name, data):
-            self.wfile.write(f"event: {name}\ndata: {json.dumps(data)}\n\n".encode("utf-8"))
-            self.wfile.flush()
-
         def events(self, select=None):
-            self.send_response(200)
-            self.send_header("Content-Type", "text/event-stream")
-            self.send_header("Cache-Control", "no-cache")
-            self.end_headers()
-            seen, last, beat = -1, live.last_id(), time.monotonic()
-            try:
-                while True:
-                    try:
-                        snap, version = live.snapshot_for(select)
-                    except FloorError:
-                        snap, version = None, seen
-                    if snap is not None and version != seen:
-                        model = live.model(snap, select)
-                        self.send_event("snapshot", {"taken_at": snap.get("taken_at"), "html": render_floor(model)})
-                        seen = version
-                    for row_id, event in live.handoffs(last):
-                        self.send_event("handoff", event)
-                        last = row_id
-                    if time.monotonic() - beat > 15:
-                        self.wfile.write(b": beat\n\n")
-                        self.wfile.flush()
-                        beat = time.monotonic()
-                    time.sleep(0.5)
-            except (BrokenPipeError, ConnectionResetError):
-                return
+            seen = {"version": -1, "last": live.last_id()}
+
+            def step(send):
+                try:
+                    snap, version = live.snapshot_for(select)
+                except FloorError:
+                    snap, version = None, seen["version"]
+                if snap is not None and version != seen["version"]:
+                    model = live.model(snap, select)
+                    send("snapshot", {"taken_at": snap.get("taken_at"), "html": render_floor(model)})
+                    seen["version"] = version
+                for row_id, event in live.handoffs(seen["last"]):
+                    send("handoff", event)
+                    seen["last"] = row_id
+
+            sofa_live.stream_events(self, step)
     return Handler
 
 
