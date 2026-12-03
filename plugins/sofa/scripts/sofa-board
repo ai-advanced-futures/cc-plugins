@@ -5,6 +5,7 @@ docs/superpowers/specs/2026-12-02-sofa-board-is-a-product-dashboard-with-its-own
   init [--write [--force]]   print the proposed .claude/sofa-board.json from the roadmap, or write it
   check                      read the file with the strict reader and check its ids against the roadmap
   data --out FILE            build the data file (Plan, GitHub, git and the state store; read only)
+  page --data FILE --out P   make the page P (board.html) and its data.json from a data file
   check-page PAGE            check a built page and the data.json beside it
 
 It writes only the file that the caller names (`init --write`: the configuration; `data --out`: the data).
@@ -182,7 +183,7 @@ def cmd_check(a):
     problems = sofa_board.check_against_roadmap(cfg, items)
     for p in problems:
         print("FAIL: %s" % p)
-    sofa_board.optional_json(root, cfg["gates"]["file"], "gates")
+    sofa_board.gates_doc_of(sofa_board.optional_json(root, cfg["gates"]["file"], "gates"))
     sofa_board.waiting_rows_of(sofa_board.optional_json(root, cfg["waiting"]["file"], "waiting"))
     print("PASS" if not problems else "%d failures" % len(problems))
     return 1 if problems else 0
@@ -204,7 +205,7 @@ def cmd_data(a):
     data = sofa_board.build_data(
         cfg, items, prs, desc, reqs, now=now, head=head, head_time=head_time, repo_url=repo.get("url") or "",
         gate=sofa_board.load_gate(root),
-        gates_doc=sofa_board.optional_json(root, cfg["gates"]["file"], "gates"),
+        gates_doc=sofa_board.gates_doc_of(sofa_board.optional_json(root, cfg["gates"]["file"], "gates")),
         waiting_rows=sofa_board.waiting_rows_of(sofa_board.optional_json(root, cfg["waiting"]["file"], "waiting")),
         title_default="%s Board" % name)
     text = sofa_board.serialize(data)
@@ -223,6 +224,27 @@ def cmd_data(a):
         cols[s["col"]] = cols.get(s["col"], 0) + 1
     print("columns: %s" % json.dumps(cols, sort_keys=True))
     print("forecast: %s" % ("on" if data["forecast"].get("enabled") else data["forecast"].get("reason")))
+    return 0
+
+
+def cmd_page(a):
+    """The page and its data file, in 1 folder: board.html (the template with the stamp) and data.json beside it."""
+    src = os.path.abspath(a.data)
+    out = os.path.abspath(a.out)
+    if os.path.join(os.path.dirname(out), "data.json") == src:
+        raise BoardError("--out must be in another folder than --data: the page writes its own data.json")
+    try:
+        with open(src, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        raise BoardError("cannot read the data file") from None
+    page = sofa_board.build_page(data, adapter=a.adapter)
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    with open(out, "w", encoding="utf-8") as f:
+        f.write(page)
+    with open(os.path.join(os.path.dirname(out), "data.json"), "w", encoding="utf-8") as f:
+        f.write(sofa_board.data_lines(data))
+    print("wrote %s %d bytes and its data.json" % (a.out, len(page.encode("utf-8"))))
     return 0
 
 
@@ -248,6 +270,10 @@ def main(argv=None):
     s.add_argument("--out", required=True)
     s.add_argument("--save", help="write those answers to this folder")
     s.add_argument("--allow-stale", action="store_true")
+    s = sub.add_parser("page")
+    s.add_argument("--data", required=True, help="the data.json of `sofa-board data`")
+    s.add_argument("--out", required=True, help="the page to write; data.json goes in the same folder")
+    s.add_argument("--adapter", default="file", choices=sofa_board.ADAPTERS)
     s = sub.add_parser("check-page")
     s.add_argument("page")
     a = p.parse_args(argv)
@@ -255,7 +281,7 @@ def main(argv=None):
         if not hasattr(a, name):
             setattr(a, name, None)
     try:
-        return {"init": cmd_init, "check": cmd_check, "data": cmd_data, "check-page": cmd_check_page}[a.cmd](a)
+        return {"init": cmd_init, "check": cmd_check, "data": cmd_data, "page": cmd_page, "check-page": cmd_check_page}[a.cmd](a)
     except (BoardError, sofa_plan.PlanFailure) as e:
         return stop(str(e))
 

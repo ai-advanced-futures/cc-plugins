@@ -1,0 +1,921 @@
+<meta charset="utf-8">
+<title>Board</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="board:adapter" content="file">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: a quiet, neutral board. Colour is reserved for attention: amber = important, red = critical.
+   Every coloured mark also carries an icon and a word, so colour is never the only signal. */
+:root {
+  --bg: #f4f5f7; --surface: #ffffff; --sunk: #f8f9fa; --ink: #16191d; --ink-2: #4a515b; --muted: #737b86;
+  --line: #e0e3e8; --line-2: #eef0f3; --accent: #2b62c9; --accent-soft: #e8eefb;
+  --done: #9aa1ab;
+  --imp: #b26b00; --imp-bg: #fff4dc; --imp-line: #f0c36a;
+  --crit: #c22c2c; --crit-bg: #fdeaea; --crit-line: #ec9a9a;
+  --shadow: 0 1px 2px rgba(16,24,40,.06);
+  --font: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --head: "Space Grotesk", "Inter", system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #101317; --surface: #181c21; --sunk: #1d2228; --ink: #e8ebef; --ink-2: #b3bac4; --muted: #8a929d;
+  --line: #2b3139; --line-2: #222830; --accent: #6b9cf2; --accent-soft: #1d2a40; --done: #6c737d;
+  --imp: #f0b347; --imp-bg: #33270f; --imp-line: #7a5a1c; --crit: #ff7b7b; --crit-bg: #3a1b1d; --crit-line: #8a3434;
+  --shadow: none; color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #101317; --surface: #181c21; --sunk: #1d2228; --ink: #e8ebef; --ink-2: #b3bac4; --muted: #8a929d;
+  --line: #2b3139; --line-2: #222830; --accent: #6b9cf2; --accent-soft: #1d2a40; --done: #6c737d;
+  --imp: #f0b347; --imp-bg: #33270f; --imp-line: #7a5a1c; --crit: #ff7b7b; --crit-bg: #3a1b1d; --crit-line: #8a3434;
+  --shadow: none; color-scheme: dark; }
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font: 14px/1.45 var(--font);
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 18px 40px; }
+h1, h2, h3 { font-family: var(--head); margin: 0; text-wrap: balance; font-weight: 600; }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+a { color: var(--accent); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.wrap { max-width: 1600px; margin: 0 auto; }
+.mono { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+.muted { color: var(--muted); }
+.small { font-size: 12px; }
+
+/* header */
+.top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 6px 20px; margin-bottom: 14px; }
+.top h1 { font-size: 24px; letter-spacing: -.01em; }
+.reqbtn { display: inline-flex; align-items: center; gap: 6px; background: var(--ink); color: var(--surface); border-radius: 8px; padding: 6px 12px; font-size: 13px; font-weight: 500; text-decoration: none; }
+.reqbtn:hover { opacity: .9; }
+.reqnote { font-size: 12px; color: var(--muted); margin-top: 4px; max-width: 46ch; }
+.asof { font-size: 12px; color: var(--muted); }
+.asof .gate { margin-top: 4px; color: var(--ink-2); }
+.kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 16px; }
+@media (max-width: 820px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.kpi { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; text-align: left; min-width: 0; }
+button.kpi:hover { border-color: var(--accent); }
+.kpi .n { font-family: var(--head); font-size: 24px; font-weight: 600; letter-spacing: -.01em; display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.kpi .l { font-size: 12px; color: var(--muted); margin-top: 1px; }
+.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin-bottom: 14px; overflow-x: auto; }
+.tab { background: none; border: 0; border-bottom: 2px solid transparent; padding: 8px 12px; color: var(--ink-2); font-weight: 500; white-space: nowrap; display: inline-flex; gap: 6px; align-items: center; }
+.tab[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--ink); }
+
+/* attention tags: the only colour on the page */
+.tag { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 600; line-height: 18px; padding: 0 7px; border-radius: 999px; white-space: nowrap; border: 1px solid transparent; }
+.tag.crit { background: var(--crit); color: #fff; }
+.tag.imp { background: var(--imp-bg); color: var(--imp); border-color: var(--imp-line); }
+.tag.plain { background: var(--sunk); color: var(--ink-2); border-color: var(--line); font-weight: 500; }
+.tag.ok { background: none; color: var(--muted); border-color: var(--line); font-weight: 500; }
+.count-crit { color: var(--crit); }
+.count-imp { color: var(--imp); }
+
+/* toolbar */
+.bar { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-bottom: 10px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--surface); }
+.seg button { background: none; border: 0; padding: 5px 12px; font-size: 13px; color: var(--ink-2); border-right: 1px solid var(--line); }
+.seg button:last-child { border-right: 0; }
+.seg button[aria-pressed="true"] { background: var(--ink); color: var(--surface); font-weight: 500; }
+.seg button:disabled { opacity: .4; cursor: default; }
+.bar input[type=search] { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 5px 10px; width: 220px; max-width: 100%; }
+.chip { background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 4px 11px; font-size: 12.5px; color: var(--ink-2); }
+.chip[aria-pressed="true"] { border-color: var(--ink); color: var(--ink); background: var(--sunk); }
+.linkbtn { background: none; border: 0; padding: 2px 4px; color: var(--accent); font-size: 12.5px; }
+.focus-chip { display: inline-flex; gap: 6px; align-items: center; background: var(--accent-soft); color: var(--ink); border-radius: 999px; padding: 3px 4px 3px 11px; font-size: 12.5px; }
+.focus-chip button { background: none; border: 0; padding: 0 6px; color: var(--ink-2); }
+
+/* board */
+.scroller { overflow: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); max-height: 76vh; }
+.board { display: grid; grid-template-columns: 210px repeat(6, minmax(168px, 1fr)); min-width: 1230px; }
+.board > div { min-width: 0; }
+.hdr { position: sticky; top: 0; z-index: 4; background: var(--surface); border-bottom: 1px solid var(--line); padding: 9px 10px; display: flex; align-items: center; gap: 6px; }
+.hdr.lanehdr { left: 0; z-index: 6; color: var(--muted); font-size: 12px; }
+.hdr button.colname { all: unset; cursor: pointer; font-family: var(--head); font-weight: 600; font-size: 13.5px; display: inline-flex; gap: 6px; align-items: center; }
+.hdr button.colname:hover .info { color: var(--accent); }
+.hdr .info { color: var(--muted); font-size: 12px; font-family: var(--font); font-weight: 400; }
+.hdr .ct { margin-left: auto; font-family: var(--mono); font-size: 12px; color: var(--muted); }
+.ms { display: contents; }
+.mslane { position: sticky; left: 0; z-index: 3; background: var(--sunk); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line-2); padding: 8px 10px; }
+.mscell { background: var(--sunk); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line-2); padding: 8px 10px; display: flex; align-items: center; }
+.mscell .cnt { font-family: var(--mono); font-size: 12px; color: var(--ink-2); }
+.mscell .cnt.z { color: var(--line); }
+.mslane button.t { all: unset; cursor: pointer; display: grid; grid-template-columns: 14px minmax(0, 1fr); gap: 0 6px; width: 100%; }
+.mslane .caret { color: var(--muted); font-size: 10px; padding-top: 4px; }
+.mslane .ti { font-family: var(--head); font-weight: 600; font-size: 13px; line-height: 1.3; }
+.mslane .sub { font-size: 11.5px; color: var(--muted); margin-top: 2px; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.prog { height: 4px; background: var(--line); border-radius: 2px; overflow: hidden; margin-top: 6px; }
+.prog i { display: block; height: 100%; background: var(--ink-2); }
+.lane { position: sticky; left: 0; z-index: 2; background: var(--surface); border-bottom: 1px solid var(--line-2); padding: 8px 10px; font-size: 12.5px; }
+.lane .ti { font-weight: 500; line-height: 1.3; }
+.lane .sub { font-size: 11.5px; color: var(--muted); margin-top: 3px; }
+.cell { border-bottom: 1px solid var(--line-2); border-left: 1px solid var(--line-2); padding: 6px; display: flex; flex-direction: column; gap: 6px; min-height: 34px; }
+.span { grid-column: 2 / -1; border-bottom: 1px solid var(--line-2); padding: 8px 12px; color: var(--muted); font-size: 12.5px; background: var(--sunk); }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 7px; padding: 7px 9px; box-shadow: var(--shadow); cursor: pointer; text-align: left; width: 100%; display: block; }
+.card:hover { border-color: var(--ink-2); }
+.card.crit { border-color: var(--crit-line); box-shadow: inset 3px 0 0 var(--crit); }
+.card.imp { border-color: var(--imp-line); box-shadow: inset 3px 0 0 var(--imp); }
+.card.done { background: var(--sunk); box-shadow: none; }
+.card.done .ct { color: var(--muted); }
+.card .ct { font-size: 12.5px; font-weight: 500; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.card .ft { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-top: 5px; min-height: 18px; }
+.card .chk { color: var(--done); font-size: 12px; }
+.card .pbar { height: 4px; background: var(--line); border-radius: 2px; overflow: hidden; margin-top: 6px; }
+.card .pbar i { display: block; height: 100%; background: var(--ink-2); }
+.card.done .pbar i { background: var(--done); }
+.card .fc { font-family: var(--mono); font-size: 10.5px; color: var(--accent); }
+
+/* panels and lists */
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; min-width: 0; }
+.panel h3 { font-size: 15px; }
+.lead { color: var(--ink-2); font-size: 13px; margin: 4px 0 10px; max-width: 90ch; }
+.grid2 { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+@media (max-width: 1000px) { .grid2 { grid-template-columns: minmax(0, 1fr); } }
+.stack { display: grid; gap: 14px; }
+.callout { border: 1px solid var(--imp-line); background: var(--imp-bg); border-radius: 10px; padding: 10px 14px; font-size: 13px; color: var(--ink); }
+.callout.crit { border-color: var(--crit-line); background: var(--crit-bg); }
+.callout b { font-weight: 600; }
+.rows { display: grid; }
+.row { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 10px; align-items: start; padding: 8px 4px; border-bottom: 1px solid var(--line-2); }
+.row:last-child { border-bottom: 0; }
+.row .n { font-family: var(--mono); font-size: 11.5px; color: var(--muted); padding-top: 2px; }
+.row .nm { font-weight: 500; font-size: 13px; }
+.row .tx { color: var(--ink-2); font-size: 12.5px; margin-top: 2px; }
+.row .more { color: var(--muted); font-size: 12px; margin-top: 4px; }
+.row button.x { all: unset; cursor: pointer; display: block; }
+.sumline { display: flex; gap: 8px; flex-wrap: wrap; margin: 6px 0 4px; }
+details.sec > summary { cursor: pointer; list-style: none; display: flex; gap: 8px; align-items: center; font-family: var(--head); font-weight: 600; font-size: 14px; padding: 6px 0; }
+details.sec > summary::-webkit-details-marker { display: none; }
+details.sec > summary::before { content: "▸"; color: var(--muted); font-size: 11px; }
+details.sec[open] > summary::before { content: "▾"; }
+.wgroup h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); font-family: var(--font); font-weight: 600; margin: 4px 0 6px; }
+.storychip { font-family: var(--mono); font-size: 11px; color: var(--ink-2); background: var(--sunk); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; cursor: pointer; }
+.big { display: flex; flex-wrap: wrap; gap: 6px 28px; margin: 4px 0 10px; }
+.big .n { font-family: var(--head); font-size: 30px; font-weight: 600; letter-spacing: -.02em; line-height: 1.1; }
+.big .l { font-size: 12px; color: var(--muted); }
+table { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line-2); vertical-align: top; }
+th { color: var(--muted); font-weight: 500; font-size: 11.5px; }
+td.num, th.num { text-align: right; font-family: var(--mono); }
+td.sel { background: var(--accent-soft); font-weight: 600; }
+.tblwrap { overflow-x: auto; }
+svg text { fill: var(--ink-2); font-family: var(--font); font-size: 11px; }
+.legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--ink-2); margin-top: 6px; }
+.legend i { display: inline-block; width: 18px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 5px; }
+.chartbar { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: 10px 0 6px; }
+.chartbar .grow { flex: 1 1 auto; }
+.chartbar .seg button { padding: 3px 10px; font-size: 12.5px; }
+.chartsvg { display: block; width: 100%; height: auto; max-height: 340px; }
+.dlg.wide { width: min(1120px, 100%); }
+.dlg.wide .chartsvg { max-height: 70vh; }
+.chartbox { position: relative; }
+.tip { position: absolute; pointer-events: none; background: var(--surface); border: 1px solid var(--line); border-radius: 7px; box-shadow: 0 4px 14px rgba(0,0,0,.16); padding: 6px 9px; font-size: 12px; z-index: 20; }
+.stepline { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line-2); font-size: 12.5px; }
+.pct { font-family: var(--mono); font-size: 11.5px; color: var(--ink-2); }
+.mini { height: 6px; background: var(--line); border-radius: 3px; position: relative; overflow: hidden; width: 110px; display: inline-block; vertical-align: middle; }
+.mini i { position: absolute; top: 0; bottom: 0; left: 0; display: block; }
+.donemeans { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+@media (max-width: 700px) { .donemeans { grid-template-columns: 1fr; } }
+.donemeans .panel .k { font-size: 11.5px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); font-weight: 600; }
+
+/* modal */
+.ov { position: fixed; inset: 0; background: rgba(10,14,20,.45); z-index: 50; display: flex; align-items: flex-start; justify-content: center; padding: max(24px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) 24px max(16px, env(safe-area-inset-left, 0px)); overflow: auto; }
+.dlg { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; width: min(680px, 100%); padding: 18px 20px 20px; box-shadow: 0 12px 40px rgba(0,0,0,.25); }
+.dlg .hd { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
+.dlg h2 { font-size: 18px; line-height: 1.3; }
+.dlg .close { background: none; border: 1px solid var(--line); border-radius: 8px; padding: 2px 10px; color: var(--ink-2); }
+.dlg .kv { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 6px 12px; font-size: 13px; margin-top: 12px; }
+.dlg .kv .k { color: var(--muted); }
+.dlg h4 { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 16px 0 6px; }
+.dlg ul { margin: 0; padding-left: 18px; font-size: 13px; }
+.dlg li { margin-bottom: 4px; }
+footer { margin-top: 22px; font-size: 12px; color: var(--muted); max-width: 110ch; }
+</style>
+
+<div class="wrap">
+  <div class="top">
+    <div>
+      <h1 id="title">Board</h1>
+      <div class="asof" id="asof"></div>
+      <div class="asof" id="live-line"></div>
+    </div>
+    <div id="reqbox"></div>
+  </div>
+  <div class="kpis" id="kpis"></div>
+  <div class="tabs" role="tablist">
+    <button class="tab" role="tab" data-tab="board">Board</button>
+    <button class="tab" role="tab" data-tab="forecast" id="tab-forecast">Forecast</button>
+    <button class="tab" role="tab" data-tab="done" id="tab-done">Definition of done</button>
+    <button class="tab" role="tab" data-tab="waiting" id="tab-waiting">Waiting on people</button>
+    <button class="tab" role="tab" data-tab="requests" id="tab-requests">Requests</button>
+  </div>
+  <div id="view"><p class="small muted">Loading the board data…</p></div>
+  <footer>Built from the Plan roadmap, GitHub pull requests and request issues, and the optional gates and waiting files of the repository. This page only reads them. The data comes from <span class="mono">sofa-board data</span>.</footer>
+</div>
+<div id="modal"></div>
+
+<script>
+(function () {
+  "use strict";
+  var COLS = [
+    { k: "backlog", name: "Backlog" }, { k: "ready", name: "Ready" }, { k: "implementing", name: "Implementing" },
+    { k: "review", name: "In review / QA" }, { k: "done", name: "Done on main" }, { k: "released", name: "Released" }
+  ];
+  var CI = {}; COLS.forEach(function (c, i) { CI[c.k] = i; });
+  /* What each stage means. The stage comes from the Plan state and the pull request evidence. */
+  var EXIT = {
+    backlog: { what: "Planned: waiting for a spec, or blocked by another story (a blocked story cannot start, so it is not in Ready)." },
+    ready: { what: "Nothing blocks it; waiting for an implementer." },
+    implementing: { what: "An implementer holds it; no pull request yet." },
+    review: { what: "A pull request is open, or Plan says in review: review and checks are running." },
+    done: { what: "Code is on main. Includes stories whose code merged but Plan has not closed yet." },
+    released: { what: "Plan marks it released." }
+  };
+  var GSTAT = { met: ["ok", "✓ Met"], partial: ["plain", "Partial"], planned: ["plain", "Planned"], decided: ["plain", "Decided, not built"], exempt: ["plain", "Exempt"], waiting: ["imp", "⚠ Waiting on people"], notdefined: ["imp", "⚠ Not defined"] };
+
+  var D, S = {}, F = {}, M = {}, W = {}, FC = null, FCON = false, FIRST_MS = null, ADAPTER = null, STARTED = false;
+  var ST = { tab: "board", level: "features", q: "", attn: false, hideDone: false, open: {}, focus: null,
+             impl: 2, weight: 1, gate: "now", modal: null, wopen: {}, gopen: {},
+             range: "2w", yzero: true, showPlanned: true };
+  var CHART_DEFAULT = { range: "2w", yzero: true, showPlanned: true };
+  var RANGES = { "2w": 14, "4w": 28, all: Infinity };
+  function isRange(v) { return Object.prototype.hasOwnProperty.call(RANGES, v); }
+  /* A viewer's chart choices are kept in this browser only. Storage can be blocked, so each use is guarded. */
+  function loadChartPrefs() {
+    try {
+      var p = JSON.parse(localStorage.getItem("board.chart") || "null");
+      if (p && isRange(p.range)) ST.range = p.range;
+      if (p && typeof p.yzero === "boolean") ST.yzero = p.yzero;
+      if (p && typeof p.showPlanned === "boolean") ST.showPlanned = p.showPlanned;
+    } catch (e) {}
+  }
+  function saveChartPrefs() {
+    try { localStorage.setItem("board.chart", JSON.stringify({ range: ST.range, yzero: ST.yzero, showPlanned: ST.showPlanned })); } catch (e) {}
+  }
+
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  function pct(x) { return Math.round(x * 100) + "%"; }
+  function fpct(x) { return x >= 0.95 ? "95%+" : x <= 0.05 ? "under 5%" : pct(x); }
+  function num(id) { return parseInt(id.split("-").pop(), 10); }
+  function fdate(iso, o) { try { return new Date(iso).toLocaleString("en-US", o || { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }); } catch (e) { return iso; } }
+  /* "2026-11-27 09:21 EST": the date, 24-hour time and short zone name of 1 moment in the zone tz (the zone of the browser when tz is not given). */
+  function fzoned(iso, tz) {
+    var o = { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZoneName: "short" };
+    if (tz) o.timeZone = tz;
+    var p = {};
+    new Intl.DateTimeFormat("en-US", o).formatToParts(new Date(iso)).forEach(function (x) { p[x.type] = x.value; });
+    return p.year + "-" + p.month + "-" + p.day + " " + p.hour + ":" + p.minute + " " + p.timeZoneName;
+  }
+  /* The Updated time: local time with its zone, then the same moment in UTC, for viewers in other zones. */
+  function fupdated(iso) { try { if (isNaN(new Date(iso).getTime())) return iso; return fzoned(iso) + " (" + fzoned(iso, "UTC") + ")"; } catch (e) { return iso; } }
+  function owner(o) { return o ? String(o).replace(/^agent:/, "").replace(/^human:/, "") : "nobody"; }
+  function isDone(s) { return s.col === "done" || s.col === "released"; }
+  function fkey() { return ST.impl + "|" + ST.weight + "|" + ST.gate; }
+  function fc() { return FCON ? FC.scenarios[fkey()] : EMPTY_FC; }
+  var EMPTY_FC = { band: [], stories: {}, features: {}, milestones: {} };
+  function endLabel() { if (!FCON) return ""; var d = new Date(FC.startedAt); d.setDate(d.getDate() + 14); return d.toLocaleDateString("en-US", { month: "short", day: "numeric" }); }
+  function tag(cls, txt, title) { return '<span class="tag ' + cls + '"' + (title ? ' title="' + esc(title) + '"' : "") + ">" + esc(txt) + "</span>"; }
+
+  /* adapter-math:start
+     Pure functions, no page state: tests/test_sofa_board_page.py runs this block in node. */
+  /* The text of the age of the data: minutes under 90, else hours. */
+  function ageText(min) { return min < 90 ? Math.max(1, Math.round(min)) + " min" : Math.round(min / 60) + " h"; }
+  /* The data of a server-sent event: JSON {digest, data}. A text that is not that gives an error, never half a board. */
+  function parseSnapshot(text) {
+    var v;
+    try { v = JSON.parse(text); } catch (e) { return { error: "The Board data from the factory could not be read." }; }
+    if (!v || typeof v !== "object" || !v.data || typeof v.data !== "object" || !Array.isArray(v.data.stories)) return { error: "The Board data from the factory has no stories." };
+    return { data: v.data, digest: v.digest || null };
+  }
+  /* The parts of a live artifact document (the text pieces that board/state names), joined and parsed. */
+  function joinParts(parts) {
+    try { return { data: JSON.parse(parts.join("")) }; } catch (e) { return { error: "The Board data on claude.ai could not be read; the next write repairs it." }; }
+  }
+  /* The value of a selector of the forecast: WANT when the list has it, else the first of the list. */
+  function pick(list, want) { return list.indexOf(want) >= 0 ? want : list[0]; }
+  var ADAPTERS = {
+    file: { note: "reload the page to refresh", ageLimitMin: 120 },
+    events: { note: "live from the factory machine", ageLimitMin: 2 },
+    snapshot: { note: "live artifact, about a minute behind", ageLimitMin: 120 }
+  };
+  /* adapter-math:end */
+
+  /* ---------- attention ---------- */
+  function openWaits() { return D.waiting.filter(function (w) { return w.status === "open"; }); }
+  function attention(s) {
+    if (isDone(s)) return null;
+    var why = [], lvl = null;
+    openWaits().forEach(function (w) {
+      if (w.blocks.indexOf(s.id) >= 0) { why.push("Waiting on " + w.team + ": " + w.title); lvl = w.severity === "critical" ? "crit" : (lvl || "imp"); }
+    });
+    var out = D.forecast.outside && D.forecast.outside[s.id];
+    if (out && !why.length) { why.push("Waiting on " + out); lvl = lvl || "imp"; }
+    var ob = s.blockedBy.filter(function (b) { return S[b] && !isDone(S[b]); });
+    if (s.state === "blocked" && ob.length) { why.push("Blocked by " + ob.length + " unfinished " + (ob.length > 1 ? "stories" : "story")); lvl = lvl || "imp"; }
+    return lvl ? { lvl: lvl, why: why, short: why[0].indexOf("Waiting") === 0 ? "Waiting on people" : "Blocked by " + ob.length } : null;
+  }
+  function featureOf(f) {
+    var ss = f.stories.map(function (x) { return S[x]; }), done = ss.filter(isDone).length;
+    var att = ss.map(attention).filter(Boolean);
+    var lvl = att.some(function (a) { return a.lvl === "crit"; }) ? "crit" : att.length ? "imp" : null;
+    var col;
+    if (!ss.length) col = "backlog";
+    else if (done === ss.length) col = ss.every(function (s) { return s.col === "released"; }) ? "released" : "done";
+    else {
+      var inflight = ss.filter(function (s) { return s.col === "review" || s.col === "implementing"; });
+      if (inflight.length) col = inflight.some(function (s) { return s.col === "review"; }) ? "review" : "implementing";
+      else col = ss.filter(function (s) { return !isDone(s); }).some(function (s) { return s.col === "backlog"; }) ? "backlog" : "ready";
+    }
+    return { ss: ss, done: done, att: att, lvl: lvl, col: col };
+  }
+  function msAttention(m) {
+    var ws = openWaits().filter(function (w) { return (w.milestones || []).indexOf(m.id) >= 0; });
+    return ws;
+  }
+
+  /* ---------- header ---------- */
+  /* The merge gate that ran at the time of the data: its PRs, the time of its first open merge row (not always the start of the
+     gate), and the files done and the real start when the merger wrote them. */
+  function gateLine(g) {
+    if (!g) return "";
+    var h = (g.gates || []).map(function (x) {
+      var prs = (x.prs || []).map(function (n) { return "#" + esc(n); }).join(", ");
+      return '<div class="gate">' + tag("plain", "Merge gate running") + " " + esc(x.label) + (x.tree ? ' <span class="mono">' + esc(x.tree.slice(0, 8)) + "</span>" : "") +
+        " · PRs " + prs + (x.since ? " · first gate row " + esc(fupdated(x.since)) : "") + (g.slot ? ' · stack slot: <span class="mono">' + esc(g.slot.holder) + "</span>" : "") + "</div>";
+    }).join("");
+    var p = g.progress;
+    if (p) h += '<div class="gate">Gate files: ' + esc(p.done) + " of " + esc(p.total) + " done" + (p.file ? ' · running <span class="mono">' + esc(p.file) + "</span>" : "") + " · started " + esc(fupdated(p.start)) + "</div>";
+    else if (h) h += '<div class="gate muted small">The files done are not known: the merger writes them only at the end of the gate.</div>';
+    return h;
+  }
+
+  function renderHead() {
+    var hidden = (D.counts && D.counts.storiesHidden) || 0, reqs = D.requests || [];
+    var total = D.stories.length + hidden, done = D.stories.filter(isDone).length + hidden;
+    var flight = D.stories.filter(function (s) { return s.col === "implementing" || s.col === "review"; }).length;
+    var att = D.stories.map(attention).filter(Boolean);
+    var wc = openWaits().filter(function (w) { return w.severity === "critical"; }).length, wi = openWaits().length - wc;
+    var t = FCON ? FC.totals[fkey()] : null;
+    var ageMin = (Date.now() - new Date(D.asOf).getTime()) / 6e4;
+    document.getElementById("title").textContent = D.title || "Board";
+    document.title = D.title || "Board";
+    document.getElementById("asof").innerHTML = "Updated " + esc(fupdated(D.asOf)) + " · main <span class=\"mono\">" + esc(D.mainHead) + "</span> · " + esc(ADAPTER.note) +
+      (ageMin > ADAPTER.ageLimitMin ? " " + tag("imp", "⚠ data is " + ageText(ageMin) + " old", "The data is older than the page expects; the refresh did not run.") : "") +
+      gateLine(D.mergeGate);
+    document.getElementById("kpis").innerHTML =
+      '<div class="kpi"><div class="n">' + done + ' <span class="muted small">of ' + total + '</span></div><div class="l">stories done' + (total ? " (" + pct(done / total) + ")" : "") + "</div></div>" +
+      '<div class="kpi"><div class="n">' + flight + '</div><div class="l">in progress now</div></div>' +
+      (D.waiting.length ? '<button class="kpi" data-go="waiting"><div class="n">' + (wc ? '<span class="count-crit">⛔ ' + wc + "</span>" : "") + '<span class="count-imp">⚠ ' + wi + '</span></div><div class="l">open asks to other teams · ' + att.length + " stories held</div></button>" : "") +
+      (FCON ? '<button class="kpi" data-go="forecast"><div class="n">~' + t[1] + ' <span class="muted small">' + t[0] + "–" + t[2] + '</span></div><div class="l">stories done by ' + esc(endLabel()) + " (forecast)</div></button>"
+            : '<button class="kpi" data-go="forecast"><div class="n muted">–</div><div class="l">forecast: ' + esc(FC && FC.reason ? FC.reason : "off") + "</div></button>");
+    var ropen = reqs.filter(function (r) { return r.stage === "open" || r.stage === "clarifying"; }).length;
+    document.getElementById("tab-requests").innerHTML = "Requests" + (ropen ? " " + tag("plain", String(ropen)) : "");
+    document.getElementById("reqbox").innerHTML = D.requestForm ? '<a class="reqbtn" href="' + esc(D.requestForm) + '" target="_blank" rel="noopener noreferrer">Send a request ↗</a><div class="reqnote">This opens a GitHub issue. Questions and updates about your request happen in that issue, on GitHub or with gh.</div>' : "";
+    var tw = document.getElementById("tab-waiting");
+    tw.innerHTML = "Waiting on people " + (wc ? tag("crit", "⛔ " + wc) : "") + tag("imp", "⚠ " + wi);
+    document.getElementById("tab-done").style.display = D.gates ? "" : "none";
+    tw.style.display = D.waiting.length ? "" : "none";
+    document.getElementById("tab-requests").style.display = reqs.length || D.requestForm ? "" : "none";
+    document.querySelectorAll(".tab").forEach(function (b) { b.setAttribute("aria-selected", String(b.dataset.tab === ST.tab)); });
+  }
+
+  /* ---------- board ---------- */
+  function storyMatch(s) {
+    if (ST.hideDone && isDone(s)) return false;
+    if (ST.attn && !attention(s)) return false;
+    if (ST.focus && s.feature !== ST.focus) return false;
+    if (ST.q) { var q = ST.q.toLowerCase(); if ((s.id + " " + s.title).toLowerCase().indexOf(q) < 0) return false; }
+    return true;
+  }
+  function featMatch(f, r) {
+    if (!f.stories.length) return false;
+    if (ST.hideDone && (r.col === "done" || r.col === "released")) return false;
+    if (ST.attn && !r.lvl) return false;
+    if (ST.q) { var q = ST.q.toLowerCase(); if ((f.id + " " + f.title + " " + f.stories.map(function (x) { return S[x].title; }).join(" ")).toLowerCase().indexOf(q) < 0) return false; }
+    return true;
+  }
+  function storyCard(s) {
+    var a = attention(s), d = isDone(s), f = fc();
+    var cls = "card" + (a ? " " + a.lvl : "") + (d ? " done" : "");
+    var right = a ? tag(a.lvl, (a.lvl === "crit" ? "⛔ " : "⚠ ") + a.short, a.why.join("; ")) : d ? '<span class="chk">✓ done</span>' : "";
+    var chance = FCON && ST.tab === "board" && ST.showFc && !d && f.stories[s.id] ? '<span class="fc">' + fpct(f.stories[s.id][0]) + "</span>" : "";
+    return '<button class="' + cls + '" data-story="' + esc(s.id) + '" title="' + esc(s.id + " · owner: " + owner(s.owner)) + '"><div class="ct">' + esc(s.title) + '</div><div class="ft"><span class="mono">' + esc(s.id.replace("PLAN-STORY-", "S-")) + "</span>" + chance + right + "</div></button>";
+  }
+  function featCard(f, r) {
+    var d = r.col === "done" || r.col === "released";
+    var cls = "card" + (r.lvl ? " " + r.lvl : "") + (d ? " done" : "");
+    var right = r.lvl ? tag(r.lvl, (r.lvl === "crit" ? "⛔ " : "⚠ ") + r.att.length + " held", r.att.map(function (a) { return a.why[0]; }).join("; ")) : d ? '<span class="chk">✓ done</span>' : "";
+    var fr = fc().features[f.id];
+    var chance = FCON && ST.showFc && !d && fr ? '<span class="fc" title="Chance that every story of this feature is done by ' + esc(endLabel()) + '">' + fpct(fr[0]) + "</span>" : "";
+    return '<button class="' + cls + '" data-feature="' + esc(f.id) + '" title="' + esc(f.id) + '"><div class="ct">' + esc(f.title) + '</div><div class="pbar"><i style="width:' + (100 * r.done / r.ss.length) + '%"></i></div><div class="ft"><span class="mono">' + r.done + "/" + r.ss.length + " stories</span>" + chance + right + "</div></button>";
+  }
+  function cells(items, colOf, card) {
+    var by = COLS.map(function () { return []; });
+    items.forEach(function (x) { by[CI[colOf(x)]].push(x); });
+    return by.map(function (arr) { return '<div class="cell">' + arr.map(card).join("") + "</div>"; }).join("");
+  }
+  function msHeader(m, items, colOf, open) {
+    var ss = D.stories.filter(function (s) { return s.milestone === m.id; }), done = ss.filter(isDone).length;
+    var held = ss.map(attention).filter(Boolean).length, ws = msAttention(m);
+    var sub = done + "/" + ss.length + " stories done";
+    var tags = (held ? tag("imp", "⚠ " + held + " held") : "") + (ws.length ? tag(ws.some(function (w) { return w.severity === "critical"; }) ? "crit" : "imp", "⚠ waits on " + ws.length + " " + (ws.length > 1 ? "asks" : "ask"), ws.map(function (w) { return w.team + ": " + w.title; }).join("; ")) : "");
+    var h = '<div class="ms"><div class="mslane"><button class="t" data-ms="' + esc(m.id) + '" aria-expanded="' + open + '"><span class="caret">' + (open ? "▼" : "▶") + '</span><span><span class="ti">' + esc(m.title) + '</span><div class="sub">' + sub + " " + tags + "</div></span></button>" +
+      '<div class="prog"><i style="width:' + (ss.length ? 100 * done / ss.length : 0) + '%"></i></div></div>';
+    var cnt = COLS.map(function () { return 0; }); items.forEach(function (x) { cnt[CI[colOf(x)]]++; });
+    h += cnt.map(function (c) { return '<div class="mscell">' + (open ? "" : '<span class="cnt' + (c ? "" : " z") + '">' + c + "</span>") + "</div>"; }).join("");
+    return h + "</div>";
+  }
+  function renderBoard() {
+    var stories = ST.level === "stories";
+    var h = '<div class="bar"><span class="seg" role="group" aria-label="Level"><button data-level="features" aria-pressed="' + !stories + '">Features</button><button data-level="stories" aria-pressed="' + stories + '">Stories</button></span>' +
+      '<input type="search" id="q" placeholder="Search" value="' + esc(ST.q) + '" aria-label="Search">' +
+      '<button class="chip" data-flag="attn" aria-pressed="' + ST.attn + '">⚠ Needs attention</button>' +
+      '<button class="chip" data-flag="hideDone" aria-pressed="' + ST.hideDone + '">Hide done</button>' +
+      (!FCON ? "" : '<button class="chip" data-flag="showFc" aria-pressed="' + !!ST.showFc + '" title="' + esc((stories ? "Chance each story is done by " : "Chance each feature is fully done by ") + endLabel() + ", with the settings of the Forecast tab") + '">Forecast %</button>') +
+      (ST.focus ? '<span class="focus-chip">Feature: ' + esc(F[ST.focus].title) + '<button data-unfocus="1" aria-label="Show all features">✕</button></span>' : "") +
+      '<button class="linkbtn" data-about="1" style="margin-left:auto">How the board is built</button></div>';
+    h += '<div class="scroller" id="scroller"><div class="board"><div class="hdr lanehdr">' + (stories ? "Milestone › feature" : "Milestone") + "</div>";
+    COLS.forEach(function (c) {
+      var n = stories ? D.stories.filter(function (s) { return s.col === c.k || (c.k === "done" && s.col === "merged"); }).length
+                      : D.features.filter(function (f) { return f.stories.length && featureOf(f).col === c.k; }).length;
+      h += '<div class="hdr"><button class="colname" data-stage="' + c.k + '" title="What it takes to leave this stage">' + esc(c.name) + ' <span class="info">ⓘ</span></button><span class="ct">' + n + "</span></div>";
+    });
+    var planned = D.milestones.filter(function (m) { return m.stories; }), later = D.milestones.filter(function (m) { return !m.stories; });
+    var anyShown = false;
+    planned.forEach(function (m) {
+      if (stories) {
+        var ss = D.stories.filter(function (s) { return s.milestone === m.id && storyMatch(s); });
+        if (!ss.length && (ST.q || ST.attn || ST.hideDone || ST.focus)) return;
+        anyShown = true;
+        var open = ST.open[m.id] !== undefined ? ST.open[m.id] : (ST.focus ? true : m.id === FIRST_MS);
+        h += msHeader(m, ss, function (s) { return s.col === "merged" ? "done" : s.col; }, open);
+        if (open) D.features.filter(function (f) { return f.milestone === m.id; }).forEach(function (f) {
+          var fs = ss.filter(function (s) { return s.feature === f.id; }); if (!fs.length) return;
+          var r = featureOf(f);
+          h += '<div class="lane"><div class="ti">' + esc(f.title) + '</div><div class="sub">' + r.done + "/" + r.ss.length + " done</div></div>" + cells(fs, function (s) { return s.col === "merged" ? "done" : s.col; }, storyCard);
+        });
+      } else {
+        var fs2 = D.features.filter(function (f) { return f.milestone === m.id; }).map(function (f) { return [f, featureOf(f)]; }).filter(function (p) { return featMatch(p[0], p[1]); });
+        if (!fs2.length && (ST.q || ST.attn || ST.hideDone)) return;
+        anyShown = true;
+        var open2 = ST.open[m.id] !== undefined ? ST.open[m.id] : true;
+        h += msHeader(m, fs2, function (p) { return p[1].col; }, open2);
+        if (open2) h += '<div class="lane muted small">' + fs2.length + " features</div>" + cells(fs2, function (p) { return p[1].col; }, function (p) { return featCard(p[0], p[1]); });
+      }
+    });
+    if (!anyShown) h += '<div class="span" style="grid-column:1/-1">Nothing matches these filters.</div>';
+    if (later.length && !ST.q && !ST.attn && !ST.focus) h += '<div class="span" style="grid-column:1/-1" title="' + esc(later.map(function (m) { return m.title; }).join("; ")) + '">' + later.length + " later milestones have no features or stories yet: " + esc(later.map(function (m) { return m.title; }).join(" · ")) + "</div>";
+    return h + "</div></div>";
+  }
+
+  /* ---------- modals ---------- */
+  function modal(title, sub, body, wide) {
+    return '<div class="ov" data-close="1"><div class="dlg' + (wide ? " wide" : "") + '" role="dialog" aria-modal="true" aria-label="' + esc(title) + '"><div class="hd"><div>' + (sub ? '<div class="mono">' + esc(sub) + "</div>" : "") + "<h2>" + esc(title) + '</h2></div><button class="close" data-close="1" aria-label="Close">Close</button></div>' + body + "</div></div>";
+  }
+  function storyModal(id) {
+    var s = S[id], a = attention(s), f = fc(), r = f.stories[id];
+    var colName = s.col === "merged" ? "Done on main (Plan not closed yet)" : COLS[CI[s.col]].name;
+    var b = '<div class="kv"><div class="k">Stage</div><div>' + esc(colName) + ' <span class="muted">· Plan state ' + esc(s.state) + "</span></div>" +
+      '<div class="k">Feature</div><div>' + esc(F[s.feature] ? F[s.feature].title : "") + "</div>" +
+      '<div class="k">Milestone</div><div>' + esc(M[s.milestone] ? M[s.milestone].title : "") + "</div>" +
+      '<div class="k">Owner</div><div>' + esc(owner(s.owner)) + "</div>" +
+      '<div class="k">Spec</div><div>' + (s.hasSpec ? "merged" : "not yet") + "</div>" +
+      '<div class="k">Acceptance criteria</div><div>' + s.criteria + " in Plan</div>" +
+      (r && !isDone(s) ? '<div class="k">Forecast</div><div>' + fpct(r[0]) + " chance done by " + esc(endLabel()) + "</div>" : "") + "</div>";
+    if (a) b += '<div class="callout' + (a.lvl === "crit" ? " crit" : "") + '" style="margin-top:12px">' + a.why.map(esc).join("<br>") + "</div>";
+    if (s.blockedBy.length) b += "<h4>Depends on</h4><ul>" + s.blockedBy.map(function (x) { var bs = S[x]; return "<li>" + (bs && isDone(bs) ? "✓ " : "◌ ") + esc(bs ? bs.title : x) + ' <span class="mono">' + esc(x) + "</span></li>"; }).join("") + "</ul>";
+    var prs = s.openPrs.concat(s.mergedPrs);
+    if (prs.length) b += "<h4>Pull requests</h4><ul>" + prs.map(function (p) { return '<li><a href="' + esc(p.u) + '" target="_blank" rel="noopener">#' + p.n + "</a> " + esc(p.t) + (p.m ? "" : ' <span class="muted">(open)</span>') + "</li>"; }).join("") + "</ul>";
+    var rel = D.waiting.filter(function (w) { return w.stories.indexOf(id) >= 0 || w.blocks.indexOf(id) >= 0; });
+    if (rel.length) b += "<h4>Asks to other teams that mention it</h4><ul>" + rel.map(function (w) { return "<li>" + esc(w.title) + ' <span class="muted">· ' + esc(w.team) + " · " + esc(w.status) + "</span></li>"; }).join("") + "</ul>";
+    return modal(s.title, id, b);
+  }
+  function featureModal(id) {
+    var f = F[id], r = featureOf(f);
+    var b = '<div class="kv"><div class="k">Stage</div><div>' + esc(COLS[CI[r.col]].name) + "</div><div class=\"k\">Progress</div><div>" + r.done + " of " + r.ss.length + " stories done</div>" +
+      '<div class="k">Milestone</div><div>' + esc(M[f.milestone] ? M[f.milestone].title : "not set") + "</div>" +
+      (f.epic ? '<div class="k">Epic</div><div>' + esc(f.epic) + "</div>" : "") + '<div class="k">Spec</div><div>' + (f.specDir ? "merged" : "not written yet") + "</div></div>";
+    b += "<h4>Stories</h4><div class=\"rows\">" + r.ss.slice().sort(function (a, c) { return CI[a.col === "merged" ? "done" : a.col] - CI[c.col === "merged" ? "done" : c.col] || num(a.id) - num(c.id); }).map(function (s) {
+      var a = attention(s);
+      return '<div class="row" style="grid-template-columns:minmax(0,1fr) auto"><button class="x" data-story="' + esc(s.id) + '"><div class="nm">' + esc(s.title) + '</div><div class="tx muted">' + esc(s.id) + " · " + esc(s.col === "merged" ? "Done on main" : COLS[CI[s.col]].name) + "</div></button>" + (a ? tag(a.lvl, (a.lvl === "crit" ? "⛔ " : "⚠ ") + a.short, a.why.join("; ")) : isDone(s) ? '<span class="chk muted">✓</span>' : "") + "</div>";
+    }).join("") + "</div>";
+    b += '<div style="margin-top:14px"><button class="chip" data-drill="' + esc(id) + '">Show these stories on the board</button></div>';
+    return modal(f.title, id, b);
+  }
+  function stageModal(k) {
+    var c = COLS[CI[k]], e = EXIT[k], g = D.gates;
+    var b = '<p class="lead">' + esc(e.what) + "</p>";
+    var gs = g ? (g.gates || []).filter(function (x) { return x.stage === k; }) : [];
+    if (gs.length) b += "<h4>Gates checked here (" + gs.length + ")</h4>" + gateRows(gs, true);
+    if (g && g.companyDone && (k === "done" || k === "released")) b += '<p class="small muted" style="margin-top:10px">' + esc(g.companyDone) + "</p>";
+    return modal(c.name, "Stage", b);
+  }
+  function aboutModal() {
+    return modal("How the board is built", null,
+      '<ul><li><b>Stories</b> take their stage from Plan, plus pull request evidence: a claimed or in-progress story with an open pull request, or a ready story with an open code or test pull request, is <i>In review</i>, and a backlog, blocked or cancelled story stays in <i>Backlog</i>; one whose code merged is <i>Done on main</i> even before Plan closes it.</li>' +
+      "<li><b>Features</b> sit in the stage of their most advanced active story; a feature is done only when all its stories are.</li>" +
+      '<li><b>Colour means attention.</b> ' + tag("imp", "⚠ amber") + " = important: blocked by another story, or waiting on a person or team. " + tag("crit", "⛔ red") + " = critical: it stops work across the team now. Everything else is neutral on purpose.</li>" +
+      "<li><b>Click</b> any card, column title or row for details.</li></ul>");
+  }
+
+  /* ---------- definition of done ---------- */
+  function gateRows(gs, compact) {
+    return '<div class="rows">' + gs.map(function (g) {
+      var key = g.level + g.n, st = GSTAT[g.status] || ["plain", g.status];
+      if (g.level === "periodic" && g.status === "notdefined") st = ["plain", "Not scheduled"];
+      var open = ST.gopen[key];
+      var more = "";
+      if (open) {
+        more = '<div class="more">Source: ' + esc(g.source) + (g.stories ? " · Stories: " + g.stories.map(function (x) { return '<span class="storychip" data-story="' + esc(x) + '">' + esc(x) + "</span>"; }).join(" ") : "") +
+          (g.waits ? " · Waiting on: " + g.waits.map(function (x) { var w = W[x]; return esc(w ? w.title + " (" + w.team + ")" : x); }).join("; ") : "") + "</div>";
+      }
+      return '<div class="row"><span class="n">' + g.n + '</span><button class="x" data-gate="' + key + '" aria-expanded="' + !!open + '"><div class="nm">' + esc(g.name) + (g.human ? ' <span class="muted small">· needs a person</span>' : "") + '</div><div class="tx">' + esc(g.today) + "</div>" + more + "</button>" + tag(st[0], st[1]) + "</div>";
+    }).join("") + "</div>";
+  }
+  function gateSummary(gs) {
+    var c = {}; gs.forEach(function (g) { var k = g.level === "periodic" && g.status === "notdefined" ? "sched" : g.status; c[k] = (c[k] || 0) + 1; });
+    var order = [["met", "ok", "✓ met"], ["partial", "plain", "partial"], ["planned", "plain", "planned"], ["decided", "plain", "decided"], ["exempt", "plain", "exempt"], ["sched", "plain", "not scheduled"], ["waiting", "imp", "⚠ waiting"], ["notdefined", "imp", "⚠ not defined"]];
+    return '<div class="sumline">' + order.filter(function (o) { return c[o[0]]; }).map(function (o) { return tag(o[1], c[o[0]] + " " + o[2]); }).join("") + "</div>";
+  }
+  function renderDone() {
+    var g = D.gates || {}, G = g.gates || [], meta = g.levels || {}, order = [], by = {};
+    var TITLE = { story: "Story gates", release: "Release gates", periodic: "Periodic items" };
+    G.forEach(function (x) { if (!by[x.level]) { by[x.level] = []; order.push(x.level); } by[x.level].push(x); });
+    var h = "";
+    if (g.companyDone || g.factoryDone) {
+      h += '<div class="donemeans" style="margin-bottom:14px">' +
+        (g.companyDone ? '<div class="panel"><div class="k">The company says done means</div><div style="margin-top:4px">' + esc(g.companyDone) + "</div></div>" : "") +
+        (g.factoryDone ? '<div class="panel"><div class="k">The factory\'s done today</div><div style="margin-top:4px">' + esc(g.factoryDone) + "</div></div>" : "") + "</div>";
+    }
+    if (g.notice) h += '<div class="callout" style="margin-bottom:14px">' + esc(g.notice) + "</div>";
+    h += '<div class="stack">' + order.map(function (lvl) {
+      var m = meta[lvl] || {}, gs = by[lvl], title = m.title || TITLE[lvl] || lvl, lead = m.lead || "";
+      if (lvl === "release" && g.exemptRule) lead += (lead ? " " : "") + g.exemptRule;
+      var leadHtml = lead ? '<div class="lead">' + esc(lead) + "</div>" : "";
+      if (m.collapsed || lvl === "periodic") return '<div class="panel"><details class="sec"><summary>' + esc(title) + " (" + gs.length + ") " + gateSummary(gs).replace('class="sumline"', 'class="sumline" style="margin:0"') + "</summary>" + leadHtml + gateRows(gs) + "</details></div>";
+      return '<div class="panel"><h3>' + esc(title) + " (" + gs.length + ")</h3>" + leadHtml + gateSummary(gs) + gateRows(gs) + "</div>";
+    }).join("") + "</div>";
+    if (g.sources) h += '<p class="small muted">' + esc(g.sources) + "</p>";
+    return h;
+  }
+
+  /* ---------- waiting on people ---------- */
+  function wRow(w) {
+    var open = ST.wopen[w.id], sev = w.status === "open" ? (w.severity === "critical" ? tag("crit", "⛔ Critical") : tag("imp", "⚠ Open")) : w.status === "done" ? tag("ok", "✓ Done") : tag("plain", "If needed");
+    var blocks = (w.blocks || []).map(function (x) { return '<span class="storychip" data-story="' + esc(x) + '" title="' + esc(S[x] ? S[x].title : x) + '">' + esc(x.replace("PLAN-STORY-", "S-")) + "</span>"; }).join(" ") +
+      (w.milestones || []).map(function (m) { return ' <span class="small muted">' + esc(M[m] ? M[m].title : m) + "</span>"; }).join(";");
+    var more = open ? '<div class="more">' + (w.note ? esc(w.note) + "<br>" : "") + (w.text ? "Spec: " + esc(w.text) + "<br>" : "") + (w.effect ? "Effect: " + esc(w.effect) + "<br>" : "") + "Source: " + esc(w.source || "") + (w.stories && w.stories.length ? " · mentions " + esc(w.stories.join(", ")) : "") + "</div>" : "";
+    return '<div class="row" style="grid-template-columns:minmax(0,1fr) auto"><button class="x" data-wait="' + esc(w.id) + '" aria-expanded="' + !!open + '"><div class="nm">' + esc(w.title) + '</div><div class="tx">' + esc(w.team) + (blocks ? " · holds " + blocks : "") + ' <span class="mono">' + esc(w.id) + "</span></div>" + more + "</button>" + sev + "</div>";
+  }
+  function renderWaiting() {
+    var crit = D.waiting.filter(function (w) { return w.status === "open" && w.severity === "critical"; }),
+        imp = D.waiting.filter(function (w) { return w.status === "open" && w.severity !== "critical"; }),
+        cond = D.waiting.filter(function (w) { return w.status === "conditional"; }),
+        done = D.waiting.filter(function (w) { return w.status === "done"; });
+    var teams = {}; imp.concat(crit).forEach(function (w) { teams[w.team] = (teams[w.team] || 0) + 1; });
+    var h = '<p class="lead">Steps only a person or another team can do, from the waiting file of the repository. Click a row for the exact text.</p>';
+    if (crit.length) h += '<div class="panel wgroup" style="margin-bottom:14px;border-color:var(--crit-line)"><h3 class="count-crit">⛔ Critical: stops work across the team</h3><div class="rows">' + crit.map(wRow).join("") + "</div></div>";
+    h += '<div class="grid2"><div class="panel wgroup"><h3>⚠ Open (' + imp.length + ')</h3><div class="rows">' + imp.sort(function (a, b) { return a.team.localeCompare(b.team); }).map(wRow).join("") + "</div></div>";
+    h += '<div class="stack"><div class="panel"><h3>By team</h3><table>' + Object.keys(teams).sort(function (a, b) { return teams[b] - teams[a]; }).map(function (t) { return "<tr><td>" + esc(t) + '</td><td class="num">' + teams[t] + "</td></tr>"; }).join("") + "</table></div>";
+    h += '<div class="panel wgroup"><h3>✓ Done (' + done.length + ')</h3><div class="rows">' + done.map(wRow).join("") + '</div></div><div class="panel wgroup"><h3>Only if needed (' + cond.length + ')</h3><div class="rows">' + cond.map(wRow).join("") + "</div></div></div></div>";
+    return h;
+  }
+
+  /* ---------- requests ---------- */
+  var RSTAGE = { open: ["imp", "⚠ Open"], answered: ["plain", "Answered, not taken"], clarifying: ["plain", "Being clarified"], planned: ["ok", "✓ Planned"], closed: ["plain", "Closed"], "not planned": ["plain", "Not planned"] };
+  var ISSUE_URL = /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/issues\/\d+$/;
+  function renderRequests() {
+    var reqs = D.requests || [];
+    var h = '<p class="lead">Requests to the factory, from GitHub issues with the label <span class="mono">' + esc(D.requestLabel || "sofa:request") + '</span>. Only issues of members and collaborators of the repository are shown. Open: nobody answered yet (an issue that a person marked "not a request" also stays here, because that answer is only in the local state store). Answered, not taken: the factory answered 1 time and did not take the request, for example because the author has no person page yet. Being clarified: the factory asks questions in the issue. Planned: the work is in the roadmap, with its IDs. Closed: answered with no roadmap work. Closed requests stay here for 14 days. This view only reads the issues; answer in the issue.</p>';
+    var groups = [["open", "Open"], ["answered", "Answered, not taken"], ["clarifying", "Being clarified"], ["planned", "Planned"], ["closed", "Closed"], ["not planned", "Not planned"]];
+    h += '<div class="stack">' + groups.map(function (g) {
+      var rs = reqs.filter(function (r) { return r.stage === g[0]; });
+      if (!rs.length && (g[0] === "not planned" || g[0] === "answered" || g[0] === "closed")) return "";
+      return '<div class="panel wgroup"><h3>' + esc(g[1]) + " (" + rs.length + ')</h3><div class="rows">' + (rs.length ? rs.map(function (r) {
+        var st = RSTAGE[r.stage] || ["plain", r.stage];
+        var ids = r.ids.map(function (x) { return S[x] ? '<span class="storychip" data-story="' + esc(x) + '">' + esc(x) + "</span>" : '<span class="mono">' + esc(x) + "</span>"; }).join(" ");
+        return '<div class="row" style="grid-template-columns:56px minmax(0,1fr) auto"><span class="n">#' + esc(Number(r.n)) + '</span><div><div class="nm">' + (ISSUE_URL.test(r.u || "") ? '<a href="' + esc(r.u) + '" target="_blank" rel="noopener noreferrer">' + esc(r.t) + "</a>" : esc(r.t)) + '</div><div class="tx">Opened ' + esc(fdate(r.createdAt, { month: "short", day: "numeric" })) + (r.closedAt ? " · closed " + esc(fdate(r.closedAt, { month: "short", day: "numeric" })) : "") + (ids ? " · " + ids : "") + "</div></div>" + tag(st[0], st[1]) + "</div>";
+      }).join("") : '<div class="muted small" style="padding:6px 4px">None.</div>') + "</div></div>";
+    }).join("") + "</div>";
+    return h;
+  }
+
+  /* ---------- forecast ---------- */
+  function renderForecast() {
+    if (!FCON) {
+      var why = FC && FC.reason ? FC.reason : "the forecast is off";
+      var more = FC && FC.minDone ? " " + FC.done + " of " + FC.minDone + " stories are done; the forecast starts at " + FC.minDone + "." : "";
+      return '<div class="callout">There is no forecast yet: ' + esc(why) + "." + esc(more) + "</div>";
+    }
+    var f = fc(), t = FC.totals[fkey()], total = D.stories.length + ((D.counts && D.counts.storiesHidden) || 0);
+    var sel = function (id, v, l) { return '<button data-set="' + id + '" data-val="' + v + '" aria-pressed="' + (String(ST[id]) === String(v)) + '">' + l + "</button>"; };
+    var vals = FC.weights.map(function (w) { return FC.totals[ST.impl + "|" + w + "|" + ST.gate][1]; });
+    var gated = Object.keys(FC.gatedMilestones || {});
+    var gateTitle = gated.map(function (id) { return (M[id] ? M[id].title : id) + ": " + FC.gatedMilestones[id]; }).join("; ");
+    var h = '<div class="bar"><span class="small muted">Implementers</span><span class="seg">' + FC.implementers.map(function (v) { return sel("impl", v, v); }).join("") + '</span>' +
+      '<span class="small muted">Story size outside the first milestone</span><span class="seg">' + FC.weights.map(function (v) { return sel("weight", v, v + "×"); }).join("") + "</span>" +
+      (gated.length ? '<span class="small muted" title="' + esc(gateTitle) + '">Gated milestones</span><span class="seg">' + sel("gate", "now", "Closed") + sel("gate", "access", "Open in 3 days") + "</span>" : "") + "</div>";
+    h += '<div class="grid2"><div class="panel"><h3>Stories done by ' + esc(endLabel()) + '</h3><div class="big"><div><div class="n">~' + t[1] + '</div><div class="l">middle estimate, of ' + total + '</div></div><div><div class="n">' + t[0] + "–" + t[2] + '</div><div class="l">likely range</div></div><div><div class="n">' + Math.min.apply(null, vals) + "–" + Math.max.apply(null, vals) + '</div><div class="l">if later stories are ' + FC.weights[0] + "× to " + FC.weights[FC.weights.length - 1] + "× bigger</div></div></div>" +
+      chartBar(false, f) + '<div class="chartbox" id="chartbox">' + chart(f) + "</div>" + chartLegend() + chartTable(f) +
+      '<p class="small muted" style="margin:8px 0 0">A range, not a promise: it rests on the history so far, and Plan holds no size estimates.</p></div>';
+    h += '<div class="stack">' + roadPanel(f) + msPanel(f) + "</div></div>";
+    h += '<div class="panel" style="margin-top:14px">' + buckets(f) + "</div>";
+    h += '<div class="panel" style="margin-top:14px"><details class="sec"><summary>How much the answer moves, and how it is calculated</summary>' + sens() + method() + "</details></div>";
+    return h;
+  }
+  function roadPanel(f) {
+    var demo = D.demo && D.demo.story ? S[D.demo.story] : null;
+    if (!demo) return "";
+    var r = f.stories[demo.id];
+    return '<div class="panel"><h3>Road to the focus story</h3><div class="lead">' + esc(demo.title) + ": " + (r ? fpct(r[0]) + " chance by " + esc(endLabel()) : "") + "</div>" +
+      D.demo.path.map(function (id) { var s = S[id], a = attention(s), x = f.stories[id]; return '<div class="stepline"><span><button class="linkbtn" style="padding:0;color:var(--ink);text-align:left" data-story="' + esc(id) + '">' + esc(s.title) + '</button> <span class="muted small">· ' + esc(s.col === "merged" ? "Done on main" : COLS[CI[s.col]].name) + "</span> " + (a ? tag(a.lvl, "⚠ " + a.short) : "") + '</span><span class="pct">' + (x ? fpct(x[0]) : "") + "</span></div>"; }).join("") + "</div>";
+  }
+  function msPanel(f) {
+    return '<div class="panel"><h3>Milestones</h3><table>' + D.milestones.filter(function (m) { return m.stories; }).map(function (m) {
+      var ss = D.stories.filter(function (s) { return s.milestone === m.id; }), nd = ss.filter(isDone).length, r = f.milestones[m.id] || [0, 0], ws = msAttention(m);
+      return "<tr><td>" + esc(m.title) + (ws.length ? " " + tag("imp", "⚠ waits on " + ws.length, ws.map(function (w) { return w.title; }).join("; ")) : "") + '</td><td><span class="mini" title="done now ' + nd + "/" + ss.length + ", forecast " + pct(r[1]) + '"><i style="width:' + (100 * r[1]) + '%;background:var(--muted);opacity:.4"></i><i style="width:' + (100 * nd / ss.length) + '%;background:var(--ink)"></i></span></td><td class="num">' + pct(r[1]) + "</td></tr>";
+    }).join("") + '</table><p class="small muted" style="margin:6px 0 0">Bar: done now (dark) and forecast share done by ' + esc(endLabel()) + " (light).</p></div>";
+  }
+  function buckets(f) {
+    var L = { likely: [], could: [], started: [], none: [] };
+    D.stories.filter(function (s) { return !isDone(s); }).forEach(function (s) {
+      var r = f.stories[s.id] || [0, 0];
+      if (r[0] >= 0.7) L.likely.push(s); else if (r[0] >= 0.3) L.could.push(s); else if (r[1] >= 0.3) L.started.push(s); else L.none.push(s);
+    });
+    var def = [["likely", "Likely done", "70% chance or more"], ["could", "Could be done", "30–70%"], ["started", "Started, not closed", "probably in progress at the end"], ["none", "Not expected", "not reached, or waiting on a spec, a blocker or a person"]];
+    return "<h3>What finishes by " + esc(endLabel()) + '</h3><div class="grid2" style="grid-template-columns:repeat(4,minmax(0,1fr));margin-top:8px">' + def.map(function (d) {
+      return '<details class="sec"><summary>' + L[d[0]].length + " " + d[1] + ' <span class="small muted" style="font-family:var(--font);font-weight:400">' + d[2] + '</span></summary><div class="rows">' + L[d[0]].sort(function (a, b) { return (f.stories[b.id] || [0])[0] - (f.stories[a.id] || [0])[0]; }).map(function (s) {
+        var a = attention(s); return '<div class="row" style="grid-template-columns:minmax(0,1fr) auto"><button class="x" data-story="' + esc(s.id) + '"><div class="tx" style="color:var(--ink)">' + esc(s.title) + "</div></button>" + (a ? tag(a.lvl, "⚠") : "") + "</div>";
+      }).join("") + "</div></details>";
+    }).join("").replace('class="grid2" style="grid-template-columns:repeat(4,minmax(0,1fr))', 'class="grid2" style="grid-template-columns:repeat(auto-fit,minmax(220px,1fr))') + "</div>";
+  }
+  function sens() {
+    return '<div class="tblwrap" style="margin:8px 0 12px"><table><tr><th>Story size</th>' + FC.implementers.map(function (i) { return "<th>" + i + (i === 1 ? " implementer" : "") + "</th>"; }).join("") + "</tr>" + FC.weights.map(function (w) {
+      return "<tr><td>" + w + "×</td>" + FC.implementers.map(function (i) { var t = FC.totals[i + "|" + w + "|" + ST.gate]; return '<td class="' + (i === ST.impl && w === ST.weight ? "sel" : "") + '">' + t[1] + ' <span class="muted">(' + t[0] + "–" + t[2] + ")</span></td>"; }).join("") + "</tr>";
+    }).join("") + "</table></div>";
+  }
+  function method() {
+    var hrs = FC.inputs.durationsHours, title = function (id) { return esc(M[id] ? M[id].title : id); };
+    var gated = Object.keys(FC.gatedMilestones || {}), after = Object.keys(FC.afterMilestone || {}), outside = Object.keys(FC.outside || {});
+    return '<ul class="small" style="color:var(--ink-2);padding-left:18px;margin:0">' +
+      "<li>Implementers take one story at a time; each story takes a time drawn from real stories (" + hrs.length + " stories" + (D.lead && D.lead.claimToDoneHours != null ? ", median " + D.lead.claimToDoneHours + " h" : "") + ").</li>" +
+      "<li>A story starts only when its spec is merged, its blockers are done, and its feature is not blocked. Specs merge at the pace seen so far.</li>" +
+      "<li>Order: the road to the focus story, if the file names one, then milestone order." +
+      gated.map(function (id) { return " " + title(id) + " waits for: " + esc(FC.gatedMilestones[id]) + "."; }).join("") +
+      after.map(function (id) { return " " + title(id) + " waits for " + title(FC.afterMilestone[id]) + "."; }).join("") + "</li>" +
+      (outside.length ? "<li>Never finished in the model: " + outside.map(function (id) { return esc(S[id] ? S[id].title : id) + " (waits on " + esc(FC.outside[id]) + ")"; }).join("; ") + ".</li>" : "") +
+      "<li>Not modelled: answers from people, other asks to teams, new scope, rework. Each slows the real result. " + FC.sims + " runs per setting, fixed seed.</li></ul>";
+  }
+  /* chart-math:start
+     Pure functions, no page state: scripts/test_chart_math.py runs this block in node. */
+  function niceStep(raw) {
+    var p = Math.pow(10, Math.floor(Math.log10(raw))), m = raw / p;
+    return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * p;
+  }
+  /* The y-axis: round ticks that cover [lo, hi]. With zero set the axis starts at 0, else at a round value under lo. */
+  function niceScale(lo, hi, zero) {
+    if (zero) lo = 0;
+    if (!(hi > lo)) hi = lo + 1;
+    var step = niceStep((hi - lo) / 4), a = zero ? 0 : Math.floor(lo / step) * step, b = Math.ceil(hi / step) * step, ticks = [];
+    if (b <= a) b = a + step;
+    for (var v = a; v <= b + step / 1e6; v += step) ticks.push(Math.round(v * 1e6) / 1e6);
+    return { lo: a, hi: b, step: step, ticks: ticks };
+  }
+  /* The days between 2 date labels: the smallest of these steps that keeps the labels to 16 or fewer. */
+  function xStep(days) {
+    var steps = [1, 2, 7, 14, 30, 60, 90, 180];
+    for (var i = 0; i < steps.length; i++) if (Math.ceil(days / steps[i]) <= 16) return steps[i];
+    return 365;
+  }
+  /* First timeline index on screen for a history range. A range longer than the history starts at 0. */
+  function windowStart(days, today) { return days === Infinity || today - days < 0 ? 0 : today - days; }
+  /* The scale follows what the viewer came to read: done and the forecast range. The planned total joins the scale only when
+     it is within 2.5 times that, else it would flatten both lines, and the chart marks it as off the scale. */
+  function chartScale(done, bandLo, bandHi, planned, showPlanned, zero) {
+    var hi = Math.max.apply(null, done.concat(bandHi)), lo = Math.min.apply(null, done.concat(bandLo));
+    var plannedIn = !!showPlanned && planned <= hi * 2.5;
+    if (plannedIn) hi = Math.max(hi, planned);
+    var s = niceScale(lo, hi + (hi - lo) * 0.04, zero);
+    s.plannedIn = plannedIn;
+    return s;
+  }
+  /* chart-math:end */
+
+  function chartBar(expanded, f) {
+    var h = chartHints(f);
+    var seg = function (k, v, l, on, same) {
+      return '<button data-chart="' + k + ":" + v + '" aria-pressed="' + on + '"' + (same && !on ? ' disabled title="Draws the same chart as another choice here"' : "") + ">" + l + "</button>";
+    };
+    var dirty = ST.range !== CHART_DEFAULT.range || ST.yzero !== CHART_DEFAULT.yzero || ST.showPlanned !== CHART_DEFAULT.showPlanned;
+    return '<div class="chartbar"><span class="small muted">History</span><span class="seg">' +
+      [["2w", "2 weeks", false], ["4w", "4 weeks", h.m4], ["all", "All", h.all]].map(function (r) { return seg("range", r[0], r[1], ST.range === r[0], r[2]); }).join("") + "</span>" +
+      '<span class="small muted">Scale</span><span class="seg">' + seg("yzero", "1", "From zero", ST.yzero) + seg("yzero", "0", "Fit", !ST.yzero, h.fit) + "</span>" +
+      '<button class="chip" data-chart="planned:1" aria-pressed="' + ST.showPlanned + '">Planned line</button>' +
+      (dirty ? '<button class="chip" data-chart="reset:1" title="Back to 2 weeks, from zero, planned line on">Reset</button>' : "") +
+      '<span class="grow"></span>' + (expanded ? "" : '<button class="chip" data-chart="expand:1" aria-label="Expand the chart">⤢ Expand</button>') + "</div>" +
+      (h.note ? '<p class="small muted chartnote" style="margin:4px 0 0">' + esc(h.note) + "</p>" : "");
+  }
+  var plannedDrawn = true; /* set by chart(): the planned line is drawn only when it fits the scale */
+  function chartLegend() {
+    return '<div class="legend"><span><i style="background:var(--ink)"></i>Done</span><span><i style="background:var(--ink);opacity:.45"></i>Forecast</span><span><i style="background:var(--muted);opacity:.25;height:8px"></i>Likely range</span>' +
+      (ST.showPlanned && plannedDrawn ? '<span><i style="background:var(--muted)"></i>Stories planned</span>' : "") + "</div>";
+  }
+  function dayLabel(i) {
+    var d = new Date(D.timeline[0].day + "T12:00:00"); d.setDate(d.getDate() + i);
+    return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  }
+  /* The same numbers as the chart, for a reader who cannot use the picture. */
+  function chartTable(f) {
+    var tl = D.timeline, today = tl.length - 1, start = windowStart(RANGES[ST.range], today), rows = "", i;
+    for (i = start; i <= today; i++) rows += "<tr><td>" + dayLabel(i) + '</td><td class="num">' + tl[i].cumDone + '</td><td class="num">' + tl[i].cumScope + "</td><td></td></tr>";
+    f.band.forEach(function (b, d) { if (d) rows += "<tr><td>" + dayLabel(today + d) + '</td><td></td><td></td><td class="num">~' + b[1] + " (" + b[0] + "–" + b[2] + ")</td></tr>"; });
+    return '<details class="sec" style="margin-top:8px"><summary>Chart data as a table</summary><div class="tblwrap"><table><tr><th>Date</th><th>Done</th><th>Planned</th><th>Forecast, middle (range)</th></tr>' + rows + "</table></div></details>";
+  }
+  /* The scale that a history range and a zero choice give, so the controls can tell which choices change nothing. */
+  function windowScale(f, range, zero) {
+    var tl = D.timeline, today = tl.length - 1, start = windowStart(RANGES[range], today), vd = [], vs = [], k;
+    for (k = start; k <= today; k++) { vd.push(tl[k].cumDone); vs.push(tl[k].cumScope); }
+    return chartScale(vd, f.band.map(function (b) { return b[0]; }), f.band.map(function (b) { return b[2]; }), Math.max.apply(null, vs), ST.showPlanned, zero);
+  }
+  /* A choice that draws what another one draws is greyed out, and the note says why. A choice in use stays on. */
+  function chartHints(f) {
+    var days = D.timeline.length, today = days - 1, s2 = windowStart(14, today), s4 = windowStart(28, today), notes = [];
+    var h = { m4: s4 === s2, all: s4 === 0, fit: windowScale(f, ST.range, true).lo === windowScale(f, ST.range, false).lo };
+    if (h.m4 && h.all) notes.push("All " + days + " days of history fit in 2 weeks, so the History choices draw the same days.");
+    else if (h.all) notes.push("All " + days + " days of history fit in 4 weeks, so 4 weeks and All draw the same days.");
+    if (h.fit) notes.push("Fit starts at 0 here, the same as From zero.");
+    h.note = notes.join(" ");
+    return h;
+  }
+  function chart(f, o) {
+    o = o || {};
+    var W = o.W || 860, H = o.H || 300, sfx = o.sfx || "", L = 40, R = 84, T = 16, B = 30, tl = D.timeline, today = tl.length - 1;
+    var start = windowStart(RANGES[ST.range], today), n = today - start + 15, last = start + n - 1;
+    var X = function (i) { return L + (W - L - R) * (i - start) / (n - 1); };
+    var sc = windowScale(f, ST.range, ST.yzero);
+    var Y = function (v) { return T + (H - T - B) * (1 - (v - sc.lo) / (sc.hi - sc.lo)); };
+    plannedDrawn = sc.plannedIn;
+    var s = "", i, st = xStep(n);
+    sc.ticks.forEach(function (g) { s += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + Y(g) + '" y2="' + Y(g) + '" stroke="var(--line-2)"/><text x="' + (L - 6) + '" y="' + (Y(g) + 4) + '" text-anchor="end">' + g + "</text>"; });
+    var xt = function (j) { s += '<text x="' + X(j) + '" y="' + (H - 10) + '" text-anchor="middle">' + dayLabel(j) + "</text>"; };
+    for (i = today; i >= start; i -= st) xt(i);
+    for (i = today + st; i <= last; i += st) xt(i);
+    s += '<line x1="' + X(today) + '" x2="' + X(today) + '" y1="' + T + '" y2="' + Y(sc.lo) + '" stroke="var(--line)" stroke-dasharray="2 3"/><text x="' + X(today) + '" y="' + (T - 4) + '" text-anchor="middle">today</text>';
+    s += '<defs><clipPath id="clip' + sfx + '"><rect x="' + L + '" y="' + (T - 2) + '" width="' + (W - L - R) + '" height="' + (H - T - B + 4) + '"/></clipPath></defs><g clip-path="url(#clip' + sfx + ')">';
+    var up = f.band.map(function (b, d) { return X(today + d) + "," + Y(b[2]); }), lo = f.band.map(function (b, d) { return X(today + d) + "," + Y(b[0]); }).reverse();
+    s += '<polygon points="' + up.concat(lo).join(" ") + '" fill="var(--muted)" opacity=".18"/>';
+    if (sc.plannedIn) {
+      s += '<polyline points="' + tl.slice(start).map(function (t, j) { return X(start + j) + "," + Y(t.cumScope); }).join(" ") + '" fill="none" stroke="var(--muted)" stroke-width="1.5"/><line x1="' + X(today) + '" x2="' + X(last) + '" y1="' + Y(tl[today].cumScope) + '" y2="' + Y(tl[today].cumScope) + '" stroke="var(--muted)" stroke-width="1.5" stroke-dasharray="4 4"/>';
+    }
+    s += '<polyline points="' + f.band.map(function (b, d) { return X(today + d) + "," + Y(b[1]); }).join(" ") + '" fill="none" stroke="var(--ink)" stroke-width="2" stroke-dasharray="6 4" opacity=".55"/>';
+    s += '<polyline points="' + tl.slice(start).map(function (t, j) { return X(start + j) + "," + Y(t.cumDone); }).join(" ") + '" fill="none" stroke="var(--ink)" stroke-width="2.5"/><circle cx="' + X(today) + '" cy="' + Y(tl[today].cumDone) + '" r="4" fill="var(--ink)" stroke="var(--surface)" stroke-width="2"/>';
+    s += "</g>";
+    s += '<text x="' + (X(today) - 8) + '" y="' + (Y(tl[today].cumDone) - 8) + '" text-anchor="end">' + tl[today].cumDone + " done</text>";
+    s += '<text x="' + (X(last) + 6) + '" y="' + (Y(f.band[14][1]) + 4) + '">~' + f.band[14][1] + "</text>";
+    if (sc.plannedIn) s += '<text x="' + (X(last) + 6) + '" y="' + (Y(tl[today].cumScope) + 4) + '">' + tl[today].cumScope + " planned</text>";
+    else if (ST.showPlanned) s += '<text x="' + (L + 6) + '" y="' + (T + 12) + '">▲ ' + tl[today].cumScope + " planned, above this scale</text>";
+    s += '<rect id="hit' + sfx + '" x="' + L + '" y="' + T + '" width="' + (W - L - R) + '" height="' + (H - T - B) + '" fill="transparent" data-start="' + start + '" data-n="' + n + '" data-w="' + (W - L - R) + '" data-vw="' + W + '"/><line id="cross' + sfx + '" y1="' + T + '" y2="' + Y(sc.lo) + '" stroke="var(--ink-2)" style="display:none;pointer-events:none"/>';
+    return '<svg class="chartsvg" viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="Stories done so far and the forecast: ' + (n - 15) + " days of history and the next 14 days. A table of the same numbers follows the chart." + '">' + s + "</svg>";
+  }
+  function wireChart(sfx) {
+    sfx = sfx || "";
+    var hit = document.getElementById("hit" + sfx); if (!hit) return;
+    var box = document.getElementById("chartbox" + sfx), cross = document.getElementById("cross" + sfx), tip = document.createElement("div");
+    tip.className = "tip"; tip.style.display = "none"; box.appendChild(tip);
+    var f = fc(), tl = D.timeline, today = tl.length - 1, start = +hit.dataset.start, n = +hit.dataset.n, Wd = +hit.dataset.w, VW = +hit.dataset.vw, L = 40;
+    hit.addEventListener("mousemove", function (e) {
+      var r = hit.ownerSVGElement.getBoundingClientRect(), x = (e.clientX - r.left) * VW / r.width;
+      var j = Math.max(0, Math.min(n - 1, Math.round((x - L) / Wd * (n - 1)))), i = start + j, cx = L + Wd * j / (n - 1);
+      cross.setAttribute("x1", cx); cross.setAttribute("x2", cx); cross.style.display = "";
+      var planned = tl[today].cumScope, b = i > today ? f.band[i - today] : null, body;
+      if (b) body = "Forecast ~" + b[1] + " (" + b[0] + "–" + b[2] + ")<br>" + planned + " planned, ~" + Math.max(0, planned - b[1]) + " left";
+      else body = tl[i].cumDone + " done of " + tl[i].cumScope + " planned<br>" + (tl[i].cumScope - tl[i].cumDone) + " left";
+      tip.innerHTML = "<b>" + dayLabel(i) + "</b><br>" + body;
+      tip.style.display = ""; var bx = box.getBoundingClientRect();
+      tip.style.left = Math.min(bx.width - 170, Math.max(0, e.clientX - bx.left + 12)) + "px"; tip.style.top = Math.max(0, e.clientY - bx.top - 56) + "px";
+    });
+    hit.addEventListener("mouseleave", function () { tip.style.display = "none"; cross.style.display = "none"; });
+  }
+  function chartAction(a) {
+    var p = a.split(":"), k = p[0], v = p[1];
+    if (k === "range" && isRange(v)) ST.range = v;
+    else if (k === "yzero") ST.yzero = v === "1";
+    else if (k === "planned") ST.showPlanned = !ST.showPlanned;
+    else if (k === "reset") { ST.range = CHART_DEFAULT.range; ST.yzero = CHART_DEFAULT.yzero; ST.showPlanned = CHART_DEFAULT.showPlanned; }
+    else if (k === "expand") { ST.modal = ["chart"]; return; }
+    saveChartPrefs();
+  }
+  function chartModal() {
+    return modal("Stories done by " + endLabel(), "Forecast", chartBar(true, fc()) + '<div class="chartbox" id="chartbox-x" style="margin-top:6px">' + chart(fc(), { W: 1000, H: 420, sfx: "-x" }) + "</div>" + chartLegend(), true);
+  }
+
+  /* ---------- shell ---------- */
+  function render() {
+    var sc = document.getElementById("scroller"), sx = sc ? sc.scrollLeft : 0, sy = sc ? sc.scrollTop : 0, wy = window.scrollY;
+    document.getElementById("view").innerHTML = ST.tab === "board" ? renderBoard() : ST.tab === "forecast" ? renderForecast() : ST.tab === "done" ? renderDone() : ST.tab === "requests" ? renderRequests() : renderWaiting();
+    sc = document.getElementById("scroller"); if (sc) { sc.scrollLeft = sx; sc.scrollTop = sy; }
+    window.scrollTo(0, wy);
+    renderHead();
+    if (ST.tab === "forecast") wireChart();
+    var m = document.getElementById("modal");
+    m.innerHTML = !ST.modal ? "" : ST.modal[0] === "story" ? storyModal(ST.modal[1]) : ST.modal[0] === "feature" ? featureModal(ST.modal[1]) : ST.modal[0] === "stage" ? stageModal(ST.modal[1]) : ST.modal[0] === "chart" ? chartModal() : aboutModal();
+    if (ST.modal && ST.modal[0] === "chart") wireChart("-x");
+    if (ST.modal) { var c = m.querySelector(".close"); if (c) c.focus(); }
+  }
+  function setTab(t) { ST.tab = t; ST.modal = null; try { history.replaceState(null, "", "#" + t); } catch (e) {} }
+  document.addEventListener("click", function (e) {
+    var t = e.target.closest("[data-tab],[data-go],[data-level],[data-flag],[data-ms],[data-story],[data-feature],[data-stage],[data-about],[data-close],[data-drill],[data-unfocus],[data-set],[data-gate],[data-wait],[data-chart]");
+    if (!t) return;
+    if (t.dataset.close !== undefined && e.target !== t && !e.target.closest("button.close")) return;
+    if (t.dataset.tab) setTab(t.dataset.tab);
+    else if (t.dataset.go) setTab(t.dataset.go);
+    else if (t.dataset.level) { ST.level = t.dataset.level; if (ST.level === "features") ST.focus = null; }
+    else if (t.dataset.flag) ST[t.dataset.flag] = !ST[t.dataset.flag];
+    else if (t.dataset.ms) { var id = t.dataset.ms, cur = ST.open[id] !== undefined ? ST.open[id] : (ST.level === "features" || id === FIRST_MS || !!ST.focus); ST.open[id] = !cur; }
+    else if (t.dataset.story) ST.modal = ["story", t.dataset.story];
+    else if (t.dataset.feature) ST.modal = ["feature", t.dataset.feature];
+    else if (t.dataset.stage) ST.modal = ["stage", t.dataset.stage];
+    else if (t.dataset.about) ST.modal = ["about"];
+    else if (t.dataset.close !== undefined) ST.modal = null;
+    else if (t.dataset.drill) { ST.focus = t.dataset.drill; ST.level = "stories"; ST.tab = "board"; ST.modal = null; ST.open[F[ST.focus].milestone] = true; }
+    else if (t.dataset.unfocus) ST.focus = null;
+    else if (t.dataset.set) ST[t.dataset.set] = t.dataset.set === "gate" ? t.dataset.val : parseFloat(t.dataset.val);
+    else if (t.dataset.gate) ST.gopen[t.dataset.gate] = !ST.gopen[t.dataset.gate];
+    else if (t.dataset.wait) ST.wopen[t.dataset.wait] = !ST.wopen[t.dataset.wait];
+    else if (t.dataset.chart) chartAction(t.dataset.chart);
+    render();
+  });
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape" && ST.modal) { ST.modal = null; render(); } });
+  document.addEventListener("input", function (e) {
+    if (e.target.id !== "q") return;
+    ST.q = e.target.value; var p = e.target.selectionStart; render(); var q = document.getElementById("q"); if (q) { q.focus(); q.setSelectionRange(p, p); }
+  });
+  var TABS = ["board", "forecast", "done", "waiting", "requests"];
+  function tabShown(x) {
+    return !(x === "done" && !D.gates) && !(x === "waiting" && !D.waiting.length) && !(x === "requests" && !(D.requests || []).length && !D.requestForm);
+  }
+  /* The data of the page arrives from an adapter: a file, the events of the local server, or the documents of the live artifact. */
+  function setData(data) {
+    D = data;
+    D.waiting = D.waiting || [];
+    S = {}; F = {}; M = {}; W = {};
+    D.stories.forEach(function (s) { S[s.id] = s; });
+    D.features.forEach(function (f) { F[f.id] = f; });
+    D.milestones.forEach(function (m) { M[m.id] = m; });
+    D.waiting.forEach(function (w) { W[w.id] = w; });
+    FC = D.forecast || null;
+    FCON = !!(FC && FC.enabled !== false && FC.scenarios);
+    var withStories = D.milestones.filter(function (m) { return m.stories; });
+    FIRST_MS = withStories.length ? withStories[0].id : null;
+    if (FCON) {
+      ST.impl = pick(FC.implementers, ST.impl);
+      ST.weight = pick(FC.weights, ST.weight);
+      if (!Object.keys(FC.gatedMilestones || {}).length) ST.gate = "now";
+    }
+    if (!STARTED) {
+      STARTED = true;
+      loadChartPrefs();
+      var h = (location.hash || "").slice(1);
+      if (TABS.indexOf(h) >= 0) ST.tab = h;
+      window.addEventListener("hashchange", function () { var x = (location.hash || "").slice(1); if (TABS.indexOf(x) >= 0 && tabShown(x)) { ST.tab = x; render(); } });
+    }
+    if (!tabShown(ST.tab)) ST.tab = "board";
+    render();
+  }
+  function say(text) { document.getElementById("live-line").textContent = text; }
+  function fail(text) { if (!STARTED) document.getElementById("view").innerHTML = '<div class="callout crit">' + esc(text) + "</div>"; else say(text); }
+  function fromFile() {
+    fetch("data.json", { cache: "no-store" })
+      .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+      .then(setData)
+      .catch(function (e) { fail("The board data (data.json) could not be loaded: " + e.message + ". Reload the page."); });
+  }
+  function fromEvents() {
+    var es = new EventSource("events");
+    es.addEventListener("snapshot", function (e) { var r = parseSnapshot(e.data); if (r.error) { fail(r.error); return; } say(""); setData(r.data); });
+    es.onerror = function () { say("The connection to the factory machine is lost; the page tries again."); };
+  }
+  async function fromSnapshot() {
+    var db = await claude.use("db");
+    if (!db) { fail("This view cannot read the live Board: sign in on claude.ai."); return; }
+    var timer = setTimeout(function () { fail("Waiting for the first Board from the factory."); }, 10000);
+    db.doc("board/state").onSnapshot(async function (snap) {
+      clearTimeout(timer);
+      var s = snap.exists ? snap.data() : null;
+      if (!s || !s.parts) { fail("Waiting for the first Board from the factory."); return; }
+      if (s.stopped_at) { say("This page is not live since " + String(s.stopped_at).replace("T", " ").slice(0, 16) + " UTC."); }
+      var parts = [];
+      for (var n = 0; n < s.parts; n++) {
+        var d = await db.doc('board_parts/' + s.digest + '-' + n).get();
+        var v = d.exists ? d.data() : null;
+        if (!v || typeof v.html !== 'string') { fail('A part of the Board is missing; the next write repairs it.'); return; }
+        parts.push(v.html);
+      }
+      var r = joinParts(parts);
+      if (r.error) { fail(r.error); return; }
+      if (!s.stopped_at) say("");
+      setData(r.data);
+    }, function () { fail("The live Board could not be read."); });
+  }
+  var meta = document.querySelector('meta[name="board:adapter"]');
+  var kind = meta ? meta.getAttribute("content") : "file";
+  ADAPTER = ADAPTERS[kind] || ADAPTERS.file;
+  if (kind === "events") fromEvents(); else if (kind === "snapshot") fromSnapshot(); else fromFile();
+})();
+</script>

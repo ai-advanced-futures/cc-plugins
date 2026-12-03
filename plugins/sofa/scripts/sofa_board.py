@@ -564,7 +564,7 @@ def build_data(cfg, items, prs, desc, reqs, *, now, head, head_time, repo_url, g
         "gates": gates_doc,
         "requests": [dict(r, u=r.get("u") if (r.get("u") or "").startswith((repo_url or "") + "/issues/")
                           and ISSUE_URL.match(r.get("u") or "") else "") for r in reqs][:REQUEST_ROWS],
-        "requestForm": form,
+        "requestForm": form, "requestLabel": cfg["source"]["requests_label"],
         "mergeGate": gate,
     }
 
@@ -635,15 +635,112 @@ def optional_json(root, rel_path, what):
         raise BoardError("the %s file is not JSON" % what) from None
 
 
+WAITING_STATUS = ("open", "done", "conditional")
+WAITING_SEVERITY = ("important", "critical")
+GATE_STATUS = ("met", "partial", "planned", "decided", "exempt", "waiting", "notdefined")
+
+
 def waiting_rows_of(doc):
-    """The rows of the waiting file: a list, or an object with the list under `rows`. Each row is an object."""
+    """The rows of the waiting file: a list, or an object with the list under `rows`. Each row is an object with
+    `id`, `title` and `team` (texts), and optional `status`, `severity`, `blocks`, `stories`, `milestones`, `note`."""
     if doc is None:
         return []
     rows = doc.get("rows") if isinstance(doc, dict) else doc
     if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
         raise BoardError("the waiting file must hold a list of objects, or an object with the list under `rows`")
-    return [dict({"status": "open", "note": None, "text": "", "feature": None, "milestones": [], "blocks": []}, **r)
-            for r in rows]
+    out, seen = [], set()
+    for n, r in enumerate(rows, 1):
+        for key in ("id", "title", "team"):
+            if not _text(r.get(key)):
+                raise BoardError("waiting row %d: `%s` must be a text" % (n, key))
+        if r["id"] in seen:
+            raise BoardError("waiting row %d: the id is used twice" % n)
+        seen.add(r["id"])
+        row = dict({"status": "open", "severity": "important", "note": None, "text": "", "feature": None,
+                    "milestones": [], "blocks": [], "stories": []}, **r)
+        if row["status"] not in WAITING_STATUS:
+            raise BoardError("waiting row %d: `status` must be one of %s" % (n, ", ".join(WAITING_STATUS)))
+        if row["severity"] not in WAITING_SEVERITY:
+            raise BoardError("waiting row %d: `severity` must be one of %s" % (n, ", ".join(WAITING_SEVERITY)))
+        for key in ("blocks", "stories", "milestones"):
+            if not isinstance(row[key], list) or not all(_text(x) for x in row[key]):
+                raise BoardError("waiting row %d: `%s` must be a list of texts" % (n, key))
+        out.append(row)
+    return out
+
+
+def gates_doc_of(doc):
+    """The gates file: None, or an object with the list `gates`. Each gate has `level`, `n`, `name` and `status`;
+    the page shows the optional `today`, `source`, `stage`, `human`, `stories` and `waits` of a gate, and the optional
+    `companyDone`, `factoryDone`, `notice`, `exemptRule`, `sources` and `levels` of the file."""
+    if doc is None:
+        return None
+    if not isinstance(doc, dict) or not isinstance(doc.get("gates"), list) or not all(isinstance(g, dict) for g in doc["gates"]):
+        raise BoardError("the gates file must hold an object with the list `gates`")
+    for n, g in enumerate(doc["gates"], 1):
+        for key in ("level", "name"):
+            if not _text(g.get(key)):
+                raise BoardError("gate %d: `%s` must be a text" % (n, key))
+        if g.get("status") not in GATE_STATUS:
+            raise BoardError("gate %d: `status` must be one of %s" % (n, ", ".join(GATE_STATUS)))
+        if not (_is_int(g.get("n")) or _text(g.get("n"))):
+            raise BoardError("gate %d: `n` must be a number or a text" % n)
+    for key in ("companyDone", "factoryDone", "notice", "exemptRule", "sources"):
+        if key in doc and not isinstance(doc[key], str):
+            raise BoardError("the gates file: `%s` must be a text" % key)
+    if "levels" in doc and not (isinstance(doc["levels"], dict) and all(isinstance(v, dict) for v in doc["levels"].values())):
+        raise BoardError("the gates file: `levels` must be an object of objects")
+    return doc
+
+
+# ---------------------------------------------------------------- the page
+
+TEMPLATE_PATH = os.path.join(os.path.dirname(HERE), "templates", "board.html")
+STAMP_MARKER = '<meta name="claude:viewport-fit-sides" content="cover">'
+ADAPTER_META = '<meta name="board:adapter" content="file">'
+ADAPTERS = ("file", "events", "snapshot")
+AS_OF = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)")
+MAIN_HEAD = re.compile(r"[0-9a-f]{7,40}")
+
+
+def compact(x):
+    return json.dumps(x, ensure_ascii=False, separators=(",", ":"))
+
+
+def data_lines(data):
+    """The data file text with 1 record on each line (each top-level key, each item of a top-level list or object), so a
+    reader can read the first lines or 1 record without the rest. Each `<` is its JSON escape."""
+    out, keys = [], list(data)
+    for i, k in enumerate(keys):
+        v, end = data[k], "," if i < len(keys) - 1 else ""
+        if isinstance(v, list) and v:
+            out.append(json.dumps(k) + ":[\n" + ",\n".join(compact(x) for x in v) + "\n]" + end)
+        elif isinstance(v, dict) and v:
+            out.append(json.dumps(k) + ":{\n" + ",\n".join(json.dumps(sk) + ":" + compact(sv) for sk, sv in v.items()) + "\n}" + end)
+        else:
+            out.append(json.dumps(k) + ":" + compact(v) + end)
+    return ("{\n" + "\n".join(out) + "\n}\n").replace("<", "\\u003c")
+
+
+def build_page(data, template=None, adapter="file"):
+    """The page text for DATA: the template with the stamp of the data (asOf and mainHead, checked), the title and the
+    adapter. The page holds no other value of the data, so it needs no escape of it."""
+    import html
+    if adapter not in ADAPTERS:
+        raise BoardError("the adapter must be one of %s" % ", ".join(ADAPTERS))
+    as_of, head = str(data.get("asOf", "")), str(data.get("mainHead", ""))
+    if not AS_OF.fullmatch(as_of) or not MAIN_HEAD.fullmatch(head):
+        raise BoardError("the data has no valid asOf or mainHead")
+    if template is None:
+        with open(TEMPLATE_PATH, encoding="utf-8") as f:
+            template = f.read()
+    for needle in (STAMP_MARKER, ADAPTER_META, "<title>Board</title>"):
+        if template.count(needle) != 1:
+            raise BoardError("the template must hold %r once" % needle)
+    stamp = '<meta name="board:as-of" content="%s">\n<meta name="board:main-head" content="%s">' % (as_of, head)
+    page = template.replace(STAMP_MARKER, STAMP_MARKER + "\n" + stamp, 1)
+    page = page.replace(ADAPTER_META, '<meta name="board:adapter" content="%s">' % adapter, 1)
+    return page.replace("<title>Board</title>", "<title>%s</title>" % html.escape(str(data.get("title") or "Board")), 1)
 
 
 # ---------------------------------------------------------------- the check of a built page
