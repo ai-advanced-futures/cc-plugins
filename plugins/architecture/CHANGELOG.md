@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.2
+
+### Fixed
+- `adr.py link` stores the path of the target ADR from the ADR folder (`NAME.md`, or `archive/NAME.md` for an archived ADR), so the check accepts the link. Before, a key with no `.md` or with a leading `/` was stored as given, and the next check refused it. In `related` and `deviates_from`, a bare ADR key gets the same path; a document path, a URL and a graph link are stored as given. `parent_spec` does not change.
+- New stop: `adr.py link` with a target that is not an ADR (also `README`, `CLAUDE`, `log`, `manifest` or an index) in `supersedes`, `superseded_by`, `amends`, `amended_by` or `refines` exits 2 with `no ADR is named TARGET`, and writes nothing. Before, it exited 0 and stored the value. Give the key or the file name of an ADR. To link a document, use `related` or `deviates_from`.
+- `adr.py unlink` removes the stored path, and also an old value that an earlier `link` wrote as given, or a link to an ADR that was renamed or removed (PLAN-STORY-844).
+
 ## 1.3.1
 
 - K-fresh of the knowledge check now runs the copy of a brain plugin that is installed for the project (an install of local or project scope, then of user scope, from `installed_plugins.json`), not the newest folder of the plugin cache. With no install for the project, K-fresh gives `SKIP: K-fresh (no installed <plugin> for this project)`. `scripts/probe-plugin.sh` gets the options `--project <dir>` and `--no-cache`; a call with no option finds a plugin as before (PLAN-STORY-800). A test keeps the decoded form of a double-quoted page title with an escaped quote in `index.md`, the LINKS block and `archive/index.md` after `regen`.

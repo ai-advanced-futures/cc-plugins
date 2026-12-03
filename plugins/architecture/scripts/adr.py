@@ -558,11 +558,37 @@ def cmd_set(args) -> int:
     return 0
 
 
+def link_target(root, field, value, remove=False) -> str:
+    """Return the stored form of a link target: the path of the ADR from the ADR folder.
+
+    A field of kind doc, and a mixed value that is not a bare ADR key, keep the value as given.
+    A target of kind adr that is not an ADR record stops `link`, but not `unlink`."""
+    kind = adr_lib.RELATIONS[field]["target_kind"]
+    if kind == "doc":
+        return value
+    bare = value.strip().lstrip("/").removeprefix("archive/")
+    if kind == "mixed" and (":" in bare or "/" in bare):
+        return value
+    c = corpus(root)
+    try:
+        target = find(root, value).relative_to(c.dir).as_posix()
+    except UsageError:
+        target = None
+    if target is not None and target in {r.relative_path for r in adr_lib.relationship_corpus(c).values()}:
+        return target
+    if kind == "adr" and not remove:
+        raise UsageError(f"no ADR is named {value}")
+    return value
+
+
 def cmd_link(args, remove=False) -> int:
     if args.field not in adr_lib.RELATIONS:
         raise UsageError(f"{args.field} is not a link field: use {', '.join(adr_lib.RELATIONS)}")
     path = find(args.root, args.key)
     meta, body = load(path)
+    target = link_target(args.root, args.field, args.target, remove)
+    if not remove or target in adr_lib.refs(meta, args.field):
+        args.target = target
     if args.field == "parent_spec":
         if remove and meta.get("parent_spec") != args.target:
             raise UsageError(f"{args.key} has no parent_spec {args.target}")
