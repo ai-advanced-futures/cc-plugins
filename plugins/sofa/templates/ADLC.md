@@ -1,6 +1,6 @@
 # ADLC — Agent Development Life Cycle
 
-<!-- sofa-template-version: 18 -->
+<!-- sofa-template-version: 19 -->
 
 This file defines the agent team for this repository.
 The `sofa:start` skill reads this file to start the team.
@@ -37,6 +37,8 @@ The `sofa:setup` skill fills these values.
 | Slack | `<channel name, or none>` (the token is in the environment, never in this file, because this file is in the repository) |
 
 A repository has 1 factory on 1 machine. The `Factory` row names it: the slug of the GitHub App of the factory, or `none` for a team with no App. The readiness item `factory-machine` stops a start on a machine whose App slug is not this value, because a second team would take the same items. Other people work with the factory through PRs, issues and requests (Slack or `/sofa:request`).
+
+The rows `Board tool` and `Board publisher` name the GitHub Project of the Plan roadmap, which only the tracker publishes. They are not the Board, the product dashboard of the repository: its rules are the file `.claude/sofa-board.json`, its live artifact is written by `board-writer`, and section 3, "Who writes which file", lists both.
 
 ### Plan workspace
 
@@ -151,6 +153,8 @@ The work of each role is in `<skill folder>/references/roles/<role>.md` and, if 
 | Roadmap completion reconciliation, Sofa roadmap projections, and metrics (`docs/adlc/metrics/` reports) | plan-auditor |
 | Plan responsibility and claim coordination | tracker |
 | GitHub Project publication from Plan; board from `main` for legacy Product | tracker, as the board publisher of section 1 |
+| The Board configuration `.claude/sofa-board.json` (the rules of the owner; a file of the repository) | A person, by a PR (`/sofa:setup`, step 5.8) |
+| The live Board artifact (the documents `board/state` and `board_parts/*`) | board-writer |
 | Plan claims and heartbeats | the actual working station |
 | Roadmap release state | monitoring |
 | `adr` brain (`docs/adr`) | architect |
@@ -427,4 +431,4 @@ The orchestrator start prompt is in the `sofa:start` skill. It gives the machine
 
 | Date | Change | Why |
 |---|---|---|
-| `<date>` | Created from the sofa template version 18 | Team setup for `<repo>` |
+| `<date>` | Created from the sofa template version 19 | Team setup for `<repo>` |

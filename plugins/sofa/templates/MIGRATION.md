@@ -2,6 +2,15 @@
 
 The `sofa:start` skill reads this file when `docs/adlc.md` has a lower `sofa-template-version` than `templates/ADLC.md`. Apply each step from the version of the file to the current version, in order. Keep each value and each repository rule of the file. Ask the user only for the values that a step marks `ask`.
 
+## 18 → 19
+
+The template names the Board, the product dashboard, where it also uses the word "board" for the GitHub Project, so a reader does not take one for the other. This step changes only section 1, section 3 and section 9, and starts no session.
+
+1. Section 1: add the template paragraph that starts with `The rows \`Board tool\` and \`Board publisher\``, after the paragraph that starts with `A repository has 1 factory on 1 machine.`
+2. Section 3, "Who writes which file": add the 2 template rows that start with `| The Board configuration` and `| The live Board artifact`, before the row that starts with `| Plan claims and heartbeats`.
+3. Section 9: add the row `Migrated to sofa template version 19; the Board rows`.
+4. Set `<!-- sofa-template-version: 19 -->`.
+
 ## 17 → 18
 
 The `board-writer` role writes the live artifact of the Board (`/sofa:board live artifact`). It runs only while the kv value `board.live.url` is set, so this step starts no session and a team that does not use the Board changes nothing else.

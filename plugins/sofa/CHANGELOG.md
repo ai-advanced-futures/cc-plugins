@@ -1,5 +1,13 @@
 # Changelog
 
+## 22.4.0
+
+The ADLC template names the Board, the product dashboard, so it is not taken for the GitHub Project that the ADLC also calls the board. Template version 19. No run stops: a file at version 18 migrates with 4 text edits and no session starts.
+
+- `templates/ADLC.md`, section 1: a paragraph that says that the rows `Board tool` and `Board publisher` are the GitHub Project, not the Board, and where the Board is defined. Section 3, "Who writes which file": 2 rows, the Board configuration `.claude/sofa-board.json` (a person, by a PR) and the live Board artifact (`board-writer`).
+- `templates/MIGRATION.md`: the step 18 → 19.
+- `commands/board.md` says where the ADLC names the Board. The names of the rows `Board tool` and `Board publisher` do not change, because a rename would need a migration of each factory.
+- `tests/template.test.sh`: the template version 19 and the step 18 → 19, and 11 cases for the new texts.
 ## 22.3.0
 
 The router files (`CLAUDE.md`) of the plugin move their long reference text into reference files beside them. No behavior changes. `scripts/CLAUDE.md` still gives the default of each floor `health` and `policies` rule.
