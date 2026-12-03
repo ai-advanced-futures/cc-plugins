@@ -377,6 +377,12 @@ def parse_time(text):
     return datetime.fromisoformat(text.replace("Z", "+00:00"))
 
 
+def is_bot(user):
+    """A bot account: its type is Bot, or its login ends in [bot] (letter case ignored)."""
+    user = user or {}
+    return (user.get("type") or "").lower() == "bot" or (user.get("login") or "").lower().endswith("[bot]")
+
+
 def decide_route(contract, repo, number, me, now, wait_seconds, api=gh_api):
     out = {"action": "escalate", "reviewers": [], "reason": "", "notes": []}
     try:
@@ -407,7 +413,10 @@ def decide_route(contract, repo, number, me, now, wait_seconds, api=gh_api):
         out["action"] = "request" if new else "loop"
         out["reviewers"] = new
         return out
-    if asked:
+    people = {(r.get("login") or "").lower() for r in pr.get("requested_reviewers") or [] if not is_bot(r)}
+    people |= {f"{owner}/{t.get('slug') or ''}".lower() for t in pr.get("requested_teams") or []}
+    people |= {((r.get("user") or {}).get("login") or "").lower() for r in reviews if not is_bot(r.get("user"))}
+    if people - us - {""}:
         out["action"] = "loop"
         return out
     try:

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.1
+
+- With no `Review route`, `getting-prs-approved` step 1 no longer counts a review or a review request of a bot account (type `Bot`, or a login that ends in `[bot]`, such as Copilot or a review App) as a person asked. A PR that only a bot reviewed or was asked to review no longer goes to the review loop: step 1 now stops and reports (escalate), or waits 1 wake when CODEOWNERS owns a changed path. To keep the loop, name the reviewers in `Review route`, or add a CODEOWNERS file. A bot named in `Review route` is still asked only 1 time.
+
 ## 1.4.0
 
 - `getting-prs-approved` asks only the reviewers of the `Review route` of the PR flow section of the contract. With no route, it waits 1 wake for the review request of GitHub, then stops and reports. It never asks each collaborator with write access, and it stops on a draft PR. To get review requests, name the reviewers in `Review route`.

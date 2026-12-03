@@ -52,4 +52,4 @@ withholds when the script must read the file list.
 
 `getting-prs-approved` Step 1 asks the `Review route` entries. With no route, it waits 1 wake for
 the review request that GitHub makes from CODEOWNERS, then escalates. It never asks other people,
-and it stops on a draft PR.
+and it stops on a draft PR. A review or a review request of a bot account does not count as a person asked.
