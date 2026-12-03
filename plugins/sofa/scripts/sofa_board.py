@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import collections
 import datetime as dt
+import hashlib
 import importlib.machinery
 import importlib.util
 import json
@@ -394,8 +395,11 @@ def build_requests(issues, comments_of, team_login, now, label_days=REQUEST_DAYS
 
 
 def build_data(cfg, items, prs, desc, reqs, *, now, head, head_time, repo_url, gate=None, gates_doc=None,
-               waiting_rows=None, title_default="Board"):
-    """The data of the Board, as a dict, from made-up or real inputs. It reads no file and runs no command."""
+               waiting_rows=None, title_default="Board", forecast_memo=None):
+    """The data of the Board, as a dict, from made-up or real inputs. It reads no file and runs no command.
+
+    FORECAST_MEMO is a dict that the caller keeps between calls: the forecast is the slow part, so it is run again only
+    when its inputs changed (the memo keeps the last result, and its `startedAt` is the time of this call)."""
     tz = offset_of(cfg["timezone"])
     local_day = lambda ts: ts.astimezone(tz).strftime("%Y-%m-%d")
     typ = lambda i: i["fields"].get("type")
@@ -518,8 +522,19 @@ def build_data(cfg, items, prs, desc, reqs, *, now, head, head_time, repo_url, g
                 for x in w.get("blocks", []):
                     held.setdefault(x, w.get("team"))
         rules = dict(fc, base_milestone=miles[0]["id"] if miles else None)
-        forecast = sofa_board_forecast.simulate(stories, features, miles, durations, spec_rates, now, rules,
-                                                outside_extra={k: v for k, v in held.items() if v})
+        held = {k: v for k, v in held.items() if v}
+        memo_key = None
+        if forecast_memo is not None:
+            memo_key = hashlib.sha256(json.dumps([stories, features, miles, durations, spec_rates, rules, held],
+                                                 sort_keys=True, default=str).encode("utf-8")).hexdigest()
+        if memo_key is not None and memo_key in forecast_memo:
+            forecast = dict(forecast_memo[memo_key], startedAt=now.isoformat())
+        else:
+            forecast = sofa_board_forecast.simulate(stories, features, miles, durations, spec_rates, now, rules,
+                                                    outside_extra=held)
+            if memo_key is not None:
+                forecast_memo.clear()
+                forecast_memo[memo_key] = forecast
 
     path = []
     if fc["focus_story"] and fc["focus_story"] in S:

@@ -6,6 +6,7 @@ docs/superpowers/specs/2026-12-02-sofa-board-is-a-product-dashboard-with-its-own
   check                      read the file with the strict reader and check its ids against the roadmap
   data --out FILE            build the data file (Plan, GitHub, git and the state store; read only)
   page --data FILE --out P   make the page P (board.html) and its data.json from a data file
+  serve [--port N]           the local live page on 127.0.0.1 (server-sent events); first line `board page: <address>`
   check-page PAGE            check a built page and the data.json beside it
 
 It writes only the file that the caller names (`init --write`: the configuration; `data --out`: the data).
@@ -19,6 +20,7 @@ import json
 import os
 import sqlite3
 import sys
+import threading
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 
@@ -32,6 +34,7 @@ def _load(name, file):
 
 sofa_plan = _load("sofa_plan", "sofa_plan.py")
 sofa_board = _load("sofa_board", "sofa_board.py")
+sofa_board_serve = _load("sofa_board_serve", "sofa_board_serve.py")
 BoardError = sofa_board.BoardError
 
 
@@ -93,6 +96,18 @@ def load_inputs(a, root, profile, cfg, now):
         return items, read_cache(a.cache, "prs.json", []), desc, read_cache(a.cache, "requests.json", []), \
             read_cache(a.cache, "repo.json", {"url": ""})
     items, desc = plan_records(a, root, profile)
+    prs, reqs, url = fetch_github(root, cfg, now)
+    if a.save:
+        os.makedirs(a.save, exist_ok=True)
+        for n, v in (("list.json", items), ("prs.json", prs), ("describe.json", desc), ("requests.json", reqs),
+                     ("repo.json", {"url": url})):
+            with open(os.path.join(a.save, n), "w", encoding="utf-8") as f:
+                json.dump(v, f)
+    return items, prs, desc, reqs, {"url": url}
+
+
+def fetch_github(root, cfg, now):
+    """The pull requests, the request issues (label from the file) and the URL of the repository, read only."""
     prs = json.loads(run(["gh", "pr", "list", "--state", "all", "--limit", "1000", "--json",
                           "number,title,state,isDraft,createdAt,mergedAt,closedAt,headRefName,url"], root))
     url = run(["gh", "repo", "view", "--json", "url", "--jq", ".url"], root, 60).strip()
@@ -106,13 +121,7 @@ def load_inputs(a, root, profile, cfg, now):
         issues = pages("repos/{owner}/{repo}/issues?labels=%s&state=all&per_page=100" % label)
         reqs = sofa_board.build_requests(
             issues, lambda n: pages("repos/{owner}/{repo}/issues/%d/comments?per_page=100" % n), team, now)
-    if a.save:
-        os.makedirs(a.save, exist_ok=True)
-        for n, v in (("list.json", items), ("prs.json", prs), ("describe.json", desc), ("requests.json", reqs),
-                     ("repo.json", {"url": url})):
-            with open(os.path.join(a.save, n), "w", encoding="utf-8") as f:
-                json.dump(v, f)
-    return items, prs, desc, reqs, {"url": url}
+    return prs, reqs, url
 
 
 def check_main(root, allow_stale):
@@ -227,6 +236,64 @@ def cmd_data(a):
     return 0
 
 
+class Src:
+    """The readers of `sofa_board_serve.Live`, over the real Plan, GitHub, git and state store."""
+
+    def __init__(self, a, root, profile, cfg):
+        self.a, self.root, self.profile, self.cfg = a, root, profile, cfg
+
+    def plan(self):
+        items, desc = plan_records(self.a, self.root, self.profile)
+        problems = sofa_board.check_against_roadmap(self.cfg, items)
+        if problems:
+            raise BoardError("%s does not match the roadmap: %s" % (sofa_board.CONFIG_PATH, "; ".join(problems)))
+        return items, desc
+
+    def github(self):
+        sofa_plan.run(["git", "fetch", "-q", "origin", "main"], cwd=self.root, limit=120)
+        return fetch_github(self.root, self.cfg, dt.datetime.now(dt.timezone.utc))
+
+    def head(self):
+        return (run(["git", "rev-parse", "--short", "origin/main"], self.root).strip(),
+                run(["git", "log", "-1", "--format=%cI", "origin/main"], self.root).strip())
+
+    def gate(self):
+        return sofa_board.load_gate(self.root)
+
+    def files(self):
+        return (sofa_board.gates_doc_of(sofa_board.optional_json(self.root, self.cfg["gates"]["file"], "gates")),
+                sofa_board.waiting_rows_of(sofa_board.optional_json(self.root, self.cfg["waiting"]["file"], "waiting")))
+
+    def title(self):
+        return "%s Board" % (os.path.basename(os.path.realpath(self.root)) or "Repository")
+
+
+def cmd_serve(a):
+    if a.cache:
+        raise BoardError("serve reads Plan and GitHub live; it takes no --cache")
+    root, profile = find_root(a)
+    cfg = sofa_board.read_config(root)
+    live = sofa_board_serve.Live(cfg, Src(a, root, profile, cfg),
+                                 guard=lambda data: sofa_board.private_found(data, guard_values(root)))
+    live.tick()
+    if live.data is None:
+        raise BoardError("the first read failed: %s" % live.error)
+    from http.server import ThreadingHTTPServer
+    server = ThreadingHTTPServer(("127.0.0.1", a.port), sofa_board_serve.make_handler(live, lambda: server.server_address[1]))
+    server.daemon_threads = True
+    stop = threading.Event()
+    threading.Thread(target=sofa_board_serve.run_loop, daemon=True,
+                     args=(live, a.interval, stop, lambda m: print("sofa-board: %s" % m, file=sys.stderr, flush=True))).start()
+    print("board page: http://127.0.0.1:%d/" % server.server_address[1], flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        stop.set()
+    return 0
+
+
 def cmd_page(a):
     """The page and its data file, in 1 folder: board.html (the template with the stamp) and data.json beside it."""
     src = os.path.abspath(a.data)
@@ -270,6 +337,9 @@ def main(argv=None):
     s.add_argument("--out", required=True)
     s.add_argument("--save", help="write those answers to this folder")
     s.add_argument("--allow-stale", action="store_true")
+    s = sub.add_parser("serve")
+    s.add_argument("--port", type=int, default=0, help="the port; 0 lets the system choose")
+    s.add_argument("--interval", type=float, default=sofa_board_serve.TICK_EVERY, help="seconds between the cheap detectors")
     s = sub.add_parser("page")
     s.add_argument("--data", required=True, help="the data.json of `sofa-board data`")
     s.add_argument("--out", required=True, help="the page to write; data.json goes in the same folder")
@@ -281,7 +351,7 @@ def main(argv=None):
         if not hasattr(a, name):
             setattr(a, name, None)
     try:
-        return {"init": cmd_init, "check": cmd_check, "data": cmd_data, "page": cmd_page, "check-page": cmd_check_page}[a.cmd](a)
+        return {"init": cmd_init, "check": cmd_check, "data": cmd_data, "serve": cmd_serve, "page": cmd_page, "check-page": cmd_check_page}[a.cmd](a)
     except (BoardError, sofa_plan.PlanFailure) as e:
         return stop(str(e))
 
