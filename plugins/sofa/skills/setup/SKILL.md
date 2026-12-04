@@ -8,7 +8,7 @@ metadata:
 
 # setup — make the repository ready for sofa
 
-Run it any time. Fix missing or wrong readiness items after agreement. Also offer the optional GitHub publication setting (step 5.6), even on a ready repository. Keeping the current setting changes nothing. Do step 4.5 (the auto mode rules) in each run, because no readiness item reports it.
+Run it any time. Fix missing or wrong readiness items after agreement. Also offer the optional GitHub publication setting (step 5.6), even on a ready repository. Keeping the current setting changes nothing. Do step 3.5 (the PR flow) and step 4.5 (the auto mode rules) in each run, because no readiness item reports them.
 
 ## Step 1 — Check
 
@@ -91,6 +91,16 @@ Ask with `AskUserQuestion`, at most 4 questions at a time. Skip a question that 
 12. Permission mode of the team sessions: `auto` (recommended: the auto mode classifier checks each action; after the hold of issue 3217 ends, the rules of step 4.5 let the normal operations of the team run, and until then only the built-in rules apply, so the classifier can deny some team operations) or `bypassPermissions` (no check; only the `permissions.deny` rules of `dispatch.sh` apply). Write the answer into the `Permission mode` row of section 1. `dispatch.sh` starts each session with this mode, and with `auto` when the row is missing.
 
 For a repository with no factory, copy `<skill folder>/templates/ADLC.md` to `docs/adlc.md`, then fill section 1 and the first row of section 9 from the answers. Fill the `Factory` row with the output of `<skill folder>/scripts/sofa-state kv get machine.github-app.slug`, or with `none` when the store has no such key (a team with no App). Fill `Board publisher` with `<slug>[bot]`, or with the active `gh` account for a team with no App. The template's Plan rows need the workspace of step 2.4; they are not permission to import a legacy roadmap. For an existing factory, preserve its backend, values, role rows, and rules; use `templates/MIGRATION.md` for its template update, not a fresh copy of the Plan-default template. No machine value and no `<...>` placeholder stays. Land changes on `main` with a worktree, a PR and a squash merge.
+
+## Step 3.5 — The PR flow (any time)
+
+Do this step after the readiness item `review-contract`.
+
+- First setup (step 3 copies `templates/ADLC.md` to `docs/adlc.md`, in a repository with no factory): always run the `sofa:maturity` skill with the argument `pr-flow`. When the contract is not yet on the default branch, pass the worktree of the contract PR. When the user skipped `/code-review:setup`, run it too: maturity reports `not set (no review contract ...)`.
+- Each other run is a later setup, also a run in which step 3 only fills a `<...>` placeholder. Ask with `AskUserQuestion`: "Set the PR flow now?", with `not now` as the default. With yes, run the same skill with the same argument.
+- When the `AskUserQuestion` tool is not available, do not run maturity. Step 7 reports `PR flow: not asked (no question tool: run /sofa:maturity pr-flow)`.
+
+Keep 1 line for step 7: the report line of maturity, or `PR flow: not asked (not now)`, or the line of the no-tool case.
 
 ## Step 4 — The scheduler
 
@@ -213,4 +223,4 @@ The person who starts the team needs a person page with the tag `github:<login>`
 
 ## Step 7 — Report
 
-Run `sofa:readiness` again and show the table. List the items the user skipped. Report publication separately as disabled, ready, verified, partial, failed, or blocked, using the command evidence. Ready means configured, not a verified live publication.
+Run `sofa:readiness` again and show the table. List the items the user skipped. Show the 1 PR flow line of step 3.5. Report publication separately as disabled, ready, verified, partial, failed, or blocked, using the command evidence. Ready means configured, not a verified live publication.

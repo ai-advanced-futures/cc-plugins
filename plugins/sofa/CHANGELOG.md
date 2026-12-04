@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.6.1
+
+`/sofa:maturity` and `/sofa:setup` now ask the PR flow (the unattended-approval level, the allowed paths, the code-owner protection and the review route) and write it into the PR flow section of the code-review contract. `/sofa:maturity pr-flow` asks only that. A contract with no section gets the section at the end of the file. The first setup always runs it; a later setup asks "Set the PR flow now?" with `not now` as the default. A second run with the same answers changes nothing. No run stops.
+
 ## 22.6.0
 
 `sofa-state metrics --story <id> --sides` gives each call to 1 work order by the time that its station worked on it.
