@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.6.61
+
+- The README has the section `## Hook switches`: this plugin has no command hook, so it has no switch. The README says how to turn off the mod (PLAN-STORY-801).
+
 ## 22.6.60
 
 `slack-listen start` now waits for a listener that connected. A `start` that exited 0 for a listener that did not connect now exits 1: read `.sofa/slack-listen.log`.

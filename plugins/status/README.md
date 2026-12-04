@@ -61,3 +61,7 @@ A session with no usage limit has no 7-day window, so the 7-day chip would show 
 claude plugin validate plugins/status
 claude plugin test plugins/status
 ```
+
+## Hook switches
+
+This plugin has no command hook, so it has no switch. Its mod (`hooks/register.tsx`) runs after each Bash call only to refresh the status bar, and it blocks no tool call. To turn off the mod, turn off the plugin.

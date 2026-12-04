@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1
+
+- The README has the section `## Hook switches`: this plugin has no command hook, so it has no switch. The README says how to turn off the mod (PLAN-STORY-801).
+
 ## 0.3.0
 
 ### Added

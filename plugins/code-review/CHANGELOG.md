@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.4
+
+- The README has the section `## Hook switches`: this plugin has no command hook, so it has no switch. The README says how to turn off the mod (PLAN-STORY-801).
+
 ## 1.4.3
 
 - `scripts/base_strict.py` reads each page of the rules of the base branch (100 rules for each page, at most 10 pages). Before, it read only the first 30 rules, so a strict rule after rule 30 did not count, and a branch that was behind was not updated. A later page that cannot be read, or more than 10 pages, gives `unknown`: the branch is updated and the report names the cause.

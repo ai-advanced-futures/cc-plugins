@@ -273,3 +273,7 @@ condition, plus `do not flag:` exclusions — generated from the target repo's o
 and the user's answers at setup time. All review policy lives in the contract and in the
 `reviewing-prs` dispatch prompt, never in a lens. Lenses are pure
 extension points.
+
+## Hook switches
+
+This plugin has no command hook, so it has no switch. Its mod (`hooks/register.tsx`) does not run on tool calls. To turn off the mod, turn off the plugin.

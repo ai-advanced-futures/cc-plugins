@@ -1,7 +1,7 @@
 {
   "name": "status",
   "displayName": "status",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "A Nord status bar (below the prompt in a terminal, in a band above it in the desktop app): the model, the context, the 7-day limit (or, on a session with no usage limit, the cost of this month), the prompt cache state, the folder, the worktree and the git branch.",
   "author": {
     "name": "Yassel Piloto",
