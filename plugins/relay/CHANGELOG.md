@@ -97,7 +97,7 @@ All notable changes to relay are documented here. This project adheres to
 
 ## 5.3.0 — 2026-10-30
 
-Moved to ai-advanced-futures/cc-plugins-library.
+Moved to ai-advanced-futures/cc-plugins.
 
 ## 5.2.0 — 2026-10-06
 
@@ -3057,7 +3057,7 @@ backed by the stdlib-only `scripts/doc_reference_scan.py` helper. Wired as a non
 ## 1.1.0 — 2026-05-27
 
 Fork-dependency closure: `/relay:implement` now runs against the **unmodified
-upstream `obra/superpowers`** instead of the deprecated `404pilo/superpowers`
+upstream `obra/superpowers`** instead of a deprecated private
 fork. Roster stays **18 agents**.
 
 - **`relay:verifying-spec`** Phase-6 coordinator + deterministic helpers

@@ -26,7 +26,7 @@
 
 ## 1.0.0
 
-- Moved to ai-advanced-futures/cc-plugins-library. Renamed from `prompt-fit` to
+- Moved to ai-advanced-futures/cc-plugins. Renamed from `prompt-fit` to
   `prompt`: the commands are now `/prompt:...`.
 
 ## 0.1.1
