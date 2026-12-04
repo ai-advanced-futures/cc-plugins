@@ -78,14 +78,30 @@ A repository has 1 factory on 1 machine. This step removes the text for several 
    Keep each of the 3 bullets that has another text, because that text is a value of this repository: the step 10 → 11, item 3, keeps a `GitHub account` text of the repository and adds the sentence ``With a team App (`sofa-github check` exits 0), it is `<slug>[bot]`.`` at its end. Remove the `GitHub person` bullet.
 6. Section 2: replace the rule whose text starts with `Mention the operator` with the template rule "Mention the human team". Keep its number, because other files cite the rules of this section. Keep each sentence that is a rule of this repository and names no operator and no machine.
 7. Section 2 and "Repository rules": show the user each rule that exists only for several machines or teams, and remove it after the user agrees. These are: a rule that 2 teams or 2 machines work on 1 repository, a team part in a branch name, a bot for each machine, a floor publication, a block of decision ids, and each allowed special ref other than `refs/dolt/data`. Do not give a new number to a rule that stays: leave the number of a removed rule free, and say so in its place.
-8. Section 3: in the tracker row, remove `plan:sync` from the skills. Replace the `Input` and `Output` cells of the tracker row, and the publisher row of "Who writes which file", with the template cells when they have the template 13 text.
-9. Section 4: in the feature flow, replace the first 4 lines of the block (from `shared Plan workspace/control` to `guarded shared publication`) and its last line with the template lines. Replace the sentence above the block, and the `Gap in PRD or roadmap` line of the side flows, with the template text. Skip each one that does not have the template 13 text.
-10. Section 5: replace the text of the `SYNC` row with the template text when it has the template 13 text.
-11. Section 8: remove `of this machine` after `from the main folder`. In the start prompt, remove `, GitHub person <gh person>` from the `Machine values:` line.
-12. Machine: when `sofa:readiness` shows `roadmap-backend` as `wrong` with "the Plan profile is still shared", the Plan profile needs `sofa-plan unshare` while the team is stopped. Do "One-time unshare" of `<skill folder>/references/planning.md` before the start of the team.
-13. Machine, with the backend `plan`: run `<skill folder>/scripts/sofa-plan --repo <main folder> describe --json`. The automatic backup is on when `backup.auto` is `true`. Else run `/sofa:setup` (step 2.4).
-14. Section 9: add the row `Migrated to sofa template version 14; 1 factory on 1 machine`.
-15. Set `<!-- sofa-template-version: 14 -->`.
+8. Section 3: in the tracker row, remove `plan:sync` from the skills. Change each cell of the row on its own, and never replace the row or the table as a whole, because a cell can hold a value of this repository. Replace the `Input` cell and the `Output` cell of the tracker row with the template cells, and the publisher row of "Who writes which file" with the template row, only when each has the template 13 text:
+   - `Input`: ``Shared Plan item, actual working station, existing Project``
+   - `Output`: ``Responsibility, confirmed claim result, board publication only by named publisher``
+   - the publisher row: ``| GitHub Project publication from confirmed shared Plan; board from `main` for legacy Product | the configured named tracker publisher |``
+
+   Keep each cell and the row when it has another text, because that text is a value of this repository. When a kept cell or row has the word `shared`, or the words `named` and `publisher`, in any case, show the user the differences from the template, and do not change it. Remove `plan:sync` from the skills cell also when you keep the Input or Output cell.
+9. Section 4, the feature flow. Change each line on its own, and never replace the block as a whole. Replace each line below with the template line in its place only when the line has the template 13 text. The leading spaces of a block line are not in its quote.
+   - the sentence above the block: ``This flow uses confirmed shared Plan state and the retained GitHub Project. Legacy Product keeps its roadmap-file and board-sync instructions in the role files.``
+   - the first line of the block: ``shared Plan workspace/control through the approved Git remote``
+   - the last line: ``→ Plan check and confirmed shared publication → SYNC to the named GitHub Project publisher``
+   - the `Gap in PRD or roadmap` line of the side flows: ``- Gap in PRD or roadmap, or a new request → planner → confirmed shared Plan result, or PR for PRD files → named tracker publisher updates the Project from Plan. Legacy Product uses roadmap files for its tracker `SYNC`.``
+
+   This item does not change lines 2, 3 and 4 of the block: item 11 changes lines 2 and 4, and line 3 is the same in the template. Keep each line of this list that has another text, because that text is a value of this repository. When a kept line of this list has the word `shared`, or the words `named` and `publisher`, in any case, show the user the differences from the template, and do not change it. The show rule is only for a line that is not the same as the quote.
+10. Section 5: replace the text of the `SYNC` row with the template text only when it has the template 13 text: ``Named publisher updates the existing Project from confirmed shared Plan; legacy Product copies roadmap files on `main` to the board.`` Keep a `SYNC` text that is different, because it is a value of this repository. When the kept text has the word `shared`, or the words `named` and `publisher`, in any case, show the user the differences from the template, and do not change it.
+11. Section 4, lines 2 and 4 of the feature flow block. Do this item also when items 8, 9 and 10 kept a text in sections 3, 4 or 5. Replace each of the 2 lines below on its own, and keep the leading spaces of the line:
+    - replace ``→ orchestrator reads fresh shared readiness and order`` with ``→ orchestrator reads readiness and order from Plan``
+    - replace ``→ guarded shared publication and fresh holder check; uncertain outcome blocks work`` with ``→ a claim of another station blocks the work``
+
+    When line 2 or line 4 has another text, keep it, because that text is a value of this repository.
+12. Section 8: remove `of this machine` after `from the main folder`. In the start prompt, remove `, GitHub person <gh person>` from the `Machine values:` line.
+13. Machine: when `sofa:readiness` shows `roadmap-backend` as `wrong` with "the Plan profile is still shared", the Plan profile needs `sofa-plan unshare` while the team is stopped. Do "One-time unshare" of `<skill folder>/references/planning.md` before the start of the team.
+14. Machine, with the backend `plan`: run `<skill folder>/scripts/sofa-plan --repo <main folder> describe --json`. The automatic backup is on when `backup.auto` is `true`. Else run `/sofa:setup` (step 2.4).
+15. Section 9: add the row `Migrated to sofa template version 14; 1 factory on 1 machine`.
+16. Set `<!-- sofa-template-version: 14 -->`.
 
 ## 12 → 13
 

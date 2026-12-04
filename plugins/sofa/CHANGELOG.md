@@ -1,5 +1,14 @@
 # Changelog
 
+## 22.5.9
+
+The step 13 → 14 of `templates/MIGRATION.md` keeps a custom value in each place that items 8 to 11 change. No run stops, and a file at template version 14 or later does not change.
+
+- Items 8, 9 and 10 now quote the template 13 text of each cell, row and line that they replace: the `Input` and `Output` cells of the tracker row, the publisher row of "Who writes which file", the sentence above the feature flow block, line 1 and the last line of the block, the `Gap in PRD or roadmap` line, and the `SYNC` text. A session replaces a text only when it is the same as the quote, changes each cell or line on its own, and keeps each other text.
+- A kept text with the word `shared`, or the words `named` and `publisher`, stays as it is, and the session shows the user the differences from the template. `plan:sync` leaves the tracker row also when its `Input` or `Output` cell is kept.
+- A new item 11 replaces lines 2 and 4 of the feature flow block, each with a fixed new line, also when items 8, 9 and 10 kept a text. A line 2 or 4 with another text stays. The old items 11 to 15 of the step are now items 12 to 16, with the same text.
+- Tests: `template.test.sh` holds the quotes and the sentences. `fixtures/adlc-v13.md` and a live case of `integration/test_start_migration_live.py` check that a custom value stays in each of the 8 places.
+
 ## 22.5.7
 
 The Board shows the owner of an item that a person owns as `person`, with no login. No run stops.
