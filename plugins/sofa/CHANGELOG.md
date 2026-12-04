@@ -1,5 +1,14 @@
 # Changelog
 
+## 22.6.37
+
+On the live floor page, a need card shows the state of your answer, with no click (PLAN-STORY-745).
+
+- After a click on an option, the line "Your answer: <answer line> · <state>" shows in the place of the options, as the "Sent:" line of a chore. Before, it was in the closed Details of the card.
+- When hitl replies, the done line shows first, before the options.
+- The station details keep the line, as before. The published artifact and the live artifact do not change.
+- Tests: `tests/test_floor_views.py`.
+
 ## 22.6.30
 
 The Board reads each pull request (PLAN-STORY-835, D-10125, D-10126, D-10127).

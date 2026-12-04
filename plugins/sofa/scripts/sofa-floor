@@ -1424,6 +1424,8 @@ button, input, select { font: inherit; color: inherit; }
 .need .what { font-weight: 600; min-width: 0; }
 .need .question { font-weight: 400; margin-top: 2px; }
 .need .acts { grid-row: 1 / span 2; grid-column: 3; display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; max-width: 380px; }
+.need .acts .request { flex-basis: 100%; }
+.need .acts .opts { display: contents; }
 .need .why { grid-column: 2; color: var(--muted); font-size: .88rem; min-width: 0; display: grid; gap: 4px; }
 .need .rec { color: var(--ink); }
 .need form.answer { display: contents; }
@@ -2000,8 +2002,15 @@ def need_acts(m, c):
     marked. On the live page with hitl running, a button sends that answer at once; else a click marks the option and
     shows its line to paste into the hitl session."""
     opts = sorted(c["options"], key=lambda o: not o.get("recommended"))
-    if not opts:
-        return ""
+    req = done = None
+    if m["mode"] == "live":
+        req = open_request(m.get("requests") or [], c["id"])
+        done = None if req is not None else last_done(m.get("requests") or [], c["id"])
+    # PLAN-STORY-745: the state of a live answer shows in .acts, as the "Sent:" line of a chore. An open request takes
+    # the place of the options; a done line comes before them.
+    line = request_state_html(req, done, "Your answer")
+    if req is not None or not opts:
+        return f'<div class="acts">{line}</div>' if line else ""
 
     def label(o):
         return e(o.get("words")) + ('<span class="rectag">recommended</span>' if o.get("recommended") else "")
@@ -2009,17 +2018,19 @@ def need_acts(m, c):
         buttons = "".join(req_button("answer", c["id"], label(o), f' data-option="{e(o["number"])}"',
                                      "opt recd" if o.get("recommended") else "opt") for o in opts)
         return f'<div class="acts" role="group" aria-label="Options of {e(c["id"])}">{buttons}</div>'
-    if m["mode"] == "live" and m.get("hitl_live") and open_request(m.get("requests") or [], c["id"]) is None:
+    if m["mode"] == "live" and m.get("hitl_live"):
         buttons = "".join(f'<button type="submit" name="option" value="{e(o["number"])}" '
                           f'class="opt{" recd" if o.get("recommended") else ""}">{label(o)}</button>' for o in opts)
         return (f'<form class="answer quick" method="post" action="answer" aria-label="Options of {e(c["id"])}">'
                 f'<input type="hidden" name="question" value="{e(c["id"])}"><input type="hidden" name="select" '
-                f'value="{e(m.get("select_spec") or "")}"><div class="acts">{buttons}</div></form>')
-    if m["mode"] == "live" and open_request(m.get("requests") or [], c["id"]) is not None:
-        return ""
+                f'value="{e(m.get("select_spec") or "")}"><div class="acts">{line}{buttons}</div></form>')
     buttons = "".join(f'<button type="button" class="opt{" recd" if o.get("recommended") else ""}" aria-pressed="false" '
                       f'data-pick="{e(answer_line(c["id"], o["number"], o.get("words")))}">{label(o)}</button>'
                       for o in opts)
+    if line:
+        # The done line is not an option, so it stays outside the group of the options.
+        return (f'<div class="acts">{line}<span class="opts" role="group" aria-label="Options of {e(c["id"])}">'
+                f'{buttons}</span></div>')
     return f'<div class="acts" role="group" aria-label="Options of {e(c["id"])}">{buttons}</div>'
 
 
@@ -2042,7 +2053,7 @@ def need_html(m, c):
             + '</div>' + need_acts(m, c)
             + f'<div class="why"><p class="meta">{e(meta)}</p><pre class="paste" hidden></pre>'
             f'<details class="more"><summary>Details</summary><p>{facts} · {e(need_action(c))}</p>{rec_line}'
-            f'{answer_html(m, c)}</details></div></li>')
+            f'{answer_html(m, c, state=False)}</details></div></li>')
 
 
 
@@ -2087,13 +2098,14 @@ def render_floor(m):
     return "".join(parts)
 
 
-def request_state_html(req, done):
-    """The state of the open request REQ, else the reply of the last done request DONE, else nothing."""
+def request_state_html(req, done, lead="Sent"):
+    """The state of the open request REQ, else the reply of the last done request DONE, else nothing. LEAD is the first
+    word of the line: "Sent" for a chore, "Your answer" for a need card (PLAN-STORY-745)."""
     if req is not None:
-        return (f'<p class="request" data-request-state="{e(req["state"])}">Sent: {e(req["line"])} · '
+        return (f'<p class="request" data-request-state="{e(req["state"])}">{e(lead)}: {e(req["line"])} · '
                 f'{e(REQUEST_STATES[req["state"]])}</p>')
     if done is not None:
-        return (f'<p class="request" data-request-state="done">Sent: {e(done["line"])} · done · hitl: '
+        return (f'<p class="request" data-request-state="done">{e(lead)}: {e(done["line"])} · done · hitl: '
                 f'{e(done.get("reply") or "")}</p>')
     return ""
 
@@ -2131,7 +2143,7 @@ def chore_rows_html(m, chores):
     return f'<ul class="chores">{rows}</ul>'
 
 
-def answer_html(m, c):
+def answer_html(m, c, state=True):
     """The answer part of a need card (STORY-462): on the live page the state of the request of the card, else a form
     (an option or typed words, and a condition) when hitl runs, else a line that the page sends nothing; on the
     published artifact the answer line to paste into the hitl session."""
@@ -2151,10 +2163,9 @@ def answer_html(m, c):
     req = open_request(m.get("requests") or [], c["id"])
     done = last_done(m.get("requests") or [], c["id"])
     if req is not None:
-        return (f'<p class="request" data-request-state="{e(req["state"])}">Your answer: {e(req["line"])} · '
-                f'{e(REQUEST_STATES[req["state"]])}</p>')
-    shown = (f'<p class="request" data-request-state="done">Your answer: {e(done["line"])} · done · hitl: '
-             f'{e(done.get("reply") or "")}</p>') if done else ""
+        # PLAN-STORY-745: with STATE False (the need card), need_acts shows the line, outside the Details.
+        return request_state_html(req, None, "Your answer") if state else ""
+    shown = request_state_html(None, done, "Your answer") if state else ""
     if not m.get("hitl_live"):
         return shown + '<p class="muted">hitl does not run, so this page sends nothing. Answer in Slack or in the hitl session.</p>'
     radios = "".join(f'<label><input type="radio" name="option" value="{e(o["number"])}"> {e(o.get("words"))}'
