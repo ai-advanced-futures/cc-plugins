@@ -225,6 +225,7 @@ def decide_analyst_dispatch(hook_input: dict):
     if state != "open" or paths.stat_exists(case / team_files.receipt_relpath(nnn)):
         state = "answered" if state == "open" else state
         return _deny(f"{team_files.brief_relpath(nnn)} is {state}; an analyst runs only on an open brief")
+    judge_receipt.mark_guard_on(case / paths.TEAM_DIR, nnn, hook_input)
     return judge_receipt.GuardDecision("pass", f"the prompt is exactly {team_files.brief_relpath(nnn)}, an open brief")
 
 
@@ -350,14 +351,15 @@ def record_analyst_write(hook_input: dict):
 def verify_analyst_receipt(case_dir, nnn: int) -> dict | None:
     """The receipt for analyst reply NNN, or judge_receipt.ReceiptRefused naming every problem. The
     receipt's agent_type must be its brief's, and its session one the case recorded. With the judge
-    guard off, a missing receipt file is not a problem, and the result is None (D-9888)."""
+    guard off, a missing receipt file is not a problem, and the result is None (D-9888), unless the guard
+    hooks recorded the dispatch of brief NNN (issue 3637)."""
     case_dir = Path(case_dir)
     receipt_path = case_dir / team_files.receipt_relpath(nnn)
     reply_path = case_dir / team_files.reply_relpath(nnn)
     problems = []
     receipt = None
     if not receipt_path.is_file():
-        if not judge_receipt.judge_guard_off(case_dir):
+        if not judge_receipt.judge_guard_off(case_dir) or judge_receipt.guard_ran_for(case_dir / paths.TEAM_DIR, nnn):
             problems.append(f"no {team_files.receipt_relpath(nnn)}: "
                             "no completed analyst Write was recorded for this reply")
     else:

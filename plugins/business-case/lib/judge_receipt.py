@@ -90,6 +90,28 @@ def receipt_relpath(nnn: int) -> str:
     return f"{paths.JUDGE_DIR}/reply-{nnn:03d}.receipt.json"
 
 
+def guard_mark_name(nnn: int) -> str:
+    return f"guard-on-{nnn:03d}.json"
+
+
+def mark_guard_on(folder: Path, nnn: int, hook_input: dict) -> None:
+    """Record that the guard hooks ran for the dispatch of brief NNN in folder (issue 3637). The hooks get
+    the switch when the session starts, and judge_guard_off reads the settings files when a script runs.
+    A settings change during a session can make the 2 values differ, so a reply whose dispatch the hooks
+    saw always needs its receipt. The first mark stays; a failed write fails the dispatch closed."""
+    try:
+        fd = os.open(Path(folder) / guard_mark_name(nnn), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+    except FileExistsError:
+        return
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump({"session_id": str(hook_input.get("session_id", ""))}, f, sort_keys=True)
+
+
+def guard_ran_for(folder: Path, nnn: int) -> bool:
+    """True when the guard hooks recorded the dispatch of brief NNN in folder (issue 3637)."""
+    return paths.stat_exists(Path(folder) / guard_mark_name(nnn))
+
+
 def judge_folder_of(path: Path) -> Path | None:
     """The resolved judge folder of path, or None. Path is resolved first. The folder is the first
     of path and its ancestors named judge whose parent is a case slug (paths.SLUG_PATTERN) and whose
@@ -228,6 +250,7 @@ def decide_dispatch(hook_input: dict) -> GuardDecision:
         return GuardDecision("deny", DISPATCH_RULE)
     if paths.stat_exists(folder / judge_brief.reply_name(nnn)) or paths.stat_exists(folder.parent / receipt_relpath(nnn)):
         return GuardDecision("deny", f"{judge_brief.brief_name(nnn)} is already answered; run bc.py brief for a new one")
+    mark_guard_on(folder, nnn, hook_input)
     return GuardDecision("pass", f"the prompt is exactly {judge_brief.brief_name(nnn)}")
 
 
@@ -288,14 +311,15 @@ def verify_receipt(case_dir: Path, nnn: int, *, any_recorded_session: bool = Fal
     """The receipt for reply NNN, or ReceiptRefused naming every problem. The receipt's session must
     be the case's current session; with any_recorded_session, any session the case recorded. Loop
     end uses that to re-check a report saved in an earlier session (ruling FR-I2). With the judge
-    guard off, a missing receipt file is not a problem, and the result is None (D-9888)."""
+    guard off, a missing receipt file is not a problem, and the result is None (D-9888), unless the guard
+    hooks recorded the dispatch of brief NNN (issue 3637)."""
     case_dir = Path(case_dir)
     receipt_path = case_dir / receipt_relpath(nnn)
     reply_path = case_dir / judge_brief.reply_relpath(nnn)
     problems = []
     receipt = None
     if not receipt_path.is_file():
-        if not judge_guard_off(case_dir):
+        if not judge_guard_off(case_dir) or guard_ran_for(case_dir / paths.JUDGE_DIR, nnn):
             problems.append(f"no {receipt_relpath(nnn)}: no completed judge Write was recorded for this reply")
     else:
         try:
