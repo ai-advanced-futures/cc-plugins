@@ -49,6 +49,9 @@ def mentions(root, graphs, pages, node_of, tree, files):
             continue
         text = okf.read_text(file)
         offset = text[: len(text) - len(page.body)].count("\n")
+        by_line = {}
+        for item in okf.body_links(file, bundle, page.body, unique=False):
+            by_line.setdefault(offset + item.line, []).append(item)
         for number, line in enumerate(okf.strip_links_block(page.body).splitlines(), offset + 1):
             for graph, path, target_file in targets:
                 stem = Path(path).stem
@@ -58,8 +61,8 @@ def mentions(root, graphs, pages, node_of, tree, files):
                                else rf"(?<![\w-]){re.escape(graph)}:{re.escape(stem)}(?![\w-])")
                     hit = re.search(pattern, line) is not None
                 if not hit:
-                    for link in okf.body_links(file, bundle, line):
-                        resolved = links.resolve(root, graphs, name, link, cache_only=True)
+                    for item in by_line.get(number, []):
+                        resolved = links.resolve_body(root, graphs, name, item, cache_only=True)
                         hit = hit or (resolved.file is not None and resolved.file.resolve() == target_file)
                 if hit:
                     found.append((name, okf.bundle_path(bundle, file), number, line.strip()))

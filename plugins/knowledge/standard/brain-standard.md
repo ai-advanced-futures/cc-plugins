@@ -83,7 +83,11 @@ graphs and inspect linked pages. They do not load a full graph into the reader.
 ## 5. Links
 
 - In a bundle, a frontmatter link starts with `/` and is relative to the
-  bundle root. A link in the body is relative to its file.
+  bundle root. A link in the body is relative to its file. A body link can
+  also be `[[<key>]]`, `[[<key>|<text>]]` or `[[<key>#<part>]]`: `<key>` is
+  the slug or an alias of a page of the same graph, and the resolver finds
+  `<id folder>/<key>.md`, then the 1 page that has the alias. A `[[...]]` in
+  a fenced code block or a code span is not a link.
 - Between graphs, the link form is `<graph>:/<path>`, for example
   `prd:/capabilities/CAPABILITY-03.md`. `<graph>` is a name in the registry.
 - The registry is `.claude/knowledge.json` in the project:
@@ -109,8 +113,10 @@ graphs and inspect linked pages. They do not load a full graph into the reader.
 - In the `LINKS` block, a link to a local graph also gets a relative path, so
   a generic OKF reader can follow it. A graph that is not in the registry
   gets no relative path.
-- When a `<graph>:/<path>` target is not at its path, the resolver looks for
-  the same file name in each folder of the manifest `id_folders`.
+- When a `/<id>.md` or `<graph>:/<id>.md` target (a path with no folder) is
+  not at its path, the resolver looks for the same file name in each folder of
+  the manifest `id_folders`. A relative link, and a path with a folder, must
+  be at their path.
 - A graph never stores the links that come into it from another graph. The
   `knowledge` code computes them on request.
 

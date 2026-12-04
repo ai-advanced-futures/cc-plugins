@@ -36,11 +36,12 @@ def links_out(root, graphs, node, cache_only=False) -> list[Edge]:
         raise DataError(f"{node} does not resolve ({target.state})")
     page = okf.read_page(target.file)
     bundle = links.bundle_dir(root, graphs[target.graph], cache_only)
-    pairs = okf.frontmatter_links(page.frontmatter)
-    pairs += [("body", link) for link in okf.body_links(target.file, bundle, page.body)]
+    pairs = [(field, links.resolve(root, graphs, target.graph, value, cache_only))
+             for field, value in okf.frontmatter_links(page.frontmatter)]
+    pairs += [("body", links.resolve_body(root, graphs, target.graph, item, cache_only))
+              for item in okf.body_links(target.file, bundle, page.body)]
     edges, seen = [], set()
-    for field, value in pairs:
-        found = links.resolve(root, graphs, target.graph, value, cache_only)
+    for field, found in pairs:
         if found.node == target.node or found.node in seen:
             continue
         seen.add(found.node)

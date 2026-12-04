@@ -158,38 +158,34 @@ def check_bundle(root, bundle) -> list[Issue]:
     return issues
 
 
-def body_line(text, value) -> int:
-    for number, line in enumerate(text.splitlines(), 1):
-        if value.lstrip("/") in line:
-            return number
-    return 1
-
-
 def not_in_clone(root, graph) -> bool:
     """True for a local graph that git does not keep and whose folder is absent in this clone."""
     return graph is not None and not graph.remote and not graph.git and not (Path(root) / graph.path).is_dir()
 
 
 def check_links(root, graphs, name, bundle, cache_only) -> list[Issue]:
-    issues = []
+    issues, cache = [], {}
     for file in okf.bundle_pages(bundle):
         text = okf.read_text(file)
         page = okf.parse_text(file, text)
         if page.error:
             continue
-        pairs = okf.frontmatter_links(page.frontmatter)
-        pairs += [("body", link) for link in okf.body_links(file, bundle, page.body)]
+        offset = text[: len(text) - len(page.body)].count("\n")
+        pairs = [(field, value, None) for field, value in okf.frontmatter_links(page.frontmatter)]
+        pairs += [("body", item.text, item) for item in okf.body_links(file, bundle, page.body)]
         where = shown(root, file)
-        for field, value in pairs:
+        for field, value, item in pairs:
             try:
-                target = links.resolve(root, graphs, name, value, cache_only)
+                target = (links.resolve(root, graphs, name, value, cache_only) if item is None
+                          else links.resolve_body(root, graphs, name, item, cache_only, cache))
             except UsageError:
                 continue
-            number = body_line(text, value) if field == "body" else line_of(text, field)
+            number = line_of(text, field) if item is None else offset + item.line
             if target.state == links.MISSING and not_in_clone(root, graphs.get(target.graph)):
                 issues.append(Issue(SKIP, "K-link", f"{where}: {value} is in the graph {target.graph}, which is not in this clone: git does not keep it"))
             elif target.state == links.MISSING:
-                issues.append(Issue(ERROR, "K-link", f"{field}: {value} does not resolve", where, number))
+                reason = f": {target.reason}" if target.reason else ""
+                issues.append(Issue(ERROR, "K-link", f"{field}: {value} does not resolve{reason}", where, number))
             elif target.state == links.UNKNOWN:
                 issues.append(Issue(WARN, "K-unknown-graph", f"{field}: {value} names the graph {target.graph}, which is not in .claude/knowledge.json", where, number))
             elif target.state == links.REMOTE_MISSING:

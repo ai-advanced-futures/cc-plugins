@@ -18,6 +18,7 @@ class Target:
     path: str
     file: Path | None
     state: str
+    reason: str = ""
 
     @property
     def node(self) -> str:
@@ -51,9 +52,12 @@ def inside(bundle: Path, candidate: Path) -> bool:
 
 
 def find_file(bundle: Path, path: str) -> Path | None:
+    """The file at the path. Only a path with no folder part (/<id>.md) is then looked for in id_folders."""
     direct = bundle / path.lstrip("/")
     if inside(bundle, direct):
         return direct
+    if "/" in path.strip("/"):
+        return None
     try:
         data = manifest.read(bundle)
     except DataError:
@@ -63,6 +67,38 @@ def find_file(bundle: Path, path: str) -> Path | None:
         if inside(bundle, candidate):
             return candidate
     return None
+
+
+def id_folders(bundle: Path) -> list[str]:
+    try:
+        data = manifest.read(bundle)
+    except DataError:
+        data = None
+    return list((data or {}).get("id_folders") or [])
+
+
+def alias_index(bundle: Path) -> dict[str, list[Path]]:
+    index: dict[str, list[Path]] = {}
+    for file in okf.bundle_pages(bundle):
+        if inside(bundle, file):
+            for alias in (okf.read_page(file).frontmatter or {}).get("aliases") or []:
+                index.setdefault(okf.oneline(alias).casefold(), []).append(file)
+    return index
+
+
+def find_key(bundle: Path, key: str, folders, aliases=None) -> tuple[Path | None, str]:
+    """The page of a slug or an alias: <folder>/<key>.md for each folder, then 1 page with the alias.
+    aliases is a callable that gives the alias index, so a caller can keep it for each bundle."""
+    for folder in folders:
+        candidate = bundle / folder / f"{key}.md"
+        if inside(bundle, candidate):
+            return candidate, ""
+    hits = (aliases() if aliases else alias_index(bundle)).get(okf.oneline(key).casefold(), [])
+    if len(hits) == 1:
+        return hits[0], ""
+    if hits:
+        return None, f"the alias {key!r} names more than one page"
+    return None, f"no page has the slug or the alias {key!r}"
 
 
 def resolve(root, graphs, current, link, cache_only=False) -> Target:
@@ -77,6 +113,39 @@ def resolve(root, graphs, current, link, cache_only=False) -> Target:
     if file is None:
         return Target(name, path, None, REMOTE_MISSING if graph.remote else MISSING)
     return Target(name, path, file, FOUND)
+
+
+def resolve_body(root, graphs, current, item, cache_only=False, cache=None) -> Target:
+    """Resolve 1 body link of a page of the graph current: a relative link only from the folder of
+    the page, a [[key]] link through find_key, and the other forms through resolve."""
+    if item.kind not in ("relative", "wiki"):
+        return resolve(root, graphs, current, item.link, cache_only)
+    graph = graphs.get(current)
+    if graph is None:
+        return Target(current, item.text, None, UNKNOWN)
+    bundle = bundle_dir(root, graph, cache_only)
+    if bundle is None:
+        return Target(current, item.text, None, NO_CACHE)
+    missing = REMOTE_MISSING if graph.remote else MISSING
+    if item.kind == "relative":
+        file = bundle / item.link.lstrip("/")
+        if inside(bundle, file):
+            return Target(current, item.link, file, FOUND)
+        return Target(current, item.link, None, missing)
+    cache = {} if cache is None else cache
+    entry = cache.setdefault(bundle, {})
+    if "folders" not in entry:
+        entry["folders"] = id_folders(bundle)
+
+    def aliases():
+        if "aliases" not in entry:
+            entry["aliases"] = alias_index(bundle)
+        return entry["aliases"]
+
+    file, reason = find_key(bundle, item.link, entry["folders"], aliases)
+    if file is None:
+        return Target(current, item.text, None, missing, reason)
+    return Target(current, okf.bundle_path(bundle, file), file, FOUND)
 
 
 def cmd_resolve(args) -> int:

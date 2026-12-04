@@ -1,6 +1,7 @@
 """OKF v0.2 pages: read, write, and find links. PyYAML only."""
 from __future__ import annotations
 
+import bisect
 import datetime as _dt
 import errno
 import os
@@ -21,6 +22,10 @@ GRAPH_LINK_RE = re.compile(r"^([a-z][a-z0-9-]*):(/[^/\s]\S*)$")
 BODY_GRAPH_RE = re.compile(r"(?<![\w/:.-])([a-z][a-z0-9-]*):(/[A-Za-z0-9._-][A-Za-z0-9._/-]*\.md)")
 BODY_LINK_RE = re.compile(r"\[[^\]]*\]\(([^)\s]+)\)")
 EXTERNAL_RE = re.compile(r"^(?:[a-z][a-z0-9+.-]*:|//|#)")
+# [[key]], [[key#part]], [[key|text]]: the key starts with a letter or a digit, and no "(" follows the "]]".
+BODY_WIKI_RE = re.compile(r"\[\[([A-Za-z0-9][^\[\]|#\n]*)(?:#[^\[\]|\n]*)?(?:\|[^\[\]\n]*)?\]\](?!\()")
+FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+CODE_SPAN_RE = re.compile(r"(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)")
 SKIP_KEYS = ("generated", "verified")
 # A short file lock on Windows (an antivirus or an indexer): errno 13 or 22, or Windows error 32 or 33
 # (ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION). 5 tries, with these waits in seconds between them.
@@ -197,26 +202,79 @@ def frontmatter_links(data) -> list[tuple[str, str]]:
     return found
 
 
-def body_links(page_file, bundle, body) -> list[str]:
-    text = strip_links_block(body)
+@dataclass(frozen=True)
+class BodyLink:
+    """1 link of a page body. kind: "path" (/<path>), "relative" (from the folder of the page),
+    "graph" (<graph>:/<path>) or "wiki" ([[key]]). link: the bundle path, the graph link, or the key.
+    text: the link as the page writes it. line: the line of text in the body, from 1."""
+    kind: str
+    link: str
+    text: str
+    line: int
+
+
+def code_spans(body) -> list[tuple[int, int]]:
+    """The start and end of each fenced code block and each code span of a body."""
+    spans, fence, start, pos = [], None, 0, 0
+    for line in body.splitlines(keepends=True):
+        match = FENCE_RE.match(line.rstrip("\r\n"))
+        if fence is None and match and not (match.group(1)[0] == "`" and "`" in match.group(2)):
+            fence, start = match.group(1), pos
+        elif fence is not None and match and match.group(1)[0] == fence[0] \
+                and len(match.group(1)) >= len(fence) and not match.group(2).strip():
+            spans.append((start, pos + len(line)))
+            fence = None
+        elif fence is None:
+            spans += [(pos + m.start(), pos + m.end()) for m in CODE_SPAN_RE.finditer(line)]
+        pos += len(line)
+    if fence is not None:
+        spans.append((start, len(body)))
+    return spans
+
+
+def body_links(page_file, bundle, body, unique=True) -> list[BodyLink]:
+    """The links of a body, in the order of the forms. With unique, each link only at its first place."""
     root = Path(bundle).resolve()
-    found = []
-    for match in BODY_LINK_RE.finditer(text):
+    start = body.find(LINKS_START)
+    end = len(body) if start < 0 or body.find(LINKS_END, start) < 0 else body.find(LINKS_END, start) + len(LINKS_END)
+    block = (start, end) if start >= 0 else (len(body), len(body))
+    code = code_spans(body)
+    starts = [a for a, _ in code]
+    breaks = [m.start() for m in re.finditer("\n", body)]
+
+    def line_of(pos):
+        return bisect.bisect_left(breaks, pos) + 1
+
+    def in_code(pos):
+        i = bisect.bisect_right(starts, pos) - 1
+        return i >= 0 and pos < code[i][1]
+
+    found, seen = [], set()
+
+    def add(kind, link, text, pos):
+        if block[0] <= pos < block[1] or (unique and (kind, link) in seen):
+            return
+        seen.add((kind, link))
+        found.append(BodyLink(kind, link, text, line_of(pos)))
+
+    for match in BODY_LINK_RE.finditer(body):
         raw = match.group(1)
         target = raw.split("#", 1)[0]
         if not target or EXTERNAL_RE.match(raw):
             continue
         if target.startswith("/"):
-            link = target
+            kind, link = "path", target
         else:
             try:
-                link = "/" + (Path(page_file).parent / target).resolve().relative_to(root).as_posix()
+                kind, link = "relative", "/" + (Path(page_file).parent / target).resolve().relative_to(root).as_posix()
             except ValueError:
                 continue
-        if link.endswith(".md") and link not in found:
-            found.append(link)
-    for match in BODY_GRAPH_RE.finditer(text):
+        if link.endswith(".md"):
+            add(kind, link, raw, match.start(1))
+    for match in BODY_GRAPH_RE.finditer(body):
         link = f"{match.group(1)}:{match.group(2)}"
-        if link not in found:
-            found.append(link)
+        add("graph", link, link, match.start())
+    for match in BODY_WIKI_RE.finditer(body):
+        if not in_code(match.start()):
+            add("wiki", match.group(1).strip(), match.group(0), match.start())
     return found

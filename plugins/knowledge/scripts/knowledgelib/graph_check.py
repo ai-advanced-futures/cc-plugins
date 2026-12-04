@@ -1,14 +1,16 @@
 """The brain check of the generic graph: G1 to G5."""
 from __future__ import annotations
 
-from knowledgelib import graph_regen, okf
-from knowledgelib.graph import SLUG_RE, TYPES, bundle_dir, validate
+from knowledgelib import UsageError, graph_regen, links, okf, registry
+from knowledgelib.graph import GRAPH, SLUG_RE, TYPES, bundle_dir, validate
 from knowledgelib.issues import ERROR, WARN, Issue
 from knowledgelib.okf import shown
 
 def run(root) -> list[Issue]:
     bundle = bundle_dir(root)
+    graphs = registry.read(root)
     issues, pages, inbound = [], {}, set()
+    cache: dict = {}
     for file in okf.bundle_pages(bundle):
         where = shown(root, file)
         page = okf.read_page(file)
@@ -27,12 +29,19 @@ def run(root) -> list[Issue]:
         for problem in validate(type_name, page.frontmatter):
             issues.append(Issue(ERROR, "G1", problem, where))
         pages[file] = page
-        links = [v for _f, v in okf.frontmatter_links(page.frontmatter)] + okf.body_links(file, bundle, page.body)
-        for value in links:
-            if value.startswith("/") and bundle / value.lstrip("/") != file:
-                inbound.add(bundle / value.lstrip("/").split("#")[0])
+        targets = []
+        for _field, value in okf.frontmatter_links(page.frontmatter):
+            try:
+                targets.append(links.resolve(root, graphs, GRAPH, value, cache_only=True))
+            except UsageError:
+                continue
+        targets += [links.resolve_body(root, graphs, GRAPH, item, True, cache)
+                    for item in okf.body_links(file, bundle, page.body)]
+        for target in targets:
+            if target.graph == GRAPH and target.file is not None and target.file.resolve() != file.resolve():
+                inbound.add(target.file.resolve())
     for file, page in pages.items():
-        if page.frontmatter.get("type") != "Source" and file not in inbound:
+        if (page.frontmatter or {}).get("type") != "Source" and file.resolve() not in inbound:
             issues.append(Issue(WARN, "G4", "no other page links to this page. Link it from a page, or forget it.", shown(root, file)))
     for path in graph_regen.differences(root):
         issues.append(Issue(ERROR, "G5", "the generated part is stale. Run knowledge_graph.py regen.", shown(root, path)))

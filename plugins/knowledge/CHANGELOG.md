@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.2.7
+
+- K-link resolves a relative body link only from the folder of its page. The `id_folders` fallback now applies only to a 1-part path (`/<id>.md`, `<graph>:/<id>.md`). A path with a folder part (`/entities/gamma.md`) must be at its path. (PLAN-STORY-762)
+- K-link reads the key link `[[key]]`, `[[key|text]]` and `[[key#part]]`. The key resolves as a slug in a folder of `id_folders`, then as the alias of 1 page. A key link in a fenced code block or a code span is not a link. (PLAN-STORY-762)
+- A body K-link finding gives the line of the written link and the written form: `body: <link> does not resolve`, with the reason when there is one.
+- G4, K-link, `navigate` and `forget` use 1 resolver for body links, so G4 counts each link that K-link passes, also `[[key]]` links.
+- New stops of the general check: K-link now gives an ERROR for (1) a relative link that resolved only by its file name in another folder, (2) a path with a folder part that resolved only by its file name, (3) a key link that does not resolve, or whose alias names more than 1 page, and (4) a `[[...]]` text out of a code part that is not meant as a link. What you change: fix the link path, write `/<id>.md` for a page that can move between `id_folders`, or put the `[[...]]` text in a code span.
+- `/knowledge:learn` tells you to write a link to another page of the graph as a relative Markdown link.
+
 ## 2.2.6
 
 - `knowledge_graph.py body KEY --section HEADING --file PATH` replaces 1 section of a page: from the heading line to the next heading line of the same or a higher level. A missing or a repeated heading exits 2 with the reason, and the page keeps each byte. `/knowledge:learn` names it, and has a Report form for a direct edit with no failed command. `body` without `--section` does not change. (PLAN-STORY-761)

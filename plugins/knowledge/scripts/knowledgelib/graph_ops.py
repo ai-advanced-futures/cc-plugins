@@ -137,19 +137,10 @@ def resolve(root, key) -> Path:
         if links.inside(bundle, file):
             return file
         raise DataError(f"no page is at {key}")
-    for folder in TYPES.values():
-        if links.inside(bundle, bundle / folder / f"{key}.md"):
-            return bundle / folder / f"{key}.md"
-    folded = okf.oneline(key).casefold()
-    hits = [file for file in okf.bundle_pages(bundle)
-            if links.inside(bundle, file)
-            and folded in {okf.oneline(a).casefold()
-                           for a in (okf.read_page(file).frontmatter or {}).get("aliases") or []}]
-    if len(hits) == 1:
-        return hits[0]
-    if hits:
-        raise DataError(f"the alias {key!r} names more than one page")
-    raise DataError(f"no page has the slug or the alias {key!r}")
+    file, reason = links.find_key(bundle, key, TYPES.values())
+    if file is None:
+        raise DataError(reason)
+    return file
 
 
 def set_fields(root, key, sets, actor=None) -> Path:
