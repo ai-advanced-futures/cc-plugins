@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.6.21
+
+`sofa-slack post` stops in 3 new cases, with exit 2 and no Slack call. (1) A folder in the path of the text file is a symbolic link. Only a link that root owns directly under `/`, as `/tmp` and `/var` of macOS, is followed. When your temp folder or `~/.claude` is a link, write the text file in a folder with no link in its path. (2) The path has a `..` part. Give the path with no `..` part. (3) The text holds a secret shape: a Slack, GitHub, Anthropic, AWS or Google key, a Slack webhook URL, or a private key block. Remove the secret from the text. A text that names only a prefix, such as `xoxb-`, still posts.
+
 ## 22.6.11
 
 `sofa-slack react` adds 1 reaction to 1 message as the app, and hitl marks a closed Slack card with 🫡 (STORY-420, D-1204).

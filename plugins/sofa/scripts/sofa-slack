@@ -18,10 +18,13 @@
            Post the text of FILE as the app (chat.postMessage with the bot token) to the
            channel of section 1 (Slack) of docs/adlc.md, or to NAME. --thread TS posts a
            reply in the thread TS. Print 1 JSON line: {"channel": ID, "ts": TS}. Exit 1
-           with "not posted as the app" when the reply has no message.bot_id. Exit 2, with
-           no Slack call, when the last part of the path of FILE is a symbolic link, FILE
-           is not a regular file, is larger than 40000 bytes, or holds the bot token. A
-           link in a folder of the path is followed (O_NOFOLLOW checks the last part only).
+           with "not posted as the app" when the reply has no message.bot_id.
+           Exit 2, with no Slack call, when a part of the path of FILE is a symbolic link
+           or "..", FILE is not a regular file, is larger than 40000 bytes, holds the bot
+           token, or holds a secret shape (a Slack, GitHub, Anthropic, AWS or Google key, a
+           Slack webhook URL, or a private key block). Only a link that root owns directly
+           under / (as /tmp and /var of macOS) is followed, because only root can make it.
+           Give a text file that you wrote yourself.
   replies --thread TS [--oldest TS] [--channel NAME]
            Read the thread TS as the app (conversations.replies with the bot token), and
            follow each next_cursor. Print 1 JSON line for each message: ts, user, bot_id
@@ -57,7 +60,6 @@ is no bot token (the fix is /sofa:setup).
 """
 
 import argparse
-import errno
 import itertools
 import json
 import os
@@ -105,6 +107,23 @@ PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 # The most bytes of a text file that post sends. Slack cuts a text of more than 40000 characters,
 # and 40000 bytes of UTF-8 are at most 40000 characters.
 TEXT_FILE_MAX_BYTES = 40000
+
+# The open flags of a folder part of the walk of read_text_file. O_PATH (Linux) or O_SEARCH (macOS) opens a
+# folder with search and no read; with neither, the value is O_RDONLY | O_DIRECTORY (O_RDONLY is 0).
+FOLDER_OPEN = (getattr(os, "O_PATH", 0) or getattr(os, "O_SEARCH", 0)) | os.O_DIRECTORY
+
+# The secret shapes that post refuses. Source: the 7 secret rules of scripts/check-public-content.py:173-179
+# (same names, same patterns), and the Socket Mode app token of sofa.
+SECRET_SHAPES = [(rule, re.compile(pattern)) for rule, pattern in (
+    ("secret-slack-token", r"xox[abprs]-[A-Za-z0-9-]{10,}"),
+    ("secret-slack-webhook", r"hooks\.slack\.com/services/\S+"),
+    ("secret-anthropic-key", r"sk-ant-[A-Za-z0-9_-]{20,}"),
+    ("secret-github-token", r"\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{20,})"),
+    ("secret-aws-key", r"\bAKIA[0-9A-Z]{16}\b"),
+    ("secret-google-key", r"\bAIza[0-9A-Za-z_-]{35}\b"),
+    ("secret-private-key", r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
+    ("secret-slack-app-token", r"xapp-[A-Za-z0-9-]{10,}"),
+)]
 
 
 # ---------------------------------------------------------------- manifest
@@ -252,16 +271,65 @@ def resolve_channel(token, args):
     return name, channel_id
 
 
-def read_text_file(name):
-    """The text of a small regular file. Refuse a symbolic link, a file that is not regular, and a file
-    over TEXT_FILE_MAX_BYTES (counted in bytes). Open once and use fstat on the open file, so the file cannot
-    change between the check and the read. O_NONBLOCK keeps the open of a named pipe from waiting."""
+def link_part_ok(index, link_uid):
+    """True only for a link directly under / (part 0) that root owns, as /tmp and /var of macOS."""
+    return index == 0 and link_uid == 0
+
+
+def open_text_file(name):
+    """Open the file by a walk from /, 1 part at a time with O_NOFOLLOW and dir_fd. Return the open fd."""
+    dotdot = f"--text-file {name!r} has a .. part; give the path with no .. part. Nothing is posted"
+    if ".." in name.split("/"):
+        raise Fail(dotdot, 2)
+    path = os.path.abspath(name)
+    parts = [part for part in path.split("/") if part]
+    if ".." in parts:
+        raise Fail(dotdot, 2)
+    unreadable = f"--text-file {name!r} is not a readable text file"
     try:
-        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-    except OSError as e:
-        if e.errno == errno.ELOOP:
-            raise Fail(f"--text-file {name!r} is a symbolic link; nothing is posted", 2)
-        raise Fail(f"--text-file {name!r} is not a readable text file", 2)
+        fd = os.open("/", FOLDER_OPEN)
+    except OSError:
+        raise Fail(unreadable, 2)
+    try:
+        for index, part in enumerate(parts):
+            last = index == len(parts) - 1
+            flags = (os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK) if last else (FOLDER_OPEN | os.O_NOFOLLOW)
+            try:
+                next_fd = os.open(part, flags, dir_fd=fd)
+            except OSError:
+                try:
+                    info = os.stat(part, dir_fd=fd, follow_symlinks=False)
+                except OSError:
+                    raise Fail(unreadable, 2)
+                if not stat.S_ISLNK(info.st_mode):
+                    raise Fail(unreadable, 2)
+                if last or not link_part_ok(index, info.st_uid):
+                    raise Fail(f"--text-file {name!r}: part {index + 1} of {path!r} ({part!r}) is a symbolic link; "
+                               "write the text file in a folder with no link in its path. Nothing is posted", 2)
+                try:
+                    next_fd = os.open(part, FOLDER_OPEN, dir_fd=fd)
+                except OSError:
+                    raise Fail(unreadable, 2)
+            os.close(fd)
+            fd = next_fd
+        return_fd, fd = fd, -1
+        return return_fd
+    finally:
+        if fd >= 0:
+            os.close(fd)
+
+
+def read_text_file(name):
+    """The text of a small regular file. Refuse a path with a symbolic link or a .. part, a file that is not
+    regular, and a file over TEXT_FILE_MAX_BYTES (counted in bytes).
+
+    The walk opens each part of the path with O_NOFOLLOW and dir_fd, each folder with O_PATH or O_SEARCH when
+    the system has it, so a folder with search and no read works. Only a link that link_part_ok allows (root
+    owns it, directly under /) is followed. The kernel, not the walk, resolves the parts of the target of that
+    link (for example private/var of /var). For the system links (/tmp, /var and /etc of macOS) this is safe,
+    because only root can write those parts. fstat runs on the open file, so the file cannot change between
+    the check and the read. O_NONBLOCK keeps the open of a named pipe from waiting."""
+    fd = open_text_file(name)
     try:
         info = os.fstat(fd)
         if not stat.S_ISREG(info.st_mode):
@@ -291,6 +359,11 @@ def cmd_post(args):
         raise Fail("the text file is empty", 2)
     if token in text:
         raise Fail("the text file holds the bot token; nothing is posted", 2)
+    for number, line in enumerate(text.splitlines(), 1):
+        for rule, pattern in SECRET_SHAPES:
+            if pattern.search(line):
+                raise Fail(f"the text file holds a secret of the form {rule} on line {number}; "
+                           "remove it and run the command again. Nothing is posted", 2)
     if args.thread:
         check_ts("--thread", args.thread)
     name, channel_id = resolve_channel(token, args)
