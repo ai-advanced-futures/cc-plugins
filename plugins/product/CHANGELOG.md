@@ -313,9 +313,9 @@ Ported from the private predecessor repository, pull request 207 (prd 5.1.0).
 ## 6.0.0
 
 ### Changed
-- Moved to ai-advanced-futures/cc-plugins-library. Renamed from `prd` to
+- Moved to ai-advanced-futures/cc-plugins. Renamed from `prd` to
   `product`: the commands are now `/product:...`. Install the plugin with
-  `claude plugin install product@cc-plugins-library`. The skills install names
+  `claude plugin install product@cc-plugins`. The skills install names
   are now `product-<skill>` (for example `product-ask`). The data names do not
   change: `docs/product/prd/`, the graph `prd`, and the `<!-- prd:router -->`
   markers stay.

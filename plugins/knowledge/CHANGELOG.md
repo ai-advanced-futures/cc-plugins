@@ -300,8 +300,8 @@
 ## 1.1.0
 
 ### Changed
-- Moved to ai-advanced-futures/cc-plugins-library. Install the plugin with
-  `claude plugin install knowledge@cc-plugins-library`.
+- Moved to ai-advanced-futures/cc-plugins. Install the plugin with
+  `claude plugin install knowledge@cc-plugins`.
 
 ## 1.0.0
 

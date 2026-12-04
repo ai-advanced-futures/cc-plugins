@@ -76,7 +76,7 @@
 ## 1.0.0
 
 ### Changed
-- Moved to ai-advanced-futures/cc-plugins-library. Renamed from `ddd` to
+- Moved to ai-advanced-futures/cc-plugins. Renamed from `ddd` to
   `business-domain`: the commands are now `/business-domain:...`.
 
 ## 0.2.0

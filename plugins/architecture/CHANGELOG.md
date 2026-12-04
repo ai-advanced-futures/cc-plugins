@@ -189,11 +189,11 @@
 ## 1.0.0
 
 ### Changed
-- Moved to ai-advanced-futures/cc-plugins-library. Renamed from `adr` to
+- Moved to ai-advanced-futures/cc-plugins. Renamed from `adr` to
   `architecture`: the commands are now `/architecture:...`.
   They are `/architecture:check`, `/architecture:groom`, `/architecture:index`,
   and `/architecture:migrate`.
-- Install the plugin with `claude plugin install architecture@cc-plugins-library`.
+- Install the plugin with `claude plugin install architecture@cc-plugins`.
 - The data names do not change: `.claude/adr.json`, `docs/adr/`, the graph
   `adr`, and the `<!-- adr:router start/end -->` markers stay.
 - A new register region tells the reader to run `/architecture:index`.

@@ -103,7 +103,7 @@
 ## 0.2.0
 
 ### Changed
-- Moved to ai-advanced-futures/cc-plugins-library.
+- Moved to ai-advanced-futures/cc-plugins.
 
 ## 0.1.0
 
