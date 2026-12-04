@@ -6,7 +6,7 @@
   },
   "metadata": {
     "description": "Shareable Claude Code dev plugins — workflow, architecture, integrations",
-    "version": "2.52.15"
+    "version": "2.52.16"
   },
   "plugins": [
     {
@@ -71,6 +71,12 @@
       "name": "code-review",
       "description": "Bootstraps a repo-tailored PR review system (contract + per-concern lens skills) into any repo via /code-review:setup, executes it with a repo-agnostic reviewing-prs orchestrator plus lifecycle skills, guides engineers through a PR with the read-only /code-review:hitl walkthrough, and walks one PR chunk by chunk in a pane with /code-review:review-pane.",
       "source": "./plugins/code-review",
+      "strict": false
+    },
+    {
+      "name": "pr-flow",
+      "description": "Drives a PR to green, approved and merged with the skills getting-prs-green, getting-prs-approved and getting-prs-merged. It reads the PR flow section of the code-review contract.",
+      "source": "./plugins/pr-flow",
       "strict": false
     },
     {
