@@ -34,7 +34,7 @@ PART_COMMIT_MESSAGE = "Plan github apply"
 
 
 def backup_timeout() -> float:
-    """Give the time limit of one backup push in seconds: PLAN_BACKUP_TIMEOUT, default 45 (below the 120-second wait for the store lock)."""
+    """Give the time limit of one backup push in seconds: PLAN_BACKUP_TIMEOUT, default 45 (below the 240-second wait for the store lock)."""
     try:
         value = float(os.environ.get("PLAN_BACKUP_TIMEOUT", ""))
     except ValueError:
@@ -98,7 +98,7 @@ def one_line(error: BaseException | str) -> str:
 
 
 def lock_timeout() -> float:
-    """Give the wait for the store lock in seconds: PLAN_LOCK_TIMEOUT, default 120.
+    """Give the wait for the store lock in seconds: PLAN_LOCK_TIMEOUT, default 240 (PLAN-STORY-805, D-9924).
 
     One command holds the lock for some seconds on a large store, so the sessions of a team wait in a line.
     A wait of 20 seconds let only about 5 parallel commands pass on a store of 762 records.
@@ -106,8 +106,8 @@ def lock_timeout() -> float:
     try:
         value = float(os.environ.get("PLAN_LOCK_TIMEOUT", ""))
     except ValueError:
-        return 120.0
-    return value if 0 < value <= 3600 else 120.0
+        return 240.0
+    return value if 0 < value <= 3600 else 240.0
 
 
 @contextmanager

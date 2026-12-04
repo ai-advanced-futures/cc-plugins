@@ -4,7 +4,7 @@ A repository has one Plan workspace on one machine. Many sessions on that machin
 
 ## Sessions and claims
 
-Each Plan command takes the file lock `plan.lock` in the Beads directory. The lock lets one command read or write the store at a time. A command waits for the lock for 120 seconds at most. `PLAN_LOCK_TIMEOUT` sets another wait in seconds. A command that cannot get the lock in that time stops with `workspace is busy` and changes nothing. Run the command again. Each `bd` child of a command holds the lock too. When a caller stops a command with no time to end it (for example, `SIGKILL` to its process group), the lock stays held until each `bd` and `git` process of that command ends. `lsof <Beads directory>/plan.lock` names those processes. The error `workspace is busy` also says this in a fixed sentence.
+Each Plan command takes the file lock `plan.lock` in the Beads directory. The lock lets one command read or write the store at a time. A command waits for the lock for 240 seconds at most (D-9924). Set `PLAN_LOCK_TIMEOUT=120` to keep the wait of Plan 0.16.0 and earlier. `PLAN_LOCK_TIMEOUT` sets another wait in seconds. A command that cannot get the lock in that time stops with `workspace is busy` and changes nothing. Run the command again. Each `bd` child of a command holds the lock too. When a caller stops a command with no time to end it (for example, `SIGKILL` to its process group), the lock stays held until each `bd` and `git` process of that command ends. `lsof <Beads directory>/plan.lock` names those processes. The error `workspace is busy` also says this in a fixed sentence.
 
 On a store of some hundred records, one command holds the lock for 3 to 5 seconds. Thus parallel commands of 8 sessions wait in a line for about 30 seconds.
 
@@ -57,7 +57,7 @@ After a failed push, Plan makes no automatic push for a pause. The pause is 60 s
 
 The next push, automatic after the pause or manual, sends all the data and clears `pending`. Thus no retry is necessary for the failed push. `describe` shows the state in `backup`: `remote`, `auto`, `pending`, `last_push_at`, and `last_error`. `status ID` also shows the `backup` block when the profile has one, so a stale backup is visible: `pending: true` and an old `last_push_at`.
 
-One push has a time limit of 45 seconds, which is below the 120-second wait of another session for the store lock. `PLAN_BACKUP_TIMEOUT` sets another limit in seconds. The lock budget limits it more for a long write. The push at the end of a `github apply` round has a lock of its own, so the time of the apply does not limit it. A push that reaches the limit is a failed push. The store lock is held during the push.
+One push has a time limit of 45 seconds, which is below the lock budget of 220 seconds and the 240-second wait of another session for the store lock. `PLAN_BACKUP_TIMEOUT` sets another limit in seconds. The lock budget limits it more for a long write. The push at the end of a `github apply` round has a lock of its own, so the time of the apply does not limit it. A push that reaches the limit is a failed push. The store lock is held during the push.
 
 ### Manual push
 

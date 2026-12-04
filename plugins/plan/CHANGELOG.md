@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.16.1
+
+The part deadline of `github apply` starts after the start read, and the default lock wait goes to 240 seconds (PLAN-STORY-805, D-9924).
+
+- The deadline of a `--part` call with a full board read is the later of 90 seconds from its start (`PART_SECONDS`) and 30 seconds after the start read (`WRITE_WINDOW`). On a live board whose read takes 86 to 111 seconds, a part now makes up to its write limit (10 for `sofa-publish`), not 1 or 2 writes. A queue part does not change.
+- The default lock wait (`PLAN_LOCK_TIMEOUT`) goes from 120 to 240 seconds, and the lock budget from 100 to 220 seconds. A part holds the store lock for about its read plus 30 seconds, so a short command of another session no longer stops with `workspace is busy` while a part runs.
+- What you change: nothing. To keep the old wait, set `PLAN_LOCK_TIMEOUT=120`.
+
 ## 0.16.0
 
 The test router (`tests/CLAUDE.md`) moves their long reference text into reference files beside them. No behavior changes.

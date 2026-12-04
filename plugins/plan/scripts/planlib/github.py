@@ -35,6 +35,7 @@ WRITES_PER_HOUR = 400  # writes in each 3,600 seconds; GitHub allows 500 content
 BATCH = 10             # writes between 2 checkpoints
 PART_WRITES = 40       # default writes of 1 part
 PART_SECONDS = 90      # the time budget of 1 part, from the start of apply (PLAN-STORY-674)
+WRITE_WINDOW = 30      # the time for writes after the start read of a part (PLAN-STORY-805, D-9924)
 MAX_WAIT = 60          # the longest wait for a rate limit, in seconds
 MARKER_MARGIN = 120    # seconds that a marker read looks before the pending mark, in GitHub time
 DATE_BOUND = 86_400    # seconds: a `Date` further than this from the machine clock is not GitHub time (PLAN-STORY-650)
@@ -2058,7 +2059,8 @@ def apply(workspace, fingerprint, writer, client=None, part=False, max_writes=No
         raise PlanError("only the configured writer authenticated as the actual GitHub viewer can publish")
     pacer.load(workspace.control().get("github_pace") or [])
     pacer.sent, pacer.limit = 0, ((max_writes or PART_WRITES) if part else None)
-    pacer.deadline = started + PART_SECONDS if part else None
+    # The larger of the part budget from the start and the write window after the start read (PLAN-STORY-805, D-9924).
+    pacer.deadline = max(started + PART_SECONDS, started + read_time + WRITE_WINDOW) if part else None
     source = _source(records, display.prd_hash)
     revisions = {r["id"]: r.get("revision", 0) for r in records}
     if active:
