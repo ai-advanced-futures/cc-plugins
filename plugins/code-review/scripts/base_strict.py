@@ -7,8 +7,8 @@ Prints 1 JSON line: {"update": bool, "strict": "on"|"off"|"unknown", "source": t
 Exit 0 with a result, exit 2 for bad arguments.
 
 The checks, in this order:
-1. The rules of the branch (rulesets). A required_status_checks rule with
-   strict_required_status_checks_policy true gives "on".
+1. The rules of the branch (rulesets), in pages of 100 rules, at most 10 pages. A required_status_checks
+   rule with strict_required_status_checks_policy true gives "on". More than 10 pages give "unknown".
 2. The branch. protection.enabled false gives "off".
 3. The required status checks of the classic branch protection. 200 gives strict on or off, 404 gives "off".
 A read that fails, or an answer that this script cannot read, gives "unknown". "unknown" updates the branch,
@@ -22,6 +22,8 @@ import subprocess
 import sys
 
 TIMEOUT = 60
+PAGE = 100
+MAX_PAGES = 10
 HTTP = re.compile(r"HTTP (\d{3})")
 
 
@@ -59,16 +61,23 @@ def result(strict, source, report=""):
 
 def decide(repo, base, api=gh_api):
     rules_report = f"the rules of `{base}` could not be read"
-    try:
-        rules = api(f"repos/{repo}/rules/branches/{base}")
-    except ReadError as error:
-        return result("unknown", "rulesets", f"{rules_report}: {error.line}")
-    if not isinstance(rules, list) or not all(isinstance(rule, dict) for rule in rules):
-        return result("unknown", "rulesets", f"{rules_report}: the answer is not a list of rules")
-    for rule in rules:
-        parameters = rule.get("parameters") or {}
-        if rule.get("type") == "required_status_checks" and parameters.get("strict_required_status_checks_policy") is True:
-            return result("on", f"ruleset {rule.get('ruleset_id', '?')}")
+    for page in range(1, MAX_PAGES + 1):
+        try:
+            rules = api(f"repos/{repo}/rules/branches/{base}?per_page={PAGE}&page={page}")
+        except ReadError as error:
+            return result("unknown", "rulesets", f"{rules_report}: {error.line}")
+        if not isinstance(rules, list) or not all(isinstance(rule, dict) for rule in rules):
+            return result("unknown", "rulesets", f"{rules_report}: the answer is not a list of rules")
+        if not rules:
+            break
+        for rule in rules:
+            parameters = rule.get("parameters") or {}
+            strict = parameters.get("strict_required_status_checks_policy") is True
+            if rule.get("type") == "required_status_checks" and strict:
+                return result("on", f"ruleset {rule.get('ruleset_id', '?')}")
+    else:
+        limit = f"the script reads at most {MAX_PAGES} pages of {PAGE} rules"
+        return result("unknown", "rulesets", f"{rules_report}: {limit}")
 
     branch_report = f"the branch `{base}` could not be read"
     try:

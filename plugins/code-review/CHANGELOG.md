@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.3
+
+- `scripts/base_strict.py` reads each page of the rules of the base branch (100 rules for each page, at most 10 pages). Before, it read only the first 30 rules, so a strict rule after rule 30 did not count, and a branch that was behind was not updated. A later page that cannot be read, or more than 10 pages, gives `unknown`: the branch is updated and the report names the cause.
+
 ## 1.4.1
 
 - With no `Review route`, `getting-prs-approved` step 1 no longer counts a review or a review request of a bot account (type `Bot`, or a login that ends in `[bot]`, such as Copilot or a review App) as a person asked. A PR that only a bot reviewed or was asked to review no longer goes to the review loop: step 1 now stops and reports (escalate), or waits 1 wake when CODEOWNERS owns a changed path. To keep the loop, name the reviewers in `Review route`, or add a CODEOWNERS file. A bot named in `Review route` is still asked only 1 time.
