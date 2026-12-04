@@ -7,7 +7,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks-handlers/session-start.sh\"",
+            "command": "[ \"${CC_PLUGINS_PRICING_SESSION_START_ENABLED:-1}\" = 0 ] || \"${CLAUDE_PLUGIN_ROOT}/hooks-handlers/session-start.sh\"",
             "timeout": 10,
             "statusMessage": "Checking for pricing context..."
           }

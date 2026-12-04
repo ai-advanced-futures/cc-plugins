@@ -253,3 +253,19 @@ uv run --with-requirements requirements-dev.txt python -m pytest tests -q
 - **Tony Ulwick**, Outcome-Driven Innovation: EVC and Path A
 
 Equations, the Fear/Love model and worked examples are in [FRAMEWORKS.md](FRAMEWORKS.md). The source of the Agentic Pricing Framework is in [ATTRIBUTION.md](ATTRIBUTION.md).
+
+## Hook switches
+
+Each command hook of this plugin has a switch, an environment variable.
+
+| Switch | Events and matchers | What stops at `0` |
+|---|---|---|
+| `CC_PLUGINS_PRICING_SESSION_START_ENABLED` | SessionStart `startup\|resume\|clear\|compact` | The start message of the plugin at session start. |
+
+Only the value `0` turns a hook off. Each other value, and no value, keeps it on.
+
+Example: put this in `.claude/settings.json` (for each person of the project) or in `.claude/settings.local.json` (for you only):
+
+```json
+{"env": {"CC_PLUGINS_PRICING_SESSION_START_ENABLED": "0"}}
+```

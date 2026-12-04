@@ -226,3 +226,27 @@ pytest tests/ -q -rs
 ```
 
 The tests run with no skip.
+
+## Hook switches
+
+Each command hook of this plugin has a switch, an environment variable.
+
+| Switch | Events and matchers | What stops at `0` |
+|---|---|---|
+| `CC_PLUGINS_BUSINESS_CASE_JUDGE_GUARD_ENABLED` | PreToolUse `Write\|Edit\|MultiEdit\|NotebookEdit`<br>PreToolUse `Agent\|Task`<br>PostToolUse `Write` | The independent-review guard: the file-tool block of the case folders, the brief check of the independent reviewer, and the receipt of a Write of the independent reviewer. |
+| `CC_PLUGINS_BUSINESS_CASE_RUNNER_GUARD_ENABLED` | PreToolUse `Bash`<br>PreToolUse `Write\|Edit`<br>PreToolUse `Read`<br>PreToolUse `Skill`<br>PostToolUse `Bash` | The runner guard: the allow decisions for the calls of a build run. |
+| `CC_PLUGINS_BUSINESS_CASE_BRAIN_HOOK_ENABLED` | PostToolUse `Write\|Edit\|Bash` | The graph check and the regen after a write to the graph of the plugin. |
+
+Only the value `0` turns a hook off. Each other value, and no value, keeps it on.
+
+Example: put this in `.claude/settings.json` (for each person of the project) or in `.claude/settings.local.json` (for you only):
+
+```json
+{"env": {"CC_PLUGINS_BUSINESS_CASE_JUDGE_GUARD_ENABLED": "0"}}
+```
+
+What does not occur at `0` for business-case:
+
+- With `CC_PLUGINS_BUSINESS_CASE_JUDGE_GUARD_ENABLED` at `0`, nothing keeps the file tools out of the case folders, nothing checks the brief of the independent reviewer, and no receipt is written. Then save-report and `team-reply --check` accept an independent-review or analyst reply with no receipt file. The report gets `"writer": {"judge_guard": "off"}`, and the check record gets `"judge_guard": "off"`. A reply that the coach wrote can then end the loop. Such a reply counts only while the switch is `0`. A receipt file that exists is still checked. The plugin reads the switch from the `env` of the settings files, not from the shell: a switch that is set only in the shell turns off the hooks, and the plugin still asks for each receipt.
+- With `CC_PLUGINS_BUSINESS_CASE_RUNNER_GUARD_ENABLED` at `0`, a build run asks for each call of a runner script.
+- On Windows with no Git Bash, PowerShell cannot run the switch test. Then the guard commands fail, and the independent-review guard blocks the tool calls that it covers.

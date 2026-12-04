@@ -347,16 +347,19 @@ def record_analyst_write(hook_input: dict):
     return path
 
 
-def verify_analyst_receipt(case_dir, nnn: int) -> dict:
+def verify_analyst_receipt(case_dir, nnn: int) -> dict | None:
     """The receipt for analyst reply NNN, or judge_receipt.ReceiptRefused naming every problem. The
-    receipt's agent_type must be its brief's, and its session one the case recorded."""
+    receipt's agent_type must be its brief's, and its session one the case recorded. With the judge
+    guard off, a missing receipt file is not a problem, and the result is None (D-9888)."""
     case_dir = Path(case_dir)
     receipt_path = case_dir / team_files.receipt_relpath(nnn)
     reply_path = case_dir / team_files.reply_relpath(nnn)
     problems = []
     receipt = None
     if not receipt_path.is_file():
-        problems.append(f"no {team_files.receipt_relpath(nnn)}: no completed analyst Write was recorded for this reply")
+        if not judge_receipt.judge_guard_off(case_dir):
+            problems.append(f"no {team_files.receipt_relpath(nnn)}: "
+                            "no completed analyst Write was recorded for this reply")
     else:
         try:
             receipt = json.loads(receipt_path.read_text(encoding="utf-8"))

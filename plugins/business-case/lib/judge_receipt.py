@@ -14,6 +14,8 @@ from pathlib import Path
 from lib import case_files, digest, judge_brief, paths, team_guard
 
 JUDGE_AGENT_TYPE = "business-case:judge"
+# The switch of the judge guard commands in hooks/hooks.json (ADR-006, "The guard off (D-9888)").
+JUDGE_GUARD_SWITCH = "CC_PLUGINS_BUSINESS_CASE_JUDGE_GUARD_ENABLED"
 # MultiEdit is not a current Claude Code tool. It stays here and in the hooks.json matcher
 # because it costs nothing and an older client may still send it; no ADR requires it, and the
 # tests pin that the matcher and GUARDED_TOOLS agree.
@@ -41,6 +43,47 @@ class GuardDecision:
 
 class ReceiptRefused(ValueError):
     pass
+
+
+# The settings files that give the hooks their env, from the lowest to the highest precedence. The
+# user file is found from the account entry, not from HOME, because a Bash call can change HOME.
+MANAGED_SETTINGS = (Path("/Library/Application Support/ClaudeCode/managed-settings.json"),
+                    Path("/etc/claude-code/managed-settings.json"))
+
+
+def _user_home() -> Path:
+    try:
+        import pwd
+        return Path(pwd.getpwuid(os.getuid()).pw_dir)
+    except (ImportError, KeyError):  # no pwd module (Windows): the home of the account
+        return Path(os.path.expanduser("~"))
+
+
+def settings_files(case_dir: Path) -> list:
+    """The settings files that can set the switch, lowest precedence first: the user file, the
+    project file, the local project file, then the managed files. The project is the parent of the
+    business-cases folder of case_dir, so no env value can point the read at another folder."""
+    project = Path(case_dir).resolve().parent.parent
+    return [_user_home() / ".claude" / "settings.json", project / ".claude" / "settings.json",
+            project / ".claude" / "settings.local.json", *MANAGED_SETTINGS]
+
+
+def judge_guard_off(case_dir: Path) -> bool:
+    """True only when the settings files set the switch of the judge guard to the exact text 0 (D-9888).
+
+    The value comes from the env block of the settings files, the same block that gives the guard
+    hooks their env. The process env of bc.py is not read: a Bash call can set it for bc.py alone
+    while the guard hooks stay on. A file that is missing or not valid JSON sets nothing, and a
+    higher file wins. No value and each other value keep the guard on."""
+    value = None
+    for path in settings_files(case_dir):
+        try:
+            env = json.loads(path.read_text(encoding="utf-8")).get("env")
+        except (OSError, ValueError, AttributeError):
+            continue
+        if isinstance(env, dict) and JUDGE_GUARD_SWITCH in env:
+            value = env[JUDGE_GUARD_SWITCH]
+    return value == "0"
 
 
 def receipt_relpath(nnn: int) -> str:
@@ -241,17 +284,19 @@ def receipt_session(case_dir: Path, nnn: int):
     return sid if isinstance(sid, str) else None
 
 
-def verify_receipt(case_dir: Path, nnn: int, *, any_recorded_session: bool = False) -> dict:
+def verify_receipt(case_dir: Path, nnn: int, *, any_recorded_session: bool = False) -> dict | None:
     """The receipt for reply NNN, or ReceiptRefused naming every problem. The receipt's session must
     be the case's current session; with any_recorded_session, any session the case recorded. Loop
-    end uses that to re-check a report saved in an earlier session (ruling FR-I2)."""
+    end uses that to re-check a report saved in an earlier session (ruling FR-I2). With the judge
+    guard off, a missing receipt file is not a problem, and the result is None (D-9888)."""
     case_dir = Path(case_dir)
     receipt_path = case_dir / receipt_relpath(nnn)
     reply_path = case_dir / judge_brief.reply_relpath(nnn)
     problems = []
     receipt = None
     if not receipt_path.is_file():
-        problems.append(f"no {receipt_relpath(nnn)}: no completed judge Write was recorded for this reply")
+        if not judge_guard_off(case_dir):
+            problems.append(f"no {receipt_relpath(nnn)}: no completed judge Write was recorded for this reply")
     else:
         try:
             receipt = json.loads(receipt_path.read_text(encoding="utf-8"))

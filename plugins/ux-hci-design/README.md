@@ -1,12 +1,16 @@
 # ux-hci-design
 
-**Version:** 1.10.1
+**Version:** 1.10.2
 **Author:** Luis F. Amadeo (the original plugin). ai-advanced-futures ported it to this marketplace.
 **License:** MIT (see `NOTICE`)
 
 `ask` requires knowledge 2.0.0 or later. A single known read query, including
 `regen --check`, leaves the brain hook without regeneration or checks. Writes
 retain regeneration and both checks. Compound commands retain the write-check path.
+
+## Changes in v1.10.2
+
+Each command hook has a switch, `CC_PLUGINS_UX_HCI_DESIGN_BRAIN_HOOK_ENABLED`: set it to `0` in the `env` of the project settings to turn the hook off. The README lists the switches.
 
 ## Changes in v1.10.1
 
@@ -211,3 +215,19 @@ $ pip install -r requirements-dev.txt
 $ pytest tests/ -q -rs
 
 The suite must show 0 skipped tests.
+
+## Hook switches
+
+Each command hook of this plugin has a switch, an environment variable.
+
+| Switch | Events and matchers | What stops at `0` |
+|---|---|---|
+| `CC_PLUGINS_UX_HCI_DESIGN_BRAIN_HOOK_ENABLED` | PostToolUse `Write\|Edit\|Bash` | The graph check and the regen after a write to the graph of the plugin. |
+
+Only the value `0` turns a hook off. Each other value, and no value, keeps it on.
+
+Example: put this in `.claude/settings.json` (for each person of the project) or in `.claude/settings.local.json` (for you only):
+
+```json
+{"env": {"CC_PLUGINS_UX_HCI_DESIGN_BRAIN_HOOK_ENABLED": "0"}}
+```

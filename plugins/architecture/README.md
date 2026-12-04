@@ -463,3 +463,19 @@ permissions change. Offline helper tests check the harness without starting Clau
 10. Setup never rewrites an existing ADR unless migration was chosen explicitly. `/architecture:setup`
     writes nothing if any manifest target already exists, with four idempotent exceptions: the
     repo `CLAUDE.md` append, `<dir>/CLAUDE.md`, the vendored tree, and the register.
+
+## Hook switches
+
+Each command hook of this plugin has a switch, an environment variable.
+
+| Switch | Events and matchers | What stops at `0` |
+|---|---|---|
+| `CC_PLUGINS_ARCHITECTURE_BRAIN_HOOK_ENABLED` | PostToolUse `Write\|Edit\|Bash` | The graph check and the regen after a write to the graph of the plugin. |
+
+Only the value `0` turns a hook off. Each other value, and no value, keeps it on.
+
+Example: put this in `.claude/settings.json` (for each person of the project) or in `.claude/settings.local.json` (for you only):
+
+```json
+{"env": {"CC_PLUGINS_ARCHITECTURE_BRAIN_HOOK_ENABLED": "0"}}
+```

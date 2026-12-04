@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.12.3
+
+- Each command hook has a switch, one of `CC_PLUGINS_BUSINESS_CASE_BRAIN_HOOK_ENABLED`, `CC_PLUGINS_BUSINESS_CASE_JUDGE_GUARD_ENABLED`, `CC_PLUGINS_BUSINESS_CASE_RUNNER_GUARD_ENABLED`: set it to `0` in the `env` of the project settings to turn the hook off. The README lists the switches.
+- With `CC_PLUGINS_BUSINESS_CASE_JUDGE_GUARD_ENABLED` at `0`, save-report and team-reply --check accept a reply with no receipt, and the report says that the guard was off.
+
 ## 0.12.2
 
 - K-fresh of the knowledge check now runs the copy of a brain plugin that is installed for the project (an install of local or project scope, then of user scope, from `installed_plugins.json`), not the newest folder of the plugin cache. With no install for the project, K-fresh gives `SKIP: K-fresh (no installed <plugin> for this project)`. `scripts/probe-plugin.sh` gets the options `--project <dir>` and `--no-cache`; a call with no option finds a plugin as before (PLAN-STORY-800).

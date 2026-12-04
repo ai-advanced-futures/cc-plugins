@@ -629,7 +629,9 @@ def _saved_fields(report: dict, written_by: str, writer) -> dict:
                 **verdict, notes=report["notes"], items=report["items"], findings=report["findings"])
 
 
-def _writer(receipt: dict, nnn: int) -> dict:
+def _writer(receipt, nnn: int) -> dict:
+    if receipt is None:  # the judge guard is off and no receipt was written (D-9888)
+        return {"judge_guard": "off"}
     return {"agent_id": receipt["agent_id"], "agent_type": receipt["agent_type"],
             "session_id": receipt["session_id"], "receipt": judge_receipt.receipt_relpath(nnn)}
 

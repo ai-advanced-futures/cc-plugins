@@ -84,3 +84,19 @@ or changes made by an external editor. `/business-domain:ask` keeps its initial
 
 The format is in `skills/shared/bundle-schema.md`. The design is in
 `docs/superpowers/specs/2026-10-20-ddd-okf-plugin-design.md`.
+
+## Hook switches
+
+Each command hook of this plugin has a switch, an environment variable.
+
+| Switch | Events and matchers | What stops at `0` |
+|---|---|---|
+| `CC_PLUGINS_BUSINESS_DOMAIN_REGEN_HOOK_ENABLED` | PostToolUse `Write\|Edit\|Bash` | The regen of the domain bundle after a write to it. |
+
+Only the value `0` turns a hook off. Each other value, and no value, keeps it on.
+
+Example: put this in `.claude/settings.json` (for each person of the project) or in `.claude/settings.local.json` (for you only):
+
+```json
+{"env": {"CC_PLUGINS_BUSINESS_DOMAIN_REGEN_HOOK_ENABLED": "0"}}
+```

@@ -219,3 +219,19 @@ See [`docs/adr/ADR-001-value-ip-plugin-architecture.md`](docs/adr/ADR-001-value-
 ## License
 
 The Apache License 2.0 of this repository covers the plugin. The MIT notice of the ported code is in [NOTICE](NOTICE).
+
+## Hook switches
+
+Each command hook of this plugin has a switch, an environment variable.
+
+| Switch | Events and matchers | What stops at `0` |
+|---|---|---|
+| `CC_PLUGINS_VALUE_IP_BRAIN_HOOK_ENABLED` | PostToolUse `Write\|Edit\|Bash` | The graph check and the regen after a write to the graph of the plugin. |
+
+Only the value `0` turns a hook off. Each other value, and no value, keeps it on.
+
+Example: put this in `.claude/settings.json` (for each person of the project) or in `.claude/settings.local.json` (for you only):
+
+```json
+{"env": {"CC_PLUGINS_VALUE_IP_BRAIN_HOOK_ENABLED": "0"}}
+```

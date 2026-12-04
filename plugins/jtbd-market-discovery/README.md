@@ -2,13 +2,17 @@
 
 Find market opportunities with Jobs To Be Done (JTBD) and numbers. The plugin guides you from one job statement to ranked opportunities, customer segments and a validated price.
 
-**Version:** 1.12.1
+**Version:** 1.12.2
 **Author:** ai-advanced-futures
 **License:** MIT (see `NOTICE`)
 
 `ask` requires knowledge 2.0.0 or later. A single known read query, including
 `regen --check`, leaves the brain hook without regeneration or checks. Writes
 retain regeneration and both checks. Compound commands retain the write-check path.
+
+## Changes in v1.12.2
+
+Each command hook has a switch, `CC_PLUGINS_JTBD_MARKET_DISCOVERY_BRAIN_HOOK_ENABLED`: set it to `0` in the `env` of the project settings to turn the hook off. The README lists the switches.
 
 ## Changes in v1.12.1
 
@@ -334,3 +338,19 @@ Install `plugins/jtbd-market-discovery/requirements-dev.txt` first.
 ## License
 
 MIT. The notice of the source plugin is in `NOTICE`.
+
+## Hook switches
+
+Each command hook of this plugin has a switch, an environment variable.
+
+| Switch | Events and matchers | What stops at `0` |
+|---|---|---|
+| `CC_PLUGINS_JTBD_MARKET_DISCOVERY_BRAIN_HOOK_ENABLED` | PostToolUse `Write\|Edit\|Bash` | The graph check and the regen after a write to the graph of the plugin. |
+
+Only the value `0` turns a hook off. Each other value, and no value, keeps it on.
+
+Example: put this in `.claude/settings.json` (for each person of the project) or in `.claude/settings.local.json` (for you only):
+
+```json
+{"env": {"CC_PLUGINS_JTBD_MARKET_DISCOVERY_BRAIN_HOOK_ENABLED": "0"}}
+```

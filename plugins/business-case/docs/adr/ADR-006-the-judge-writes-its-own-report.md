@@ -1,6 +1,6 @@
 # ADR-006 — The judge writes its own report; a coach copy cannot end the loop
 
-**Status:** Accepted · **Date:** 2026-10-27 · **Amended:** 2026-11-11 (v0.11.2, the plan pre-check of the analyst write allow); 2026-11-03 (v0.5.0, the analyst write allow)
+**Status:** Accepted · **Date:** 2026-10-27 · **Amended:** 2026-12-03 (the guard off, D-9888); 2026-11-11 (v0.11.2, the plan pre-check of the analyst write allow); 2026-11-03 (v0.5.0, the analyst write allow)
 
 Operator decision, 2026-10-27 (plan 1, resolution 6). Amended the same day by
 the operator's decision that no file tool writes anywhere in a case folder
@@ -182,6 +182,45 @@ paragraph that a claim finding points at, a stale report no longer equals
 what its reply yields. Its findings then count as empty, and it closes
 nothing. A latest report that fails is named in `bc.py status` with the
 field or the receipt problem.
+
+### The guard off (D-9888)
+
+Each command hook of the marketplace starts only when its env switch is not
+`0` (ADR-0027 of the marketplace). The 3 judge guard hooks share the switch
+`CC_PLUGINS_BUSINESS_CASE_JUDGE_GUARD_ENABLED`. At `0` no receipt hook runs,
+so no reply has a receipt. These rules keep the judge flow working at `0`:
+
+- `judge_receipt.judge_guard_off(case_dir)` reads the switch from the `env`
+  block of the settings files: the user file, the project file and the local
+  file of the project that holds the `business-cases` folder, then the managed
+  files. A higher file wins. The name is the constant `JUDGE_GUARD_SWITCH`.
+  Only the exact text `0` turns the guard off. No value, an empty value and
+  each other value keep it on.
+- The process env of `bc.py` is not read. A Bash call can set the switch for
+  `bc.py` alone while the guard hooks stay on, and then a reply with no receipt
+  could end the loop. The project comes from the case path and the user file
+  from the account entry, not from an env value.
+- With the guard off, `judge_receipt.verify_receipt` and
+  `team_guard.verify_analyst_receipt` accept a reply whose receipt file does
+  not exist, and return no receipt. Each other check of the reply stays.
+- A receipt file that exists is checked as before, also at `0`.
+- `save-report` saves such a report with `"writer": {"judge_guard": "off"}` in
+  place of the agent fields and the receipt path. The report keeps
+  `"written_by": "judge"`, because loop end counts only that value.
+- `team-reply --check` writes its check record with the key
+  `"judge_guard": "off"`, and does not compare the reply bytes with a receipt.
+- Loop end and the evidence step use the same 2 functions. So they count such
+  a reply only while the switch is `0`. With the switch on, the reply has no
+  receipt and is refused, and the judge or the analyst runs again.
+
+The operator accepted 2 costs:
+
+- At `0`, a reply that the coach wrote can end the loop. The report says that
+  the guard was off, so a reader of the report sees it.
+- The switch also acts in the lib code, not only on the hooks. `bc.py` reads
+  the settings files that give the hooks their `env`. A switch that only the
+  shell sets before Claude Code starts turns the hooks off, but not the lib
+  check: then a reply with no receipt is refused, and the guard stays strict.
 
 ## Alternatives considered
 

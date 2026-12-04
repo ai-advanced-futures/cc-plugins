@@ -86,7 +86,7 @@ def check_reply(case_dir, reply_path, m) -> Path:
     if brief.case_dir != str(case) or brief.reply_path != str(case / rel):
         raise team_files.TeamRefused(f"{team_files.brief_relpath(nnn)} names another case folder or reply path than where it sits")
     data = (case / rel).read_bytes()
-    if digest.sha256_hex(data) != receipt.get("sha256"):
+    if receipt is not None and digest.sha256_hex(data) != receipt.get("sha256"):
         raise team_files.TeamRefused(f"{rel} changed after its receipt was checked")
     reply = _json_bytes(data, rel)
     if not isinstance(reply, dict):
@@ -102,8 +102,10 @@ def check_reply(case_dir, reply_path, m) -> Path:
     if problems:
         raise team_files.TeamRefused(f"{rel} is refused: " + "; ".join(problems))
     out = case / team_files.check_relpath(nnn)
-    case_files._write_json(out, {"reply": rel, "reply_sha256": digest.sha256_hex(data), "kind": kind,
-                                 "cited": cited})
+    record = {"reply": rel, "reply_sha256": digest.sha256_hex(data), "kind": kind, "cited": cited}
+    if receipt is None:  # the judge guard is off and no receipt was written (D-9888)
+        record["judge_guard"] = "off"
+    case_files._write_json(out, record)
     return out
 
 

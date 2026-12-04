@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.2.4
+
+- Each command hook has a switch, `CC_PLUGINS_KNOWLEDGE_KNOWLEDGE_HOOK_ENABLED`: set it to `0` in the `env` of the project settings to turn the hook off. The README lists the switches.
+
 ## 2.2.3
 
 - A write to a remote graph runs K-fresh with the install of the project, not the newest cache folder. `remote-checkout` and `remote-publish` read the installs that Claude Code recorded for the project of the user. With no recorded install and no home install, K-fresh gives `SKIP` and the write goes on (PLAN-STORY-846).
