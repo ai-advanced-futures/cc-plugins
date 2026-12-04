@@ -1,5 +1,12 @@
 # Changelog
 
+## 22.6.60
+
+`slack-listen start` now waits for a listener that connected. A `start` that exited 0 for a listener that did not connect now exits 1: read `.sofa/slack-listen.log`.
+
+- `start` prints `started pid <n>` and exits 0 only at a heartbeat with the state `connected` of this start. Before, the first heartbeat (state `connecting`, written before the connect) ended the wait, so `start` reported a listener that ended a moment later, for example after a redirect of `apps.connections.open` (PLAN-STORY-727).
+- When the listener ends first, `start` exits 1 and names the log, as before. When no connected heartbeat comes in 20 seconds, `start` exits 1 with `did not connect in 20 seconds; read .sofa/slack-listen.log and run status`. The listener process stays.
+- Tests: `slack-listen.test.sh` (the new harness case `start-wait`, and the `sdk` checks of a refused address and a redirect take exit 1 only).
 ## 22.6.59
 
 The auto mode rules let the support session write an approved action on a public issue, and let a trial developer write the verdict of its lenses on its own draft. No run stops.

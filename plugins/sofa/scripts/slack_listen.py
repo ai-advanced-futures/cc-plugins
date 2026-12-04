@@ -732,11 +732,12 @@ def cmd_start(args):
                 return 0
             raise Fail(f"the listener ended at once (exit {proc.returncode}); read .sofa/slack-listen.log")
         beat = heartbeat_of(root)
-        if beat and beat.get("at", "") >= began and beat.get("pid"):
+        if beat and beat.get("state") == "connected" and beat.get("at", "") >= began and beat.get("pid"):
             print(f"started pid {beat['pid']}")
             return 0
         time.sleep(0.2)
-    raise Fail(f"the listener runs (pid {proc.pid}) but gave no heartbeat in {START_WAIT_SECONDS} seconds; run status")
+    raise Fail(f"the listener runs (pid {proc.pid}) but did not connect in {START_WAIT_SECONDS} seconds; "
+               "read .sofa/slack-listen.log and run status")
 
 
 def heartbeat_of(root):
