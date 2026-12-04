@@ -355,7 +355,9 @@ class Beads:
         return {row.get("name"): row.get("url") for row in rows}  # type: ignore[misc]  # a row can lack a key: as before
 
     def add_remote(self, name: str, url: str) -> None:
-        self._network("dolt", "remote", "add", name, url)
+        # The backup goes to refs/dolt/data of the git origin by design (ADR-0020), and bd 1.3.4 refuses a remote
+        # whose URL matches the git origin unless this option is given.
+        self._network("dolt", "remote", "add", "--allow-git-origin", name, url)
         if self.remotes().get(name) != url:
             raise BeadsError("Beads did not save the backup remote")
 

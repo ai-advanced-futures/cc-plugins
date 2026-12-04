@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.17.15
+
+`server move` and `backup --remote` accept a backup remote that is the git origin (PLAN-STORY-855 follow-up).
+
+- bd 1.3.4 refuses `bd dolt remote add` for a URL that matches the git origin. The backup of Plan goes to `refs/dolt/data` of that origin by design (ADR-0020), so `server move` stopped with `refusing to add ... as a Dolt remote` and rolled back. Plan now passes `--allow-git-origin` when it adds the backup remote.
+- The same refusal stopped the first `backup --remote origin` of a store that had no backup remote.
+- What you change: after a move that stopped with this error, the store is still embedded and did not change, but the folder `.beads/plan-move` stays, and the next move refuses while it is there. Remove `.beads/plan-move`, then run `server move` again.
+
 ## 0.17.14
 
 A read of the server form does not wait for the store lock (PLAN-STORY-851, D-10161 to D-10170).
