@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.17.7
+
+In the server form, a write frees the store lock before its backup push, so the next station does not wait for the network (PLAN-STORY-853, D-10012 to D-10016, D-10024).
+
+- The push runs after the store lock is free, under the new push lock `plan-push.lock` in the Beads directory. The command returns after its own push, and its result keeps the `backup` block.
+- A write that finds the push lock busy makes no push. Its result has `pushed: false` and the error `push skipped: another backup push runs; it or a later push sends the data`. The data stays pending, and no failure is counted. The push that runs sees the new write and pushes 1 more time, or the next push sends it.
+- The state file gets a hidden counter `generation` and the state lock `plan-state.lock`. A push clears `pending` only when no write came during the push.
+- In the server form, the lock budget does not limit the push, and the call of `github apply` that completes the publication pushes as each other write does.
+- New stop: `backup` in the server form waits for a push that runs, inside `--timeout`. When that push does not end in time, `backup` exits 1 with `another backup push runs; nothing was pushed; try again`. What you change: try again, or give a longer `--timeout`.
+- New stop: `server stop` waits for a push that runs, at most `PLAN_BACKUP_TIMEOUT`. When that push does not end in time, it stops with `a backup push runs; the store server was not stopped; try again`, and the server keeps running. What you change: try again.
+- New stop: a command that must restart an earlier store server (PLAN-STORY-869) does not wait for a backup push that runs. It stops with `a backup push runs; the store server was not restarted; try again`, and the server keeps running. A `backup` that waits during a restart pushes after the new server answers. What you change: try again.
+- The embedded form does not change.
+
 ## 0.17.5
 
 The store server accepts no connection from another local account (PLAN-STORY-869, security issue 3686, D-10065 to D-10070).

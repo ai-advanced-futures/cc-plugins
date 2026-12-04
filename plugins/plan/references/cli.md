@@ -38,7 +38,7 @@ The following table gives the command forms after the prefix:
 | `backup --remote NAME --auto on` or `backup --auto off` | Save the backup remote and the automatic push after each content write in the profile; no push | `configured: true` and the block `backup` |
 | `describe` | Read selected store identity and supported operations | `workspace_id`, paths, `import_state`, the list `operations`, `backup` with `remote`, `auto`, `pending`, `last_push_at`, and `last_error`, and `store` with `form` and, for a server store, `server` (`state`, `started_now`, `port`, `bind`) |
 | `server status` | Show the server of a server store; take no lock, read no store, start nothing | `state` (`running` or `stopped`), `pid`, `port`, `bind` (or `unknown` with `bind_error` when `lsof` is missing), `dolt_version`, `socket`, `auth` (`password`, `unchecked`, or `unknown`) |
-| `server stop` | Stop the server under the store lock | `stopped` and `state` |
+| `server stop` | Stop the server under the store lock; first wait for a backup push that runs, at most `PLAN_BACKUP_TIMEOUT`; when the push does not end in time, stop with `a backup push runs; the store server was not stopped; try again`, and stop nothing | `stopped` and `state` |
 | `server move [--timeout SECONDS]` | Move an embedded store to the server form, 1 time, with the team stopped; `--timeout` is the limit of each `bd` child (default 1800) | `moved: true`, `records`, `head_before`, `server`, and `backup` with `pushed` |
 | `prd` | Read PRD summary rows | IDs, paths, types, titles, descriptions, and hashes |
 | `prd ID` | Read one full PRD page | Requirement fields, body, relationships, and hash |

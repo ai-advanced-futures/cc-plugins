@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -156,9 +157,10 @@ class Beads:
         except dolt_server.ServerError as exc:
             raise BeadsError(str(exc)) from exc
 
-    def ensure_server(self) -> dict:
+    def ensure_server(self, restart_guard=None) -> dict:
         """Start the server of a server store when its socket does not answer. The caller holds `plan.lock`; the server
-        never gets the lock descriptor."""
+        never gets the lock descriptor. `restart_guard` gives a context manager that holds the restart of a server that
+        answers, from before the stop until the new server answers or the start fails (PLAN-STORY-853, row 9)."""
         sock = self.socket_path()
         if self.form != "server":
             return {"form": "embedded"}
@@ -169,11 +171,15 @@ class Beads:
             if record.get("auth") == "password" and self._has_password():
                 return {"started_now": False, **self._recorded()}
             # A server of an earlier Plan version, an unchecked login, or no password file: restart it (row 5).
-            if not self.stop_recorded():
-                raise BeadsError("a store server that Plan did not start answers on the socket; stop it, "
-                                 "then run the command again")
-        else:
-            self.stop_recorded()
+            with restart_guard() if restart_guard else contextlib.nullcontext():
+                if not self.stop_recorded():
+                    raise BeadsError("a store server that Plan did not start answers on the socket; stop it, "
+                                     "then run the command again")
+                return self._start(sock)
+        self.stop_recorded()
+        return self._start(sock)
+
+    def _start(self, sock: Path) -> dict:
         try:
             info = dolt_server.start(self.beads_dir, self.beads_dir / "dolt", sock, self.server_environment(),
                                     self.dolt)

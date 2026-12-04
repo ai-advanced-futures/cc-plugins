@@ -9,6 +9,7 @@ import math
 import os
 import re
 import tempfile
+import threading
 import time
 import uuid
 from contextlib import contextmanager
@@ -89,12 +90,91 @@ YIELD_SECONDS = 0.25
 # The longest wait of the push at the end of a `github apply` round for the store lock. A short command holds the lock for
 # 3 to 5 seconds, and a long wait makes the last call of the round too long (PLAN-STORY-752).
 ROUND_WAIT_SECONDS = 10.0
+# PLAN-STORY-853: in the server form, the push runs after the store lock, under its own file lock. The 3 lock files are
+# in
+# the Beads directory, where the `.gitignore` of `bd init` ignores `*.lock`.
+PUSH_LOCK_FILE = "plan-push.lock"
+STATE_LOCK_FILE = "plan-state.lock"
+STATE_LOCK_SECONDS = 10.0  # the longest wait for the lock of the backup state file
+PUSH_BUSY = "another backup push runs; it or a later push sends the data"
+BACKUP_BUSY = "another backup push runs; nothing was pushed; try again"
+RESTART_BUSY = "a backup push runs; the store server was not restarted; try again"
+STOP_BUSY = "a backup push runs; the store server was not stopped; try again"
 PART_SKIP = ("a github apply part that does not complete the publication makes no push; the part that completes it, "
              "or a later content write, sends the data")
 
 
 class StoreBusy(PlanError):
     """The store lock stayed held by another process for the full wait."""
+
+
+HIDDEN_KEYS = ("failed_at", "failures", "generation")
+
+
+class PushBusy(PlanError):
+    """The push lock stayed held by another process for the full wait (PLAN-STORY-853)."""
+
+
+def _lock_file(path: Path) -> int:
+    """Open 1 lock file of the Beads directory: no symbolic link, mode 0o600."""
+    if not path.parent.is_dir():
+        raise PlanError("selected Beads directory does not exist; initialize it explicitly first")
+    if path.is_symlink():
+        raise PlanError("workspace lock cannot be a symbolic link")
+    return os.open(path, os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
+
+
+def _take(descriptor: int, timeout: float) -> bool:
+    """Take the lock of the descriptor in `timeout` seconds, with a poll each 0.05 seconds. 0 makes 1 try."""
+    started = time.monotonic()
+    while True:
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return True
+        except BlockingIOError:
+            if time.monotonic() - started >= timeout:
+                return False
+            time.sleep(0.05)
+
+
+class PushLock:
+    """The held push lock. `release` frees it 1 time; a second call does nothing."""
+
+    def __init__(self, descriptor: int):
+        self.descriptor: int | None = descriptor
+
+    @property
+    def held(self) -> bool:
+        return self.descriptor is not None
+
+    def release(self) -> None:
+        if self.descriptor is None:
+            return
+        descriptor, self.descriptor = self.descriptor, None
+        # Unlock first: it frees the lock for each process that holds the descriptor (a bd child that still runs).
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_UN)
+        finally:
+            os.close(descriptor)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_exc):
+        self.release()
+
+
+def push_lock(beads_dir: Path, timeout: float) -> PushLock:
+    """Take `<beads>/plan-push.lock` in `timeout` seconds (0: 1 try), or raise PushBusy. Only its holder pushes in the
+    server form (PLAN-STORY-853). It has no holder record."""
+    descriptor = _lock_file(beads_dir.resolve() / PUSH_LOCK_FILE)
+    try:
+        if not _take(descriptor, max(timeout, 0.0)):
+            raise PushBusy("another backup push runs")
+    except BaseException:
+        os.close(descriptor)
+        raise
+    return PushLock(descriptor)
 
 
 def pause_after(failures: int) -> float:
@@ -338,6 +418,8 @@ class Workspace:
         # `github apply`, and the push limit of a manual backup.
         self.named_actor, self.part = named_actor, False
         self.push_limit: float | None = None
+        # The depth of the state lock in each thread: a nested save does not take it again (PLAN-STORY-853).
+        self._state_depth = threading.local()
         self._locked = False
         self._control = None
         self._wrote = False
@@ -479,12 +561,53 @@ class Workspace:
         return state
 
     def _hidden(self) -> dict:
-        """The 2 keys of the state file that `describe` does not show: `failed_at` and `failures`."""
+        """The 3 keys of the state file that `describe` does not show: `failed_at`, `failures`, and `generation`."""
         try:
             saved = json.loads(self._state_path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return {}
-        return {key: saved[key] for key in ("failed_at", "failures") if isinstance(saved, dict) and saved.get(key)}
+        return {key: saved[key] for key in HIDDEN_KEYS if isinstance(saved, dict) and saved.get(key)}
+
+    def _generation(self) -> int:
+        """The count of the changes that marked data as pending. A file with no count, or a bad one, reads 0."""
+        value = self._hidden().get("generation")
+        return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else 0
+
+    @contextmanager
+    def state_lock(self):
+        """Hold `<beads>/plan-state.lock` for 1 read-change-write of the state file. A holder waits for no other lock. A
+        nested call in the same thread does not take it again (PLAN-STORY-853)."""
+        depth = getattr(self._state_depth, "value", 0)
+        if depth:
+            self._state_depth.value = depth + 1
+            try:
+                yield
+            finally:
+                self._state_depth.value = depth
+            return
+        descriptor = _lock_file(self.beads_dir / STATE_LOCK_FILE)
+        try:
+            if not _take(descriptor, STATE_LOCK_SECONDS):
+                raise PlanError("the backup state file is busy")
+            self._state_depth.value = 1
+            try:
+                yield
+            finally:
+                self._state_depth.value = 0
+                fcntl.flock(descriptor, fcntl.LOCK_UN)
+        finally:
+            os.close(descriptor)
+
+    def _mark_pending(self) -> None:
+        """Mark new data as pending: `pending` and 1 more generation, in 1 section."""
+        with self.state_lock():
+            self._save_state(pending=True, generation=self._generation() + 1)
+
+    def _record_failure(self, error: BaseException) -> None:
+        """The failure record of a push. It records no new data, so the generation does not change."""
+        with self.state_lock():
+            self._save_state(pending=True, last_error=one_line(error), failed_at=model.timestamp(),
+                             failures=min(self._failures() + 1, MAX_FAILURES))
 
     def _failed_at(self):
         """Give the time of the last failed push, or None."""
@@ -503,9 +626,10 @@ class Workspace:
         return {"remote": block.get("remote"), "auto": bool(block.get("auto")), **self.backup_state()}
 
     def _save_state(self, **changes) -> None:
-        state = {**self.backup_state(), **self._hidden(), **changes}
-        atomic_json(self._state_path, {key: value for key, value in state.items()
-                                       if key not in {"failed_at", "failures"} or value})
+        with self.state_lock():
+            state = {**self.backup_state(), **self._hidden(), **changes}
+            atomic_json(self._state_path, {key: value for key, value in state.items()
+                                           if key not in HIDDEN_KEYS or value})
 
     def _remote_url(self, remote: str, env: dict, timeout: float) -> tuple[str, bool]:
         """Give the address that Beads saved for the remote. Add the remote when Beads has none."""
@@ -543,7 +667,7 @@ class Workspace:
             url, added = self._remote_url(remote, env, left())
             if tracked:
                 # A push that stops without an answer stays visible as pending.
-                self._save_state(pending=True)
+                self._mark_pending()
             committed = self.backend.commit_pending(timeout=left())
             self.backend.push(remote, timeout=left())
             commit = None
@@ -556,16 +680,10 @@ class Workspace:
                     raise PlanError("backup push was not confirmed; the remote has no readable " + DATA_REF)
                 commit = rows[0][0]
         except (PlanError, BeadsError, OSError, ValueError) as exc:
-            error = exc
-            if isinstance(exc, CommandTimeout):
-                # bd writes no error text before the stop, so Plan writes the cause (PLAN-STORY-675, E3).
-                last = self.backup_state()["last_push_at"] or "none"
-                error = PlanError(f"push reached its time limit of {whole_seconds(limit)} seconds; the last good push: {last}; "
-                                  "a push of all the pending data can need more time: run backup --timeout SECONDS")
+            error = self._timeout_error(exc, limit)
             if tracked:
                 try:
-                    self._save_state(pending=True, last_error=one_line(error), failed_at=model.timestamp(),
-                                     failures=min(self._failures() + 1, MAX_FAILURES))
+                    self._record_failure(error)
                 except (PlanError, OSError):
                     pass
             if error is exc:
@@ -578,6 +696,14 @@ class Workspace:
         return {"remote": remote, "url": scrub_url(url), "remote_added": added, "committed": committed,
                 "data_commit": commit}
 
+    def _timeout_error(self, exc: BaseException, limit: float) -> BaseException:
+        """bd writes no error text before the stop at the time limit, so Plan writes the cause (PLAN-STORY-675, E3)."""
+        if not isinstance(exc, CommandTimeout):
+            return exc
+        last = self.backup_state()["last_push_at"] or "none"
+        return PlanError(f"push reached its time limit of {whole_seconds(limit)} seconds; the last good push: {last}; "
+                         "a push of all the pending data can need more time: run backup --timeout SECONDS")
+
     def backup(self, remote: str | None = None, timeout: float | None = None) -> dict:
         """Commit pending Dolt changes and push the data to one Git remote, one time."""
         remote = remote or (self.config.get("backup") or {}).get("remote")
@@ -586,10 +712,13 @@ class Workspace:
         if not isinstance(remote, str) or not _REMOTE.fullmatch(remote):
             raise PlanError("backup remote name is invalid")
         self.push_limit = backup_timeout() if timeout is None else timeout
-        with self.lock():
-            self.control()
-            # A manual push has its own limit (`--timeout`), and no lock budget: it is a step of a person.
-            done = self._push(remote, confirm=True, limit=timeout)
+        if self.backend.form == "server":
+            done = self._server_backup(remote, self.push_limit)
+        else:
+            with self.lock():
+                self.control()
+                # A manual push has its own limit (`--timeout`), and no lock budget: it is a step of a person.
+                done = self._push(remote, confirm=True, limit=timeout)
         return {"workspace_id": self.id, "backed_up": True, "remote": remote, "url": done["url"],
                 "remote_added": done["remote_added"], "committed": done["committed"], "data_ref": DATA_REF,
                 "data_commit": done["data_commit"], "saved": "local"}
@@ -623,33 +752,228 @@ class Workspace:
         if failed:
             # The command stopped after a write. Record it; the next push sends it.
             try:
-                self._save_state(pending=True)
+                self._mark_pending()
             except (PlanError, OSError):
                 pass
             return False
-        if self.operation in DEFERRED_COMMIT_OPERATIONS:
-            if self.apply_complete is not True:
-                # The next part follows; its data and this data go in 1 push (PLAN-STORY-752, D-9643).
-                self._skipped(block, PART_SKIP)
-                return False
+        deferred = self.operation in DEFERRED_COMMIT_OPERATIONS
+        if deferred and self.apply_complete is not True:
+            # The next part follows; its data and this data go in 1 push (PLAN-STORY-752, D-9643).
+            self._skipped(block, PART_SKIP)
+            return False
+        if self.backend.form == "server":
+            # The push runs after the store lock, under the push lock (PLAN-STORY-853). The call that completes a
+            # publication pushes as each other write.
+            return self._server_start(block)
+        if deferred:
             # The apply held the lock for most of the lock budget: push after the lock ends, in a new lock (D-9644).
             # A stop before that push leaves `pending` set.
             try:
-                self._save_state(pending=True)
+                self._mark_pending()
             except (PlanError, OSError):
                 pass
             return True
         self._push_due(block)
         return False
 
-    def _push_due(self, block: dict) -> None:
-        """The pause check and the push of an automatic push, inside the lock budget. The caller holds the lock."""
+    def _paused(self, block: dict) -> bool:
+        """The pause after failed pushes in a row: a skip with no push (D-9251)."""
         failed, failures = self._failed_at(), self._failures()
         pause = pause_after(failures)
         if failed is not None and 0 <= (model.utcnow() - failed).total_seconds() < pause:
-            # Do not hold the lock for 1 more failure; a later push sends all the data.
             self._skipped(block, f"{failures} failed push(es) in a row, the last one less than "
                                  f"{pause:g} seconds ago; a later push sends the data")
+            return True
+        return False
+
+    def _server_start(self, block: dict):
+        """The part of a server push inside plan.lock: mark the data, try the push lock, commit, read the generation.
+
+        Give the marker of the push after the lock, or False when no push follows. It never fails the write."""
+        if self._paused(block):
+            return False
+        remote = block["remote"]
+        limit = backup_timeout()
+        deadline = time.monotonic() + limit
+        handle = None
+        try:
+            env = git_environment()
+            env.setdefault("GIT_SSH_COMMAND", "ssh -o BatchMode=yes")
+            url, _added = self._remote_url(remote, env, max(deadline - time.monotonic(), 0.001))
+            # The hand-off: the mark and the try of the push lock are 1 section under the state lock (row 6).
+            with self.state_lock():
+                self._save_state(pending=True, generation=self._generation() + 1)
+                try:
+                    handle = push_lock(self.beads_dir, 0)
+                except PushBusy:
+                    handle = None
+            if handle is None:
+                self._skipped(block, PUSH_BUSY, mark=False)
+                return False
+            self.backend.commit_pending(timeout=max(deadline - time.monotonic(), 0.001))
+            generation = self._generation()
+        except (PlanError, BeadsError, OSError, ValueError) as exc:
+            error = self._timeout_error(exc, limit)
+            try:
+                if handle is None:
+                    self._mark_pending()
+                    self._record_failure(error)
+                else:
+                    with self.state_lock():
+                        self._record_failure(error)
+                        handle.release()
+            except (PlanError, OSError):
+                pass
+            finally:
+                if handle is not None:
+                    handle.release()
+            self.backup_result = {"pushed": False, "remote": remote, "error": one_line(error), **self._stale()}
+            return False
+        return ("push", handle, generation, remote, url, deadline, limit)
+
+    def _server_write_push(self, marker: tuple) -> None:
+        """The push of a write after plan.lock is free. A failed push never fails the write."""
+        _kind, handle, generation, remote, url, deadline, limit = marker
+        try:
+            self._server_push(handle, generation, remote, url, deadline, limit, tracked=True, confirm=False)
+            self.backup_result = {"pushed": True, "remote": remote}
+        except (PlanError, BeadsError, OSError, ValueError) as exc:
+            self.backup_result = {"pushed": False, "remote": remote, "error": one_line(exc), **self._stale()}
+
+    def _server_push(self, handle: PushLock, generation, remote: str, url: str, deadline: float, limit: float, *,
+                     tracked: bool, confirm: bool) -> str | None:
+        """Push under the push lock, with plan.lock free (PLAN-STORY-853). Give the pushed data commit when `confirm`.
+
+        The first push raises its error. After a good push, a write that came during it makes 1 more pass in a new
+        plan.lock, inside the same deadline; an error of a pass goes only into the state file."""
+        def left() -> float:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise CommandTimeout("backup reached its time limit; the push is not confirmed")
+            return remaining
+        first = True
+        try:
+            while True:
+                # The bd push child holds the push lock, not plan.lock.
+                self.backend.lock_fd = handle.descriptor
+                try:
+                    self.backend.push(remote, timeout=left())
+                except (PlanError, BeadsError, OSError, ValueError) as exc:
+                    error = self._timeout_error(exc, limit)
+                    if tracked:
+                        try:
+                            with self.state_lock():
+                                self._record_failure(error)
+                                handle.release()
+                        except (PlanError, OSError):
+                            pass
+                    if not first:
+                        break
+                    if error is exc:
+                        raise
+                    raise error from exc
+                first = False
+                if not tracked:
+                    break
+                with self.state_lock():
+                    if self._generation() == generation:
+                        self._save_state(pending=False, last_push_at=model.timestamp(), last_error=None,
+                                         failed_at=None, failures=None)
+                        handle.release()
+                        break
+                    # A write came during the push: its data waits for the pass.
+                    self._save_state(last_push_at=model.timestamp(), last_error=None, failed_at=None, failures=None)
+                generation = self._server_pass(handle, deadline)
+                if generation is None:
+                    break
+        finally:
+            self.backend.lock_fd = None
+            handle.release()
+        if not confirm:
+            return None
+        env = git_environment()
+        env.setdefault("GIT_SSH_COMMAND", "ssh -o BatchMode=yes")
+        seen = capture(["git", "ls-remote", "--refs", url[4:], DATA_REF], cwd=self.source_root, env=env,
+                       timeout=left())
+        rows = [row.split() for row in seen.stdout.splitlines()]
+        if seen.returncode or len(rows) != 1 or len(rows[0]) != 2 or rows[0][1] != DATA_REF:
+            raise PlanError("backup push was not confirmed; the remote has no readable " + DATA_REF)
+        return rows[0][0]
+
+    def _server_pass(self, handle: PushLock, deadline: float):
+        """Commit the data of the writes that came during a push, in a new plan.lock. Give the new generation, or None
+        when no pass runs: the push lock is then free and `pending` stays for the next push. It never calls
+        `Workspace.lock()` or `ensure_server()`."""
+        left = deadline - time.monotonic()
+        try:
+            if left < MIN_PUSH_SECONDS:
+                raise StoreBusy("too little time is left for 1 more push")
+            self.backend.lock_fd = None
+            self.backend.validate_local()
+            with store_lock(self.beads_dir, timeout=min(ROUND_WAIT_SECONDS, left), command="backup push",
+                            actor=self.named_actor, limit=lock_budget()) as descriptor:
+                leftover = self.beads_dir / LEFTOVERS[0]
+                if leftover.exists() or leftover.is_symlink():
+                    raise PlanError(UNSHARE)
+                self.backend.lock_fd = descriptor
+                try:
+                    self.backend.commit_pending(timeout=max(deadline - time.monotonic(), 0.001))
+                    return self._generation()
+                finally:
+                    self.backend.lock_fd = None
+        except StoreBusy:
+            try:
+                with self.state_lock():
+                    handle.release()
+            except (PlanError, OSError):
+                pass
+        except (PlanError, BeadsError, OSError, ValueError) as exc:
+            try:
+                with self.state_lock():
+                    self._record_failure(exc)
+                    handle.release()
+            except (PlanError, OSError):
+                pass
+        return None
+
+    def _server_backup(self, remote: str, limit: float) -> dict:
+        """A manual push in the server form: commit in plan.lock, then wait for the push lock inside the time limit."""
+        deadline = time.monotonic() + limit
+        tracked = (self.config.get("backup") or {}).get("remote") == remote
+        generation = None
+        with self.lock():
+            self.control()
+            try:
+                env = git_environment()
+                env.setdefault("GIT_SSH_COMMAND", "ssh -o BatchMode=yes")
+                url, added = self._remote_url(remote, env, max(deadline - time.monotonic(), 0.001))
+                if tracked:
+                    self._mark_pending()
+                committed = self.backend.commit_pending(timeout=max(deadline - time.monotonic(), 0.001))
+                if tracked:
+                    generation = self._generation()
+            except (PlanError, BeadsError, OSError, ValueError) as exc:
+                error = self._timeout_error(exc, limit)
+                if tracked:
+                    try:
+                        self._record_failure(error)
+                    except (PlanError, OSError):
+                        pass
+                if error is exc:
+                    raise
+                raise error from exc
+        try:
+            handle = push_lock(self.beads_dir, max(deadline - time.monotonic(), 0.0))
+        except PushBusy:
+            raise PlanError(BACKUP_BUSY) from None
+        commit = self._server_push(handle, generation, remote, url, deadline, limit, tracked=tracked, confirm=True)
+        return {"remote": remote, "url": scrub_url(url), "remote_added": added, "committed": committed,
+                "data_commit": commit}
+
+    def _push_due(self, block: dict) -> None:
+        """The pause check and the push of an automatic push, inside the lock budget. The caller holds the lock."""
+        # Do not hold the lock for 1 more failure; a later push sends all the data.
+        if self._paused(block):
             return
         budget = lock_budget()
         held = time.monotonic() - self._locked_at
@@ -671,12 +995,13 @@ class Workspace:
         state = self.backup_state()
         return {"pending": state["pending"], "last_push_at": state["last_push_at"]}
 
-    def _skipped(self, block: dict, detail: str) -> None:
+    def _skipped(self, block: dict, detail: str, mark: bool = True) -> None:
         """A skip is not a failed push: it saves `pending` only, and its error starts with SKIP_PREFIX."""
-        try:
-            self._save_state(pending=True)
-        except (PlanError, OSError):
-            pass
+        if mark:
+            try:
+                self._mark_pending()
+            except (PlanError, OSError):
+                pass
         self.backup_result = {"pushed": False, "remote": block["remote"], "error": SKIP_PREFIX + detail,
                               **self._stale()}
 
@@ -720,7 +1045,8 @@ class Workspace:
         """The latest normal end of this holder in seconds from its start, or None when nothing bounds it (D-9980)."""
         if self.operation in ("migrate", "server-move") or (self.operation == "github-apply" and not self.part):
             return None
-        if self.operation == "backup" and self.push_limit is not None:
+        if self.operation == "backup" and self.push_limit is not None and self.backend.form != "server":
+            # In the server form, the push of `backup` runs after the store lock (PLAN-STORY-853).
             return self.push_limit + LOCK_MARGIN
         return lock_budget()
 
@@ -728,7 +1054,7 @@ class Workspace:
     def lock(self):
         """Serialize the sessions of this machine on one store."""
         self.apply_complete = None
-        round_due = False
+        round_due = False  # True: the embedded round push; a tuple: the server push after the lock (PLAN-STORY-853)
         moving = self.operation == "server-move"
         self.backend.validate_local(allow_move_journal=moving)
         with store_lock(self.beads_dir, command=self.hold_command(), actor=self.named_actor,
@@ -737,7 +1063,7 @@ class Workspace:
                 # Each start runs in plan.lock, so only 1 start runs at a time (PLAN-STORY-855, row 4).
                 # The move starts and
                 # stops its own servers.
-                self.server_started = self.backend.ensure_server()
+                self.server_started = self.backend.ensure_server(self._restart_guard)
             leftover = self.beads_dir / LEFTOVERS[0]
             if leftover.exists() or leftover.is_symlink():
                 raise PlanError(UNSHARE)
@@ -760,16 +1086,20 @@ class Workspace:
             else:
                 if deferred:
                     self._commit_deferred()
-                # The push runs inside the lock: bd lets 1 process use the store at a time, so a push outside the lock
-                # would make the next call wait in bd, past its own limit (PLAN-STORY-675, E1 and E2). A `github-apply`
-                # lock pushes no data: the call that completes the publication pushes after it frees the lock, in a new
-                # lock (PLAN-STORY-752).
+                # The embedded form: the push runs inside the lock, because bd lets 1 process use the store at a time,
+                # so a
+                # push outside the lock would make the next call wait in bd, past its own limit (PLAN-STORY-675, E1 and
+                # E2). A `github-apply` lock pushes no data: the call that completes the publication pushes after it
+                # frees the lock, in a new lock (PLAN-STORY-752). The server form: the server lets each client write
+                # during a push, so the push runs after the lock, under the push lock (PLAN-STORY-853).
                 round_due = self._after_write(failed=False)
             finally:
                 self._locked, self._control, self._wrote = False, None, False
                 self.backend.lock_fd = None
                 self.backend.auto_commit = "on"
-        if round_due:
+        if isinstance(round_due, tuple):
+            self._server_write_push(round_due)
+        elif round_due:
             self._round_push()
 
     # PLAN-STORY-855: the server store. ----------------------------------------------------------------------------
@@ -778,11 +1108,26 @@ class Workspace:
         """No lock, no store read, no start."""
         return {"workspace_id": self.id, "form": self.backend.form, **self.backend.server_status()}
 
+    def _restart_guard(self) -> PushLock:
+        """The restart of a server that answers takes the push lock with no wait, so it never stops the server during a
+        backup push (PLAN-STORY-853, row 9). The caller frees it after the new server answers or the start fails."""
+        try:
+            return push_lock(self.beads_dir, 0)
+        except PushBusy:
+            raise PlanError(RESTART_BUSY) from None
+
     def stop_server(self) -> dict:
-        """Take plan.lock directly, so nothing starts and no command runs during the stop."""
+        """Wait for a push that runs, then take plan.lock directly, so nothing starts and no command runs during the
+        stop.
+        The lock order: plan-push.lock before plan.lock (PLAN-STORY-853)."""
         self.backend.validate_local()
-        with store_lock(self.beads_dir, command="server stop", actor=self.named_actor, limit=lock_budget()):
-            return {"workspace_id": self.id, **self.backend.stop_server()}
+        try:
+            handle = push_lock(self.beads_dir, backup_timeout())
+        except PushBusy:
+            raise PlanError(STOP_BUSY) from None
+        with handle:
+            with store_lock(self.beads_dir, command="server stop", actor=self.named_actor, limit=lock_budget()):
+                return {"workspace_id": self.id, **self.backend.stop_server()}
 
     def _git_status(self) -> str:
         # The move writes only in the Beads directory, so the compare leaves it out.
