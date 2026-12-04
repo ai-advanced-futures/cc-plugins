@@ -1,5 +1,13 @@
 # Changelog
 
+## 22.6.39
+
+The live floor of a stopped factory no longer writes at each hitl tick. After a sofa update, the first tick writes the floor 1 time with the new markup. You change nothing.
+
+- `scripts/sofa-floor`: the digest of `live-data` keeps each alert with no text (the text of the not-running alert held the snapshot time), and holds the sofa version of `plugin.json` (`LIVE_RENDERER`) (PLAN-STORY-833).
+- `commands/floor.md` and `references/roles/hitl.md` give the same exit 3 rule.
+- Tests: `test_floor_views.py`, `test_sofa_live.py`.
+
 ## 22.6.37
 
 On the live floor page, a need card shows the state of your answer, with no click (PLAN-STORY-745).

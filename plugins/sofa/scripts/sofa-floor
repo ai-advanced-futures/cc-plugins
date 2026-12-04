@@ -2627,11 +2627,26 @@ def render_html(m, snap):
 # The bytes of 1 part document as written (`{"n", "html"}` as JSON), not of its HTML (PLAN-STORY-783). The value and
 # the split are shared with the Board (sofa_live.py); the name stays here so that a test can set it.
 LIVE_PART_BYTES = sofa_live.LIVE_PART_BYTES
-# The floor key of the digest (PLAN-STORY-782, decision 2): the view model with no clock value, and the figure sections
-# with only their level words.
+# The floor key of the digest (PLAN-STORY-782, decision 2): the view model with no clock value, the figure sections
+# with only their level words, each alert with no `text`, and the key `renderer` (PLAN-STORY-833).
 LIVE_CLOCK_KEYS = ("taken_at", "age", "handoff_age", "last_handoff_at", "replay")
 LIVE_FIGURE_KEYS = ("cost", "kpis", "quality", "value", "loop")
 LIVE_LEVEL_KEYS = ("state", "level", "word", "normal", "supply_level", "supply_word", "stalled")
+
+
+def live_renderer():
+    """The sofa version of plugin.json (PLAN-STORY-833, decisions 3 and 4), or None when the file is not there, is not
+    JSON, is not an object, or has no version text: the fault changes only the live digest, so the script goes on."""
+    try:
+        with open(os.path.join(HERE, "..", ".claude-plugin", "plugin.json"), encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return None
+    version = data.get("version") if isinstance(data, dict) else None
+    return version if isinstance(version, str) else None
+
+
+LIVE_RENDERER = live_renderer()
 LIVE_CAPABILITIES = {"db": {"rules": [
     {"path": "floor", "read": "view", "write": "owner"},
     {"path": "floor_parts", "read": "view", "write": "owner"},
@@ -2660,8 +2675,10 @@ def live_levels(value):
 
 def live_key(m):
     """The floor key of the view model M (decision 2): each key of M but LIVE_CLOCK_KEYS, each need with no `waited`,
-    the level leaves of each section of LIVE_FIGURE_KEYS, and `refresh`, the period of `limit` seconds that holds the
-    snapshot time (decision 3; null with no snapshot time). A key that a later story adds to M is in it in full."""
+    each alert with no `text` (PLAN-STORY-833: the text holds only clock values), the level leaves of each section of
+    LIVE_FIGURE_KEYS, `refresh`, the period of `limit` seconds that holds the snapshot time (decision 3; null with no
+    snapshot time), and `renderer`, the sofa version LIVE_RENDERER. A key that a later story adds to M is in it in
+    full."""
     key = {}
     for k, v in m.items():
         if k in LIVE_CLOCK_KEYS:
@@ -2670,10 +2687,13 @@ def live_key(m):
             key[k] = live_levels(v) if isinstance(v, (dict, list)) else v
         elif k == "needs":
             key[k] = [{nk: nv for nk, nv in need.items() if nk != "waited"} for need in v]
+        elif k == "alerts":
+            key[k] = [{ak: av for ak, av in alert.items() if ak != "text"} for alert in v]
         else:
             key[k] = v
     taken = parse_time(m.get("taken_at"))
     key["refresh"] = int(taken.timestamp() // m["limit"]) if taken else None
+    key["renderer"] = LIVE_RENDERER
     return key
 
 
@@ -2686,8 +2706,10 @@ def cmd_live_data(a):
     """`sofa-floor live-data --out DIR [--since DIGEST]` (spec 3.2): the floor of the live artifact, the fragment of
     render_floor in the mode live-artifact, as part-<n>.json and state.json, for 1 ArtifactData batch (state last). It
     prints the digest; with --since equal to it, it writes nothing and exits 3. The digest is live_digest of the view
-    model (PLAN-STORY-782): no clock value changes it, so a floor whose work did not change gives the same digest, and
-    its key `refresh` changes each `limit` seconds, so the figures and the replay refresh at least each refresh time."""
+    model (PLAN-STORY-782): no clock value and no alert text changes it, so a floor whose work did not change gives the
+    same digest, its key `refresh` changes each `limit` seconds, so the figures and the replay refresh at least each
+    refresh time, and its key `renderer` (PLAN-STORY-833) changes with the sofa version, so the first tick after an
+    update writes the new markup."""
     snap = take_snapshot(a)
     m = view_model(snap, now_of(a), "live-artifact")
     fragment = render_floor(m)
