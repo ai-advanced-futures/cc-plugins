@@ -46,51 +46,56 @@ class Service:
         return result
 
     def list(self, kind=None, milestone=None):
-        with self.workspace.lock():
-            records = self._records()
-            selected = model.type_name(kind) if kind else None
-            target = model.resolve(records, milestone)["id"] if milestone else None
-            return [self.view(r, records) for r in records
-                    if (not selected or model.record_type(r) == selected)
-                    and (not target or (r["fields"].get("milestone") and model.resolve(records, r["fields"]["milestone"])["id"] == target))]
+        records = self.workspace.read(self._records)
+        selected = model.type_name(kind) if kind else None
+        target = model.resolve(records, milestone)["id"] if milestone else None
+        return [self.view(r, records) for r in records
+                if (not selected or model.record_type(r) == selected)
+                and (not target or (r["fields"].get("milestone")
+                                    and model.resolve(records, r["fields"]["milestone"])["id"] == target))]
 
     def show(self, identifier, kind=None):
-        with self.workspace.lock():
-            records = self._records()
-            return self.view(model.resolve(records, identifier, kind), records)
+        records = self.workspace.read(self._records)
+        return self.view(model.resolve(records, identifier, kind), records)
 
     def ready(self, kind=None, milestone=None):
-        with self.workspace.lock():
-            records = self._records()
-            return [self.view(r, records) for r in model.ready(records, kind, milestone)]
+        records = self.workspace.read(self._records)
+        return [self.view(r, records) for r in model.ready(records, kind, milestone)]
 
     def check(self):
-        with self.workspace.lock():
-            control = self.workspace.control()
-            issues = self.workspace.backend.issues()  # One store read for the two passes.
-            records = self.workspace.records(allow_incomplete=True, issues=issues)
+        workspace = self.workspace
+
+        def take():
+            # The snapshot step (PLAN-STORY-851, row 7). With no lock, an error starts a new try.
+            control = workspace.control()
+            issues = workspace.backend.issues()  # One store read for the two passes.
+            records = workspace.records(allow_incomplete=True, issues=issues)
             errors, warnings = model.validate(records, control.get("retired_ids") or [])
             if control.get("import_state") and control["import_state"].get("status") != "complete":
                 errors.append("import is incomplete")
-            for record in records:
-                if record.get("pending"):
-                    errors.append(f"{record['id']}: operation is incomplete; run recover")
-                for trace in record["fields"].get("traces") or []:
-                    try:
-                        page = self.prd.trace(trace["to"])
-                        # A cancelled item gives no drift warning. The state is read at each check, so a reopened item
-                        # shows its drift again (D-9107). A missing page stays an error.
-                        if page["hash"] != trace["hash"] and record["fields"].get("state") != "cancelled":
-                            warnings.append(f"{record['id']}: requirement drift at {trace['to']}")
-                    except PlanError as exc:
-                        errors.append(f"{record['id']}: {exc}")
+            errors += [f"{r['id']}: operation is incomplete; run recover" for r in records if r.get("pending")]
             if not errors:
                 try:
-                    self.workspace.records(issues=issues)  # Also verify native field projections.
+                    workspace.records(issues=issues)  # Also verify native field projections.
                 except PlanError as exc:
                     errors.append(str(exc))
-            return {"errors": errors, "warnings": warnings, "records": len(records),
-                    "workspace_id": self.workspace.id, "saved": "local"}
+            if errors and not workspace._locked:
+                raise PlanError("; ".join(errors))
+            return records, errors, warnings
+
+        records, errors, warnings = workspace.read(take)
+        for record in records:
+            for trace in record["fields"].get("traces") or []:
+                try:
+                    page = self.prd.trace(trace["to"])
+                    # A cancelled item gives no drift warning. The state is read at each check, so a reopened item
+                    # shows its drift again (D-9107). A missing page stays an error.
+                    if page["hash"] != trace["hash"] and record["fields"].get("state") != "cancelled":
+                        warnings.append(f"{record['id']}: requirement drift at {trace['to']}")
+                except PlanError as exc:
+                    errors.append(f"{record['id']}: {exc}")
+        return {"errors": errors, "warnings": warnings, "records": len(records),
+                "workspace_id": workspace.id, "saved": "local"}
 
     def _request(self, records, action, payload, request_id):
         request_id = request_id or uuid.uuid4().hex

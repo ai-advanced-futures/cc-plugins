@@ -87,6 +87,9 @@ def backup_retry() -> float:
 
 
 LOCK_MARGIN = 20.0  # the lock budget of a content write is this much below the lock wait of another session
+READ_RETRY_PAUSE = 0.2  # the pause between 2 tries of a read with no lock (PLAN-STORY-851)
+READ_RETRY_DEFAULT = 5.0
+READ_COMMANDS = frozenset({"list", "show", "history", "ready", "check"})
 MIN_PUSH_SECONDS = 10.0  # an automatic push with less time left in the lock budget is skipped
 MAX_PAUSE = 3600.0  # the longest pause after failed pushes in a row
 MAX_DOUBLINGS = 12  # the pause stops doubling here: 60 s * 2 ** 12 is above MAX_PAUSE, and `2 **` of a huge count would raise
@@ -218,6 +221,17 @@ def lock_timeout() -> float:
     except ValueError:
         return 240.0
     return value if 0 < value <= 3600 else 240.0
+
+
+def read_retry() -> float:
+    """Give the time in seconds that a read with no lock tries again: PLAN_READ_RETRY, 0 to 60, default 5.
+
+    0 turns off the read with no lock (PLAN-STORY-851, D-10165)."""
+    try:
+        value = float(os.environ.get("PLAN_READ_RETRY", ""))
+    except ValueError:
+        return READ_RETRY_DEFAULT
+    return value if 0 <= value <= 60 else READ_RETRY_DEFAULT
 
 
 HOLDER_FILE = "plan-holder.json"  # the holder record of the store lock (PLAN-STORY-854, D-9978)
@@ -1414,6 +1428,52 @@ class Workspace:
             self._server_write_push(round_due)
         elif round_due:
             self._round_push()
+
+    # PLAN-STORY-851: a read of the server form with no lock. ------------------------------------------------------
+
+    def _lockless_ready(self) -> bool:
+        """The gate of a read with no lock. It reads only files and the socket; it starts and writes nothing."""
+        from . import server as dolt_server
+        if self.backend.form != "server":
+            return False
+        for name in (MOVE_JOURNAL, LEFTOVERS[0]):
+            path = self.beads_dir / name
+            if path.exists() or path.is_symlink():
+                return False
+        record = dolt_server.read_record(self.beads_dir)
+        if record is None or record.get("auth") != "password":
+            return False
+        try:
+            if dolt_server.read_password(self.backend.server_data) is None:
+                return False
+        except dolt_server.ServerError:
+            return False
+        return dolt_server.answers(self.backend.socket_path())
+
+    def read(self, take, *, sleep=time.sleep, clock=time.monotonic):
+        """Give `take()`, the snapshot step of a read. In the server form, a read takes no lock and tries again when it
+        sees a write in the middle; when its time ends, it reads on the locked path
+        (PLAN-STORY-851, D-10163, D-10164)."""
+        limit = read_retry()
+        if self.operation in READ_COMMANDS and limit > 0 and self._lockless_ready():
+            self.backend.validate_local()
+            start, first = clock(), True
+            while True:
+                self.backend.read_only = True
+                try:
+                    return take()
+                except (PlanError, BeadsError):
+                    pass
+                finally:
+                    self.backend.read_only = False
+                if not first and clock() - start >= limit:
+                    break
+                first = False
+                sleep(READ_RETRY_PAUSE)
+                if not self._lockless_ready():
+                    break
+        with self.lock():
+            return take()
 
     # PLAN-STORY-855: the server store. ----------------------------------------------------------------------------
 

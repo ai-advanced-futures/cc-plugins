@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.17.14
+
+A read of the server form does not wait for the store lock (PLAN-STORY-851, D-10161 to D-10170).
+
+- In the server form, `list`, `show`, `history`, `ready` and `check` read with no store lock when the server answers, its record has `auth: password`, the password file is there, and no move or unshare leftover is there. Each `bd` child of such a read gets `--readonly`. A read no longer waits for a write or its backup push.
+- When such a read sees a write in the middle (a `pending` record, a native field or edge that differs, an invalid graph, an incomplete import, or an export and a list that disagree), it tries again after 0.2 seconds for `PLAN_READ_RETRY` seconds (0 to 60, default 5). Then it waits for the store lock and gives the result or the error of earlier versions. A store with a `pending` record that stays (a write that stopped) makes a read take up to `PLAN_READ_RETRY` seconds more than before; run `recover`.
+- `check` now gives the errors of the store first, then the errors of the PRD traces. The strict check of the native fields now also runs when a trace has an error.
+- `describe` and each write still wait for the store lock. The embedded form does not change.
+- What you change: nothing. Set `PLAN_READ_RETRY=0` to make each read wait for the store lock, as in earlier versions.
+
 ## 0.17.13
 
 New command `restore`: it makes the store of a new machine from the Plan backup on the Git remote (PLAN-STORY-856).

@@ -105,6 +105,8 @@ The move never changes `embeddeddolt/`. After 1 week of good work, delete `embed
 
 If a move stops before its end, each command stops with `a store move stopped before its end`. Run `server move` again: it rolls the store back to the embedded form. Then run `server move` one more time.
 
+In the server form, `list`, `show`, `history`, `ready` and `check` read with no store lock when the server answers. When such a read sees a write in the middle, it tries again for `PLAN_READ_RETRY` seconds (default 5), and then waits for the store lock. `describe` and each write still wait for the store lock. Set `PLAN_READ_RETRY=0` to make each read wait for the store lock, as in earlier versions.
+
 `server status` shows the server state, pid, port, and listen addresses, and starts nothing. `server stop` stops the server under the store lock. The next store command starts it again, also after a reboot.
 
 Recover a lost password: when `plan-server.password` is lost, Plan makes a new password at the next start. When the server refuses the password in the file, run `server stop`, remove `plan-server.password` from the `dolt` folder, and run the command again. Plan then makes a new `.doltcfg/privileges.db`, so each user that you added by hand is lost.

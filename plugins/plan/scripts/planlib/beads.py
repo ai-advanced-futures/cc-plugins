@@ -34,12 +34,17 @@ class Beads:
         # The store lock descriptor, set by `Workspace.lock()` for the time that it holds the lock. Each bd child gets it, so
         # the lock stays held until the last process of a stopped command ends.
         self.lock_fd = None
+        # A read of the server form with no lock gives each bd child --readonly (PLAN-STORY-851, D-10163).
+        self.read_only = False
         # The Dolt commit policy of each bd child: "on" commits after each write. "off" keeps each write in the working set
         # (durable, and each later bd child reads it) until `commit_pending` makes 1 commit (PLAN-STORY-674).
         self.auto_commit = "on"
         self.dolt = dolt_server.dolt_binary()
         # The data folder of the server, which holds the password file (PLAN-STORY-869). The move sets the stage folder.
         self.server_data = self.beads_dir / "dolt"
+
+    def _readonly(self) -> tuple[str, ...]:
+        return ("--readonly",) if self.read_only else ()
 
     def _lock_fds(self) -> tuple[int, ...]:
         return () if self.lock_fd is None else (self.lock_fd,)
@@ -254,7 +259,7 @@ class Beads:
 
     def _run(self, *args: str, stdin: str | None = None, jsonl: bool = False):
         self._check_layout()
-        command = [self.binary, "--sandbox", "--json", "--actor", self.actor,
+        command = [self.binary, "--sandbox", *self._readonly(), "--json", "--actor", self.actor,
                    "--dolt-auto-commit=" + self.auto_commit, *args]
         try:
             result = subprocess.run(command, input=stdin, capture_output=True, text=True,
@@ -309,7 +314,7 @@ class Beads:
         bd stays in the group of its caller, so a stop of that group stops it. It starts its `git` children in their own
         session, so the lock descriptor keeps the store locked until each of them ends."""
         self._check_layout()
-        command = [self.binary, "--sandbox", "--json", "--actor", self.actor,
+        command = [self.binary, "--sandbox", *self._readonly(), "--json", "--actor", self.actor,
                    "--dolt-auto-commit=" + self.auto_commit, *args]
         result = capture(command, cwd=self.beads_dir.parent, env=self._environment(),
                          timeout=self.timeout if timeout is None else timeout,
