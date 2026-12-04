@@ -1,5 +1,11 @@
 # Changelog
 
+## 22.6.56
+
+After `/sofa:floor live artifact stop`, a new `/sofa:floor live artifact` writes its full first floor, because the stop, and the start of a new artifact, clear `floor.live.versions`. Before, the new artifact could show no floor for up to 30 minutes. When `floor.live.versions` is empty or not set, the refresh runs `live-data` with no `--since`. No run stops (PLAN-STORY-786).
+
+- Tests: `tests/test_floor_views.py` (4 new tests).
+
 ## 22.6.42
 
 The restore of the Plan store on a new machine (`references/planning.md`) has 1 step less. The `plan:setup` skill runs Plan `restore` in place of `bd bootstrap` and `setup`. Plan `restore` refuses to make an empty store. Show `backup.pushed_at` and `newest_event` to the user, because Plan work after them is lost. This needs plan 0.17.13 (PLAN-STORY-856).
