@@ -689,9 +689,14 @@ def load_store_rows(root):
     return out
 
 
+MENTION = re.compile(r"(?<![\w.])@[A-Za-z0-9][A-Za-z0-9_-]{0,38}")
+
+
 def hide_values(rows, values):
     """Copies of the rows with each private value of `values` ((kind, value) pairs, as guard_values gives them)
-    replaced by `[hidden]` in the text. A value under GUARD_MIN_CHARS characters is not searched."""
+    replaced by `[hidden]` in the text. A value under GUARD_MIN_CHARS characters is not searched. Each `@name` is
+    hidden too, because the store knows only the logins that it recorded, and a person named in a question may be
+    none of them (an e-mail address is not an `@name`)."""
     pats = [re.compile(re.escape(v), re.I) for _kind, v in values if isinstance(v, str) and len(v) >= GUARD_MIN_CHARS]
     out = []
     for r in rows:
@@ -699,6 +704,7 @@ def hide_values(rows, values):
         if isinstance(r.get("text"), str):
             for p in pats:
                 r["text"] = p.sub("[hidden]", r["text"])
+            r["text"] = MENTION.sub("@[hidden]", r["text"])
         out.append(r)
     return out
 
@@ -851,6 +857,8 @@ def checklist_path(cfg, root):
         return None, None
     if "<" in value or ">" in value:
         raise BoardError("the row `Done checklist file` of %s is a placeholder" % ADLC_PATH)
+    if re.search(r"\s", value):
+        raise BoardError("the row `Done checklist file` of %s must be a path in backticks, or none" % ADLC_PATH)
     return value, "adlc"
 
 

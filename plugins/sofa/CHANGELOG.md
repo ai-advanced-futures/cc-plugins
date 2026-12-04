@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.6.2
+
+Three small fixes to the Board, found by the review of its first release. Step 5.8 of `/sofa:setup` now asks the 2 settings that no question asked before: how many hours a gated milestone waits before it opens (`forecast.gate_opens_after_h`) and how the test files of a story are named (`source.e2e_pattern`). The Board hides each `@name` in a waiting text, also a person that the store never recorded. A row `Done checklist file` with words after the path gives a clear error that asks for a path in backticks, or `none`. No run stops.
+
 ## 22.6.1
 
 `/sofa:maturity` and `/sofa:setup` now ask the PR flow (the unattended-approval level, the allowed paths, the code-owner protection and the review route) and write it into the PR flow section of the code-review contract. `/sofa:maturity pr-flow` asks only that. A contract with no section gets the section at the end of the file. The first setup always runs it; a later setup asks "Set the PR flow now?" with `not now` as the default. A second run with the same answers changes nothing. No run stops.
