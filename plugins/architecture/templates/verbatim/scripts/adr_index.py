@@ -340,6 +340,9 @@ def strip_links(text: str) -> str:
 def adr_link_files(context) -> dict:
     """The full text of each ADR with its LINKS block (standard section 2)."""
     out_lines, in_lines = {}, {}
+    # `context.by_path` keys are corpus-relative; `files` must hold root-relative keys, to agree
+    # with `build_navigation`'s other files and with `stale_files`/`write_navigation_files`. [inferred]
+    prefix = corpus_prefix(context.corpus)
     for row in edge_rows(context):
         source, relation, target, state = row[0], row[1], row[2], row[3]
         record = context.by_path.get(target) if state in ("live", "archive") else None
@@ -352,11 +355,14 @@ def adr_link_files(context) -> dict:
                 in_lines.setdefault(target, []).append(
                     f"- {relation.replace('_', ' ')} from: [{src.prefix}: {src.title}]"
                     f"({posixpath.relpath(source, posixpath.dirname(target) or '.')})")
+        elif state == "doc":
+            # A document target is a path from the repository root. The link is relative to
+            # the ADR file, the same form as the link to an ADR (PLAN-STORY-777).
+            href = posixpath.relpath(target, posixpath.dirname(f"{prefix}{source}") or ".")
+            out_lines.setdefault(source, []).append(
+                f"- {relation}: [{escape_index_text(target)}]({escape_href(href)})")
         else:
             out_lines.setdefault(source, []).append(f"- {relation}: {target}")
-    # `context.by_path` keys are corpus-relative; `files` must hold root-relative keys, to agree
-    # with `build_navigation`'s other files and with `stale_files`/`write_navigation_files`. [inferred]
-    prefix = corpus_prefix(context.corpus)
     files = {}
     for path, record in context.by_path.items():
         text = strip_links(record.path.read_text(encoding="utf-8"))

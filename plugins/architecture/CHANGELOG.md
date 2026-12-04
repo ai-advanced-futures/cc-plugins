@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.9
+
+### Changed
+- The LINKS block of an ADR writes each document target as a Markdown link relative to the ADR file, for example `- parent_spec: [docs/specs/a-design.md](../specs/a-design.md)`. Before, it was plain text. A URL, a graph link and a missing target stay plain text (PLAN-STORY-777).
+  After the update, the stop depends on the gate mode. In gate mode `plugin`, each ADR with a document target is stale until the next index: `adr.py check` gives `[index-drift]`, `regen --check` gives `STALE`, and the general check of `knowledge` gives `[K-fresh]`. Run `/architecture:index` and commit the changed ADRs. In gate mode `plugin+repo`, the ADRs stay fresh, because the plugin and the CI gate run the copy in `scripts/adr/`, but `adr.py check` gives `[vendored-drift]` and `check --strict` exits 1. Run `/architecture:setup --refresh`, then `/architecture:setup --refresh --force` to write the new `scripts/adr/adr_index.py`, then `/architecture:index`, and commit the script and the ADRs together. The CI gate (`adr_index.py --check`) fails when only 1 of them is committed. In gate mode `repo`, nothing changes.
+
 ## 1.3.8
 
 ### Changed
