@@ -36,6 +36,11 @@
   reactions --ts TS [--channel NAME]
            Read the reactions of the message TS as the app (reactions.get with the bot
            token). Print 1 JSON line for each reaction: name, count and users.
+  react --ts TS --name NAME [--channel NAME]
+           Add the reaction NAME (such as saluting_face, with no colons) to the message TS as
+           the app (reactions.add with the bot token). Print 1 JSON line: channel, ts, name
+           and added. When the app already has that reaction on the message, added is false
+           and the exit code is 0.
 
 The token comes from readiness.slack_token: the environment, else the env block of
 .claude/settings.local.json. It is never printed. The base URL of the Slack API is
@@ -44,8 +49,8 @@ goes to that URL, so only https://slack.com/api/ and an http address on this com
 (127.0.0.1, localhost, ::1) are allowed, and a redirect stops the call.
 The Slack calls are in slack_web.py, which sofa-people uses too.
 
-Exit code: 0 on success, 1 on a failed check or a Slack error (for post, replies and
-reactions: also no channel in docs/adlc.md, a channel that the bot cannot see, and a list
+Exit code: 0 on success, 1 on a failed check or a Slack error (for post, replies,
+reactions and react: also no channel in docs/adlc.md, a channel that the bot cannot see, and a list
 that does not end: more than 50 pages, or a cursor that Slack gave 2 times; for
 whoami: also a missing scope), 2 on a usage error or a value that breaks a rule, 3 when there
 is no bot token (the fix is /sofa:setup).
@@ -79,6 +84,7 @@ METHOD_SCOPES = {
     "conversations.list": ["channels:read", "groups:read"],
     "conversations.members": ["channels:read", "groups:read"],
     "conversations.replies": ["channels:history", "groups:history"],
+    "reactions.add": ["reactions:write"],
     "reactions.get": ["reactions:read"],
     "users.info": ["users:read"],
 }
@@ -379,6 +385,31 @@ def cmd_reactions(args):
                          ensure_ascii=False))
 
 
+REACTION_NAME_RE = re.compile(r"[a-z0-9_+-]{1,64}")
+
+
+def cmd_react(args):
+    token = bot_token(args.root)
+    check_ts("--ts", args.ts)
+    if not REACTION_NAME_RE.fullmatch(args.name):
+        raise Fail(f"--name must be a reaction name of 1 to 64 characters a-z, 0-9, _, + and -, "
+                   f"with no colons, such as saluting_face, got {args.name!r}", 2)
+    name, channel_id = resolve_channel(token, args)
+    params = {"channel": channel_id, "timestamp": args.ts, "name": args.name}
+
+    def add():
+        try:
+            slack_call(token, "reactions.add", params)
+            return True
+        except SlackError as e:
+            if e.error == "already_reacted":  # the reaction is there: no error
+                return False
+            raise
+
+    added = read_call(token, name, add)
+    print(json.dumps({"channel": channel_id, "ts": args.ts, "name": args.name, "added": added}))
+
+
 # ---------------------------------------------------------------- main
 
 def main():
@@ -420,6 +451,12 @@ def main():
     p.add_argument("--channel", help="the channel name (default: Slack of docs/adlc.md)")
     p.add_argument("--root", default=".")
     p.set_defaults(run=cmd_reactions)
+    p = sub.add_parser("react")
+    p.add_argument("--ts", required=True, help="the time stamp of the message")
+    p.add_argument("--name", required=True, help="the reaction name with no colons, such as saluting_face")
+    p.add_argument("--channel", help="the channel name (default: Slack of docs/adlc.md)")
+    p.add_argument("--root", default=".")
+    p.set_defaults(run=cmd_react)
     args = parser.parse_args()
     try:
         args.run(args)

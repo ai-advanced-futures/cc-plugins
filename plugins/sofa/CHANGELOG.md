@@ -1,5 +1,16 @@
 # Changelog
 
+## 22.6.11
+
+`sofa-slack react` adds 1 reaction to 1 message as the app, and hitl marks a closed Slack card with 🫡 (STORY-420, D-1204).
+
+- `sofa-slack react --ts TS --name NAME [--channel NAME]` calls `reactions.add` with the bot token and prints 1 JSON line with `added`. `already_reacted` is exit 0 with `"added": false`. A bad `--ts` or `--name` gives exit 2 and no call.
+- The manifest has the bot scope `reactions:write` (8 bot scopes). **New stop:** `sofa-slack whoami` exits 1 with `missing scopes: reactions:write` for an app from an older manifest, and hitl sends 1 `BLOCKED · user step` at the first closed card. The fix: paste the new output of `sofa-slack manifest` in "App Manifest", then "Reinstall to Workspace" (`/sofa:setup`, step 5a, item 6).
+- hitl adds 🫡 to the top message of a closed Slack card. A failed reaction keeps the `ANSWER` valid. hitl sends the `missing_scope` user step 1 time (the key `hitl.react.missing_scope`).
+- `/sofa:setup` step 5a: item 6 names `reactions:write`, and item 9 runs `sofa-slack react` on the test post. The `missing_scope` fix line of `slack_web.py` names "step 5a, item 6".
+- The rule "Team Slack posts" of `references/auto-mode.json` names `sofa-slack react`. It takes effect at the next `sofa-automode apply`.
+- Tests: `tests/sofa-slack.test.sh` (8 scopes, the 7 old scopes give `missing scopes: reactions:write`, and the `react` cases), `tests/integration/test_app_manifest.py`, `tests/template.test.sh` and `tests/test_automode.py`.
+
 ## 22.6.2
 
 Three small fixes to the Board, found by the review of its first release. Step 5.8 of `/sofa:setup` now asks the 2 settings that no question asked before: how many hours a gated milestone waits before it opens (`forecast.gate_opens_after_h`) and how the test files of a story are named (`source.e2e_pattern`). The Board hides each `@name` in a waiting text, also a person that the store never recorded. A row `Done checklist file` with words after the path gives a clear error that asks for a path in backticks, or `none`. No run stops.

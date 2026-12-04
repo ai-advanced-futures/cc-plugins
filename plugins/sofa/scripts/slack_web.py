@@ -93,7 +93,7 @@ def retry_after(headers):
     return int(value) if value.isascii() and value.isdigit() else RETRY_AFTER_DEFAULT
 
 
-SETUP_FIX = "Fix: type /sofa:setup, and do step 5 item 6 (it installs the app again with the new scopes)"
+SETUP_FIX = "Fix: type /sofa:setup, and do step 5a, item 6 (it installs the app again with the new scopes)"
 
 
 class SlackError(Fail):
