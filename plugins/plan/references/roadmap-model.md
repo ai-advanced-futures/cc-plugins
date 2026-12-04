@@ -24,7 +24,7 @@ PRD references keep their source identity, such as `prd:/capabilities/CAPABILITY
 
 ## Beads link limits
 
-The supported store is Beads `bd` 1.3.4 with embedded Dolt. External Dolt servers are outside this supported setup.
+The supported store is Beads `bd` 1.3.4 in 1 of 2 forms: embedded Dolt, or a local Dolt server that Plan starts (dolt 2.2.0, a socket in the Beads directory, a TCP port on 127.0.0.1 only). A Dolt server on another host is outside this supported setup.
 
 Beads dependencies show a reduced view of Plan relationships. For each target, the adapter writes at most 1 Beads edge. A parent link takes priority and uses `parent-child`. Other target links use `related`, including blockers, milestones, discovery links, and criterion item links.
 

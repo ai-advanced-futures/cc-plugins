@@ -17,7 +17,7 @@ from pathlib import Path
 
 from . import PlanError
 from . import model
-from .beads import Beads, BeadsError
+from .beads import MOVE_JOURNAL, Beads, BeadsError
 from .proc import DATA_REF, CommandTimeout, atomic_json, capture, dolt_url, git_environment, scrub, scrub_url
 
 UNSHARE = ("this workspace is from Plan shared mode, which Plan 0.3.0 removed; "
@@ -33,6 +33,26 @@ CONTENT_OPERATIONS = frozenset({"new", "set", "body", "link", "unlink", "accept-
 # The commands whose store writes make 1 Dolt commit at the end of the lock, not 1 commit for each write (PLAN-STORY-674).
 DEFERRED_COMMIT_OPERATIONS = frozenset({"github-apply"})
 PART_COMMIT_MESSAGE = "Plan github apply"
+# The staging folder and the staging socket of `server move` (PLAN-STORY-855). Each is a direct child of the Beads
+# directory.
+MOVE_FOLDER = "plan-move"
+MOVE_SOCKET = "plan-move.sock"
+
+
+def _copy_file(source: Path, target: Path) -> None:
+    """Copy 1 file byte for byte, atomically."""
+    data = source.read_bytes()
+    descriptor, temporary = tempfile.mkstemp(prefix=".plan-copy-", dir=target.parent)
+    try:
+        with os.fdopen(descriptor, "wb") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.chmod(temporary, source.stat().st_mode & 0o777)
+        os.replace(temporary, target)
+    except BaseException:
+        Path(temporary).unlink(missing_ok=True)
+        raise
 
 
 def backup_timeout() -> float:
@@ -313,6 +333,7 @@ class Workspace:
         self.backend = Beads(self.beads_dir, binary=binary, actor=actor)
         self.actor = actor
         self.operation, self.request_id = operation, request_id
+        self.server_started: dict | None = None
         # The holder record of the store lock (PLAN-STORY-854): the actor that the caller gave, the part flag of a
         # `github apply`, and the push limit of a manual backup.
         self.named_actor, self.part = named_actor, False
@@ -374,6 +395,7 @@ class Workspace:
         backend = Beads(beads_dir, binary=binary, actor="agent:plan-setup")
         backend.validate_local()
         with store_lock(beads_dir, command="setup"):
+            backend.ensure_server()
             backend.info()
             controls = [issue for issue in backend.issues() if "plan_workspace" in _metadata(issue)]
             if len(controls) > 1:
@@ -689,11 +711,14 @@ class Workspace:
 
     def hold_command(self) -> str:
         """The command words of the holder record (D-9978)."""
-        return "github " + self.operation[7:] if self.operation.startswith("github-") else self.operation
+        for prefix in ("github-", "server-"):
+            if self.operation.startswith(prefix):
+                return prefix[:-1] + " " + self.operation[len(prefix):]
+        return self.operation
 
     def hold_limit(self) -> float | None:
         """The latest normal end of this holder in seconds from its start, or None when nothing bounds it (D-9980)."""
-        if self.operation == "migrate" or (self.operation == "github-apply" and not self.part):
+        if self.operation in ("migrate", "server-move") or (self.operation == "github-apply" and not self.part):
             return None
         if self.operation == "backup" and self.push_limit is not None:
             return self.push_limit + LOCK_MARGIN
@@ -704,9 +729,15 @@ class Workspace:
         """Serialize the sessions of this machine on one store."""
         self.apply_complete = None
         round_due = False
-        self.backend.validate_local()
+        moving = self.operation == "server-move"
+        self.backend.validate_local(allow_move_journal=moving)
         with store_lock(self.beads_dir, command=self.hold_command(), actor=self.named_actor,
                         limit=self.hold_limit()) as descriptor:
+            if not moving:
+                # Each start runs in plan.lock, so only 1 start runs at a time (PLAN-STORY-855, row 4).
+                # The move starts and
+                # stops its own servers.
+                self.server_started = self.backend.ensure_server()
             leftover = self.beads_dir / LEFTOVERS[0]
             if leftover.exists() or leftover.is_symlink():
                 raise PlanError(UNSHARE)
@@ -740,6 +771,176 @@ class Workspace:
                 self.backend.auto_commit = "on"
         if round_due:
             self._round_push()
+
+    # PLAN-STORY-855: the server store. ----------------------------------------------------------------------------
+
+    def server_status(self) -> dict:
+        """No lock, no store read, no start."""
+        return {"workspace_id": self.id, "form": self.backend.form, **self.backend.server_status()}
+
+    def stop_server(self) -> dict:
+        """Take plan.lock directly, so nothing starts and no command runs during the stop."""
+        self.backend.validate_local()
+        with store_lock(self.beads_dir, command="server stop", actor=self.named_actor, limit=lock_budget()):
+            return {"workspace_id": self.id, **self.backend.stop_server()}
+
+    def _git_status(self) -> str:
+        # The move writes only in the Beads directory, so the compare leaves it out.
+        command = ["git", "status", "--porcelain", "--", "."]
+        try:
+            inside = self.beads_dir.resolve().relative_to(Path(self.source_root).resolve())
+            command.append(":(exclude)" + inside.as_posix())
+        except ValueError:
+            pass
+        result = capture(command, cwd=self.source_root, env=git_environment(), timeout=120)
+        if result.returncode:
+            raise PlanError("git status of the source root failed; the move did not start")
+        return result.stdout
+
+    @staticmethod
+    def _view(backend, timeout: float) -> dict:
+        issues = {issue["id"]: issue for issue in backend.issues()}
+        return {"issues": issues, "remotes": backend.remotes(timeout=timeout),
+                "head": backend.head_commit(timeout=timeout)}
+
+    @staticmethod
+    def _differences(before: dict, after: dict) -> list[str]:
+        """Give only IDs and part names, never values: a view holds claim tokens."""
+        found = [name for name in ("head", "remotes") if before[name] != after[name]]
+        ids = sorted(set(before["issues"]) | set(after["issues"]))
+        found += [identifier for identifier in ids
+                  if json.dumps(before["issues"].get(identifier), sort_keys=True)
+                  != json.dumps(after["issues"].get(identifier), sort_keys=True)]
+        return found
+
+    def _move_rollback(self) -> None:
+        """Give back the embedded store: stop the live server, move the data back, put back metadata.json."""
+        from . import server as dolt_server
+        beads = self.beads_dir
+        live = self.backend.socket_path() if self.backend.form == "server" else beads / dolt_server.SOCKET
+        info = dolt_server.read_record(beads) or {}
+        pid = info.get("pid")
+        if isinstance(pid, int) and pid > 1:
+            args = dolt_server.arguments(pid)
+            if "dolt" in args and "sql-server" in args and str(live) in args:
+                dolt_server.stop_pid(pid)
+        (beads / dolt_server.RECORD).unlink(missing_ok=True)
+        data = beads / "dolt"
+        if data.is_dir() and not data.is_symlink():
+            target = beads / MOVE_FOLDER / ".beads" / "dolt"
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if target.exists():
+                raise PlanError("the rollback cannot move the dolt folder back: plan-move/.beads/dolt is there; "
+                                "the journal stays")
+            os.rename(data, target)
+        saved = beads / "metadata.embedded.json"
+        if saved.is_file():
+            _copy_file(saved, beads / "metadata.json")
+        (beads / MOVE_JOURNAL).unlink(missing_ok=True)
+
+    def move_to_server(self, timeout: float = 1800) -> dict:
+        """Move the store from the embedded form to the server form, 1 time, with the team stopped (PLAN-STORY-855)."""
+        from . import server as dolt_server
+        beads = self.beads_dir
+        with self.lock():
+            if (beads / MOVE_JOURNAL).exists():
+                self._move_rollback()
+                raise PlanError("a stopped move was rolled back; the store is embedded; run server move again")
+            if self.backend.form == "server":
+                raise PlanError("the store is already a server store; nothing was moved")
+            self.backend.check_dolt()
+            if any(record.get("pending") for record in self.records(allow_incomplete=True)):
+                raise PlanError("a record has an unfinished write; run recover first; nothing was moved")
+            if (beads / "dolt").exists() or (beads / "dolt").is_symlink():
+                raise PlanError("the Beads directory already has a dolt folder; nothing was moved")
+            stage = beads / MOVE_FOLDER
+            if stage.exists():
+                raise PlanError("plan-move is in the Beads directory from an earlier move; remove it, "
+                                "then run server move "
+                                "again; nothing was moved")
+            self.backend.timeout = timeout
+            # 2 and 3: commit, then read the "before" view.
+            self.backend.commit_pending(timeout=timeout, message="Plan server move")
+            info = self.backend.info()
+            database = self.backend._read_metadata().get("dolt_database")
+            prefix = (info.get("config") or {}).get("issue_prefix") or info.get("issue_prefix")
+            if not isinstance(database, str) or not database or not isinstance(prefix, str) or not prefix:
+                raise PlanError("the store does not give its database name and prefix; nothing was moved")
+            before = self._view(self.backend, timeout)
+            git_before = self._git_status()
+            # 4: the backup of the embedded store.
+            stage.mkdir(mode=0o700)
+            self.backend.backup_to(stage / "backup", timeout=timeout)
+            # 5: the staging server store.
+            stage_beads = stage / ".beads"
+            stage_beads.mkdir(mode=0o700)
+            sock = beads / MOVE_SOCKET
+            stage_data = stage / "init-data"
+            staging = Beads(stage_beads, binary=self.backend.binary, actor=self.actor, timeout=timeout)
+            started = None
+            try:
+                started = dolt_server.start(stage_beads, stage_data, sock, self.backend.server_environment(),
+                                            self.backend.dolt, record=False)
+                staging.init_server(sock, database, prefix, timeout=timeout)
+                staging.restore_from(stage / "backup", timeout=timeout)
+                saved = staging.remotes(timeout=timeout)
+                for name, url in before["remotes"].items():
+                    if saved.get(name) != url:
+                        staging.add_remote(name, url)
+                # 6: compare.
+                after = self._view(staging, timeout)
+                differences = self._differences(before, after)
+                if self._git_status() != git_before:
+                    differences.append("git status of the source root")
+            except dolt_server.ServerError as exc:
+                raise PlanError(str(exc)) from exc
+            finally:
+                if started:
+                    dolt_server.stop_pid(started["pid"])
+                sock.unlink(missing_ok=True)
+            if differences:
+                raise PlanError("the moved store does not match; the live store did not change; see plan-move in the "
+                                "Beads directory (differences: " + ", ".join(differences[:20]) + ")")
+            empty = stage_beads / "dolt"
+            if empty.is_dir() and not any(empty.iterdir()):
+                empty.rmdir()
+            os.rename(stage_data, stage_beads / "dolt")
+            metadata = json.loads((stage_beads / "metadata.json").read_text(encoding="utf-8"))
+            metadata["dolt_server_socket"] = str(beads / dolt_server.SOCKET)
+            # 7: the switch.
+            atomic_json(beads / MOVE_JOURNAL, {"phase": "switch"})
+            try:
+                _copy_file(beads / "metadata.json", beads / "metadata.embedded.json")
+                os.rename(stage_beads / "dolt", beads / "dolt")
+                atomic_json(beads / "metadata.json", metadata)
+                self.server_started = self.backend.ensure_server()
+                again = self._view(self.backend, timeout)
+                differences = self._differences(before, again)
+                if differences:
+                    raise PlanError("the moved store does not match after the switch; the move was rolled back "
+                                    "(differences: " + ", ".join(differences[:20]) + ")")
+                # 8: the store form in the control record.
+                control = self.control()
+                control["store_form"] = {"form": "server", "moved_at": model.timestamp()}
+                self.save_control(control)
+            except Exception:
+                self._move_rollback()
+                raise
+            (beads / MOVE_JOURNAL).unlink()
+            count = len([identifier for identifier in before["issues"] if identifier != self.control_id])
+        # 9: the push of a person, after the lock.
+        server = self.server_started or {}
+        result = {"workspace_id": self.id, "moved": True, "records": count, "head_before": before["head"],
+                  "server": {key: server.get(key) for key in ("port", "bind", "socket")}}
+        if (self.config.get("backup") or {}).get("remote"):
+            try:
+                pushed = self.backup(timeout=timeout)
+                result["backup"] = {"pushed": True, "remote": pushed["remote"], "data_commit": pushed["data_commit"]}
+            except (PlanError, BeadsError, OSError, ValueError) as exc:
+                result["backup"] = {"pushed": False, "error": one_line(exc)}
+        else:
+            result["backup"] = {"pushed": False, "error": "the profile has no backup remote"}
+        return result
 
     def _commit_deferred(self) -> None:
         """Make the 1 Dolt commit of a deferred-commit lock. A failed commit never fails the operation: each write is

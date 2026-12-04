@@ -83,6 +83,25 @@ Restore puts the data of the last backup on a machine that has no Beads director
 
 If step 3 or step 4 gives an error that names `unshare`, the backup holds data from shared mode. Run `unshare`, then run step 4 again.
 
+A restore gives an embedded store. Run `server move` after it.
+
+## Move to the server form
+
+A server store can take a write while a push runs in later releases. Use it only on a machine where only the user account of the operator logs in, and where no service of another account that is not trusted runs: the server has the user `root` with no password on a TCP port of 127.0.0.1, so a local process can write the store.
+
+1. Install dolt 2.2.0, and make it the `dolt` on `PATH`, or set `PLAN_DOLT` to its path. Plan installs nothing. Check it with `dolt version`.
+2. Stop the team, so that no session waits for the long lock.
+3. Run `server move --timeout 1800`. For a large store, also give the outer limit of your wrapper, for example `SOFA_PLAN_TIMEOUT=7200`.
+4. Run `list` and `check`, then start the team.
+
+The move makes a backup of the embedded store in `plan-move/` of the Beads directory, restores it into a staging server store, and compares each record, the saved remotes, the HEAD commit, and `git status` of the source root. Only then does it switch: it moves the data to `dolt/`, writes the server `metadata.json`, and keeps the old one as `metadata.embedded.json`. When the profile has a backup remote, the move then pushes. A failed push does not undo the move: run `backup` again.
+
+The move never changes `embeddeddolt/`. After 1 week of good work, delete `embeddeddolt/`, `metadata.embedded.json` and `plan-move/`. Plan does not delete them. The move needs about 3 times the store size on the disk.
+
+If a move stops before its end, each command stops with `a store move stopped before its end`. Run `server move` again: it rolls the store back to the embedded form. Then run `server move` one more time.
+
+`server status` shows the server state, pid, port, and listen addresses, and starts nothing. `server stop` stops the server under the store lock. The next store command starts it again, also after a reboot.
+
 ## Migrate from shared mode with `unshare`
 
 Plan 0.2 had a shared mode for two or more machines. Plan 0.3.0 removed it. Each command on a shared profile stops with an error that names `unshare`.

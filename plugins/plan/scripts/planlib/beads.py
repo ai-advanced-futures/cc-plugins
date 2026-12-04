@@ -4,12 +4,17 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
 import tempfile
 
+from . import server as dolt_server
 from .proc import scrub, capture, git_environment
+
+MOVE_JOURNAL = "plan-move.json"
+JOURNAL_ERROR = "a store move stopped before its end; run server move again to roll it back"
 
 
 class BeadsError(RuntimeError):
@@ -30,6 +35,7 @@ class Beads:
         # The Dolt commit policy of each bd child: "on" commits after each write. "off" keeps each write in the working set
         # (durable, and each later bd child reads it) until `commit_pending` makes 1 commit (PLAN-STORY-674).
         self.auto_commit = "on"
+        self.dolt = dolt_server.dolt_binary()
 
     def _lock_fds(self) -> tuple[int, ...]:
         return () if self.lock_fd is None else (self.lock_fd,)
@@ -46,6 +52,38 @@ class Beads:
                     "BEADS_DB": "", "BD_DB": "", "BEADS_DOLT_SERVER_DATABASE": "",
                     "BEADS_DOLT_SERVER_MODE": "0", "BEADS_DOLT_SHARED_SERVER": "0",
                     "BD_DOLT_SHARED_SERVER": "false", "NO_COLOR": "1"})
+        data = self._read_metadata()
+        if data.get("dolt_mode") == "server":
+            env.update({"BEADS_DOLT_SERVER_MODE": "1", "BEADS_DOLT_SERVER_SOCKET": str(self.socket_path()),
+                        "BEADS_DOLT_SERVER_DATABASE": str(data.get("dolt_database") or ""),
+                        "BEADS_DOLT_SERVER_USER": "root"})
+            # bd runs `dolt` for an SSH push (E1): the checked dolt comes first.
+            folder = os.path.dirname(self.dolt)
+            if folder:
+                env["PATH"] = os.pathsep.join([folder, env.get("PATH", "")])
+        return env
+
+    def _read_metadata(self) -> dict:
+        try:
+            data = json.loads((self.beads_dir / "metadata.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return data if isinstance(data, dict) else {}
+
+    @property
+    def form(self) -> str:
+        """The store form from metadata.json, never from the caller environment."""
+        return "server" if self._read_metadata().get("dolt_mode") == "server" else "embedded"
+
+    def socket_path(self) -> Path:
+        saved = self._read_metadata().get("dolt_server_socket")
+        return Path(saved) if isinstance(saved, str) and saved else self.beads_dir / dolt_server.SOCKET
+
+    def server_environment(self) -> dict[str, str]:
+        """Step 0 of PLAN-STORY-855: `dolt sql-server` makes the SSH push, so the server gets the Git environment
+        of bd."""
+        env = {key: value for key, value in self._environment().items()
+               if not key.startswith(("BEADS_", "BD_"))}
         return env
 
     def _check_layout(self) -> None:
@@ -61,16 +99,32 @@ class Beads:
             data = json.loads(metadata.read_text(encoding="utf-8"))
         except (OSError, ValueError) as exc:
             raise BeadsError("Cannot read local Beads metadata; initialize the selected store with bd 1.3.4") from exc
-        if not isinstance(data, dict) or data.get("backend") != "dolt" or data.get("dolt_mode") != "embedded":
-            raise BeadsError("Plan supports only a local embedded Dolt store; server and proxy layouts are not supported")
+        if (not isinstance(data, dict) or data.get("backend") != "dolt"
+                or data.get("dolt_mode") not in ("embedded", "server")):
+            raise BeadsError("Plan supports only a local embedded or local server Dolt store; "
+                             "proxy layouts are not supported")
         if data.get("database") != "dolt" or data.get("dolt_data_dir"):
             raise BeadsError("Beads database path aliases and custom data directories are not supported")
+        if data["dolt_mode"] == "server":
+            host = data.get("dolt_server_host")
+            if host not in (None, "", "127.0.0.1", "localhost"):
+                raise BeadsError("a Plan server store must use a local host (127.0.0.1)")
+            saved = data.get("dolt_server_socket")
+            if not isinstance(saved, str) or not os.path.isabs(saved):
+                raise BeadsError("a Plan server store must save an absolute socket path")
+            if len(os.fsencode(saved)) > dolt_server.SOCKET_MAX_BYTES:
+                raise BeadsError(f"the socket path of the store is longer than {dolt_server.SOCKET_MAX_BYTES} bytes")
+            if not isinstance(data.get("dolt_database"), str) or not data["dolt_database"]:
+                raise BeadsError("a Plan server store must save its database name")
         for name in ("embeddeddolt", "dolt"):
             if not (self.beads_dir / name).resolve().is_relative_to(self.beads_dir):
                 raise BeadsError("Beads data directory must stay inside the selected store")
 
-    def validate_local(self) -> None:
-        """Check the layout and pinned tool before the caller creates a lock."""
+    def validate_local(self, allow_move_journal: bool = False) -> None:
+        """Check the layout and pinned tools before the caller creates a lock. It starts nothing."""
+        journal = self.beads_dir / MOVE_JOURNAL
+        if not allow_move_journal and (journal.exists() or journal.is_symlink()):
+            raise BeadsError(JOURNAL_ERROR)
         self._check_layout()
         try:
             result = subprocess.run([self.binary, "--version"], capture_output=True, text=True,
@@ -80,6 +134,84 @@ class Beads:
             raise BeadsError("Cannot check Beads version; install the pinned bd 1.3.4 release") from exc
         if result.returncode or result.stdout.strip() != "bd version 1.3.4 (7ef2fd05e)":
             raise BeadsError("Plan requires bd 1.3.4 (7ef2fd05e); no store command was run")
+        if self.form == "server":
+            self.check_dolt()
+
+    def check_dolt(self) -> None:
+        try:
+            dolt_server.check_dolt(self.dolt, self.server_environment())
+        except dolt_server.ServerError as exc:
+            raise BeadsError(str(exc)) from exc
+
+    def ensure_server(self) -> dict:
+        """Start the server of a server store when its socket does not answer. The caller holds `plan.lock`; the server
+        never gets the lock descriptor."""
+        sock = self.socket_path()
+        if self.form != "server":
+            return {"form": "embedded"}
+        if dolt_server.answers(sock):
+            return {"started_now": False, **self._recorded()}
+        self.stop_recorded()
+        try:
+            info = dolt_server.start(self.beads_dir, self.beads_dir / "dolt", sock, self.server_environment(),
+                                    self.dolt)
+        except dolt_server.ServerError as exc:
+            raise BeadsError(str(exc)) from exc
+        return {"started_now": True, **info}
+
+    def head_commit(self, timeout=None) -> str:
+        """`bd vc status` gives the HEAD commit in both forms (step 0b of PLAN-STORY-855)."""
+        value = self._object(self._network("vc", "status", timeout=timeout), "vc status")
+        commit = value.get("commit")
+        if not isinstance(commit, str) or not commit:
+            raise BeadsError("bd vc status did not give the HEAD commit")
+        return commit
+
+    def backup_to(self, folder: Path, timeout=None) -> None:
+        self._network("backup", "init", str(folder), json_result=False, timeout=timeout)
+        self._network("backup", "sync", json_result=False, timeout=timeout)
+
+    def restore_from(self, folder: Path, timeout=None) -> None:
+        self._network("backup", "restore", "--force", str(folder), json_result=False, timeout=timeout)
+
+    def init_server(self, sock: Path, database: str, prefix: str, timeout=None) -> None:
+        """Run `bd init --server` against a server that answers on `sock`. bd makes an empty `<beads>/dolt`."""
+        env = self._environment()
+        env.update({"BEADS_DOLT_SERVER_MODE": "1", "BEADS_DOLT_SERVER_SOCKET": str(sock),
+                    "BEADS_DOLT_SERVER_DATABASE": database, "BEADS_DOLT_SERVER_USER": "root"})
+        command = [self.binary, "--sandbox", "--actor", self.actor, "init", "--server", "--external", "--server-socket",
+                   str(sock), "--database", database, "--skip-hooks", "--skip-agents", "--prefix=" + prefix,
+                   "--non-interactive"]
+        # bd refuses an init with a working folder inside a .beads directory, and the stage is in the live one.
+        with tempfile.TemporaryDirectory(prefix="plan-init-") as folder:
+            result = capture(command, cwd=folder, env=env, timeout=self.timeout if timeout is None else timeout,
+                             own_group=False, pass_fds=self._lock_fds())
+        if result.returncode:
+            detail = scrub((result.stderr or result.stdout).strip())[:1200]
+            raise BeadsError(f"bd init --server failed (exit {result.returncode}): {detail}")
+
+    def stop_recorded(self) -> None:
+        """Stop a recorded server of this socket that still runs, so a new start does not find its data folder held."""
+        info = dolt_server.read_record(self.beads_dir) or {}
+        pid = info.get("pid")
+        if isinstance(pid, int) and pid > 1:
+            args = dolt_server.arguments(pid)
+            if "dolt" in args and "sql-server" in args and str(self.socket_path()) in args:
+                dolt_server.stop_pid(pid)
+        (self.beads_dir / dolt_server.RECORD).unlink(missing_ok=True)
+
+    def _recorded(self) -> dict:
+        info = dolt_server.read_record(self.beads_dir) or {}
+        return {key: info[key] for key in ("port", "bind") if key in info}
+
+    def server_status(self) -> dict:
+        return dolt_server.status(self.beads_dir, self.socket_path())
+
+    def stop_server(self) -> dict:
+        try:
+            return dolt_server.stop(self.beads_dir, self.socket_path())
+        except dolt_server.ServerError as exc:
+            raise BeadsError(str(exc)) from exc
 
     def _run(self, *args: str, stdin: str | None = None, jsonl: bool = False):
         self._check_layout()

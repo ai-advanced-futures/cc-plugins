@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.17.0
+
+Plan can use a local Beads server store, and `server move` moves an embedded store to it with no lost work (PLAN-STORY-855).
+
+- Plan reads the store form from `metadata.json`: `embedded` works as before, and `server` is new. A server store needs dolt 2.2.0 and `lsof`. With another dolt version or no dolt, a command on a server store stops with `Plan requires dolt 2.2.0 for a server store`, and it changes nothing.
+- Each store command on a server store starts the server when its socket does not answer. The server is `dolt sql-server` on the socket `plan-dolt.sock` in the Beads directory, in its own session, with a TCP port on 127.0.0.1 only. Plan checks the listen address with `lsof` and the file modes, and stops a server that fails a check.
+- New commands: `server status`, `server stop`, and `server move [--timeout SECONDS]`. `describe` gives a `store` block.
+- `server move` keeps each record, the history, and the HEAD commit, so the next push to `refs/dolt/data` is a fast-forward. Plan passes no force option to a push.
+- A stopped move leaves `plan-move.json`. Each command except `server move` then stops; `server move` rolls the store back to the embedded form.
+- Use a server store only on a machine where only the user account of the operator logs in: the server has the user `root` with no password on 127.0.0.1.
+- What you change: nothing for an embedded store. To move, install dolt 2.2.0, stop the team, and run `server move` (`references/single-factory.md`, "Move to the server form").
+
 ## 0.16.2
 
 The busy refusal names the holder of the store lock and gives a time to try again (PLAN-STORY-854, D-9978 to D-9981).

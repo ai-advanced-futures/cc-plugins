@@ -36,7 +36,10 @@ The following table gives the command forms after the prefix:
 | `unshare` | Convert a profile and a store from the removed shared mode to local, one time | `unshared: true` and the list `changed`; a second run gives an empty list |
 | `backup` or `backup --remote NAME` `[--timeout SECONDS]` | Commit pending Dolt changes and push the Plan data one time to `refs/dolt/data` of the backup remote of the profile, or of `NAME`. `--timeout` is the limit of this push, from 1 to 3600 seconds; default `PLAN_BACKUP_TIMEOUT`; no lock budget | `backed_up: true`, the remote address (with no user and password), and the pushed commit in `data_commit` |
 | `backup --remote NAME --auto on` or `backup --auto off` | Save the backup remote and the automatic push after each content write in the profile; no push | `configured: true` and the block `backup` |
-| `describe` | Read selected store identity and supported operations | `workspace_id`, paths, `import_state`, the list `operations`, and `backup` with `remote`, `auto`, `pending`, `last_push_at`, and `last_error` |
+| `describe` | Read selected store identity and supported operations | `workspace_id`, paths, `import_state`, the list `operations`, `backup` with `remote`, `auto`, `pending`, `last_push_at`, and `last_error`, and `store` with `form` and, for a server store, `server` (`state`, `started_now`, `port`, `bind`) |
+| `server status` | Show the server of a server store; take no lock, read no store, start nothing | `state` (`running` or `stopped`), `pid`, `port`, `bind` (or `unknown` with `bind_error` when `lsof` is missing), `dolt_version`, `socket` |
+| `server stop` | Stop the server under the store lock | `stopped` and `state` |
+| `server move [--timeout SECONDS]` | Move an embedded store to the server form, 1 time, with the team stopped; `--timeout` is the limit of each `bd` child (default 1800) | `moved: true`, `records`, `head_before`, `server`, and `backup` with `pushed` |
 | `prd` | Read PRD summary rows | IDs, paths, types, titles, descriptions, and hashes |
 | `prd ID` | Read one full PRD page | Requirement fields, body, relationships, and hash |
 | `new TYPE --title TEXT` | Create an item | Assigned ID in `record.id` |

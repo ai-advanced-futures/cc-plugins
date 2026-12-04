@@ -8,7 +8,7 @@ Plan is optional. It reads Product PRD files but does not need an installed Prod
 
 - macOS or Linux. The local file lock does not support Windows.
 - `uv` and Python 3.11 or later.
-- Beads `bd` 1.3.4 and an existing, initialized Beads directory. This release supports only Beads' embedded Dolt store, not an external Dolt server.
+- Beads `bd` 1.3.4 and an existing, initialized Beads directory, in the embedded form or in the local server form. A server store also needs dolt 2.2.0 and `lsof`. Use a server store only on a machine where only the user account of the operator logs in.
 - An existing Product PRD bundle in the source repository.
 
 ## Set up a workspace
