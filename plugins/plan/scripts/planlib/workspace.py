@@ -5,12 +5,14 @@ import copy
 import fcntl
 import hashlib
 import json
+import math
 import os
 import re
 import tempfile
 import time
 import uuid
 from contextlib import contextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 
 from . import PlanError
@@ -110,9 +112,118 @@ def lock_timeout() -> float:
     return value if 0 < value <= 3600 else 240.0
 
 
+HOLDER_FILE = "plan-holder.json"  # the holder record of the store lock (PLAN-STORY-854, D-9978)
+RETRY_SECONDS = 60  # the retry time of a busy refusal when the holder gives no better time (D-9980)
+BUSY_START = "workspace is busy; no operation started. No roadmap item changed."
+BUSY_HINT = "Run lsof on the file plan.lock in the Beads directory to find the process."
+_COMMAND_WORDS = re.compile(r"[a-z -]{1,32}\Z")
+_LOCK_ID = re.compile(r"[0-9a-f]{16}\Z")
+
+
+def _record_actor(actor: str | None) -> str | None:
+    """The actor of the holder record: `human` for a human actor, a named agent, or None (D-9978, D-9979)."""
+    if not isinstance(actor, str) or len(actor) > 48 or not model.ACTOR.fullmatch(actor):
+        return None
+    return "human" if actor.startswith("human:") else actor
+
+
+def _finite(value) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def _read_holder(path: Path) -> dict | None:
+    """Read the holder record. Each problem gives None: a read never replaces the busy refusal (D-9978)."""
+    try:
+        descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        try:
+            raw = os.read(descriptor, 4097)
+        finally:
+            os.close(descriptor)
+        if len(raw) > 4096:
+            return None
+        data = json.loads(raw.decode("utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict) or set(data) != {"command", "actor", "pid", "lock_id", "started", "limit_at"}:
+        return None
+    command, actor = data["command"], data["actor"]
+    good = ((command is None or (isinstance(command, str) and _COMMAND_WORDS.fullmatch(command)))
+            and (actor is None or actor == "human" or (isinstance(actor, str) and _record_actor(actor) == actor))
+            and type(data["pid"]) is int and data["pid"] > 1
+            and isinstance(data["lock_id"], str) and _LOCK_ID.fullmatch(data["lock_id"])
+            and _finite(data["started"]) and (data["limit_at"] is None or _finite(data["limit_at"])))
+    return data if good else None
+
+
+def _pid_runs(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return True
+
+
+def _clock(value: float) -> str:
+    return datetime.fromtimestamp(value, timezone.utc).strftime("%H:%M:%SZ")
+
+
+def busy_text(count: int, record: dict | None, alive: bool, wait: float, now: float) -> str:
+    """The text of the busy refusal (D-9979): the first sentence, the holder, the retry time, and the lsof hint."""
+    retry = now + RETRY_SECONDS
+    if record is None:
+        holder = "Plan cannot name the holder."
+    else:
+        words = record["command"] or "a Plan command"
+        actor = record["actor"]
+        if record["command"] and actor:
+            words += " of " + ("a human actor" if actor == "human" else actor)
+        started, limit_at = record["started"], record["limit_at"]
+        if count >= 2:
+            holder = (f"{count} commands held the store in turn during the wait of {round(wait)} s; "
+                      f"the last was {words}.")
+        elif not alive:
+            holder = (f"{words[0].upper()}{words[1:]} took the store at {_clock(started)} and stopped; "
+                      "a bd or git process of it still holds the lock.")
+        else:
+            held = max(round(now - started), 0)
+            if limit_at is None:
+                state = "no limit"
+            elif limit_at > now:
+                state = f"limit {_clock(limit_at)}"
+                retry = limit_at + 5
+            else:
+                state = f"past its limit {_clock(limit_at)}"
+            holder = f"The store is held by {words} since {_clock(started)} ({held} s; {state})."
+    left = max(round(retry - now), 0)
+    return f"{BUSY_START} {holder} Try again after {_clock(retry)} (in {left} s). {BUSY_HINT}"
+
+
+def _write_holder(path: Path, command: str | None, actor: str | None, limit: float | None) -> bool:
+    """Write the holder record. A failed write never fails the command: it removes an old record (D-9978)."""
+    started = time.time()
+    value = {"command": command, "actor": _record_actor(actor), "pid": os.getpid(), "lock_id": os.urandom(8).hex(),
+             "started": started, "limit_at": None if limit is None else started + limit}
+    try:
+        atomic_json(path, value)
+        os.chmod(path, 0o600)
+        return True
+    except (OSError, PlanError, ValueError):
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        return False
+
+
 @contextmanager
-def store_lock(beads_dir: Path, timeout: float | None = None):
-    """Aliases of the same resolved workspace share one process lock."""
+def store_lock(beads_dir: Path, timeout: float | None = None, *, command: str | None = None,
+               actor: str | None = None, limit: float | None = None):
+    """Aliases of the same resolved workspace share one process lock. The holder writes a record that a waiter reads
+    to name it in the busy refusal (PLAN-STORY-854)."""
     if timeout is None:
         timeout = lock_timeout()
     path = beads_dir.resolve() / "plan.lock"
@@ -120,21 +231,39 @@ def store_lock(beads_dir: Path, timeout: float | None = None):
         raise PlanError("selected Beads directory does not exist; initialize it explicitly first")
     if path.is_symlink():
         raise PlanError("workspace lock cannot be a symbolic link")
+    holder_path = path.parent / HOLDER_FILE
     descriptor = os.open(path, os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
     started = time.monotonic()
+    wrote = False
     try:
+        seen: set[str] = set()
+        last: dict | None = None
+        read_at = None
         while True:
             try:
                 fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 break
             except BlockingIOError:
-                if time.monotonic() - started >= timeout:
+                ended = time.monotonic() - started >= timeout
+                if read_at is None or ended or time.monotonic() - read_at >= 1.0:
+                    read_at = time.monotonic()
+                    found = _read_holder(holder_path)
+                    if found is not None:
+                        seen.add(found["lock_id"])
+                        last = found
+                if ended:
                     # The first sentence is matched by `sofa-publish` (its word `busy`): keep it as it is.
-                    raise StoreBusy("workspace is busy; no operation started. The store lock is held by another process;"
-                                    " run lsof on the file plan.lock in the Beads directory to find it")
+                    alive = last is not None and _pid_runs(last["pid"])
+                    raise StoreBusy(busy_text(len(seen), last, alive, timeout, time.time()))
                 time.sleep(0.05)
+        wrote = _write_holder(holder_path, command, actor, limit)
         yield descriptor
     finally:
+        if wrote:
+            try:
+                holder_path.unlink(missing_ok=True)
+            except OSError:
+                pass
         # Unlock first: it frees the lock for each process that holds the descriptor, so a normal end leaves no holder.
         fcntl.flock(descriptor, fcntl.LOCK_UN)
         os.close(descriptor)
@@ -171,7 +300,7 @@ def _metadata(issue: dict) -> dict:
 
 class Workspace:
     def __init__(self, profile: Path, binary: str = "bd", actor: str = "agent:plan", *,
-                 operation: str = "operation", request_id: str | None = None):
+                 operation: str = "operation", request_id: str | None = None, named_actor: str | None = None):
         self.profile, self.config = self._read_profile(profile)
         if self.config["schema_version"] != 1:
             raise PlanError(UNSHARE)
@@ -184,6 +313,10 @@ class Workspace:
         self.backend = Beads(self.beads_dir, binary=binary, actor=actor)
         self.actor = actor
         self.operation, self.request_id = operation, request_id
+        # The holder record of the store lock (PLAN-STORY-854): the actor that the caller gave, the part flag of a
+        # `github apply`, and the push limit of a manual backup.
+        self.named_actor, self.part = named_actor, False
+        self.push_limit: float | None = None
         self._locked = False
         self._control = None
         self._wrote = False
@@ -240,7 +373,7 @@ class Workspace:
             return existing.config
         backend = Beads(beads_dir, binary=binary, actor="agent:plan-setup")
         backend.validate_local()
-        with store_lock(beads_dir):
+        with store_lock(beads_dir, command="setup"):
             backend.info()
             controls = [issue for issue in backend.issues() if "plan_workspace" in _metadata(issue)]
             if len(controls) > 1:
@@ -276,7 +409,7 @@ class Workspace:
         backend = Beads(beads_dir, binary=binary, actor="agent:plan-unshare")
         backend.validate_local()
         changed = []
-        with store_lock(beads_dir):
+        with store_lock(beads_dir, command="unshare"):
             data = _metadata(backend.get(config["control_id"])).get("plan_workspace")
             if (not isinstance(data, dict) or data.get("id") != config["workspace_id"]
                     or type(data.get("schema_version")) is not int or data["schema_version"] not in {1, 2}):
@@ -430,6 +563,7 @@ class Workspace:
             raise PlanError("backup has no remote; give --remote NAME, or save one with backup --remote NAME --auto on")
         if not isinstance(remote, str) or not _REMOTE.fullmatch(remote):
             raise PlanError("backup remote name is invalid")
+        self.push_limit = backup_timeout() if timeout is None else timeout
         with self.lock():
             self.control()
             # A manual push has its own limit (`--timeout`), and no lock budget: it is a step of a person.
@@ -532,7 +666,8 @@ class Workspace:
         time.sleep(YIELD_SECONDS)  # a session that waits for the lock gets it first
         try:
             self.backend.validate_local()
-            with store_lock(self.beads_dir, timeout=ROUND_WAIT_SECONDS) as descriptor:
+            with store_lock(self.beads_dir, timeout=ROUND_WAIT_SECONDS, command="round push", actor=self.named_actor,
+                            limit=lock_budget()) as descriptor:
                 leftover = self.beads_dir / LEFTOVERS[0]
                 if leftover.exists() or leftover.is_symlink():
                     raise PlanError(UNSHARE)
@@ -552,13 +687,26 @@ class Workspace:
         except (PlanError, BeadsError, OSError, ValueError) as exc:
             self.backup_result = {"pushed": False, "remote": block["remote"], "error": one_line(exc), **self._stale()}
 
+    def hold_command(self) -> str:
+        """The command words of the holder record (D-9978)."""
+        return "github " + self.operation[7:] if self.operation.startswith("github-") else self.operation
+
+    def hold_limit(self) -> float | None:
+        """The latest normal end of this holder in seconds from its start, or None when nothing bounds it (D-9980)."""
+        if self.operation == "migrate" or (self.operation == "github-apply" and not self.part):
+            return None
+        if self.operation == "backup" and self.push_limit is not None:
+            return self.push_limit + LOCK_MARGIN
+        return lock_budget()
+
     @contextmanager
     def lock(self):
         """Serialize the sessions of this machine on one store."""
         self.apply_complete = None
         round_due = False
         self.backend.validate_local()
-        with store_lock(self.beads_dir) as descriptor:
+        with store_lock(self.beads_dir, command=self.hold_command(), actor=self.named_actor,
+                        limit=self.hold_limit()) as descriptor:
             leftover = self.beads_dir / LEFTOVERS[0]
             if leftover.exists() or leftover.is_symlink():
                 raise PlanError(UNSHARE)

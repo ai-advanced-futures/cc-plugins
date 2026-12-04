@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.16.2
+
+The busy refusal names the holder of the store lock and gives a time to try again (PLAN-STORY-854, D-9978 to D-9981).
+
+- The text: `workspace is busy; no operation started. No roadmap item changed.`, then 1 sentence that names the holder (the command words, with its actor when the command gave `--actor`; `a human actor` for a `human:` actor), or a queue of commands, or a stopped command that a `bd` or `git` process still holds, or `Plan cannot name the holder.`. Then `Try again after HH:MM:SSZ (in N s).` and the hint `Run lsof on the file plan.lock in the Beads directory to find the process.`. The text has no pid and no path.
+- A holder writes the record `plan-holder.json` (mode 0600) in the Beads directory while it holds the store lock, and removes it at the end. A failed record write does not fail the command.
+- What you change: nothing. A script that matched the full old text must match only its first sentence, `workspace is busy; no operation started`.
+
 ## 0.16.1
 
 The part deadline of `github apply` starts after the start read, and the default lock wait goes to 240 seconds (PLAN-STORY-805, D-9924).

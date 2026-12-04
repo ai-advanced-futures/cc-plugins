@@ -29,7 +29,7 @@ def parser():
     root.add_argument("--bd", default=os.environ.get("PLAN_BD", "bd"), help="Beads executable")
     root.add_argument("--actor", default=os.environ.get("PLAN_ACTOR"), help="human:<name> or agent:<id>")
     root.add_argument("--json", action="store_true", help="emit compact JSON (all output is structured)")
-    root.add_argument("--version", action="version", version="plan 0.16.1")
+    root.add_argument("--version", action="version", version="plan 0.16.2")
     commands = root.add_subparsers(dest="command", required=True)
 
     def command(name, help_text, mutation=False):
@@ -172,12 +172,14 @@ def execute(args):
         if not args.apply:
             return preview(data), 0
         workspace = Workspace(profile, binary=args.bd, actor=args.actor or "agent:plan-migrate",
-                              operation="migrate", request_id=getattr(args, "request_id", None))
+                              operation="migrate", request_id=getattr(args, "request_id", None),
+                              named_actor=args.actor)
         args.plan_workspace = workspace
         return import_snapshot(workspace, data, args.fingerprint), 0
     operation = args.command if args.command != "github" else "github-" + args.github_command
     workspace = Workspace(profile, binary=args.bd, actor=args.actor or "agent:plan",
-                          operation=operation, request_id=getattr(args, "request_id", None))
+                          operation=operation, request_id=getattr(args, "request_id", None), named_actor=args.actor)
+    workspace.part = bool(getattr(args, "part", False))
     args.plan_workspace = workspace
     service = Service(workspace, args.actor)
     command = args.command
