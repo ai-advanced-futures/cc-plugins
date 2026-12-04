@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.2.5
+
+- `/knowledge:learn` saves the source of a claude.ai artifact link with the Artifact tool or a claude-artifacts connector, and records its URL, its version and its viewer edits in a raw file. With no such tool, it stops and saves nothing. (PLAN-STORY-742)
+
 ## 2.2.4
 
 - Each command hook has a switch, `CC_PLUGINS_KNOWLEDGE_KNOWLEDGE_HOOK_ENABLED`: set it to `0` in the `env` of the project settings to turn the hook off. The README lists the switches.
