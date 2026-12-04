@@ -61,9 +61,13 @@ continue. Repeat the comparison at discovery end, using the resulting accepted c
 
 ## Establish direction and ask
 
-Establish current goals, quality goals, and limits with the person. Use the same area
-coverage for every experience level, with extra explanations and examples on request.
-Start from goals, not an initial experience-level question.
+When the person names no area, ask each found choice of the evidence review as its own
+card after the sources question and before any question of this section: each choice
+inferred from documents, an assessment, or code, each source conflict, and each external ADR
+that still needs its own question. Establish current goals, quality goals, and limits with
+the person. Use the same area coverage for every experience level, with extra explanations
+and examples on request. Start from goals, not an initial experience-level question, after
+those found-choice cards.
 
 For each unmapped existing ADR, propose one `map_area` and ask for confirmation before
 saving it. Preserve its free-text `area` and lifecycle, including an existing proposed

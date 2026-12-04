@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.8
+
+### Changed
+- When the person names no area, `architecture:explore` asks each found choice (a choice inferred from documents, an assessment or code, a source conflict, or an external ADR that needs a question) as its own card after the sources question and before the goals card. Before, the goals card could come first (PLAN-STORY-708).
+
 ## 1.3.7
 
 - Each command hook has a switch, `CC_PLUGINS_ARCHITECTURE_BRAIN_HOOK_ENABLED`: set it to `0` in the `env` of the project settings to turn the hook off. The README lists the switches.
