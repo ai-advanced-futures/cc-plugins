@@ -1,5 +1,13 @@
 # Changelog
 
+## 22.6.40
+
+`sofa-chat person find` now exits 3 when the lookup fails: `sofa-people list` fails, cannot run or prints no JSON list, or a read of the state store fails. Before, it exited 1, so a broken `sofa-people` made each person of the team "not on the human team". A script that reads exit 1 of `person find` as a lookup error must now read exit 3. `person find` also refuses a value that is not of the form `[A-Za-z0-9][A-Za-z0-9._-]*` with exit 1, and runs no lookup for it.
+
+- `scripts/sofa-chat`: `person find` maps a lookup error to exit 3, and checks the form of the value first. A slug that matches still exits 0 before the store read.
+- `references/roles/chat-connector.md` and `references/roles/hitl.md`: run `person find` only for a value of that form, in single quotes. Any exit other than 0 and 1 is a lookup error: send `BLOCKED · team`, and keep the event.
+- Tests: `sofa-chat.test.sh` (case `personfault`), `template.test.sh`.
+
 ## 22.6.39
 
 The live floor of a stopped factory no longer writes at each hitl tick. After a sofa update, the first tick writes the floor 1 time with the new markup. You change nothing.

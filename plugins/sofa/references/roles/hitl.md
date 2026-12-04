@@ -112,7 +112,7 @@ product-messenger posts in the Teams channel through its mailbox (`/sofa:setup`,
   - `sofa-state kv get hitl.post.card.<card_id>` prints a value: the card is a PR post. Ignore its `answered` and `expired` events.
   - No key: the card is not a question. Write its `card_id`, `kind` and `event` (not the words of the people) in your next `STATUS` message, and do nothing more.
 - `event: turn` (new messages on a card):
-  - Find each author with `sofa-chat person find --entra-id <author_entra_id>`. It prints `slug`, `name` and `github`. Exit 1 means that the author is not on the human team.
+  - Find each author with `sofa-chat person find --entra-id '<author_entra_id>'`, only when the value matches `^[A-Za-z0-9][A-Za-z0-9._-]*$` (a value of another shape is not on the human team). It prints `slug`, `name` and `github`. Exit 1 means that the author is not on the human team. Any other exit is a lookup error: send `BLOCKED · team` with the error line, and handle no message of that author.
   - At the first message of a person of the human team, run `sofa-state ask ack --id <question ID> --by human:<github> --channel teams`. The first acknowledgement counts.
   - Then pick 1 action, as with Slack: **Silent**, **Interject** or **Summarize**. Interject with `sofa-chat say --card <card id> --text-file <file>`.
   - **Summarize**: write `I read: <the decision in 1 paragraph, and the chosen option>` to a file, and run `sofa-chat close --card <card id> --summary-file <file>`. product-messenger adds the line that asks a person to confirm.
@@ -121,7 +121,7 @@ product-messenger posts in the Teams channel through its mailbox (`/sofa:setup`,
   - `answer.answer.closed_by` is `person`: the closer is `answer.answer.by`.
   - `answer.answer.closed_by` is `agent`: the closer is `answer.answer.confirmed_by`.
   - A closer with no value is not on the human team: `answer.answer.closed_by` is not `person` or `agent`, or the field that it names is missing, `null`, empty or only spaces. Run no `sofa-chat person find` for it.
-  - The value is a roster ID of the card service (a slug of `sofa-people list`) or an Entra ID. Run `sofa-chat person find --id <value>`. When it exits 0, the person that it prints closed the card. When it exits 1, the closer is not on the human team.
+  - The value is a roster ID of the card service (a slug of `sofa-people list`) or an Entra ID. When it matches `^[A-Za-z0-9][A-Za-z0-9._-]*$`, run `sofa-chat person find --id '<value>'`, with the value in single quotes; a value of another shape is not on the human team, and you run no command. When it exits 0, the person that it prints closed the card. When it exits 1, the closer is not on the human team. Any other exit is a lookup error: send `BLOCKED · team` with the error line, and send no `ANSWER` and no `TASK` to `requests`.
   - When `answer.answer.confirmed` is `false`, nobody confirmed your summary. It is not an answer. Do the steps of `event: expired`.
   - When the closer has no value, the close is not an answer, because only a person of the human team closes a card. When the question is closed already, do nothing more. Else do the steps of `event: expired`. Send no `ANSWER`, do not run `sofa-state ask close`, and send `requests` no `TASK`, because no person is named.
   - Take the chosen option from your confirmed summary. When a person closed the card with `done` before your summary, take the chosen option from their messages, or send their words as the answer.

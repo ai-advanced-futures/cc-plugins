@@ -24,6 +24,7 @@
   person find (--id VALUE | --entra-id ID)
            Print {"slug", "name", "github"} of a person, or exit 1 when no person has the value.
            --id: VALUE is a slug of sofa-people list (first) or an Entra id. --entra-id: only an Entra id.
+           Exit 0 found, 1 not found (also a value not of the form [A-Za-z0-9][A-Za-z0-9._-]*), 3 the lookup failed.
   person list
            Print 1 JSON line per person page, with entra_id when the store has it.
   setup-teams --channel KEY --requests-repo OWNER/NAME --answers-repo OWNER/NAME --service-login L
@@ -873,16 +874,30 @@ def cmd_person_set(args):
     return 0
 
 
+# The form of a slug of sofa-people or an Entra id. person find runs no lookup for a value of another form.
+PERSON_VALUE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+
+
 def cmd_person_find(args):
-    found = people()
+    """Exit 0: a person page has the value. 1: no page has it, or the value has another form. 3: the lookup failed."""
+    if args.id is not None and not args.id.strip():
+        raise Fail("--id is empty; no person page has an empty value", 1)
+    value = args.id if args.id is not None else args.entra_id
+    if not PERSON_VALUE.fullmatch(value):
+        raise Fail("--id is not a slug or an Entra id" if args.id is not None else "--entra-id is not an Entra id", 1)
+    try:
+        found = people()
+    except Fail as error:
+        raise Fail(str(error), 3) from None
     if args.id is not None:
-        if not args.id.strip():
-            raise Fail("--id is empty; no person page has an empty value", 1)
         for person in found:
             if person["slug"] == args.id:
                 return print_person(person)
-    wanted = (args.id if args.id is not None else args.entra_id).lower()
-    ids = entra_ids(found)
+    wanted = value.lower()
+    try:
+        ids = entra_ids(found)
+    except Fail as error:
+        raise Fail(str(error), 3) from None
     for person in found:
         entra = ids.get(person["slug"])
         if entra and entra.lower() == wanted:
