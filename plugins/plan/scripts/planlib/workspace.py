@@ -870,6 +870,8 @@ class Workspace:
             git_before = self._git_status()
             # 4: the backup of the embedded store.
             stage.mkdir(mode=0o700)
+            # Git does not ignore plan-move/init-data/plan-server.password (PLAN-STORY-869, E5).
+            (stage / ".gitignore").write_text("*\n", encoding="utf-8")
             self.backend.backup_to(stage / "backup", timeout=timeout)
             # 5: the staging server store.
             stage_beads = stage / ".beads"
@@ -877,6 +879,7 @@ class Workspace:
             sock = beads / MOVE_SOCKET
             stage_data = stage / "init-data"
             staging = Beads(stage_beads, binary=self.backend.binary, actor=self.actor, timeout=timeout)
+            staging.server_data = stage_data
             started = None
             try:
                 started = dolt_server.start(stage_beads, stage_data, sock, self.backend.server_environment(),

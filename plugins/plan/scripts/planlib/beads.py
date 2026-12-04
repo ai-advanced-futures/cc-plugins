@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import secrets
 import subprocess
 import tempfile
 
@@ -36,11 +37,21 @@ class Beads:
         # (durable, and each later bd child reads it) until `commit_pending` makes 1 commit (PLAN-STORY-674).
         self.auto_commit = "on"
         self.dolt = dolt_server.dolt_binary()
+        # The data folder of the server, which holds the password file (PLAN-STORY-869). The move sets the stage folder.
+        self.server_data = self.beads_dir / "dolt"
 
     def _lock_fds(self) -> tuple[int, ...]:
         return () if self.lock_fd is None else (self.lock_fd,)
 
-    def _environment(self) -> dict[str, str]:
+    def _password(self) -> str:
+        """The password of root for bd. With no file, a throwaway one, so an open server refuses it (row 6)."""
+        try:
+            found = dolt_server.read_password(self.server_data)
+        except dolt_server.ServerError as exc:
+            raise BeadsError(str(exc)) from exc
+        return found if found is not None else secrets.token_hex(32)
+
+    def _environment(self, password: bool = True) -> dict[str, str]:
         # Do not let another workspace or session redirect this store.
         env = {key: value for key, value in git_environment().items()
                if not key.startswith(("BEADS_", "BD_", "DOLT_", "GT_")) and key != "CLAUDE_SESSION_ID"}
@@ -57,6 +68,8 @@ class Beads:
             env.update({"BEADS_DOLT_SERVER_MODE": "1", "BEADS_DOLT_SERVER_SOCKET": str(self.socket_path()),
                         "BEADS_DOLT_SERVER_DATABASE": str(data.get("dolt_database") or ""),
                         "BEADS_DOLT_SERVER_USER": "root"})
+            if password:
+                env["BEADS_DOLT_PASSWORD"] = self._password()
             # bd runs `dolt` for an SSH push (E1): the checked dolt comes first.
             folder = os.path.dirname(self.dolt)
             if folder:
@@ -82,7 +95,7 @@ class Beads:
     def server_environment(self) -> dict[str, str]:
         """Step 0 of PLAN-STORY-855: `dolt sql-server` makes the SSH push, so the server gets the Git environment
         of bd."""
-        env = {key: value for key, value in self._environment().items()
+        env = {key: value for key, value in self._environment(password=False).items()
                if not key.startswith(("BEADS_", "BD_"))}
         return env
 
@@ -150,8 +163,17 @@ class Beads:
         if self.form != "server":
             return {"form": "embedded"}
         if dolt_server.answers(sock):
-            return {"started_now": False, **self._recorded()}
-        self.stop_recorded()
+            record = dolt_server.read_record(self.beads_dir)
+            if record is None:
+                return {"started_now": False}
+            if record.get("auth") == "password" and self._has_password():
+                return {"started_now": False, **self._recorded()}
+            # A server of an earlier Plan version, an unchecked login, or no password file: restart it (row 5).
+            if not self.stop_recorded():
+                raise BeadsError("a store server that Plan did not start answers on the socket; stop it, "
+                                 "then run the command again")
+        else:
+            self.stop_recorded()
         try:
             info = dolt_server.start(self.beads_dir, self.beads_dir / "dolt", sock, self.server_environment(),
                                     self.dolt)
@@ -178,7 +200,8 @@ class Beads:
         """Run `bd init --server` against a server that answers on `sock`. bd makes an empty `<beads>/dolt`."""
         env = self._environment()
         env.update({"BEADS_DOLT_SERVER_MODE": "1", "BEADS_DOLT_SERVER_SOCKET": str(sock),
-                    "BEADS_DOLT_SERVER_DATABASE": database, "BEADS_DOLT_SERVER_USER": "root"})
+                    "BEADS_DOLT_SERVER_DATABASE": database, "BEADS_DOLT_SERVER_USER": "root",
+                    "BEADS_DOLT_PASSWORD": self._password()})
         command = [self.binary, "--sandbox", "--actor", self.actor, "init", "--server", "--external", "--server-socket",
                    str(sock), "--database", database, "--skip-hooks", "--skip-agents", "--prefix=" + prefix,
                    "--non-interactive"]
@@ -190,15 +213,25 @@ class Beads:
             detail = scrub((result.stderr or result.stdout).strip())[:1200]
             raise BeadsError(f"bd init --server failed (exit {result.returncode}): {detail}")
 
-    def stop_recorded(self) -> None:
-        """Stop a recorded server of this socket that still runs, so a new start does not find its data folder held."""
+    def _has_password(self) -> bool:
+        try:
+            return dolt_server.read_password(self.server_data) is not None
+        except dolt_server.ServerError as exc:
+            raise BeadsError(str(exc)) from exc
+
+    def stop_recorded(self) -> bool:
+        """Stop a recorded server of this socket that still runs, so a new start does not find its data folder held.
+        Give True when it stopped a process."""
         info = dolt_server.read_record(self.beads_dir) or {}
         pid = info.get("pid")
+        stopped = False
         if isinstance(pid, int) and pid > 1:
             args = dolt_server.arguments(pid)
             if "dolt" in args and "sql-server" in args and str(self.socket_path()) in args:
                 dolt_server.stop_pid(pid)
+                stopped = True
         (self.beads_dir / dolt_server.RECORD).unlink(missing_ok=True)
+        return stopped
 
     def _recorded(self) -> dict:
         info = dolt_server.read_record(self.beads_dir) or {}

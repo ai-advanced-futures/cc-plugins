@@ -87,7 +87,9 @@ A restore gives an embedded store. Run `server move` after it.
 
 ## Move to the server form
 
-A server store can take a write while a push runs in later releases. Use it only on a machine where only the user account of the operator logs in, and where no service of another account that is not trusted runs: the server has the user `root` with no password on a TCP port of 127.0.0.1, so a local process can write the store.
+A server store can take a write while a push runs in later releases. The server listens on a Unix socket and on a TCP port of 127.0.0.1. Its user `root` has a random password. Plan keeps the password in `plan-server.password` (mode 0600) in the `dolt` folder of the Beads directory, and gives it to `bd` in the environment. So a process of another user account cannot log in. A process of your user account can read the file. Do not copy, show, or commit the file.
+
+Use a server store only on a machine where only the user account of the operator logs in, and where no service of another account that is not trusted runs.
 
 1. Install dolt 2.2.0, and make it the `dolt` on `PATH`, or set `PLAN_DOLT` to its path. Plan installs nothing. Check it with `dolt version`.
 2. Stop the team, so that no session waits for the long lock.
@@ -101,6 +103,8 @@ The move never changes `embeddeddolt/`. After 1 week of good work, delete `embed
 If a move stops before its end, each command stops with `a store move stopped before its end`. Run `server move` again: it rolls the store back to the embedded form. Then run `server move` one more time.
 
 `server status` shows the server state, pid, port, and listen addresses, and starts nothing. `server stop` stops the server under the store lock. The next store command starts it again, also after a reboot.
+
+Recover a lost password: when `plan-server.password` is lost, Plan makes a new password at the next start. When the server refuses the password in the file, run `server stop`, remove `plan-server.password` from the `dolt` folder, and run the command again. Plan then makes a new `.doltcfg/privileges.db`, so each user that you added by hand is lost.
 
 ## Migrate from shared mode with `unshare`
 

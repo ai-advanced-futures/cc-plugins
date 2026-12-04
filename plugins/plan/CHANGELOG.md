@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.17.5
+
+The store server accepts no connection from another local account (PLAN-STORY-869, security issue 3686, D-10065 to D-10070).
+
+- The server user `root` has a random password. Plan keeps it in `plan-server.password` (mode 0600) in the `dolt` folder of the Beads directory, and gives it to `bd` in the environment. No output and no log holds it.
+- After each start, Plan logs in as `root` with no password, on the socket and then on 127.0.0.1. When the server lets it in, Plan stops the server, and the command stops with `the Plan store server accepts the user root with no password; it was stopped; ...`. A login reply that Plan does not know also stops the server. A bad password file stops the command with `plan-server.password in the dolt folder of the Beads directory is not a Plan password; ...`. A server that answers on the socket with a record of another process stops the command with `a store server that Plan did not start answers on the socket; ...`.
+- The first store command after the update restarts a server that an earlier Plan version started.
+- An earlier Plan version gets `Access denied` on a store that this version started. Update Plan. To go back to an earlier version, run `server stop` with this version first, then remove `.doltcfg/privileges.db` and `plan-server.password` in the `dolt` folder.
+- `server status` gives `auth` (`password`, `unchecked`, or `unknown`).
+- What you change: nothing.
+
 ## 0.17.1
 
 A `github apply` part in the create phase shows its progress, and it ends inside its lock time (PLAN-STORY-712, D-10027, D-10028).

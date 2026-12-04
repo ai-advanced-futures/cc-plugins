@@ -7,12 +7,17 @@ lock descriptor, so a stop of a Plan process group does not stop it, and it neve
 from __future__ import annotations
 
 import datetime
+import hashlib
 import json
 import os
 from pathlib import Path
+import re
+import secrets
 import shutil
 import signal
 import socket
+import stat
+import struct
 import subprocess
 import time
 
@@ -23,6 +28,17 @@ DOLT_ERROR = "Plan requires dolt 2.2.0 for a server store; no store command was 
 SOCKET = "plan-dolt.sock"
 RECORD = "plan-server.json"
 LOG = "plan-server.log"
+# The password of the server user root (PLAN-STORY-869). dolt reads DOLT_ROOT_PASSWORD only when it makes PRIVILEGES.
+PASSWORD = "plan-server.password"
+PRIVILEGES = Path(".doltcfg") / "privileges.db"
+LOGIN_SECONDS = 5.0
+PASSWORD_ERROR = ("plan-server.password in the dolt folder of the Beads directory is not a Plan password; remove it, "
+                  "then run the command again")
+OPEN_ERROR = ("the Plan store server accepts the user root with no password; it was stopped; remove "
+              "plan-server.password from the dolt folder of the Beads directory, then run the command again")
+OTHER_ERROR = ("the Plan store server gave a login reply that Plan does not know; it was stopped; see plan-server.log "
+               "in the Beads directory")
+_HEX64 = re.compile(r"[0-9a-f]{64}")
 START_SECONDS = 20.0
 STOP_SECONDS = 15.0
 # macOS keeps 104 bytes for a socket path, with the end byte.
@@ -125,6 +141,159 @@ def check_modes(*paths: Path) -> None:
             )
 
 
+def read_password(data_dir: Path) -> str | None:
+    """The password of root, or None when the file is not there. The error text never holds the content."""
+    path = Path(data_dir) / PASSWORD
+    try:
+        descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    except FileNotFoundError:
+        if path.is_symlink():
+            raise ServerError(PASSWORD_ERROR) from None
+        return None
+    except OSError:
+        raise ServerError(PASSWORD_ERROR) from None
+    try:
+        info = os.fstat(descriptor)
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+            raise ServerError(PASSWORD_ERROR)
+        data = os.read(descriptor, 65)
+    except OSError:
+        raise ServerError(PASSWORD_ERROR) from None
+    finally:
+        os.close(descriptor)
+    try:
+        text = data.decode("ascii")
+    except UnicodeDecodeError:
+        raise ServerError(PASSWORD_ERROR) from None
+    if not _HEX64.fullmatch(text):
+        raise ServerError(PASSWORD_ERROR)
+    return text
+
+
+def ensure_password(data_dir: Path) -> str:
+    """Give the password of root. With no file: remove privileges.db first, then write a new file (row 3)."""
+    data_dir = Path(data_dir)
+    found = read_password(data_dir)
+    if found is not None:
+        return found
+    (data_dir / PRIVILEGES).unlink(missing_ok=True)
+    temporary = data_dir / (PASSWORD + ".tmp-" + secrets.token_hex(8))
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    descriptor = os.open(temporary, flags, 0o600)
+    try:
+        try:
+            os.fchmod(descriptor, 0o600)
+            os.write(descriptor, secrets.token_hex(32).encode("ascii"))
+            os.fsync(descriptor)
+        finally:
+            os.close(descriptor)
+        os.replace(temporary, data_dir / PASSWORD)
+    finally:
+        temporary.unlink(missing_ok=True)
+    found = read_password(data_dir)
+    if found is None:
+        raise ServerError(PASSWORD_ERROR)
+    return found
+
+
+def _read_packet(conn) -> tuple[int, bytes]:
+    head = b""
+    while len(head) < 4:
+        chunk = conn.recv(4 - len(head))
+        if not chunk:
+            raise OSError("closed")
+        head += chunk
+    size = head[0] | head[1] << 8 | head[2] << 16
+    body = b""
+    while len(body) < size:
+        chunk = conn.recv(size - len(body))
+        if not chunk:
+            raise OSError("closed")
+        body += chunk
+    return head[3], body
+
+
+def _send_packet(conn, seq: int, body: bytes) -> None:
+    conn.sendall(struct.pack("<I", len(body))[:3] + bytes([(seq) & 0xFF]) + body)
+
+
+def _scramble(password: str, salt: bytes) -> bytes:
+    if not password:
+        return b""
+    one = hashlib.sha1(password.encode()).digest()
+    two = hashlib.sha1(one).digest()
+    three = hashlib.sha1(salt + two).digest()
+    return bytes(a ^ b for a, b in zip(one, three, strict=True))
+
+
+def _error_code(packet: bytes) -> int:
+    if len(packet) < 3:
+        raise ValueError("short error packet")
+    return struct.unpack("<H", packet[1:3])[0]
+
+
+def root_login(address, timeout: float = LOGIN_SECONDS) -> str:
+    """Log in as root with no password (mysql_native_password). Give no answer, accepted, refused, or other."""
+    target: str | tuple[str, int]
+    if isinstance(address, (str, Path)):
+        if not Path(address).is_socket():
+            return "no answer"
+        family, target = socket.AF_UNIX, str(address)
+    else:
+        family, target = socket.AF_INET, tuple(address)
+    try:
+        with socket.socket(family, socket.SOCK_STREAM) as conn:
+            conn.settimeout(timeout)
+            conn.connect(target)
+            seq, hello = _read_packet(conn)
+            if hello[:1] == b"\xff":
+                return "no answer"
+            pos = hello.index(b"\0", 1) + 1 + 4
+            salt = hello[pos:pos + 8]
+            pos += 9 + 2 + 1 + 2 + 2
+            data_len = hello[pos]
+            pos += 1 + 10
+            more = max(13, data_len - 8)
+            salt += hello[pos:pos + more].rstrip(b"\0")
+            if len(salt) < 20:
+                raise ValueError("short salt")
+            flags = 0x1 | 0x200 | 0x2000 | 0x8000 | 0x80000
+            body = (struct.pack("<IIB", flags, 1 << 24, 33) + b"\0" * 23 + b"root\0" + b"\0"
+                    + b"mysql_native_password\0")
+            _send_packet(conn, seq + 1, body)
+            seq, reply = _read_packet(conn)
+            if reply[:1] == b"\xfe":
+                name = reply[1:].partition(b"\0")[0]
+                if name != b"mysql_native_password":
+                    return "other"
+                _send_packet(conn, seq + 1, b"")
+                seq, reply = _read_packet(conn)
+            first = reply[0]
+            if first == 0x00:
+                return "accepted"
+            if first == 0xFF:
+                return "refused" if _error_code(reply) == 1045 else "no answer"
+            return "other"
+    except OSError:
+        return "no answer"
+    except (ValueError, IndexError, struct.error):
+        return "other"
+
+
+def check_login(sock: Path, port: int) -> str:
+    """The check of row 4 after each start: give the auth word, or raise ServerError for a server that lets root in."""
+    word = root_login(sock)
+    if word == "refused":
+        word = root_login(("127.0.0.1", port))
+        if word == "refused":
+            return "password"
+    if word == "accepted":
+        raise ServerError(OPEN_ERROR)
+    if word == "other":
+        raise ServerError(OTHER_ERROR)
+    return "unchecked"
+
+
 def stop_pid(pid: int, sleep=time.sleep, clock=time.monotonic) -> None:
     if pid > 1:
         try:
@@ -204,6 +373,12 @@ def start(
         sock.unlink()
     data_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     os.chmod(data_dir, 0o700)
+    password = ensure_password(data_dir)
+    env = dict(env)
+    if not (data_dir / PRIVILEGES).exists():
+        # dolt reads these only when it makes privileges.db. Never put the password in the argv.
+        env["DOLT_ROOT_PASSWORD"] = password
+        env["DOLT_ROOT_HOST"] = "localhost"
     log = beads_dir / LOG
     descriptor = os.open(log, os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0), 0o600)
     os.fchmod(descriptor, 0o600)
@@ -249,7 +424,8 @@ def start(
         sleep(0.2)
     try:
         bind = check_bind(child.pid, port)
-        check_modes(sock, data_dir, log)
+        check_modes(sock, data_dir, log, data_dir / PASSWORD)
+        auth = check_login(sock, port)
     except ServerError:
         stop_pid(child.pid, sleep=sleep, clock=clock)
         raise
@@ -259,6 +435,7 @@ def start(
         "bind": bind,
         "socket": str(sock),
         "dolt_version": DOLT_VERSION.split()[-1],
+        "auth": auth,
         "started_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
     }
     if record:
@@ -276,6 +453,7 @@ def status(beads_dir: Path, sock: Path) -> dict:
         "port": info.get("port"),
         "socket": str(sock),
         "dolt_version": info.get("dolt_version"),
+        "auth": info.get("auth") or "unknown",
     }
     pid = info.get("pid")
     if state == "running" and isinstance(pid, int):
