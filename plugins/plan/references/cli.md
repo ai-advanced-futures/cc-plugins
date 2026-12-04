@@ -33,6 +33,7 @@ The following table gives the command forms after the prefix:
 | Command | Purpose | Result used by skills |
 | --- | --- | --- |
 | `setup --beads-dir DIR --source-root ROOT` | Configure the selected profile file | Configured source and Beads paths |
+| `restore --beads-dir DIR --source-root ROOT [--timeout SECONDS]` | Make the store of a new machine from the backup on the Git remote, and write a new profile. It reads `refs/dolt/data` before it makes a store, and it stops with no store when it cannot read a backup. `--timeout` is the limit of each `bd` and `git` child (default 1800) | `restored: true`, `workspace_id`, `backup` with `url`, `data_commit` and `pushed_at` (the time of the last push that changed the backup), `newest_event`, `records`, `check_errors`, and `next` |
 | `unshare` | Convert a profile and a store from the removed shared mode to local, one time | `unshared: true` and the list `changed`; a second run gives an empty list |
 | `backup` or `backup --remote NAME` `[--timeout SECONDS]` | Commit pending Dolt changes and push the Plan data one time to `refs/dolt/data` of the backup remote of the profile, or of `NAME`. `--timeout` is the limit of this push, from 1 to 3600 seconds; default `PLAN_BACKUP_TIMEOUT`; no lock budget | `backed_up: true`, the remote address (with no user and password), and the pushed commit in `data_commit` |
 | `backup --remote NAME --auto on` or `backup --auto off` | Save the backup remote and the automatic push after each content write in the profile; no push | `configured: true` and the block `backup` |

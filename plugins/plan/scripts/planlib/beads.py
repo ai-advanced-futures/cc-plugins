@@ -325,6 +325,25 @@ class Beads:
         except ValueError as exc:
             raise BeadsError(f"bd {' '.join(args[:2])} returned invalid JSON") from exc
 
+    def bootstrap(self, dry_run: bool, timeout=None):
+        """`bd bootstrap` (PLAN-STORY-856). The dry run gives its object (`action`, `has_existing`, `sync_remote`); the
+        real run gives nothing: exit 0 is success, and the checks of the caller decide."""
+        if dry_run:
+            return self._object(self._network("bootstrap", "--dry-run", timeout=timeout), "bootstrap")
+        self._network("bootstrap", "--yes", json_result=False, timeout=timeout)
+        return None
+
+    def config_value(self, key: str, timeout=None) -> str:
+        """`bd config get KEY`: its value, or "" when it is not set. It works with no store."""
+        text = self._network("config", "get", key, json_result=False, timeout=timeout)
+        start = text.find("{")
+        try:
+            value = json.JSONDecoder().raw_decode(text[start:])[0] if start >= 0 else {}
+        except ValueError as exc:
+            raise BeadsError("bd config get returned invalid JSON") from exc
+        found = value.get("value") if isinstance(value, dict) else None
+        return found if isinstance(found, str) else ""
+
     def remotes(self, timeout=None) -> dict[str, str]:
         """Give the address that Beads saved for each remote name."""
         rows = self._list(self._network("dolt", "remote", "list", timeout=timeout), "remote list")

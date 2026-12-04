@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.17.13
+
+New command `restore`: it makes the store of a new machine from the Plan backup on the Git remote (PLAN-STORY-856).
+
+- `restore --beads-dir DIR --source-root ROOT [--timeout SECONDS]` reads `refs/dolt/data` of the backup remote (`sync.remote`, else `origin`), runs `bd bootstrap` under the store lock, attaches the 1 workspace control of the backup, and writes a new profile. Then it runs `list` and `check`.
+- It never makes an empty store or a new workspace. It stops, and makes no store, when the remote has no `refs/dolt/data`, when it cannot read the remote, or when `bd bootstrap` would not sync from it.
+- The result gives `backup.pushed_at` (the time of the last push that changed the backup) and `newest_event` (the newest write in the restored data).
+- A server `metadata.json` in the clone becomes the embedded form before the first `bd` call. A stopped restore leaves `plan-restore.json`; the next `restore` rolls it back and starts again.
+- It refuses a backup remote address that is empty or starts with `-`, and gives git each address after `--` (issue 3766). Set `sync.remote` or `origin` to a real address.
+- What you change: use `restore` in place of `bd bootstrap` and `setup` for a restore. `setup` does not change.
+
 ## 0.17.10
 
 Plan records each wait for the store lock, and a new command reports the waits (PLAN-STORY-867, D-10137, D-10138).

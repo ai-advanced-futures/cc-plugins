@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.6.42
+
+The restore of the Plan store on a new machine (`references/planning.md`) has 1 step less. The `plan:setup` skill runs Plan `restore` in place of `bd bootstrap` and `setup`. Plan `restore` refuses to make an empty store. Show `backup.pushed_at` and `newest_event` to the user, because Plan work after them is lost. This needs plan 0.17.13 (PLAN-STORY-856).
+
 ## 22.6.40
 
 `sofa-chat person find` now exits 3 when the lookup fails: `sofa-people list` fails, cannot run or prints no JSON list, or a read of the state store fails. Before, it exited 1, so a broken `sofa-people` made each person of the team "not on the human team". A script that reads exit 1 of `person find` as a lookup error must now read exit 3. `person find` also refuses a value that is not of the form `[A-Za-z0-9][A-Za-z0-9._-]*` with exit 1, and runs no lookup for it.

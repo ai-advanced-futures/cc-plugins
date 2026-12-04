@@ -72,11 +72,10 @@ Plan pushes its data to `origin` (the ref `refs/dolt/data`) after each content w
 Restore on a new machine, with no team live on it (`commands/handoff.md`):
 
 1. Clone the repository. `<main folder>` is that checkout.
-2. In `<main folder>`, run `bd bootstrap --dry-run`. Its plan must say that it clones from the remote or from the git origin. Then run `bd bootstrap --yes`. It is the only raw `bd` command of a restore, and it copies the data only when no local Beads database exists.
-3. Configure the Plan workspace with the `plan:setup` skill of the plan plugin: the profile of the `Plan workspace` row (`<main folder>/.claude/plan/local.json`), the Beads directory `<main folder>/.beads`, and the source root `<main folder>`. Do not use the `sofa-plan` wrapper for this step, because it refuses each command while the profile does not exist. Setup finds the workspace in the restored data and keeps its identity.
-4. Run `describe`, `check`, and `list` with the prefix `<skill folder>/scripts/sofa-plan --repo <main folder>`. `check` gives 0 errors, and the record count of `list` is the count of the old machine after its last backup.
+2. Configure the Plan workspace from the backup with the `plan:setup` skill of the plan plugin: it runs Plan `restore` with the profile of the `Plan workspace` row (`<main folder>/.claude/plan/local.json`), the Beads directory `<main folder>/.beads`, and the source root `<main folder>`. Do not use the `sofa-plan` wrapper for this step, because it refuses each command while the profile does not exist. Show `backup.pushed_at` and `newest_event` to the user: Plan work after them is lost.
+3. Run `describe`, `check`, and `list` with the prefix `<skill folder>/scripts/sofa-plan --repo <main folder>`. `check` gives 0 errors, and the record count of `list` is the count of the old machine after its last backup.
 
-An error that names `unshare` means that the backup is older than the conversion to a local store. In step 3, the `plan:setup` skill runs `unshare` after the user approves. In step 4, run `<skill folder>/scripts/sofa-plan --repo <main folder> unshare`, then do step 4 again. If a step refuses or stops for another cause, stop the restore and show the error.
+An error that names `unshare` means that the backup is older than the conversion to a local store. In step 2, the `plan:setup` skill runs `unshare` after the user approves. In step 3, run `<skill folder>/scripts/sofa-plan --repo <main folder> unshare`, then do step 3 again. If a step refuses or stops for another cause, stop the restore and show the error.
 
 ## One-time unshare
 

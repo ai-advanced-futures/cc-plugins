@@ -75,17 +75,18 @@ Do not use `bd backup` for this: it writes to a folder or to DoltHub, not to the
 
 Restore puts the data of the last backup on a machine that has no Beads directory. Records that were written after the last backup are lost.
 
-1. Clone the source repository from the remote that holds `refs/dolt/data`, so that this remote is `origin` of the clone.
-2. In the root of the clone, run `bd bootstrap --yes`. Beads clones the data from `origin` into `.beads`.
-3. Run `setup --beads-dir DIR --source-root ROOT` with a new profile path. Setup finds the workspace control in the restored data and keeps its `workspace_id`.
-4. Run `list` and `check`.
-5. Run `backup --remote NAME --auto on`, because a new profile has no `backup` block and the automatic push is off.
+1. Clone the source repository (with its tracked `.beads` folder) from the remote that holds `refs/dolt/data`, so that this remote is `origin` of the clone.
+2. Run `restore --beads-dir DIR --source-root ROOT` with a new profile path. It runs `bd bootstrap` under the store lock, keeps the `workspace_id` of the backup, and runs `list` and `check`.
+3. Read `backup.pushed_at` and `newest_event`: each Plan write after `newest_event` on the old machine is lost.
+4. Run `backup --remote NAME --auto on`, because a new profile has no `backup` block and the automatic push is off.
 
 `bd bootstrap` reads only `origin`, or the address in the Beads setting `sync.remote`. Thus a backup to a remote with another name needs that remote as `origin` of the clone for the restore.
 
-If step 3 or step 4 gives an error that names `unshare`, the backup holds data from shared mode. Run `unshare`, then run step 4 again.
+If step 2 gives an error that names `unshare`, the backup holds data from shared mode. The store and the profile stay. Run `unshare`, then run `list` and `check`.
 
 A restore gives an embedded store. Run `server move` after it.
+
+`restore` refuses a remote with no `refs/dolt/data`, a remote that it cannot read, and a Beads directory that already has a store (use `setup` for that). A stopped `restore` leaves `plan-restore.json`; run `restore` again.
 
 ## Move to the server form
 

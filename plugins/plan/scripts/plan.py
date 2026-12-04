@@ -29,7 +29,7 @@ def parser():
     root.add_argument("--bd", default=os.environ.get("PLAN_BD", "bd"), help="Beads executable")
     root.add_argument("--actor", default=os.environ.get("PLAN_ACTOR"), help="human:<name> or agent:<id>")
     root.add_argument("--json", action="store_true", help="emit compact JSON (all output is structured)")
-    root.add_argument("--version", action="version", version="plan 0.17.10")
+    root.add_argument("--version", action="version", version="plan 0.17.13")
     commands = root.add_subparsers(dest="command", required=True)
 
     def command(name, help_text, mutation=False):
@@ -44,6 +44,11 @@ def parser():
     setup = command("setup", "bind a profile to an explicitly initialized local Beads workspace")
     setup.add_argument("--beads-dir", type=Path, required=True)
     setup.add_argument("--source-root", type=Path, required=True)
+    restore = command("restore", "make the store of a new machine from the Plan backup on its Git remote")
+    restore.add_argument("--beads-dir", type=Path, required=True)
+    restore.add_argument("--source-root", type=Path, required=True)
+    restore.add_argument("--timeout", type=float, default=1800,
+                         help="the limit of each bd and git child of the restore, in seconds (default 1800)")
     command("unshare", "convert a profile and a store from the removed shared mode to local, one time")
     backup = command("backup", "push the Plan data to one Git remote, or save the automatic push setting")
     backup.add_argument("--remote", help="name of the Git remote that receives refs/dolt/data; default: the profile's backup remote")
@@ -173,6 +178,10 @@ def execute(args):
     profile = require_profile(args)
     if args.command == "setup":
         return Workspace.setup(profile, args.beads_dir, args.source_root, args.bd), 0
+    if args.command == "restore":
+        if not 1 <= args.timeout <= 86400:
+            raise PlanError("restore --timeout needs a number of seconds from 1 to 86400")
+        return Workspace.restore(profile, args.beads_dir, args.source_root, args.bd, args.timeout), 0
     if args.command == "unshare":
         return Workspace.unshare(profile, args.bd), 0
     if args.command == "migrate":

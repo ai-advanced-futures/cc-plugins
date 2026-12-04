@@ -8,6 +8,7 @@ import json
 import math
 import os
 import re
+import shutil
 import stat
 import tempfile
 import threading
@@ -39,6 +40,12 @@ PART_COMMIT_MESSAGE = "Plan github apply"
 # directory.
 MOVE_FOLDER = "plan-move"
 MOVE_SOCKET = "plan-move.sock"
+# The journal of `restore` (PLAN-STORY-856), and the names that its rollback keeps.
+NO_TRACKED_BEADS = ("the source root has no tracked Beads directory;"
+                    " clone the source repository that tracks .beads")
+RESTORE_JOURNAL = "plan-restore.json"
+# plan-lock: the waits record (PLAN-STORY-867).
+RESTORE_KEEP = frozenset({"plan.lock", "plan-lock", "plan-holder.json", RESTORE_JOURNAL})
 
 
 def _copy_file(source: Path, target: Path) -> None:
@@ -510,6 +517,101 @@ def _metadata(issue: dict) -> dict:
     return value
 
 
+def _workspace_control(backend) -> tuple[dict, dict] | None:
+    """The 1 workspace control of the store and its data, or None when the store has none. 2 or more controls, or a
+    control with a bad schema, raise. A store from shared mode has schema 2: setup binds it, and unshare converts it."""
+    controls = [issue for issue in backend.issues() if "plan_workspace" in _metadata(issue)]
+    if len(controls) > 1:
+        raise PlanError("multiple Plan workspace controls exist; selection is ambiguous")
+    if not controls:
+        return None
+    data = _metadata(controls[0])["plan_workspace"]
+    if (not isinstance(data, dict) or type(data.get("schema_version")) is not int
+            or data["schema_version"] not in {1, 2} or not isinstance(data.get("id"), str)):
+        raise PlanError("unsupported Plan workspace control")
+    return controls[0], data
+
+
+def _embedded_metadata(data: dict) -> dict:
+    """The embedded form of a server `metadata.json`: the inverse of the switch of `server move` (PLAN-STORY-856)."""
+    kept = {key: data[key] for key in ("database", "backend", "dolt_database", "project_id") if key in data}
+    return {**kept, "dolt_mode": "embedded"}
+
+
+def _restore_rollback(beads_dir: Path, journal: dict) -> None:
+    """Remove each name that the restore made, write the old metadata back, then remove the journal."""
+    before = journal.get("before")
+    if not isinstance(before, list) or any(not isinstance(name, str) for name in before):
+        raise PlanError("the restore journal " + RESTORE_JOURNAL + " is not valid; no change was made")
+    for entry in beads_dir.iterdir():
+        if entry.name in before or entry.name in RESTORE_KEEP:
+            continue
+        if entry.is_dir() and not entry.is_symlink():
+            shutil.rmtree(entry)
+        else:
+            entry.unlink()
+    if isinstance(journal.get("metadata"), str):
+        target = beads_dir / "metadata.json"
+        descriptor, temporary = tempfile.mkstemp(prefix=".plan-restore-", dir=beads_dir)
+        try:
+            with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+                stream.write(journal["metadata"])
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, target)
+        finally:
+            Path(temporary).unlink(missing_ok=True)
+    (beads_dir / RESTORE_JOURNAL).unlink(missing_ok=True)
+
+
+def _check_address(address: str) -> None:
+    """Refuse a remote address that git reads as an option (issue 3766)."""
+    if not address or address.startswith("-"):
+        raise PlanError("the backup remote address " + repr(scrub_url(address))
+                        + " is not valid: it is empty or starts with -")
+
+
+def _ls_data_ref(address: str, cwd: Path, env: dict, limit: float) -> str:
+    """The commit of refs/dolt/data on the remote. Refuse when the remote cannot be read or has no backup."""
+    _check_address(address)
+    seen = capture(["git", "ls-remote", "--refs", "--", address, DATA_REF], cwd=cwd, env=env, timeout=limit)
+    if seen.returncode:
+        detail = scrub((seen.stderr or seen.stdout).strip())[:400]
+        raise PlanError("cannot read the backup remote " + scrub_url(address) + ": " + detail)
+    rows = [row.split() for row in seen.stdout.splitlines() if row.strip()]
+    if not rows:
+        raise PlanError("the backup remote " + scrub_url(address) + " has no Plan backup (" + DATA_REF + ")")
+    if len(rows) != 1 or len(rows[0]) != 2 or rows[0][1] != DATA_REF:
+        raise PlanError("the backup remote gave an unexpected " + DATA_REF + " row")
+    return rows[0][0]
+
+
+def _backup_ref(address: str, cwd: Path, env: dict, limit: float) -> tuple[str, str]:
+    """Give `(data_commit, pushed_at)` of refs/dolt/data, with the commit time in UTC (PLAN-STORY-856).
+
+    The commit time is the time of the last push that changed the data:
+    a push with no new data does not move the ref."""
+    commit = _ls_data_ref(address, cwd, env, limit)
+    with tempfile.TemporaryDirectory(prefix="plan-restore-ref-") as folder:
+        steps = (["git", "init", "--quiet", "--bare", folder],
+                 ["git", "-C", folder, "fetch", "--quiet", "--no-write-fetch-head", "--depth=1", "--filter=blob:none",
+                  "--", address, "+" + DATA_REF + ":refs/plan/data"],
+                 ["git", "-C", folder, "log", "-1", "--format=%H %ct", "refs/plan/data"])
+        result = None
+        for step in steps:
+            result = capture(step, cwd=cwd, env=env, timeout=limit)
+            if result.returncode:
+                detail = scrub((result.stderr or result.stdout).strip())[:400]
+                raise PlanError("cannot read the time of the backup from " + scrub_url(address) + ": " + detail)
+    parts = result.stdout.split()
+    if len(parts) != 2 or not parts[1].isdecimal():
+        raise PlanError("cannot read the time of the backup: git log gave no commit time")
+    if parts[0] != commit:
+        raise PlanError("the backup changed during the restore; another machine pushes to it, see ADR-0020")
+    pushed_at = datetime.fromtimestamp(int(parts[1]), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return commit, pushed_at
+
+
 class Workspace:
     def __init__(self, profile: Path, binary: str = "bd", actor: str = "agent:plan", *,
                  operation: str = "operation", request_id: str | None = None, named_actor: str | None = None):
@@ -591,16 +693,9 @@ class Workspace:
         with store_lock(beads_dir, command="setup"):
             backend.ensure_server()
             backend.info()
-            controls = [issue for issue in backend.issues() if "plan_workspace" in _metadata(issue)]
-            if len(controls) > 1:
-                raise PlanError("multiple Plan workspace controls exist; selection is ambiguous")
-            if controls:
-                control = controls[0]
-                data = _metadata(control)["plan_workspace"]
-                # A store from shared mode has schema 2. Setup binds it; unshare converts it.
-                if (not isinstance(data, dict) or type(data.get("schema_version")) is not int
-                        or data["schema_version"] not in {1, 2} or not isinstance(data.get("id"), str)):
-                    raise PlanError("unsupported Plan workspace control")
+            found = _workspace_control(backend)
+            if found:
+                control, data = found
             else:
                 data = {"schema_version": 1, "id": uuid.uuid4().hex, "retired_ids": [], "import_state": None}
                 control = backend.create({"title": "Plan workspace", "issue_type": "chore", "status": "open",
@@ -610,6 +705,112 @@ class Workspace:
                       "beads_dir": str(beads_dir), "source_root": str(source_root)}
             _write_profile(profile, config)
             return config
+
+    @classmethod
+    def restore(cls, profile: Path, beads_dir: Path, source_root: Path, binary: str = "bd",
+                timeout: float = 1800.0) -> dict:
+        """Make the store of a new machine from the Plan backup on its Git remote, and write a profile
+        (PLAN-STORY-856). It never makes an empty store or a new workspace."""
+        profile, beads_dir, source_root = profile.resolve(), beads_dir.resolve(), source_root.resolve()
+        if not source_root.is_dir() or not beads_dir.is_dir():
+            raise PlanError(NO_TRACKED_BEADS)
+        metadata_path = beads_dir / "metadata.json"
+        if metadata_path.is_symlink() or not metadata_path.is_file():
+            raise PlanError(NO_TRACKED_BEADS)
+        if profile.exists() or profile.is_symlink():
+            raise PlanError("profile exists; restore makes a new profile")
+        protected = (source_root / "docs/product").resolve()
+        if profile.is_relative_to(protected) or beads_dir.is_relative_to(protected):
+            raise PlanError("workspace files cannot be placed inside the read-only Product bundles")
+        backend = Beads(beads_dir, binary=binary, actor="agent:plan-restore", timeout=timeout)
+        env = git_environment()
+        env.setdefault("GIT_SSH_COMMAND", "ssh -o BatchMode=yes")
+        journal_path = beads_dir / RESTORE_JOURNAL
+        with store_lock(beads_dir, command="restore") as descriptor:
+            backend.lock_fd = descriptor
+            if journal_path.exists() or journal_path.is_symlink():
+                try:
+                    old = json.loads(journal_path.read_text(encoding="utf-8"))
+                except (OSError, ValueError) as exc:
+                    raise PlanError("cannot read the restore journal " + RESTORE_JOURNAL
+                                    + "; no change was made") from exc
+                if not isinstance(old, dict):
+                    raise PlanError("the restore journal " + RESTORE_JOURNAL + " is not valid; no change was made")
+                _restore_rollback(beads_dir, old)
+            if any((beads_dir / name).exists() or (beads_dir / name).is_symlink() for name in ("embeddeddolt", "dolt")):
+                raise PlanError("the Beads directory already has a store; use setup")
+            text = metadata_path.read_text(encoding="utf-8")
+            try:
+                data = json.loads(text)
+            except ValueError as exc:
+                raise PlanError("cannot read the Beads metadata.json of the clone") from exc
+            server = isinstance(data, dict) and data.get("dolt_mode") == "server"
+            journal = {"schema_version": 1, "started_at": model.timestamp(),
+                       "before": sorted(entry.name for entry in beads_dir.iterdir()),
+                       "metadata": text if server else None}
+            atomic_json(journal_path, journal)
+            try:
+                if server:
+                    atomic_json(metadata_path, _embedded_metadata(data))
+                backend.validate_local()
+                # Row 2: the remote text, as bd bootstrap finds it, and the Git address.
+                remote = backend.config_value("sync.remote", timeout=timeout).strip()
+                if not remote:
+                    found = capture(["git", "remote", "get-url", "origin"], cwd=source_root, env=env, timeout=timeout)
+                    remote = found.stdout.strip() if not found.returncode else ""
+                if not remote:
+                    raise PlanError("no backup remote: set sync.remote or the git origin")
+                address = remote[4:] if remote.startswith("git+") else remote
+                _check_address(address)
+                data_commit, pushed_at = _backup_ref(address, source_root, env, timeout)
+                dry = backend.bootstrap(dry_run=True, timeout=timeout)
+                if dry.get("action") != "sync" or dry.get("has_existing") is not False:
+                    raise PlanError("bd bootstrap would not sync from the backup (action " + str(dry.get("action"))
+                                    + "); restore makes no empty store")
+                if dry.get("sync_remote") != remote:
+                    raise PlanError("bd bootstrap reads another remote: " + scrub_url(str(dry.get("sync_remote")))
+                                    + ", Plan read " + scrub_url(remote))
+                backend.bootstrap(dry_run=False, timeout=timeout)
+                if _ls_data_ref(address, source_root, env, timeout) != data_commit:
+                    raise PlanError("the backup changed during the restore; another machine pushes to it, see ADR-0020")
+                backend.info()
+                found_control = _workspace_control(backend)
+                if found_control is None:
+                    raise PlanError("the restored store has no Plan workspace control")
+                control, control_data = found_control
+                journal_path.unlink()
+                config = {"schema_version": 1, "workspace_id": control_data["id"], "control_id": control["id"],
+                          "beads_dir": str(beads_dir), "source_root": str(source_root)}
+                _write_profile(profile, config)
+            except BaseException as exc:
+                if journal_path.exists():
+                    _restore_rollback(beads_dir, journal)
+                if isinstance(exc, (PlanError, BeadsError)):
+                    raise PlanError(str(exc) + "; no store was made") from exc
+                raise
+        backup = {"url": scrub_url(remote), "data_ref": DATA_REF, "data_commit": data_commit, "pushed_at": pushed_at}
+        try:
+            from .service import Service
+            restored = cls(profile, binary=binary, actor="agent:plan-restore", operation="list")
+            rows = Service(restored, None).list()
+            restored.operation = "check"
+            checked = Service(restored, None).check()
+        except (PlanError, BeadsError) as exc:
+            raise PlanError("the store and the profile are restored from " + data_commit + " (pushed at " + pushed_at
+                            + "), but this step failed: " + str(exc)) from exc
+        newest = None
+        for row in rows:
+            for event in row.get("events") or []:
+                at = event.get("at")
+                if isinstance(at, str) and (newest is None or at > newest["at"]):
+                    newest = {"at": at, "id": row.get("id"), "action": event.get("action")}
+        note = "The store holds the data of the push at " + pushed_at + "."
+        if newest:
+            note += " Each Plan write on the old machine after " + newest["at"] + " is lost."
+        return {"restored": True, "workspace_id": config["workspace_id"], "control_id": config["control_id"],
+                "backup": backup, "newest_event": newest, "records": len(rows), "check_errors": checked["errors"],
+                "store": {"form": "embedded"}, "next": ["backup --remote NAME --auto on", "server move"],
+                "note": note, "saved": "local"}
 
     @classmethod
     def unshare(cls, profile: Path, binary: str = "bd") -> dict:
