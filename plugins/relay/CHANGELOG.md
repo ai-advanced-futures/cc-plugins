@@ -3,6 +3,11 @@
 All notable changes to relay are documented here. This project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## 5.5.7 — 2026-12-04
+
+### Fixed
+- `bg-cleanup.sh` removes a transcript only when the physical folder of the file is in the physical `~/.claude/projects`. A link folder that points outside the tree now gives the skip line `no-transcript (link-outside-projects)`, and the file outside stays (PLAN-STORY-632, issue 2787).
+
 ## 5.5.6 — 2026-12-03
 
 ### Changed

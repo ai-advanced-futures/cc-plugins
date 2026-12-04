@@ -240,6 +240,8 @@ if [ "$_bgc_outcome" = "failed" ] || [ "$_bgc_keep" -eq 1 ]; then
 fi
 
 # --- Step 4: delete, on --outcome clean without --keep. ------------------------------
+# The physical path of the projects root, read 1 time. An empty value skips each transcript.
+_bgc_projects_phys="$(CDPATH= cd -P -- "${_bgc_home}/.claude/projects" >/dev/null 2>&1 && pwd -P)"
 _bgc_deleted_n=0
 for _bgc_i in "${!_bgc_ids[@]}"; do
   _bgc_sid="${_bgc_ids[$_bgc_i]}"
@@ -261,7 +263,10 @@ for _bgc_i in "${!_bgc_ids[@]}"; do
   # recorded) from a rejected path (`..` traversal, off-tree, wrong suffix).
   # Prefix check alone is not enough: `$HOME/.claude/projects/../../etc/passwd.jsonl`
   # matches the prefix and `-f` follows the resolved path — reject any `..` segment.
+  # A link folder in the tree can point outside it, so the last check compares the
+  # physical folder of the file with the physical root (`link-outside-projects`).
   _bgc_skip_reason=""
+  _bgc_link_dir_phys=""
   if [ -z "$_bgc_link" ]; then
     _bgc_skip_reason="no-link"
   elif [[ "$_bgc_link" == *"/../"* || "$_bgc_link" == *"/.." ]]; then
@@ -272,10 +277,16 @@ for _bgc_i in "${!_bgc_ids[@]}"; do
     _bgc_skip_reason="not-jsonl"
   elif [ ! -f "$_bgc_link" ]; then
     _bgc_skip_reason="not-a-file"
+  else
+    _bgc_link_dir_phys="$(CDPATH= cd -P -- "${_bgc_link%/*}" >/dev/null 2>&1 && pwd -P)"
+    if [ -z "$_bgc_projects_phys" ] || [ -z "$_bgc_link_dir_phys" ] \
+        || [[ "${_bgc_link_dir_phys}/" != "${_bgc_projects_phys}/"* ]]; then
+      _bgc_skip_reason="link-outside-projects"
+    fi
   fi
 
   if [ -z "$_bgc_skip_reason" ]; then
-    rm -f "$_bgc_link"
+    rm -f "${_bgc_link_dir_phys}/${_bgc_link##*/}"
   else
     printf 'RELAY_BG_CLEANUP_SKIPPED=%s %s no-transcript (%s)\n' "$_bgc_name" "$_bgc_sid" "$_bgc_skip_reason"
   fi
