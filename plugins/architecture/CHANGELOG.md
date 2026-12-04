@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.10
+
+### Added
+- The lint gives a warning `[register-placeholder]` for each `<!-- TODO: ... -->` placeholder in the generated block of the ADR register, with its line (PLAN-STORY-804). Replace each one with 1 line of meaning (`/architecture:index`, step 3). A warning does not stop the CI gate or the hook. `adr.py check --strict` and `adr_lint.py --strict` now exit 1 while 1 placeholder stays:
+  - Gate mode `plugin`: the stop comes with the update. Replace the placeholders.
+  - Gate mode `plugin+repo`: after the update, `check` gives `[vendored-drift]`, and `check --strict` exits 1, until you refresh the copied scripts and tests with `/architecture:setup --refresh --force` (`--refresh` alone shows the diff and writes nothing). After the refresh, replace the placeholders.
+  - Gate mode `repo`: no change.
+
 ## 1.3.9
 
 ### Changed

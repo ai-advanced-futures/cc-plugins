@@ -360,7 +360,7 @@ with exit 2 and the message `schema-unsupported: <keyword> at <path>`.
 
 ## New lint rules
 
-9 rules join the rules of 0.2.0. A rule marked "gated" runs only when navigation is on.
+10 rules join the rules of 0.2.0. A rule marked "gated" runs only when navigation is on.
 
 | Rule | Level | Gated | Fires when |
 |---|---|---|---|
@@ -373,6 +373,7 @@ with exit 2 and the message `schema-unsupported: <keyword> at <path>`.
 | `target-missing` | warning | yes | a stored relation target does not exist |
 | `yaml-shape` | error | yes | a list value has a YAML form that the parser reads wrongly |
 | `generated-by` | error | no | a `generated.by` value is not an actor |
+| `register-placeholder` | warning | no | the generated block of the register holds a `<!-- TODO: ... -->` placeholder |
 
 ## Runtime and optional gate
 

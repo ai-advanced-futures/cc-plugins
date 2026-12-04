@@ -41,8 +41,8 @@ Regenerate the register from the corpus, then lint.
      navigation file and prints no `wrote` line, and the 3 files stay stale. Break the cycle in
      the `superseded_by` keys that the line names, then run the command again.
 
-3. Replace each `<!-- TODO: summary -->` placeholder with one line of meaning. The machine keeps
-   the structure honest; the human keeps the meaning.
+3. Replace each `<!-- TODO: summary -->` and `<!-- TODO: describe this area -->` placeholder
+   with one line of meaning. The machine keeps the structure honest; the human keeps the meaning.
 
 4. Make hand edits only above `<!-- ADR-INDEX:BEGIN (generated — do not edit) -->` or below
    `<!-- ADR-INDEX:END -->`, because the next run overwrites all text between the markers.

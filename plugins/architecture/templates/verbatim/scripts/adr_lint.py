@@ -33,6 +33,7 @@ class Issue:
     file: str
     rule: str
     message: str
+    line: int = 1
 
 
 DESCRIPTION_WORD_LIMIT = 30
@@ -295,6 +296,32 @@ def check_register(corpus, records, sections):
     if current != expected:
         issues.append(Issue(ERROR, corpus.register.name, "ordering-drift",
                             line_diff(expected, current or "")))
+    return issues
+
+
+PLACEHOLDER_RE = re.compile(r"<!--\s*TODO:.*?-->")
+
+
+def placeholder_issues(corpus):
+    """`register-placeholder`: one WARN for each `<!-- TODO: ... -->` in the generated block of the
+    register, with its line (PLAN-STORY-804). `adr_index.py` writes a placeholder for a new bullet
+    and a new area, and a person replaces it with 1 line of meaning. Text outside the block is
+    the text of the person, so the rule does not read it.
+    """
+    if not corpus.register.is_file():
+        return []
+    text = corpus.register.read_text(encoding="utf-8")
+    block = adr_index.block_of(text)
+    if block is None:
+        return []
+    first = text.count("\n", 0, text.index(block)) + 1
+    issues = []
+    for offset, line in enumerate(block.splitlines()):
+        for match in PLACEHOLDER_RE.finditer(line):
+            issues.append(Issue(WARN, corpus.register.name, "register-placeholder",
+                                f"`{match.group(0)}` is a placeholder: replace it with 1 line "
+                                f"of meaning (/architecture:index, step 3)",
+                                line=first + offset))
     return issues
 
 
@@ -566,6 +593,7 @@ def lint(corpus, changed=None):
     current = corpus.register.read_text(encoding="utf-8") if corpus.register.is_file() else ""
     sections = adr_index.parse_register(current)
     issues.extend(check_register(corpus, adrs, sections))
+    issues.extend(placeholder_issues(corpus))
 
     records = None
     try:
@@ -625,7 +653,7 @@ def main() -> int:
     shown_dir = corpus.dir.resolve().relative_to(corpus.root.resolve()).as_posix()
     for issue in issues:
         shown = issue.file if issue.file == "-" else f"{shown_dir}/{issue.file}"
-        print(f"{issue.level}: {shown}:1 [{issue.rule}] {issue.message}")
+        print(f"{issue.level}: {shown}:{issue.line} [{issue.rule}] {issue.message}")
     errors = sum(1 for issue in issues if issue.level == ERROR)
     warnings = len(issues) - errors
     print(f"{errors} errors, {warnings} warnings")
