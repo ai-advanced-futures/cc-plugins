@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.6
+
+### Fixed
+- `setup` prints `NOTE: gate mode <mode>: --gate-command is only for gate mode repo; the command is not written` when `--gate-command` comes with a gate mode that is not `repo`, at first setup and with `--refresh`. Before, the command was dropped with no message. The run still exits 0 (PLAN-STORY-848).
+
 ## 1.3.5
 
 ### Fixed

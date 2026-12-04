@@ -490,6 +490,8 @@ def main() -> int:
             "proposed_verdict": args.proposed_verdict}
     if mode == "repo" and args.gate_command:
         gate["command"] = args.gate_command
+    elif args.gate_command and not args.refresh:
+        print(f"NOTE: gate mode {mode}: --gate-command is only for gate mode repo; the command is not written")
 
     if args.dry_run:
         rows = adopt_manifest(gate) if args.adopt else manifest(dir_, register, gate)
@@ -543,6 +545,9 @@ def main() -> int:
             gate["deterministic"] = new_mode == "plugin+repo"
             if new_mode != "repo":
                 gate.pop("command", None)
+                if args.gate_command:
+                    print(f"NOTE: gate mode {new_mode}: --gate-command is only for gate mode repo; "
+                          "the command is not written")
             elif args.gate_command:
                 gate["command"] = args.gate_command
             config["gate"] = gate
