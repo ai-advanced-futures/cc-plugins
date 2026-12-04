@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.17.1
+
+A `github apply` part in the create phase shows its progress, and it ends inside its lock time (PLAN-STORY-712, D-10027, D-10028).
+
+- `items_left` now also counts the creates that are left, and the result has the new key `creates_left`. An item with no issue counts 2 times (its create and its other GitHub work), so `items_left` falls by 1 with each create. Before, it stayed the same for the full create phase. The start value of a round with creates is larger than before.
+- A part that made an issue or a milestone makes its second full board read (the read after creates) only when that read can end before the part deadline. Else the part ends, and the next part reads the new issues at its start. Before, the part that made the last creates of a round read the whole board 2 times, about 225 seconds with a board read of 100 seconds, more than the lock budget of 220 seconds.
+- What you change: nothing. A script that compares `items_left` across Plan versions sees a larger start value in a round with creates.
+
 ## 0.17.0
 
 Plan can use a local Beads server store, and `server move` moves an embedded store to it with no lost work (PLAN-STORY-855).

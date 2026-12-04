@@ -2040,7 +2040,8 @@ def _queue_part(workspace, client, local, fingerprint, writer, started):
                 raise
     workspace.apply_complete = False  # the lock makes no backup push for this part (PLAN-STORY-752)
     return {"published": False, "complete": False, "fingerprint": fingerprint, "source_revision": active["source_revision"],
-            "writes": 0, "items_left": len(entries), "bindings_left": len(entries), "stopped": "part-limit", "next_at": None}
+            "writes": 0, "items_left": len(entries), "creates_left": 0, "bindings_left": len(entries),
+            "stopped": "part-limit", "next_at": None}
 
 
 def apply(workspace, fingerprint, writer, client=None, part=False, max_writes=None):
@@ -2124,8 +2125,11 @@ def apply(workspace, fingerprint, writer, client=None, part=False, max_writes=No
     def left(stopped, next_at, failure=None):
         workspace.apply_complete = False  # the lock makes no backup push for this part (PLAN-STORY-752)
         bindings_left = None if due is None else len(due) - bound
+        # An item with no issue or milestone counts 2 times: its create and its other GitHub work (PLAN-STORY-712).
+        creates_left = sum(1 for r in selected if not found[r["id"]])
         result = {"published": False, "complete": False, "fingerprint": fingerprint, "source_revision": active["source_revision"],
-                  "writes": pacer.sent, "items_left": len(changed - finished) + (bindings_left or 0), "bindings_left": bindings_left,
+                  "writes": pacer.sent, "items_left": len(changed - finished) + creates_left + (bindings_left or 0),
+                  "creates_left": creates_left, "bindings_left": bindings_left,
                   "stopped": stopped, "next_at": next_at}
         if failure:
             result["github_error"] = failure.summary()
@@ -2186,6 +2190,8 @@ def apply(workspace, fingerprint, writer, client=None, part=False, max_writes=No
                 active["pending_at"].pop(identifier, None)
                 _checkpoint(workspace, publication, active, pacer.times())
         # All identities are durable before any relationship or Project write.
+        if made and pacer.sent and pacer.deadline is not None and pacer.monotonic() + read_time > pacer.deadline:
+            raise PartEnd("part-limit", None)  # the next part reads the new identities at its start (PLAN-STORY-712)
         if made:
             snapshot = client.snapshot(config)
         selected, found = _selection(workspace, records, snapshot, config)
