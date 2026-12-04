@@ -1,5 +1,16 @@
 # Changelog
 
+## 22.6.62
+
+hitl posts a roadmap report in the Slack channel every 4 hours (STORY-391).
+
+- `sofa-board report --since --now --out` writes the text of the roadmap report from Plan: a title, the totals in a code block, and the stories, features and milestones created and completed in the window, with links.
+- hitl posts the title message every 4 hours, with the totals, Created and Completed in its thread. The kv keys `hitl.report` and `hitl.report.title` hold its state. A thread that fails 2 times is left, and the next report starts after it.
+- The report mentions nobody: the template rule "Mention the human team" gets the sentence "The roadmap report of hitl mentions nobody." (answer A of the card `rule-7-roadmap-report`). The title has the line `🙋 Needs a person` with each story and feature that went `blocked` in the window.
+- A repository with its own rule "Mention the human team" in `docs/adlc.md` adds the same sentence to that rule.
+- No new stop: a failed Plan read sends 1 `BLOCKED · team`, and the next tick tries again.
+- Tests: `tests/test_sofa_board_report.py` (T1 to T11, T14) and `tests/template.test.sh` (T12, T13).
+
 ## 22.6.61
 
 - The README has the section `## Hook switches`: this plugin has no command hook, so it has no switch. The README says how to turn off the mod (PLAN-STORY-801).

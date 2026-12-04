@@ -8,6 +8,7 @@ docs/superpowers/specs/2026-12-02-sofa-board-is-a-product-dashboard-with-its-own
   page --data FILE --out P   make the page P (board.html) and its data.json from a data file
   serve [--port N]           the local live page on 127.0.0.1 (server-sent events); first line `board page: <address>`
   check-page PAGE            check a built page and the data.json beside it
+  report --since T --now T --out DIR   the roadmap report of hitl for the window (T, T]: title.txt and its thread files
 
 It writes only the file that the caller names (`init --write`: the configuration; `data --out`: the data).
 It writes nothing to Plan, to GitHub or to git. Exit 0 ok, 1 a failed check, 2 a stop (a message with no private value).
@@ -36,6 +37,7 @@ sofa_plan = _load("sofa_plan", "sofa_plan.py")
 sofa_board = _load("sofa_board", "sofa_board.py")
 sofa_board_serve = _load("sofa_board_serve", "sofa_board_serve.py")
 sofa_board_live = _load("sofa_board_live", "sofa_board_live.py")
+sofa_board_report = _load("sofa_board_report", "sofa_board_report.py")
 BoardError = sofa_board.BoardError
 
 
@@ -453,6 +455,29 @@ def cmd_check_page(a):
     return 1 if fails else 0
 
 
+def cmd_report(a):
+    """`report --since T --now T --out DIR`: the text of the roadmap report from Plan (list.json only with --cache)."""
+    R = sofa_board_report
+    try:
+        since, now = R.parse_arg("since", a.since), R.parse_arg("now", a.now)
+    except R.ReportError as e:
+        raise BoardError(str(e)) from None
+    if now <= since:
+        raise BoardError("--now must be after --since")
+    root, profile = find_root(a)
+    if a.cache:
+        items = read_cache(a.cache, "list.json")
+        if not isinstance(items, list):
+            raise BoardError("the cache folder has no list.json")
+        items = sofa_board.strip_tokens(items)
+    else:
+        items, _ = plan_records(a, root, profile)
+    rep = R.build(items, since, now)
+    files = R.write_files(rep, os.path.abspath(a.out))
+    print(json.dumps(R.summary(rep, files), ensure_ascii=False))
+    return 0
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="sofa-board", description=__doc__.split("\n")[0])
     p.add_argument("--repo", default=".")
@@ -486,12 +511,21 @@ def main(argv=None):
     s.add_argument("--adapter", default="file", choices=sofa_board.ADAPTERS)
     s = sub.add_parser("check-page")
     s.add_argument("page")
+    s = sub.add_parser("report", help="write the text of the roadmap report of hitl for the window (since, now]")
+    s.add_argument("--since", required=True, help="YYYY-MM-DDTHH:MMZ")
+    s.add_argument("--now", required=True, help="YYYY-MM-DDTHH:MMZ")
+    s.add_argument("--out", required=True, help="the folder of title.txt, totals.txt, created.txt and completed.txt")
     a = p.parse_args(argv)
     for name in ("cache", "save", "write", "force", "allow_stale", "out", "rules", "since", "since_at", "quiet_min"):
         if not hasattr(a, name):
             setattr(a, name, None)
     try:
-        return {"init": cmd_init, "check": cmd_check, "discover": cmd_discover, "data": cmd_data, "serve": cmd_serve, "live-shell": cmd_live_shell, "live-data": cmd_live_data, "page": cmd_page, "check-page": cmd_check_page}[a.cmd](a)
+        commands = {
+            "init": cmd_init, "check": cmd_check, "discover": cmd_discover, "data": cmd_data,
+            "serve": cmd_serve, "live-shell": cmd_live_shell, "live-data": cmd_live_data,
+            "page": cmd_page, "check-page": cmd_check_page, "report": cmd_report,
+        }
+        return commands[a.cmd](a)
     except (BoardError, sofa_plan.PlanFailure) as e:
         return stop(str(e))
 
