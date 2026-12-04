@@ -1,5 +1,18 @@
 # Changelog
 
+## 22.6.0
+
+`sofa-state metrics --story <id> --sides` gives each call to 1 work order by the time that its station worked on it.
+
+- Before, a call went to a side by its item, or by its job when it had no item. Both are true for the last work order of a turn and not for each call: the usage scan writes the item at the end of a turn, and a station keeps its job until its next `TASK`. In pair 1 of the developer trial (2026-12-03), the review calls of the line had the job of an earlier `TASK` and went to no side: 3.15 USD in the place of 6.99 USD, with `coverage: complete`.
+- Now the active spans of a station decide first (`call_order`): a call goes to the work order that its station had `in progress` or in `fix round` at the time of the call (`item_history`), with a margin of 120 seconds around a span. The span of a developer work order (`<story>-dev`) runs from its first active state to its close, because a developer session works on 1 work order and runs its own checks while that work order is in review. A call in no span goes by its item, and a call with no item by its job, as before. A call in 2 or more spans goes by its item, then by the PR of its job, then to the span that started last, and `ambiguous_calls` counts it.
+- `coverage` is also `incomplete` when a work order of the side was active and has no call. `orders_without_calls` names each one.
+- `held_hours` of a side: the hours that a build work order was `blocked` or `waiting` before the approval. It is given next to `hours_to_approval`, not subtracted.
+- An audit work order (`PR-<n>-audit`, `PR-<n>-<m>-audit`, and both with `-reviewer` or `-verifier`) is of no side. The new key `audit_cost` gives the work orders, the calls and the USD of the audits of the PRs of the story.
+- The new key `pair` reads `trial.pair.<story>`: `<commit>` (state `counts`), `<commit> with <lead story>` (state `group`: `sides` are those of the lead story, and `sides_of` names it) or `<commit> void <cause>` (state `void`).
+- The JSON keys of 21.1.0 stay. `story_sides` now returns the sides and the audit cost.
+- `tests/sofa-state.test.sh`: 39 `sides:` cases (25 before).
+
 ## 22.5.9
 
 The step 13 → 14 of `templates/MIGRATION.md` keeps a custom value in each place that items 8 to 11 change. No run stops, and a file at template version 14 or later does not change.
