@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.2.6
+
+- `knowledge_graph.py body KEY --section HEADING --file PATH` replaces 1 section of a page: from the heading line to the next heading line of the same or a higher level. A missing or a repeated heading exits 2 with the reason, and the page keeps each byte. `/knowledge:learn` names it, and has a Report form for a direct edit with no failed command. `body` without `--section` does not change. (PLAN-STORY-761)
+
 ## 2.2.5
 
 - `/knowledge:learn` saves the source of a claude.ai artifact link with the Artifact tool or a claude-artifacts connector, and records its URL, its version and its viewer edits in a raw file. With no such tool, it stops and saves nothing. (PLAN-STORY-742)

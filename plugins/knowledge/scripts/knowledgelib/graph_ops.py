@@ -156,15 +156,75 @@ def set_fields(root, key, sets, actor=None) -> Path:
     return _edit(root, key, lambda frontmatter: _apply_sets(frontmatter, sets, "set"), actor)
 
 
-def body(root, key, text, append=False, actor=None) -> Path:
-    """Write the text above the LINKS block: replace it, or add the text after it. regen owns the block."""
+HEADING_RE = re.compile(r" {0,3}(#{1,6})[ \t]+\S")
+FENCE_RE = re.compile(r" {0,3}(`{3,}|~{3,})")
+
+
+def _headings(lines) -> list[tuple[int, int]]:
+    """(line index, level) of each ATX heading line that is not in a code fence."""
+    found, fence = [], None
+    for index, line in enumerate(lines):
+        mark = FENCE_RE.match(line)
+        if fence:
+            stripped = line.strip()
+            if mark and set(stripped) == {fence[0]} and len(stripped) >= len(fence):
+                fence = None
+            continue
+        if mark:
+            fence = mark.group(1)
+            continue
+        heading = HEADING_RE.match(line)
+        if heading:
+            found.append((index, len(heading.group(1))))
+    return found
+
+
+def _level(heading) -> int:
+    match = HEADING_RE.match(heading)
+    if not match or "\n" in heading:
+        raise UsageError(f"--section {heading!r} is not a heading line: start it with 1 to 6 # and a space")
+    return len(match.group(1))
+
+
+def _replace_section(current, heading, level, text) -> str:
+    """The body with the section of heading replaced by text. The section runs from its heading line
+    to the next heading of the same or a higher level, or to the end of the text above the LINKS block."""
+    new = text.split("\n")
+    if new[0].strip() != heading:
+        raise UsageError(f"the text must start with the heading line {heading!r}, so body writes nothing")
+    if any(index > 0 and found <= level for index, found in _headings(new)):
+        raise UsageError(f"the text holds a second heading of level {level} or higher. "
+                         "Use --append for a new section, so body writes nothing")
+    lines = okf.strip_links_block(current).rstrip("\n").split("\n")
+    marks = _headings(lines)
+    hits = [index for index, _ in marks if lines[index].strip() == heading]
+    if not hits:
+        raise UsageError(f"the page has no heading {heading!r}, so body writes nothing")
+    if len(hits) > 1:
+        raise UsageError(f"the heading {heading!r} is in the page {len(hits)} times, so body writes nothing")
+    start = hits[0]
+    end = next((index for index, found in marks if index > start and found <= level), len(lines))
+    keep = end
+    while keep > start + 1 and not lines[keep - 1].strip():
+        keep -= 1
+    return "\n".join(lines[:start] + new + lines[keep:end] + lines[end:]) + "\n"
+
+
+def body(root, key, text, append=False, actor=None, section=None) -> Path:
+    """Write the text above the LINKS block: replace it, add the text after it, or replace 1 section.
+    regen owns the block."""
     if not text.strip():
         raise UsageError("the text is empty, so body writes nothing")
     if okf.LINKS_START in text or okf.LINKS_END in text:
         raise UsageError("the text holds a LINKS marker. regen writes the LINKS block, so leave it out.")
     text = text.strip("\n")
+    if section is not None:
+        heading = section.strip()
+        level = _level(heading)
 
     def new_body(current):
+        if section is not None:
+            return _replace_section(current, heading, level, text)
         if append:
             return okf.strip_links_block(current).rstrip("\n") + "\n\n" + text + "\n"
         return "\n" + text + "\n"

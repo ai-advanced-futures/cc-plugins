@@ -61,7 +61,7 @@ def cmd_body(args) -> int:
         text = sys.stdin.read() if args.file == "-" else Path(args.file).read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as error:
         raise UsageError(f"cannot read {args.file}: {error}") from error
-    print(shown(args.root, graph_ops.body(args.root, args.key, text, args.append, args.by)))
+    print(shown(args.root, graph_ops.body(args.root, args.key, text, args.append, args.by, args.section)))
     return 0
 
 
@@ -113,7 +113,10 @@ def add_set(parser):
 def add_body(parser):
     parser.add_argument("key", help="a slug, an alias, or a bundle path")
     parser.add_argument("--file", required=True, metavar="PATH", help="the text to write; - reads standard input")
-    parser.add_argument("--append", action="store_true", help="add the text after the current text")
+    how = parser.add_mutually_exclusive_group()
+    how.add_argument("--append", action="store_true", help="add the text after the current text")
+    how.add_argument("--section", metavar="HEADING",
+                     help="replace only the section of this heading line, for example '## Notes'")
     parser.add_argument("--by", help="the actor")
 
 

@@ -15,7 +15,7 @@ The code that works across graphs: the registry, links, the remote cache, naviga
 
 The save code of the generic graph. Each write of that graph goes through it, also `move`, which moves the container of the graph to a new folder.
 
-- `body KEY --file PATH [--append]` writes the text of a page above its `LINKS` block.
+- `body KEY --file PATH [--append | --section HEADING]` writes the text of a page above its `LINKS` block. With `--section HEADING`, it replaces only the section of that heading line (for example `## Notes`): the lines from the heading line to the next heading line of the same or a higher level. A heading line in a code fence is text. The new text starts with the same heading line. A missing or a repeated heading exits 2 and changes no byte.
 - `link` adds a `sources` entry with `id`, `resource`, `title`, and `last_modified`, read from the target.
 - `new --slug SLUG` gives the page file name. A Source page with a `raw/` resource takes the base name of its raw file.
 
