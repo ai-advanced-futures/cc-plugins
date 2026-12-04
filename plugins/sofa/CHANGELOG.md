@@ -1,5 +1,12 @@
 # Changelog
 
+## 22.6.58
+
+When a Teams question card expires, or a person closes it with no closer value, hitl now asks the question again: it sends `BLOCKED · team`, then a new card with the line `asked again <date>` (the UTC date and time to the minute), and keeps the link `hitl.card.<card id>` of the new card. Before, the new card was only advice, and the question often stayed with no card that a person can answer.
+
+- `references/roles/hitl.md`: `event: expired` has 2 numbered steps.
+- Tests: `template.test.sh`, and the live tier `chatrole` (`test_chatrole_roles_live.py`, cases `hitl_expired`, `hitl_closed_novalue` and the red arm `hitl_expired_old`).
+
 ## 22.6.57
 
 `sofa:readiness` no longer reports a skill of the sofa plugin as missing. Before, only `station` counted as a sofa skill, so the item `skill-chat-watch` was `missing` on each repository whose roles table names `chat-watch`. Now each folder of `skills/` with a `SKILL.md` counts. No run stops.
