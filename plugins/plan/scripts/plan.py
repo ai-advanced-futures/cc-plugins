@@ -29,7 +29,7 @@ def parser():
     root.add_argument("--bd", default=os.environ.get("PLAN_BD", "bd"), help="Beads executable")
     root.add_argument("--actor", default=os.environ.get("PLAN_ACTOR"), help="human:<name> or agent:<id>")
     root.add_argument("--json", action="store_true", help="emit compact JSON (all output is structured)")
-    root.add_argument("--version", action="version", version="plan 0.17.7")
+    root.add_argument("--version", action="version", version="plan 0.17.10")
     commands = root.add_subparsers(dest="command", required=True)
 
     def command(name, help_text, mutation=False):
@@ -135,7 +135,12 @@ def parser():
         "move", help="move the embedded store to the server form, 1 time, with the team stopped")
     server_move.add_argument("--timeout", type=float, default=1800,
                              help="the limit of each bd child of the move, in seconds (default 1800)")
-    for leaf in (configure, board_preview, board_apply, server_status, server_stop, server_move):
+    lock = command("lock", "show the record of the store lock")
+    lock_commands = lock.add_subparsers(dest="lock_command", required=True)
+    lock_waits = lock_commands.add_parser(
+        "waits", help="show the waits for the store lock; take no lock and start nothing")
+    lock_waits.add_argument("--hours", type=int, default=24, help="the window in hours, 1 to 720 (default 24)")
+    for leaf in (configure, board_preview, board_apply, server_status, server_stop, server_move, lock_waits):
         for flag, extra in (("--workspace", {"type": Path}), ("--bd", {}), ("--actor", {}),
                             ("--json", {"action": "store_true"})):
             leaf.add_argument(flag, default=argparse.SUPPRESS, **extra)
@@ -185,7 +190,8 @@ def execute(args):
         args.plan_workspace = workspace
         return import_snapshot(workspace, data, args.fingerprint), 0
     operation = {"github": lambda: "github-" + args.github_command,
-                 "server": lambda: "server-" + args.server_command}.get(args.command, lambda: args.command)()
+                 "server": lambda: "server-" + args.server_command,
+                 "lock": lambda: "lock-" + args.lock_command}.get(args.command, lambda: args.command)()
     workspace = Workspace(profile, binary=args.bd, actor=args.actor or "agent:plan",
                           operation=operation, request_id=getattr(args, "request_id", None), named_actor=args.actor)
     workspace.part = bool(getattr(args, "part", False))
@@ -224,6 +230,10 @@ def execute(args):
         if not 1 <= args.timeout <= 86400:
             raise PlanError("server move --timeout needs a number of seconds from 1 to 86400")
         return workspace.move_to_server(args.timeout), 0
+    if command == "lock":
+        if not 1 <= args.hours <= 720:
+            raise PlanError("lock waits --hours needs a number from 1 to 720")
+        return workspace.lock_waits(args.hours), 0
     if command == "describe":
         with workspace.lock():
             control = workspace.control()
@@ -239,7 +249,7 @@ def execute(args):
                 "writes": "single-machine Plan callers",
                 "operations": ["list", "show", "new", "set", "body", "link", "unlink", "accept-drift", "assign",
                                "status", "claim", "heartbeat", "release", "expire", "ready", "check", "migrate",
-                               "recover", "unshare", "backup", "github", "server"],
+                               "recover", "unshare", "backup", "github", "server", "lock"],
                 "group_claims": False, "factory_activated": False, "backup": workspace.backup_status(),
                 "store": store}, 0
     if command == "prd":

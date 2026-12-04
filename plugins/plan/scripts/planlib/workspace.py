@@ -8,6 +8,7 @@ import json
 import math
 import os
 import re
+import stat
 import tempfile
 import threading
 import time
@@ -216,6 +217,11 @@ HOLDER_FILE = "plan-holder.json"  # the holder record of the store lock (PLAN-ST
 RETRY_SECONDS = 60  # the retry time of a busy refusal when the holder gives no better time (D-9980)
 BUSY_START = "workspace is busy; no operation started. No roadmap item changed."
 BUSY_HINT = "Run lsof on the file plan.lock in the Beads directory to find the process."
+WAITS_FOLDER = "plan-lock"  # the record of the lock waits (PLAN-STORY-867, D-10137)
+WAITS_FILE = "waits.jsonl"
+WAITS_OLD = "waits.jsonl.1"
+WAITS_LIMIT = 1024 * 1024
+_wall = time.time  # the clock of the waits record: a test that replaces `time` in a lock does not break it
 _COMMAND_WORDS = re.compile(r"[a-z -]{1,32}\Z")
 _LOCK_ID = re.compile(r"[0-9a-f]{16}\Z")
 
@@ -319,6 +325,106 @@ def _write_holder(path: Path, command: str | None, actor: str | None, limit: flo
         return False
 
 
+def _wait_line(arrived: float, took: float | None, result: str, command: str | None, actor: str | None,
+               seen: set, last: dict | None) -> bytes:
+    """1 line of the waits record: no path, no lock id and no limit (D-10137)."""
+    words = command if isinstance(command, str) and _COMMAND_WORDS.fullmatch(command) else None
+    value = {"arrived": arrived, "took": took, "left": _wall(), "result": result, "command": words,
+             "actor": _record_actor(actor), "pid": os.getpid(), "holders": len(seen),
+             "last_holder": None if last is None else {"command": last["command"], "actor": last["actor"]}}
+    return (json.dumps(value, sort_keys=True, separators=(",", ":")) + "\n").encode("utf-8")
+
+
+def _waits_folder(beads_dir: Path) -> Path | None:
+    """The folder of the waits record, or None when the path is a symbolic link or not a folder."""
+    folder = beads_dir.resolve() / WAITS_FOLDER
+    try:
+        found = os.lstat(folder)
+    except FileNotFoundError:
+        return folder
+    return folder if stat.S_ISDIR(found.st_mode) else None
+
+
+def _append_wait(beads_dir: Path, line: bytes, rotate: bool) -> bool:
+    """Append 1 line. Only a holder of plan.lock rotates (D-10137). A failed write never fails the command."""
+    nofollow = getattr(os, "O_NOFOLLOW", 0)
+    try:
+        folder = _waits_folder(beads_dir)
+        if folder is None:
+            return False
+        try:
+            folder.mkdir(mode=0o700)
+        except FileExistsError:
+            pass
+        if _waits_folder(beads_dir) is None:
+            return False
+        try:
+            descriptor = os.open(folder / ".gitignore", os.O_WRONLY | os.O_CREAT | os.O_EXCL | nofollow, 0o600)
+            try:
+                os.write(descriptor, b"*\n")
+            finally:
+                os.close(descriptor)
+        except FileExistsError:
+            pass
+        path = folder / WAITS_FILE
+        if rotate:
+            try:
+                if os.stat(path, follow_symlinks=False).st_size >= WAITS_LIMIT:
+                    os.replace(path, folder / WAITS_OLD)
+            except FileNotFoundError:
+                pass
+        descriptor = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | nofollow, 0o600)
+        try:
+            os.write(descriptor, line)
+        finally:
+            os.close(descriptor)
+        return True
+    except (OSError, ValueError, TypeError):
+        return False
+
+
+def _good_wait(row) -> bool:
+    if not isinstance(row, dict) or set(row) != {"arrived", "took", "left", "result", "command", "actor", "pid",
+                                                 "holders", "last_holder"}:
+        return False
+    last = row["last_holder"]
+    return (_finite(row["arrived"]) and _finite(row["left"]) and (row["took"] is None or _finite(row["took"]))
+            and row["result"] in {"took", "busy"} and (row["took"] is None) == (row["result"] == "busy")
+            and (row["command"] is None or isinstance(row["command"], str))
+            and (row["actor"] is None or isinstance(row["actor"], str))
+            and type(row["pid"]) is int and type(row["holders"]) is int
+            and (last is None or (isinstance(last, dict) and set(last) == {"command", "actor"})))
+
+
+def _read_waits(beads_dir: Path) -> tuple[list[dict], int]:
+    """The lines of waits.jsonl.1 and waits.jsonl, and the count of bad lines. Each read error gives no lines."""
+    folder = _waits_folder(beads_dir)
+    rows, bad = [], 0
+    if folder is None:
+        return rows, bad
+    for name in (WAITS_OLD, WAITS_FILE):
+        try:
+            descriptor = os.open(folder / name, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        except OSError:
+            continue
+        try:
+            raw = os.read(descriptor, 2 * WAITS_LIMIT)
+        except OSError:
+            raw = b""
+        finally:
+            os.close(descriptor)
+        for text in raw.splitlines():
+            try:
+                row = json.loads(text)
+            except ValueError:
+                row = None
+            if _good_wait(row):
+                rows.append(row)
+            elif text.strip():
+                bad += 1
+    return rows, bad
+
+
 @contextmanager
 def store_lock(beads_dir: Path, timeout: float | None = None, *, command: str | None = None,
                actor: str | None = None, limit: float | None = None):
@@ -332,12 +438,13 @@ def store_lock(beads_dir: Path, timeout: float | None = None, *, command: str | 
     if path.is_symlink():
         raise PlanError("workspace lock cannot be a symbolic link")
     holder_path = path.parent / HOLDER_FILE
+    arrived, took = _wall(), None
+    seen: set[str] = set()
+    last: dict | None = None
     descriptor = os.open(path, os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
     started = time.monotonic()
     wrote = False
     try:
-        seen: set[str] = set()
-        last: dict | None = None
         read_at = None
         while True:
             try:
@@ -354,8 +461,10 @@ def store_lock(beads_dir: Path, timeout: float | None = None, *, command: str | 
                 if ended:
                     # The first sentence is matched by `sofa-publish` (its word `busy`): keep it as it is.
                     alive = last is not None and _pid_runs(last["pid"])
+                    _append_wait(beads_dir, _wait_line(arrived, None, "busy", command, actor, seen, last), rotate=False)
                     raise StoreBusy(busy_text(len(seen), last, alive, timeout, time.time()))
                 time.sleep(0.05)
+        took = _wall()
         wrote = _write_holder(holder_path, command, actor, limit)
         yield descriptor
     finally:
@@ -364,6 +473,9 @@ def store_lock(beads_dir: Path, timeout: float | None = None, *, command: str | 
                 holder_path.unlink(missing_ok=True)
             except OSError:
                 pass
+        if took is not None:
+            # Written while the lock is held, so only 1 call rotates the file (D-10137).
+            _append_wait(beads_dir, _wait_line(arrived, took, "took", command, actor, seen, last), rotate=True)
         # Unlock first: it frees the lock for each process that holds the descriptor, so a normal end leaves no holder.
         fcntl.flock(descriptor, fcntl.LOCK_UN)
         os.close(descriptor)
@@ -1107,6 +1219,42 @@ class Workspace:
     def server_status(self) -> dict:
         """No lock, no store read, no start."""
         return {"workspace_id": self.id, "form": self.backend.form, **self.backend.server_status()}
+
+    def lock_waits(self, hours: int) -> dict:
+        """The report of the lock waits (D-10138): no lock, no Beads call, no start. It writes nothing."""
+        rows, bad = _read_waits(self.beads_dir)
+        since = time.time() - hours * 3600
+        window = []
+        for call in rows:
+            if call["arrived"] < since:
+                continue
+            end = call["took"] if call["result"] == "took" else call["left"]
+            passes = sum(1 for x in rows
+                         if x["arrived"] > call["arrived"] and x["took"] is not None and x["took"] < end)
+            window.append({**call, "wait": max(end - call["arrived"], 0.0), "passes": passes,
+                           "push": call["command"] == "round push"})
+        busy = [c for c in window if c["result"] == "busy" and not c["push"]]
+        counted = [c for c in window if not c["push"]]
+        waits = sorted(c["wait"] for c in window)
+        p90 = waits[min(len(waits) - 1, math.ceil(0.9 * len(waits)) - 1)] if waits else 0.0
+        actors: dict = {}
+        for call in window:
+            row = actors.setdefault(call["actor"], {"actor": call["actor"], "calls": 0, "busy": 0, "max_wait": 0.0})
+            row["calls"] += 1
+            row["busy"] += call["result"] == "busy" and not call["push"]
+            row["max_wait"] = max(row["max_wait"], round(call["wait"], 1))
+        worst = sorted(window, key=lambda c: (-c["passes"], -c["wait"]))[:10]
+        return {"workspace_id": self.id, "hours": hours, "calls": len(window),
+                "took": sum(c["result"] == "took" for c in window), "busy": len(busy),
+                "round_push_skips": sum(c["push"] and c["result"] == "busy" for c in window), "bad_lines": bad,
+                "wait": {"max": round(waits[-1], 1) if waits else 0.0, "p90": round(p90, 1)},
+                "passes": {"max": max((c["passes"] for c in window), default=0),
+                           "calls_passed_5_or_more": sum(c["passes"] >= 5 for c in window)},
+                "busy_after_pass": sum(c["passes"] >= 1 for c in busy),
+                "starvation": any(c["passes"] >= 5 or (c["result"] == "busy" and c["passes"] >= 1) for c in counted),
+                "actors": sorted(actors.values(), key=lambda r: (-r["busy"], -r["calls"])),
+                "worst": [{"arrived": _clock(c["arrived"]), "command": c["command"], "actor": c["actor"],
+                           "wait": round(c["wait"], 1), "passes": c["passes"], "result": c["result"]} for c in worst]}
 
     def _restart_guard(self) -> PushLock:
         """The restart of a server that answers takes the push lock with no wait, so it never stops the server during a

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.17.10
+
+Plan records each wait for the store lock, and a new command reports the waits (PLAN-STORY-867, D-10137, D-10138).
+
+- Each call for the store lock appends 1 line to `plan-lock/waits.jsonl` (mode 0600) in the Beads directory. The folder has its own `.gitignore`. A failed write does not fail the command, and the busy text does not change. A holder renames a file of 1 MiB or more to `waits.jsonl.1`.
+- New command: `lock waits [--hours N]`. It takes no lock and reads no store. It gives the waits, the busy refusals of each actor, and `starvation`.
+- What you change: nothing.
+
 ## 0.17.7
 
 In the server form, a write frees the store lock before its backup push, so the next station does not wait for the network (PLAN-STORY-853, D-10012 to D-10016, D-10024).
