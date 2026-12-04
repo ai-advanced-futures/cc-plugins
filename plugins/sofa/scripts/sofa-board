@@ -107,10 +107,60 @@ def load_inputs(a, root, profile, cfg, now):
     return items, prs, desc, reqs, {"url": url}
 
 
-def fetch_github(root, cfg, now):
-    """The pull requests, the request issues (label from the file) and the URL of the repository, read only."""
-    prs = json.loads(run(["gh", "pr", "list", "--state", "all", "--limit", "1000", "--json",
-                          "number,title,state,isDraft,createdAt,mergedAt,closedAt,headRefName,url"], root))
+PR_FIELDS = ("number", "title", "state", "isDraft", "createdAt", "mergedAt", "closedAt", "headRefName", "url")
+PR_QUERY = ("query($owner:String!,$name:String!,$endCursor:String){repository(owner:$owner,name:$name){"
+            "pullRequests(first:100,after:$endCursor,orderBy:{field:%s,direction:DESC}){nodes{%s updatedAt} "
+            "pageInfo{hasNextPage endCursor}}}}")
+PR_OVERLAP = dt.timedelta(minutes=10)
+
+
+def pr_query(order, *extra):
+    return ["gh", "api", "graphql", *extra, "-F", "owner={owner}", "-F", "name={repo}",
+            "-f", "query=" + PR_QUERY % (order, " ".join(PR_FIELDS))]
+
+
+def read_all_prs(root):
+    """Each PR, newest first: 1 `gh` call that reads each page of 100 (PLAN-STORY-835)."""
+    pages = json.loads(run(pr_query("CREATED_AT", "--paginate", "--slurp"), root, 300))
+    return [n for page in pages for n in page["data"]["repository"]["pullRequests"]["nodes"]]
+
+
+def read_changed_prs(root, since):
+    """The PRs changed since SINCE (less PR_OVERLAP), 1 page of 100 for each call, the last changed first."""
+    stop, nodes, more = sofa_board.parse_ts(since) - PR_OVERLAP, [], []
+    while True:
+        c = json.loads(run(pr_query("UPDATED_AT") + more, root, 60))["data"]["repository"]["pullRequests"]
+        nodes += c["nodes"]
+        if (not c["pageInfo"]["hasNextPage"] or not c["nodes"]
+                or sofa_board.parse_ts(c["nodes"][-1]["updatedAt"]) < stop):
+            return nodes
+        more = ["-f", "endCursor=" + c["pageInfo"]["endCursor"]]
+
+
+def pr_records(nodes):
+    """The records of `gh pr list` (the 9 fields), highest number first."""
+    return sorted(({k: n[k] for k in PR_FIELDS} for n in nodes), key=lambda p: -p["number"])
+
+
+class Pulls:
+    """The PRs that `serve` keeps between reads: a full read first, then only the changed PRs."""
+
+    def __init__(self):
+        self.by_number, self.since = {}, None
+
+    def read(self, root):
+        nodes = read_all_prs(root) if self.since is None else read_changed_prs(root, self.since)
+        for n in nodes:  # only after each page was read: a failed page raised, and nothing kept changed
+            self.by_number[n["number"]] = n
+        if self.by_number:
+            self.since = max(self.by_number.values(), key=lambda n: sofa_board.parse_ts(n["updatedAt"]))["updatedAt"]
+        return pr_records(self.by_number.values())
+
+
+def fetch_github(root, cfg, now, prs=None):
+    """The pull requests (each one, or PRS), the request issues and the URL of the repository, read only."""
+    if prs is None:
+        prs = pr_records(read_all_prs(root))
     url = run(["gh", "repo", "view", "--json", "url", "--jq", ".url"], root, 60).strip()
     team = run(["gh", "api", "user", "--jq", ".login"], root, 60).strip()
     reqs = []
@@ -274,6 +324,7 @@ class Src:
 
     def __init__(self, a, root, profile, cfg):
         self.a, self.root, self.profile, self.cfg = a, root, profile, cfg
+        self.pulls = Pulls()
 
     def plan(self):
         items, desc = plan_records(self.a, self.root, self.profile)
@@ -284,7 +335,7 @@ class Src:
 
     def github(self):
         sofa_plan.run(["git", "fetch", "-q", "origin", "main"], cwd=self.root, limit=120)
-        return fetch_github(self.root, self.cfg, dt.datetime.now(dt.timezone.utc))
+        return fetch_github(self.root, self.cfg, dt.datetime.now(dt.timezone.utc), self.pulls.read(self.root))
 
     def head(self):
         return (run(["git", "rev-parse", "--short", "origin/main"], self.root).strip(),

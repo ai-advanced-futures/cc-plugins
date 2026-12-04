@@ -1,5 +1,14 @@
 # Changelog
 
+## 22.6.30
+
+The Board reads each pull request (PLAN-STORY-835, D-10125, D-10126, D-10127).
+
+- Before, `sofa-board` read only the newest 1000 pull requests. A done story with an older PR got a wrong `completedAt` (the time of the Plan event, not of the merge), so its lead time and the forecast were wrong.
+- `fetch_github` reads each PR with 1 call, `gh api graphql --paginate --slurp`, in pages of 100. `data` and `live-data` do a full read each run.
+- The Board server (`serve`) reads each PR at its start, then each 60 seconds only the PRs changed since the newest update time that it keeps, less 10 minutes. A failed page keeps the old PRs, and the next read asks for the same changes again.
+- Tests: `tests/test_sofa_board_serve.py` (7 new tests with a fake GitHub of 1200 PRs; 3 tests answer `gh api graphql` in place of `gh pr list`).
+
 ## 22.6.21
 
 `sofa-slack post` stops in 3 new cases, with exit 2 and no Slack call. (1) A folder in the path of the text file is a symbolic link. Only a link that root owns directly under `/`, as `/tmp` and `/var` of macOS, is followed. When your temp folder or `~/.claude` is a link, write the text file in a folder with no link in its path. (2) The path has a `..` part. Give the path with no `..` part. (3) The text holds a secret shape: a Slack, GitHub, Anthropic, AWS or Google key, a Slack webhook URL, or a private key block. Remove the secret from the text. A text that names only a prefix, such as `xoxb-`, still posts.
