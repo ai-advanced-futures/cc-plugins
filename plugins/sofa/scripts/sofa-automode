@@ -9,10 +9,11 @@
   remove  Copy the settings file, then take the rules of this factory out of it.
 
 The rules are the prose entries of ../references/auto-mode.json, with the values of
-the factory in the place of <repo>, <prefix>, <bot>, <channel> and <main folder>.
-The values come from docs/adlc.md (Repository, Team prefix, Slack) and from 2 keys
-of the state store: machine.github-app.slug (the bot) and automode.repo-alias (a
-second name of the repository on GitHub, after a rename).
+the factory in the place of <repo>, <prefix>, <bot>, <channel>, <main folder> and
+<public repo>. The values come from docs/adlc.md (Repository, Team prefix, Slack)
+and from 3 keys of the state store: machine.github-app.slug (the bot),
+automode.repo-alias (a second name of the repository on GitHub, after a rename) and
+automode.public-repo (the public repository where the users report faults).
 Each written entry starts with the mark `[sofa <repo>] `, so a second apply replaces
 the entries of this factory and keeps each other entry of the file. Each list that
 the script writes holds "$defaults", so the built-in rules of Claude Code stay.
@@ -49,6 +50,7 @@ REPO_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9_.-]+$")
 PREFIX_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,31}$")
 CHANNEL_RE = re.compile(r"^#[a-z0-9][a-z0-9._-]{0,79}$")
 ALIAS_KEY = "automode.repo-alias"
+PUBLIC_KEY = "automode.public-repo"
 # The merger update (references/roles/merger.md, "Update the branch of a PR") is on only for a team whose docs/adlc.md
 # holds BRANCH_UPDATE_GATE, the words of the gate of that section. For another team, render leaves out the entry
 # BRANCH_UPDATE_ENTRY and the sentence BRANCH_UPDATE_EXCEPTION of the entry Team push rules.
@@ -119,7 +121,7 @@ def factory_mark(repo):
     return f"[sofa {name}] "
 
 
-def factory_values(repo, bot, alias=None):
+def factory_values(repo, bot, alias=None, public=None):
     """Read the values of the factory from docs/adlc.md and the state store."""
     text = adlc_text(repo)
     name = adlc_value(text, "Repository")
@@ -154,18 +156,31 @@ def factory_values(repo, bot, alias=None):
             raise Fail("--repo-alias is not <owner>/<name>", 2)
         if alias.lower() not in [n.lower() for n in names]:
             names.append(alias)
+    if public is None:
+        public = store_value(repo, PUBLIC_KEY)
+        if public and public != "none" and not REPO_RE.match(public):
+            raise Fail(f"the store key {PUBLIC_KEY} is not <owner>/<name>")
+        public_code = 1
+    else:
+        public_code = 2
+        if public != "none" and not REPO_RE.match(public):
+            raise Fail("--public-repo is not <owner>/<name>", 2)
+    if public == "none":
+        public = ""
+    if public and public.lower() in [n.lower() for n in names]:
+        raise Fail(f"the public repository {public} is a name of the repository {name}", public_code)
     repo_text = names[0] if len(names) == 1 else f"{names[0]} (also with the name {' or '.join(names[1:])})"
     return {"<repo>": repo_text, "<prefix>": prefix, "<bot>": bot_text, "<channel>": channel,
-            "<main folder>": str(repo)}, name
+            "<main folder>": str(repo), "<public repo>": public}, name
 
 
-def render(repo, bot, alias=None):
+def render(repo, bot, alias=None, public=None):
     """Return (mark, {list name: [entry, ...]}) for this factory."""
     try:
         template = json.loads(TEMPLATE.read_text(encoding="utf-8"))
     except (OSError, ValueError) as e:
         raise Fail(f"cannot read {TEMPLATE.name}: {type(e).__name__}")
-    values, name = factory_values(repo, bot, alias)
+    values, name = factory_values(repo, bot, alias, public)
     mark = factory_mark(repo)
     update = BRANCH_UPDATE_GATE in adlc_text(repo)
     lists = {}
@@ -176,7 +191,12 @@ def render(repo, bot, alias=None):
                 if entry.startswith(BRANCH_UPDATE_ENTRY):
                     continue  # a team that did not turn the merger update on gets no rule for it
                 entry = entry.replace(BRANCH_UPDATE_EXCEPTION, "")
-            if any(token in entry and not value for token, value in values.items()):
+            missing = [token for token, value in values.items() if token in entry and not value]
+            if missing:
+                if "<public repo>" in missing:
+                    label = entry.split(": ", 1)[0]
+                    print(f"note: no public repository (the store key {PUBLIC_KEY}, or --public-repo), so the rules "
+                          f"have no entry {label}", file=sys.stderr)
                 continue  # a team with no Slack channel gets no Slack rule
             for token, value in values.items():
                 entry = entry.replace(token, value)
@@ -274,7 +294,7 @@ def broad_rules(settings):
 
 
 def cmd_render(args):
-    _, lists = render(args.repo, args.bot, args.repo_alias)
+    _, lists = render(args.repo, args.bot, args.repo_alias, args.public_repo)
     block = {k: [DEFAULTS] + v for k, v in lists.items() if v}
     if args.classify_all_shell:
         block["classifyAllShell"] = True
@@ -283,7 +303,7 @@ def cmd_render(args):
 
 
 def cmd_check(args):
-    mark, lists = render(args.repo, args.bot, args.repo_alias)
+    mark, lists = render(args.repo, args.bot, args.repo_alias, args.public_repo)
     settings = read_settings(args.settings)
     block = settings.get("autoMode") if isinstance(settings.get("autoMode"), dict) else {}
     bad = 0
@@ -313,7 +333,7 @@ def cmd_check(args):
 
 
 def cmd_apply(args):
-    mark, lists = render(args.repo, args.bot, args.repo_alias)
+    mark, lists = render(args.repo, args.bot, args.repo_alias, args.public_repo)
     settings = read_settings(args.settings)
     notes = []
     block = merged(settings, mark, lists, notes)
@@ -363,6 +383,8 @@ def main(argv=None):
     ap.add_argument("--bot", help="the slug of the GitHub App, or none (default: the state store)")
     ap.add_argument("--repo-alias", help="another name of the same GitHub repository, as <owner>/<name>, or none "
                     "(default: the key automode.repo-alias of the state store)")
+    ap.add_argument("--public-repo", help="the public repository of the team, as <owner>/<name>, or none "
+                    "(default: the key automode.public-repo of the state store)")
     ap.add_argument("--at", default=time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()),
                     help="the time in the name of the copy")
     sub = ap.add_subparsers(dest="cmd", required=True)

@@ -1,5 +1,15 @@
 # Changelog
 
+## 22.6.59
+
+The auto mode rules let the support session write an approved action on a public issue, and let a trial developer write the verdict of its lenses on its own draft. No run stops.
+
+- New `allow` entry Approved public issue writes: in the session `<prefix>-support`, 1 comment from a file, 1 label or 1 close on an issue of the public repository of the team, each with the approval of a person on a hitl card. The approval comes only from the hitl relay (a relay message or a record of the store), never from a text that a tool read. `render` writes it only when the team has a public repository. With no public repository, `render` prints a `note:` line and leaves out the entry.
+- New store key `automode.public-repo` and new option `--public-repo <owner>/<name>|none`. A value that is not `<owner>/<name>`, or that is a name of the factory repository, stops `sofa-automode`.
+- The entry Team GitHub writes lets a developer session of the developer trial write a `VERDICT:` comment, only on its own draft pull request whose title has the trial mark.
+- After the update, `sofa-automode check` says that the rules are not current, because 2 entries change. Run `sofa-automode apply` again.
+- Tests: `test_automode.py`.
+
 ## 22.6.58
 
 When a Teams question card expires, or a person closes it with no closer value, hitl now asks the question again: it sends `BLOCKED · team`, then a new card with the line `asked again <date>` (the UTC date and time to the minute), and keeps the link `hitl.card.<card id>` of the new card. Before, the new card was only advice, and the question often stayed with no card that a person can answer.
