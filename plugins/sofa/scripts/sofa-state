@@ -6,7 +6,7 @@ busy timeout. Each command creates the schema when it is not there.
 
 Database path: --db PATH, else $SOFA_STATE_DB, else <main folder>/.sofa/state.db.
 Exit code: 0 on success; 2 on a bad argument (argparse), when `decision log` refuses
-its arguments, when `kv set` gets a key that starts with `decision.` or `rows.retired.`, when `item set` refuses
+its arguments, when `kv set` gets a key that starts with `decision.` or `rows.retired.` (or `floor.viewer.` from a team session), when `item set` refuses
 its input (an id that is not in the form of an item id, a state that is not in the list, a new row with no
 `--state`, a closed row that opens again with no `--reopen`, a `--session` that is not a name of the caller,
 the work order of another session with no `--take-over`, `--take-over` with no `--session`, or a work order
@@ -1584,7 +1584,9 @@ def cmd_queue_list(con, a):
 
 def cmd_kv_set(con, a):
     """Set one key. A key that starts with `decision.` is written only by sofa-state (the store id), and a key that starts
-    with `rows.retired.` only by `item remove`, `item rename`, `session remove` and `session rename`."""
+    with `rows.retired.` only by `item remove`, `item rename`, `session remove` and `session rename`. A team session
+    does not write a key that starts with `floor.viewer.` (PLAN-STORY-779 decision 15): a person of the human team
+    writes it at the factory machine. This is a consistency guard, not a security boundary."""
     if a.key.startswith("decision."):
         raise UsageError("a key that starts with decision. is written only by sofa-state "
                          "(the store id, and the floor: use decision floor --set); do not set it by hand", code=2)
@@ -1592,6 +1594,9 @@ def cmd_kv_set(con, a):
         raise UsageError("a key that starts with rows.retired. is written only by sofa-state item remove, item "
                          "rename, session remove and session rename (the keys that the operator took out); do not "
                          "set it by hand", code=2)
+    if a.key.startswith("floor.viewer.") and caller_names(con):
+        raise UsageError("a team session does not write a floor.viewer. key; a person of the human team writes it at "
+                         "the factory machine, in their own terminal", code=2)
     con.execute("INSERT INTO kv (key, value) VALUES (?, ?) "
                 "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (a.key, a.value))
     con.commit()
@@ -4552,7 +4557,7 @@ def build_parser():
     leaf(q, "list", cmd_queue_list, "print the queue in order")
 
     v = group("kv", "key-value pairs")
-    sp = leaf(v, "set", cmd_kv_set, "set a key")
+    sp = leaf(v, "set", cmd_kv_set, "set a key; a team session cannot set a floor.viewer. key")
     sp.add_argument("key")
     sp.add_argument("value")
     sp = leaf(v, "get", cmd_kv_get, "print a value; exit 1 when the key is not there")

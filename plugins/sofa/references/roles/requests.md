@@ -52,4 +52,6 @@ The `knowledge` brain holds the human team (`<skill folder>/references/human-tea
 
 If they skip the interview, still handle the request, and tell hitl that the person is not confirmed.
 
+A `TASK · hitl → requests · floor viewer <viewer id>` names a viewer of the live floor page who is not on the map. Post 1 message in the channel, with the mention of rule 7 (each person with `escalates-to:none`): the viewer id, the kind and the target, and the line `If this is a person of the human team, map them at the factory machine: sofa-state kv set floor.viewer.<viewer id> <slug>.` Do not interview the viewer, because you cannot reach a person on the page. Never write a `floor.viewer.` key.
+
 Once a week, compare `sofa-people draft --json` with `sofa-people list --json`. Send 1 `ASK` for hitl with each person who is in the channel or on GitHub but has no page, and each person page whose person is in no source now. A human confirms each change before scribe writes it, because a person who left a channel can still own decisions.

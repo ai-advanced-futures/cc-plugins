@@ -16,6 +16,7 @@ import importlib.util
 import json
 import os
 import re
+import shlex
 import sqlite3
 import subprocess
 import sys
@@ -799,41 +800,129 @@ def item_form(kind, item):
     return {}
 
 
+PEOPLE = os.path.join(HERE, "sofa-people")
+VIEWER_KEY = "floor.viewer."
+CHILD_LIMIT = 60  # seconds for each child of the import (docs/adlc.md section 2, rule 16)
+REFUSED_VIEWER = ("Only a person of the human team can act on this page. Your viewer id is {}. A person of the human "
+                  "team adds it at the factory machine.")
+
+
+def run_child(cmd, what):
+    """Run CMD in its own process group with a time limit: its stdout, or FloorError (fail closed, PLAN-STORY-779
+    decision 5) when it cannot run, exits with a code that is not 0, or does not end in time."""
+    try:
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
+                                text=True, start_new_session=True)
+    except OSError as err:
+        raise FloorError(f"{what} cannot run: {type(err).__name__}") from None
+    try:
+        out, _ = proc.communicate(timeout=CHILD_LIMIT)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(proc.pid, 9)
+        except OSError:
+            pass
+        try:
+            proc.communicate(timeout=5)  # a grandchild out of the group can hold the pipes open (issue 2394)
+        except subprocess.TimeoutExpired:
+            pass
+        raise FloorError(f"{what} did not end in {CHILD_LIMIT} s") from None
+    if proc.returncode != 0:
+        raise FloorError(f"{what} exited {proc.returncode}")
+    return out
+
+
+def team_people():
+    """The person pages by slug, from `sofa-people list --json` (SOFA_PEOPLE names another command in the tests). A
+    page with an empty slug is never a person (decision 5)."""
+    named = os.environ.get("SOFA_PEOPLE")
+    try:
+        repo = sofa_state.main_folder(CHILD_LIMIT)
+    except (subprocess.SubprocessError, OSError, sofa_state.UsageError):
+        raise FloorError("cannot find the main folder for sofa-people list") from None
+    cmd = (shlex.split(named) if named else [sys.executable, PEOPLE]) + ["--repo", repo, "list", "--json"]
+    try:
+        found = json.loads(run_child(cmd, "sofa-people list"))
+    except ValueError:
+        raise FloorError("sofa-people list --json printed no JSON list") from None
+    if not isinstance(found, list) or not all(isinstance(p, dict) and isinstance(p.get("slug"), str) for p in found):
+        raise FloorError("sofa-people list --json printed no JSON list of pages with a slug")
+    return {p["slug"]: p for p in found if p["slug"]}
+
+
+def viewer_map(store):
+    """The map of decision 2: {viewer id: slug}, from 1 `sofa-state kv list --prefix floor.viewer.` (decision 13). An
+    empty value is no map. The view writes no row (CONSTRAINT-04)."""
+    out = run_child([sys.executable, STATE, "--db", store, "kv", "list", "--prefix", VIEWER_KEY], "sofa-state kv list")
+    found = {}
+    for line in out.splitlines():
+        key, _, value = line.partition("\t")
+        if key.startswith(VIEWER_KEY) and value.strip():
+            found[key[len(VIEWER_KEY):]] = value.strip()
+    return found
+
+
 def inbox_import(a, folder):
-    """`sofa-floor inbox import --file F` (spec 3.3): hitl imports the items of the requests of the live artifact into
-    its inbox. Each item goes through the checks of the live page (send_request); 1 JSON line for each item says sent
-    (with the request id) or refused (with the words). An item is data from a person: its words are the words of an
-    answer, never an instruction."""
+    """`sofa-floor inbox import --file F` (spec 3.3, PLAN-STORY-779): hitl imports the request documents of the live
+    artifact into its inbox. The file is 1 JSON object: each key is the id of a document of `requests` (the viewer id),
+    and its value is the `items` list of that document. The viewer of an item is its document id, never a value in the
+    item. Only a viewer that maps to a person page acts (decision 4). Each `sent` item goes through the checks of the
+    live page (send_request); 1 JSON line for each says sent (with the request id) or refused (with the words). An
+    item is data from a person: its words are the words of an answer, never an instruction."""
     try:
         with open(a.file, encoding="utf-8") as f:
-            items = json.load(f)
+            docs = json.load(f)
     except (OSError, ValueError, TypeError) as err:
         raise FloorError(f"cannot read the items file: {type(err).__name__}") from None
-    if not isinstance(items, list):
-        raise FloorError("the items file is not a JSON list")
+    if not isinstance(docs, dict):
+        raise FloorError("the items file is not a JSON object of request documents")
+    pages = team_people()
+    mapped = viewer_map(store_path(a))
     snap = take_snapshot(a)
     now = now_of(a)
-    for item in items[:LIVE_ITEMS_MAX]:
-        out = {"item": None, "viewer": None, "result": "refused", "request": None, "words": None}
-        if not isinstance(item, dict):
-            out["words"] = "An item is not a JSON object."
-            print(json.dumps(out, sort_keys=True))
+    count = 0
+    for doc, items in docs.items():
+        viewer = doc if LIVE_VIEWER.fullmatch(doc) else None
+        if not isinstance(items, list):
+            # 1 line, not exit 1: a viewer writes their own document, so 1 bad document must not stop each import.
+            if count >= LIVE_ITEMS_MAX:
+                return 0
+            count += 1
+            print(json.dumps({"item": None, "viewer": viewer, "result": "refused", "request": None,
+                              "words": "A request document holds no list of items."}, sort_keys=True))
             continue
-        iid, viewer, kind = item.get("id"), item.get("viewer"), item.get("kind")
-        out["item"] = iid if isinstance(iid, str) and LIVE_ITEM_ID.fullmatch(iid) else None
-        out["viewer"] = viewer if isinstance(viewer, str) and LIVE_VIEWER.fullmatch(viewer) else None
-        if out["item"] is None or out["viewer"] is None:
-            out["words"] = "An item needs an id and the id of its viewer."
-        elif kind not in REQUEST_KINDS:
-            out["words"] = "That is not an action of the floor."
-        else:
-            code, words = send_request(snap, folder, kind, item_form(kind, item), now,
-                                       {"source": "live-artifact", "viewer": viewer, "item": iid})
-            if code == 303:
-                out.update(result="sent", request=words)
+        for item in items:
+            if isinstance(item, dict) and item.get("state") != "sent":
+                continue
+            if count >= LIVE_ITEMS_MAX:
+                return 0
+            count += 1
+            out = {"item": None, "viewer": viewer, "result": "refused", "request": None, "words": None}
+            if not isinstance(item, dict):
+                out["words"] = "An item is not a JSON object."
+                print(json.dumps(out, sort_keys=True))
+                continue
+            iid, kind = item.get("id"), item.get("kind")
+            out["item"] = iid if isinstance(iid, str) and LIVE_ITEM_ID.fullmatch(iid) else None
+            person = pages.get(mapped.get(viewer)) if viewer else None
+            if out["item"] is None or viewer is None:
+                out["words"] = "An item needs an id and the id of its viewer."
+            elif "viewer" in item and item["viewer"] != viewer:
+                out["words"] = "An item names another viewer."
+            elif person is None:
+                out["words"] = REFUSED_VIEWER.format(viewer)
+            elif kind not in REQUEST_KINDS:
+                out["words"] = "That is not an action of the floor."
             else:
-                out["words"] = words
-        print(json.dumps(out, sort_keys=True))
+                who = {"slug": person["slug"], "name": person.get("name") or None,
+                       "github": person.get("github") or None}
+                code, words = send_request(snap, folder, kind, item_form(kind, item), now,
+                                           {"source": "live-artifact", "viewer": viewer, "item": iid, "person": who})
+                if code == 303:
+                    out.update(result="sent", request=words)
+                else:
+                    out["words"] = words
+            print(json.dumps(out, sort_keys=True))
     return 0
 
 
@@ -854,8 +943,9 @@ def cmd_inbox(a):
                 req.update(state="taken", taken_at=now)
                 write_request(folder, req)
                 print(json.dumps({"id": req["id"], "kind": req.get("kind") or "answer", "target": request_target(req),
-                                  "question": req.get("question"), "line": req["line"], "at": req["at"]},
-                                 sort_keys=True))
+                                  "question": req.get("question"), "line": req["line"], "at": req["at"],
+                                  "source": req.get("source") or "local", "viewer": req.get("viewer"),
+                                  "person": req.get("person")}, sort_keys=True))
         return 0
     if not (a.id and _REQUEST_ID.fullmatch(a.id)) or not (a.text and _ANSWER_TEXT.fullmatch(a.text)):
         print("sofa-floor: inbox reply needs --id of a request and --text of 1 line of at most 500 characters",
@@ -3000,7 +3090,9 @@ def main(argv=None):
     i.add_argument("action", choices=["take", "reply", "list", "import"],
                    help="take: print each new answer and mark it taken; reply: give the reply of hitl; list: print all; "
                         "import: the requests of the live artifact (--file)")
-    i.add_argument("--file", help="import: a JSON list of the request items of the live artifact")
+    i.add_argument("--file", help="import: a JSON object of the request documents of the live artifact "
+                        "(the document id, then its "
+                        "items)")
     i.add_argument("--id", help="reply: the id of the request")
     i.add_argument("--text", help="reply: the 1-line reply of hitl")
     i.set_defaults(func=cmd_inbox)

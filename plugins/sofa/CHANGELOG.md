@@ -1,5 +1,16 @@
 # Changelog
 
+## 22.5.6
+
+A floor page request acts only for a viewer that maps to a person of the human team, and hitl names that person (PLAN-STORY-779).
+
+`sofa-floor inbox import` now refuses each item of a viewer who is not on the map, and a file that is a JSON list. Add each person of the human team who acts on the live artifact with `sofa-state kv set floor.viewer.<viewer id> <slug>` (the reply of a refused item on the page shows the viewer id), and write the import file as 1 JSON object of the request documents (`references/roles/hitl.md`). A team session can no longer write a `floor.viewer.` key; write it in your own terminal.
+
+- `scripts/sofa-floor`: `inbox import` takes the viewer from the document id, reads the person pages and the map 1 time, fails closed when a read fails, and writes `person` into each request. `inbox take` prints `source`, `viewer` and `person`.
+- `scripts/sofa-state`: `kv set` refuses a `floor.viewer.` key in a team session (exit 2).
+- `references/roles/hitl.md`: the actor of a `live-artifact` request is its person; each reply and message names the viewer; a refused viewer goes to requests at most 1 time in 7 days.
+- `references/roles/requests.md` and `commands/floor.md`: how a person of the human team adds a viewer to the map.
+
 ## 22.5.5
 
 `/sofa:board guide` explains the Board in plain words, so the explanation does not depend on a setup step that skips itself when its readiness item is `ok` (a repository that already has `.claude/sofa-board.json` and its checklist file never sees step 5.8 or step 5.9). The guide says what the Board is, the 2 live views and who refreshes the artifact, that an older dashboard can run side by side, which files the Board reads and how to change them with `/sofa:setup`, and what an upgrade does and does not start. `/sofa:board live server` points to the guide after it prints the address. No run stops.
