@@ -96,10 +96,12 @@ For each work item that has no `github` field, look for evidence that the work
 happened. A match is evidence, not a verdict. The user confirms each state.
 [inferred]
 
-1. Run `git log --oneline -50` from the repository root. If the exit code is not
-   0, for example because the directory is not a git repository, tell the user
-   that the scan did not run. Do not stop the skill for this code, because Parts
-   1 and 2 can have changes that the write rule must check. Go to the write rule.
+1. Run `git log --no-show-signature --oneline -50` from the repository root. The
+   option stops the lines of a signature check that `log.showSignature=true`
+   adds before each signed commit. If the exit code is not 0, for example
+   because the directory is not a git repository, tell the user that
+   the scan did not run. Do not stop the skill for this code, because Parts 1
+   and 2 can have changes that the write rule must check. Go to the write rule.
    Do not report the scan as a success, because no scan ran. [inferred]
 2. Run `git branch -a` to get the branch names. [inferred]
 3. Run `prd.py list Story --where github=- --fields title,state,aliases` for

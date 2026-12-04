@@ -129,8 +129,8 @@ Run this command:
 
 The run moves the tree into `docs/product/` and archives the two v3 files as
 `docs/product/archive/prd-v3.md` and `docs/product/archive/roadmap-v3.md`.
-Show the rollback command that it prints, and tell the user that the command
-works only before the next commit.
+Show the rollback line that it prints. When the line gives a command, tell the
+user that the command works only before the next commit.
 
 ## Step 7: the human work
 

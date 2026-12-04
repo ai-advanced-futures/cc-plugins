@@ -1,5 +1,13 @@
 # Changelog
 
+## 6.12.3
+
+### Fixed
+- `prd.py migrate` sees an untracked file in `docs/product/` also with `status.showUntrackedFiles=no` (or `false`) in a git setting of the machine. Before, `git status` listed no untracked file, so the dirty check passed, and the rollback command that the run prints (`git clean -fd docs/product`) deleted the file. Now `prdlib/git.py` gives each `git status` the option `--untracked-files=normal`. On such a machine, a run with an untracked file in `docs/product/` now stops with "has a change that is not committed", as on each other machine: commit the file, or move it out of `docs/product/`, then run `prd.py migrate` again (PLAN-STORY-641).
+- Each git call of `prdlib` reads the repository of the root folder (`--root`, or the current folder). Before, a `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE` or `GIT_COMMON_DIR` of the caller (a git hook or a `git rebase --exec` step sets them) made `prdlib` read another repository or another index. Now `prdlib/git.py` removes these keys of `git rev-parse --local-env-vars` from the environment of each git call. A git setting of the caller (`GIT_CONFIG_GLOBAL`, `GIT_CONFIG_COUNT`, `GIT_CONFIG_PARAMETERS`) still applies. A bundle in a folder that only `GIT_DIR` and `GIT_WORK_TREE` make a git work tree (for example a bare dotfiles repository) is now outside a git repository for `prd.py`: the dirty check of `prd.py migrate` does not run, and the check E9 gives `SKIP`. Keep the bundle in a normal git repository (PLAN-STORY-643).
+- Outside a git repository, `prd.py migrate` prints "the root folder is not in a git repository, so the run has no rollback command" in place of the rollback command, because no git command can undo the run there. In a shell whose `GIT_DIR` and `GIT_WORK_TREE` name a bare dotfiles repository, the git rollback command would read the keys and delete each untracked file in `docs/product/` (PLAN-STORY-641, D-10216).
+- The skill `roadmap-sync` reads the commit subjects with `git log --no-show-signature --oneline -50`, so a `log.showSignature=true` setting adds no signature lines to the scan (PLAN-STORY-642).
+
 ## 6.12.2
 
 - Each command hook has a switch, `CC_PLUGINS_PRODUCT_BRAIN_HOOK_ENABLED`: set it to `0` in the `env` of the project settings to turn the hook off. The README lists the switches.

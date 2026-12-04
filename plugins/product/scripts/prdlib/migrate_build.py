@@ -682,19 +682,24 @@ def write_drift_record(tree: Path, ids: dict, items, blocks,
         encoding="utf-8")
 
 
-def _require_clean_product(root: Path) -> None:
-    """Refuse a docs/product/ that holds a change no commit holds.
+def _require_clean_product(root: Path) -> bool:
+    """Refuse a docs/product/ that holds a change no commit holds. Return
+    True when the root is in a git repository.
 
     The run prints one rollback command, and that command takes the
     directory back to the last commit. With an uncommitted change there, the
     rollback would delete the user's work. Outside a git repository, or with
-    no git on PATH, this does nothing: no rollback command can run there.
+    no git on PATH, this checks nothing and returns False, and the run prints
+    no rollback command. A shell whose `GIT_DIR` and `GIT_WORK_TREE` name a
+    bare dotfiles repository is such a case: `prdlib/git.py` removes the keys
+    (PLAN-STORY-643), but the rollback command in that shell would read them
+    and delete an untracked file (D-10216).
 
     `git.output` gives None for a failed command, so a failed `git status`
     would read as a clean directory. `git.run` keeps the two apart.
     """
     if not git.is_repository(root):
-        return
+        return False
     result = git.run(root, "status", "--porcelain", "--", PRODUCT_DIR)
     if result is None or result.returncode != 0:
         raise UsageError(
@@ -705,6 +710,7 @@ def _require_clean_product(root: Path) -> None:
         raise UsageError(
             f"{PRODUCT_DIR}/ has a change that is not committed. Commit it "
             f"first, so the rollback command works.")
+    return True
 
 
 def _count(tree: Path) -> int:
@@ -763,7 +769,7 @@ def run(root: Path, report, mapping=None, dry_run: bool = False,
     # The order of these three guards is fixed. A dirty working tree exits 2
     # before any data check, because the user must commit first whatever else
     # is wrong; a missing type exits 1 like `--scan`; a stop exits 1 last.
-    _require_clean_product(root)
+    in_repository = _require_clean_product(root)
     if report.unknown:
         raise DataError("a migration map is necessary. No type for: "
                         + ", ".join(sorted(report.unknown)))
@@ -799,5 +805,9 @@ def run(root: Path, report, mapping=None, dry_run: bool = False,
         shutil.rmtree(tmp, ignore_errors=True)
     print("the migration wrote docs/product/prd/ and docs/product/roadmap/.")
     print("Next: /product:migrate step 3, then `prd.py migrate --finish`.")
-    print(f"To undo, before you commit: {ROLLBACK}")
+    if in_repository:
+        print(f"To undo, before you commit: {ROLLBACK}")
+    else:
+        print("To undo: the root folder is not in a git repository, so the "
+              "run has no rollback command.")
     return 0
