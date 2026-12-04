@@ -1,5 +1,12 @@
 # Changelog
 
+## 22.5.7
+
+The Board shows the owner of an item that a person owns as `person`, with no login. No run stops.
+
+- `sofa-board data`, `live-data` and `serve` write the owner of a story or a feature as `agent:<station>`, `person` or `null`. Before, the data held `human:<login>` as it was, and the private-value guard stopped the data with "the data holds a person login" (PLAN-STORY-825).
+- Tests: `test_sofa_board.py`.
+
 ## 22.5.6
 
 A floor page request acts only for a viewer that maps to a person of the human team, and hitl names that person (PLAN-STORY-779).

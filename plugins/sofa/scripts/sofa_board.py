@@ -400,6 +400,14 @@ def build_requests(issues, comments_of, team_login, now, label_days=REQUEST_DAYS
     return sorted(out, key=lambda r: -r["n"])[:REQUEST_ROWS]
 
 
+def board_owner(value):
+    """The owner in the data: None for no owner, an `agent:<station>` owner as it is,
+    and `person` for each other form."""
+    if not value:
+        return None
+    return value if str(value).startswith("agent:") else "person"
+
+
 def build_data(cfg, items, prs, desc, reqs, *, now, head, head_time, repo_url, gate=None, gates_doc=None,
                waiting_rows=None, title_default="Board", forecast_memo=None, store_rows=None, repo_files=None,
                release=None):
@@ -455,7 +463,7 @@ def build_data(cfg, items, prs, desc, reqs, *, now, head, head_time, repo_url, g
         completed = max(merged) if (state in ("done", "released") and merged) else (t_done[-1] if t_done else None)
         stories.append({
             "id": i["id"], "title": f["title"], "feature": f.get("parent"), "milestone": f.get("milestone"),
-            "state": state, "col": story_column(state, ev), "owner": f.get("owner"),
+            "state": state, "col": story_column(state, ev), "owner": board_owner(f.get("owner")),
             "blockedBy": sorted(set(rel(i, "blocked_by")) | set(f.get("blocked_by") or [])),
             "hasSpec": bool(f.get("spec")), "spec": f.get("spec"),
             "createdAt": evs[0]["at"] if evs else None,
@@ -475,7 +483,7 @@ def build_data(cfg, items, prs, desc, reqs, *, now, head, head_time, repo_url, g
         f = i["fields"]
         features.append({
             "id": i["id"], "title": f["title"], "epic": epics.get(f.get("parent")), "milestone": f.get("milestone"),
-            "owner": f.get("owner"), "blockedBy": rel(i, "blocked_by"), "specDir": f.get("spec"),
+            "owner": board_owner(f.get("owner")), "blockedBy": rel(i, "blocked_by"), "specDir": f.get("spec"),
             "specMergedAt": min((p["mergedAt"] for p in feature_spec_prs.get(i["id"], []) if p["mergedAt"]), default=None),
             "stories": sorted(s["id"] for s in stories if s["feature"] == i["id"]),
             "tags": f.get("tags") or [],
