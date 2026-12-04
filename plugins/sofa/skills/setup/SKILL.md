@@ -191,7 +191,7 @@ The floor views and the operating loop read `.claude/sofa-floor.json` of the mai
 3. Line name: propose the name of the repository in lower case, and ask the user for the name of the line (lower case letters, digits and `-`, at most 32 characters). Run `<skill folder>/scripts/sofa-state kv set line.label <name>`. The floor shows this name in place of `line-` and 6 hex digits of the store id. The name is a value of the state store of this machine, not of the file.
 4. Prices: run `<skill folder>/scripts/sofa-prices fetch --write`, and show the date and the count of models.
 5. People: ask for the people who answer hitl (a role, a count, an FTE share and an hourly rate of each), and write them in `prices.people`; with no answer, leave the list empty, and the cost card counts no people.
-6. Leave `health` and `policies` out unless the user asks: each rule then has its default (the router `<skill folder>/scripts/CLAUDE.md` gives each one).
+6. Leave `health` and `policies` out unless the user asks: each rule then has its default (`<skill folder>/scripts/reference.md`, "Floor rule defaults", gives each one).
 7. Run `<skill folder>/scripts/sofa-state floor check`, then open a PR with the file, because it is a file of the repository and holds the rules of the owner.
 
 ## Step 5.8 — The Board configuration (any time)

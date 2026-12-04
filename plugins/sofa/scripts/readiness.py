@@ -50,11 +50,12 @@ BRAIN_FIX = {
 BRAINS_THAT_BLOCK = {"prd", "roadmap"}
 # Skills that Claude Code has built in, so no plugin or skill folder is necessary.
 BUILT_IN_SKILLS = {"verify", "simplify", "security-review", "loop"}
-# Skills of the sofa plugin. The other skills of the roles table are not in the plugin,
+# Skills of the sofa plugin (each folder of skills/ with a SKILL.md, for example station
+# and chat-watch). The other skills of the roles table are not in the plugin,
 # so the check reports them as missing when they are not installed. The factory skills
 # (references/factory-skills.txt: wrapup, rebase, bg-watch, osaat, find-docs,
 # systematic-debugging) have their own check, check_factory_skills.
-OWN_SKILLS = {"station"}
+OWN_SKILLS = {p.parent.name for p in (PLUGIN_ROOT / "skills").glob("*/SKILL.md")}
 # The words of a row of references/factory-skills.txt. The first character of a skill
 # and of a source is a letter or a digit, so the CLI never reads a word as an option or a path.
 FACTORY_SKILLS_FILE = PLUGIN_ROOT / "references" / "factory-skills.txt"

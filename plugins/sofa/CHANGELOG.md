@@ -1,5 +1,13 @@
 # Changelog
 
+## 22.6.57
+
+`sofa:readiness` no longer reports a skill of the sofa plugin as missing. Before, only `station` counted as a sofa skill, so the item `skill-chat-watch` was `missing` on each repository whose roles table names `chat-watch`. Now each folder of `skills/` with a `SKILL.md` counts. No run stops.
+
+The floor rule defaults move from the router `scripts/CLAUDE.md` to `scripts/reference.md`, "Floor rule defaults", and setup step 5.7 points there. The router is now 23 lines, under the limit of 30 of the readiness item `router-length`. The public export leaves out each `CLAUDE.md`, so the defaults now also ship.
+
+- Tests: `tests/readiness.test.sh` (1 new check: `nowrapup: sofa gives chat-watch`).
+
 ## 22.6.56
 
 After `/sofa:floor live artifact stop`, a new `/sofa:floor live artifact` writes its full first floor, because the stop, and the start of a new artifact, clear `floor.live.versions`. Before, the new artifact could show no floor for up to 30 minutes. When `floor.live.versions` is empty or not set, the refresh runs `live-data` with no `--since`. No run stops (PLAN-STORY-786).
