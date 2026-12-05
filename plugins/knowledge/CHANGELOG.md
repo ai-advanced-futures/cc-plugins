@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.2.18
+
+### Fixed
+
+- `/knowledge:ask` and `/knowledge:ponder` put the `kq.py` path in quotes, so they work when the plugin path has a space (PLAN-STORY-923).
+
 ## 2.2.12
 
 ### Fixed
