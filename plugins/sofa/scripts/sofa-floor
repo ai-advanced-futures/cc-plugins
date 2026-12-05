@@ -2623,13 +2623,24 @@ PAGE_COPY_RULE = ("the page copy of the snapshot keeps each work order that is n
 def page_snapshot(m, snap):
     """The copy of SNAP that the page holds (OUT-50): the snapshot as given, but `items` keeps only each work order that
     is not closed and each closed one that the page shows (page_orders), and the key `page_copy` says how many it left
-    out. A line keeps each closed work order in its store, so without this the block grows with no end."""
+    out. A line keeps each closed work order in its store, so without this the block grows with no end. The key
+    `left_out_by_state` gives the count of each state of the left-out rows, for the roadmap rows and the work orders
+    apart (order_rows): the kept merged and released work orders plus `work_orders.merged` give the merged count of the
+    line (PLAN-STORY-736). A row with no state counts under `none`."""
     shown = {o["id"] for o in page_orders(m)}
     items = snap.get("items") or []
     kept = [i for i in items if i.get("stage") != "closed" or i.get("id") in shown]
     if len(kept) == len(items):
         return snap
-    return {**snap, "items": kept, "page_copy": {"items_left_out": len(items) - len(kept), "rule": PAGE_COPY_RULE}}
+    by_state = {"roadmap_rows": {}, "work_orders": {}}
+    for i in items:
+        if i.get("stage") == "closed" and i.get("id") not in shown:
+            rid = i.get("id")
+            kind = by_state["roadmap_rows" if not rid or sofa_state._ROADMAP_ID.fullmatch(rid) else "work_orders"]
+            state = i.get("state") or "none"
+            kind[state] = kind.get(state, 0) + 1
+    return {**snap, "items": kept, "page_copy": {"items_left_out": len(items) - len(kept),
+                                                 "left_out_by_state": by_state, "rule": PAGE_COPY_RULE}}
 
 
 def render_html(m, snap):
