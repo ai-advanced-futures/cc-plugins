@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.17.19
+
+A binding-only part of `github apply` uses less CPU after the board read (PLAN-STORY-766).
+
+- The part does not compute the published values a second time when it made no create and saved no binding, and it finds issues and records by index (D-10568). On the data of the factory, the CPU after the read of such a part goes from about 18 s to below 1 s, so the part makes its bindings before its deadline.
+- No result, write or error changes.
+- What you change: nothing.
+
 ## 0.17.17
 
 The holder record of the store lock is git-ignored in a project that `bd init` made (PLAN-STORY-873).

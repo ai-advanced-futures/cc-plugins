@@ -1494,7 +1494,40 @@ def _managed_body(workspace, record, display, current, criteria):
     return human.rstrip() + ("\n\n" if human.strip() else "") + managed + "\n"
 
 
-def _find(workspace, record, snapshot, writer):
+class _Markers:
+    """The marker index of 1 snapshot (PLAN-STORY-766, decision 1 B). Make 1 for each snapshot object, and drop it with that
+    snapshot: it is not in the snapshot dict, so the fingerprint and the checkpoint do not change."""
+
+    def __init__(self, snapshot, writer):
+        self.snapshot, self.writer, self.held = snapshot, writer, {}
+
+    def collection(self, milestone):
+        held = self.held.get(milestone)
+        if held is None:
+            by_marker, by_number = {}, {}
+            for position, issue in enumerate(self.snapshot["milestones"] if milestone else self.snapshot["issues"]):
+                by_number.setdefault(issue["number"], []).append(issue)
+                if not _by_writer(issue.get("author"), self.writer):
+                    continue
+                body = issue.get("description" if milestone else "body") or ""
+                start = body.find("<!--")
+                while start >= 0:
+                    end = body.find("-->", start + 4)
+                    if end < 0:
+                        break  # no key starts at an unclosed comment; a later closed one has its own start
+                    keyed = by_marker.setdefault(body[start:end + 3], {})
+                    keyed.setdefault(position, issue)
+                    start = body.find("<!--", start + 4)
+            held = self.held[milestone] = (by_marker, by_number)
+        return held
+
+
+def _indexed(marker):
+    """True when the index finds each copy of the marker: 1 `<!--` at its start and 1 `-->` only at its end."""
+    return marker.startswith("<!--") and marker.endswith("-->") and marker.count("<!--") == 1 and marker.count("-->") == 1
+
+
+def _find(workspace, record, snapshot, writer, index=None):
     milestone = record["fields"]["type"] == "Milestone"
     collection = snapshot["milestones"] if milestone else snapshot["issues"]
     marker = _marker(workspace, record)
@@ -1503,7 +1536,17 @@ def _find(workspace, record, snapshot, writer):
     if legacy:
         markers += [f"<!-- okf: {legacy} -->"]
     matches = []
-    for issue in collection:
+    by_number = None
+    candidates = collection
+    if index is not None and index.snapshot is snapshot and index.writer == writer:
+        by_marker, by_number = index.collection(milestone)
+        if all(_indexed(m) for m in markers):
+            # Only an issue of the writer that holds a marker can match; keep the order of the collection.
+            held = {}
+            for m in markers:
+                held.update(by_marker.get(m, {}))
+            candidates = [held[position] for position in sorted(held)]
+    for issue in candidates:
         if not _by_writer(issue.get("author"), writer):
             continue  # a marker counts only in an item that the writer made (PLAN-STORY-658)
         body = issue.get("description" if milestone else "body") or ""
@@ -1514,8 +1557,10 @@ def _find(workspace, record, snapshot, writer):
             matches.append(issue)
     binding = record["fields"].get("github") or {}
     if binding.get("number"):
-        matches += [x for x in collection if x["number"] == binding["number"]]
-        if not any(x["number"] == binding["number"] for x in collection):
+        numbered = (by_number.get(binding["number"], []) if by_number is not None
+                    else [x for x in collection if x["number"] == binding["number"]])
+        matches += numbered
+        if not numbered:
             raise PlanError(f"{record['id']}: bound GitHub identity is missing; refusing replacement")
     unique = {x["number"]: x for x in matches}
     if len(unique) > 1:
@@ -1538,11 +1583,12 @@ def _find(workspace, record, snapshot, writer):
 def _selection(workspace, records, snapshot, config):
     selected = [r for r in records if r["fields"]["type"] in WORK | {"Milestone"}]
     found, by_number = {}, {}
+    index = _Markers(snapshot, config["writer"])
     for record in selected:
         binding = record["fields"].get("github") or {}
         if binding.get("repo") and binding["repo"] != config["repo"]:
             raise PlanError(f"{record['id']}: issue binding belongs to another repository")
-        issue = _find(workspace, record, snapshot, config["writer"])
+        issue = _find(workspace, record, snapshot, config["writer"], index)
         if issue:
             key = (record["fields"]["type"] == "Milestone", issue["number"])
             if key in by_number:
@@ -1892,11 +1938,12 @@ def _binding(workspace, records, record, github, publication, active, pace=None,
                                             "before_binding": model.digest(record["fields"].get("github")),
                                             "after_binding": model.digest(github)}}
     _checkpoint(workspace, publication, active, pace)
-    _save(workspace, records, record, github, event)
+    saved = _save(workspace, records, record, github, event)
     active["revisions"] = {r["id"]: r.get("revision", 0) for r in records}
     active.pop("binding_intent")
     if final:
         _checkpoint(workspace, publication, active, pace)
+    return saved
 
 
 def _identity(issue):
@@ -2056,6 +2103,15 @@ def apply(workspace, fingerprint, writer, client=None, part=False, max_writes=No
     records, config, snapshot, selected, found, desired, publication, active, display = _read(workspace, client, local)
     read_time = pacer.monotonic() - started  # the check read starts only when a read of this length ends inside the budget
     records = list(records)  # Binding commits replace records; keep the read index immutable.
+    by_id = {r["id"]: r for r in records}  # 1 record index for the lookups of this call (PLAN-STORY-766, decision 1 C)
+
+    def current_record(identifier):
+        held = by_id.get(identifier)
+        return held if held is not None else model.resolve(records, identifier)
+
+    def rebind(record, binding, final=True):
+        saved = _binding(workspace, records, record, binding, publication, active, pacer.times(), final=final)
+        by_id[saved["id"]] = saved
     if writer != config["writer"] or snapshot["login"] != config["writer"]:
         raise PlanError("only the configured writer authenticated as the actual GitHub viewer can publish")
     pacer.load(workspace.control().get("github_pace") or [])
@@ -2076,8 +2132,7 @@ def apply(workspace, fingerprint, writer, client=None, part=False, max_writes=No
                           source_revision=model.digest(revisions))
         intent = active.get("binding_intent")
         if intent:
-            current = model.resolve(records, intent["id"])
-            _binding(workspace, records, current, intent["github"], publication, active, pacer.times())
+            rebind(current_record(intent["id"]), intent["github"])  # _local put it in `effective`: no `rebound`
         elif active != publication["active"]:
             _checkpoint(workspace, publication, active, pacer.times())
     else:
@@ -2099,6 +2154,7 @@ def apply(workspace, fingerprint, writer, client=None, part=False, max_writes=No
     before = active.get("progress") or {}
     changed = {r["id"] for r in selected if not found[r["id"]] or _changes(r, found[r["id"]], desired[r["id"]], found, snapshot, config)}
     finished, deferred, made = set(), [], False
+    rebound = False  # the record loop saved a binding, so the records differ from the start read (PLAN-STORY-766, decision 1 A)
     due, bound = None, 0  # the bindings that the check found due (None before it), and the bindings of this call
 
     def progress():
@@ -2173,16 +2229,18 @@ def apply(workspace, fingerprint, writer, client=None, part=False, max_writes=No
                         raise PlanError(f"{identifier}: create outcome is unknown; no duplicate create will be retried") from None
                 else:
                     # Persist a confirmed identity before any further GitHub operation.
-                    current = model.resolve(records, identifier)
+                    current = current_record(identifier)
                     binding = {**(current["fields"].get("github") or {}), **_identity(created)}
-                    _binding(workspace, records, current, binding, publication, active, pacer.times())
+                    rebind(current, binding)
+                    rebound = True
                     issue = created
                 made = True
                 found[identifier] = issue
-            current = model.resolve(records, identifier)
+            current = current_record(identifier)
             binding = {**(current["fields"].get("github") or {}), **_identity(issue)}
             if binding != current["fields"].get("github"):
-                _binding(workspace, records, current, binding, publication, active, pacer.times())
+                rebind(current, binding)
+                rebound = True
             leaving = [name for name in ("pending_creates", "refused_creates") if identifier in active[name]]
             if leaving:
                 for name in leaving:
@@ -2194,10 +2252,12 @@ def apply(workspace, fingerprint, writer, client=None, part=False, max_writes=No
             raise PartEnd("part-limit", None)  # the next part reads the new identities at its start (PLAN-STORY-712)
         if made:
             snapshot = client.snapshot(config)
-        selected, found = _selection(workspace, records, snapshot, config)
-        if any(found[r["id"]] is None for r in selected):
-            raise PlanError("a created identity cannot be read back; inspect before retry")
-        desired = _desired(workspace, records, selected, found, snapshot, config, display)
+        if made or rebound:
+            # With no create and no saved binding, the inputs are the inputs of the start read, so its values stay.
+            selected, found = _selection(workspace, records, snapshot, config)
+            if any(found[r["id"]] is None for r in selected):
+                raise PlanError("a created identity cannot be read back; inspect before retry")
+            desired = _desired(workspace, records, selected, found, snapshot, config, display)
         # The values before the writes. An item is saved in `unverified` only when all its writes were sent (PLAN-STORY-676).
         written = {r["id"]: _written(r, found[r["id"]], desired[r["id"]], found, snapshot, config) for r in selected}
 
@@ -2265,9 +2325,10 @@ def apply(workspace, fingerprint, writer, client=None, part=False, max_writes=No
             sent(identifier)
         if deferred:
             fresh = client.snapshot(config)
+            index = _Markers(fresh, config["writer"])
             for record in selected:
                 if record["id"] in deferred:
-                    card = (_find(workspace, record, fresh, config["writer"]) or {}).get("card")
+                    card = (_find(workspace, record, fresh, config["writer"], index) or {}).get("card")
                     if not card:
                         raise PlanError(f"{record['id']}: Project membership could not be confirmed")
                     _board(client, snapshot, card, desired[record["id"]], True)
@@ -2281,9 +2342,10 @@ def apply(workspace, fingerprint, writer, client=None, part=False, max_writes=No
             _checkpoint(workspace, publication, active, pacer.times())  # the check read below checks these writes
         verified = client.snapshot(config) if wrote else snapshot
         due = []
+        index = _Markers(verified, config["writer"])
         for record in selected:
             identifier, wanted = record["id"], desired[record["id"]]
-            issue = _find(workspace, record, verified, config["writer"])
+            issue = _find(workspace, record, verified, config["writer"], index)
             if not issue:
                 raise PlanError(f"{identifier}: issue is missing at verification")
             for key, seen, want in _view(record, issue, wanted, found, verified, config):
@@ -2291,7 +2353,7 @@ def apply(workspace, fingerprint, writer, client=None, part=False, max_writes=No
                     raise PlanError(f"{identifier}: {_failure(record, key)}")
             if record["fields"]["type"] == "Milestone":
                 continue
-            current = model.resolve(records, identifier)
+            current = current_record(identifier)
             binding = {**(current["fields"].get("github") or {}), "project_item_id": issue["card"]["id"],
                        "plan_labels": wanted["managed_labels"], "plan_dates": [x for x in wanted["board"] if x != "Status"],
                        "pushed_hash": model.digest(wanted)}
@@ -2308,7 +2370,7 @@ def apply(workspace, fingerprint, writer, client=None, part=False, max_writes=No
                 active["binding_queue"] = {"fingerprint": fingerprint, "entries": [
                     {"id": key, **{name: value[name] for name in QUEUE_KEYS}} for key, value in due[bound:]]}
                 raise PartEnd("part-limit", None)
-            _binding(workspace, records, model.resolve(records, identifier), binding, publication, active, pacer.times(), final=False)
+            rebind(current_record(identifier), binding, final=False)
             longest = max(longest, pacer.monotonic() - begun)
             bound += 1
         publication["last"] = {"complete": True, "fingerprint": fingerprint, "source": source,
