@@ -1,5 +1,17 @@
 # Changelog
 
+## 22.6.73
+
+The floor refuses unsafe characters, 1 bad item does not stop the import, and the floor checks its declaration after publish (PLAN-STORY-780, D-10200 to D-10204, D-10217).
+
+- New stop: an option of the floor page that is not 1 to 3 ASCII digits (for example `²` or `２`) is refused. Choose the option again.
+- New stop: an answer, a condition or a reply of `inbox reply` with a character of the categories `Cc`, `Cf`, `Cs`, `Zl` or `Zp` is refused, also an emoji ZWJ sequence and a zero-width character. Type the answer again with no such character.
+- `sofa-floor inbox import`: a data fault of 1 item gives 1 `refused` line ("The floor could not check this item (<class>).") and the import goes on. A fault of the inbox exits 1.
+- New: `sofa-floor live-shell --check FILE` compares a read-back of the declaration with `--rules`.
+- New stop: `/sofa:floor live artifact` stops after the publish when the declaration of the page differs from `--rules` after a second declaration. Do not share the page, and run the command again.
+- New stop: `/sofa:floor live artifact` stops before the publish when the session has no tool that reads the declaration of an artifact back. Run the command in a session with the artifacts MCP server (`read_declaration`).
+- `/sofa:floor live artifact` step 4 says whom to share the page with: Viewer for most people, Contributor only for a person of the human team on the map, and no Editor outside the human team.
+
 ## 22.6.72
 
 `sofa-board data --save` writes the answers only after the private-value check passed; before, a refused run said "nothing was written" and left the answers in the folder (PLAN-STORY-834). The Board fetch of `origin main` writes no `FETCH_HEAD`, so the Board server no longer changes the file that the merger and other sessions of the main folder read; a git that refuses `--no-write-fetch-head` gets the plain fetch (PLAN-STORY-840).

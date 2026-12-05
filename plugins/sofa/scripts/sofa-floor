@@ -22,6 +22,7 @@ import subprocess
 import sys
 import threading
 import time
+import unicodedata
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
@@ -628,7 +629,18 @@ def need_cards(snap):
 INBOX = "hitl-inbox"
 REQUEST_STATES = {"sent": "sent", "taken": "hitl has it", "done": "done"}
 _REQUEST_ID = re.compile(r"[0-9a-f]{16}")
-_ANSWER_TEXT = re.compile(r"[^\x00-\x1f\x7f]{1,500}")
+_OPTION = re.compile(r"[0-9]{1,3}")
+# PLAN-STORY-780: the categories of a character that can break a line or hide text: Cc (control), Cf (format,
+# which holds the bidi controls and the zero-width characters), Zl and Zp (the line and paragraph separators).
+UNSAFE_CATEGORIES = ("Cc", "Cf", "Cs", "Zl", "Zp")
+UNSAFE_WORDS = ("An answer or a condition is 1 line of at most 500 characters. It has no control character, "
+                "no format character (such as a bidi control or a zero-width joiner) and no line separator.")
+
+
+def one_line(text):
+    """True for 1 to 500 characters with no character of UNSAFE_CATEGORIES (PLAN-STORY-780, issue 3419)."""
+    return isinstance(text, str) and 1 <= len(text) <= 500 and not any(
+        unicodedata.category(c) in UNSAFE_CATEGORIES for c in text)
 
 
 # STORY-464: each action of the page is 1 request of 1 kind; hitl sends a chore done on to the chores station and a
@@ -749,11 +761,11 @@ def make_request(snap, form, now):
     option, typed, condition = one("option"), one("typed"), one("condition")
     if bool(option) == bool(typed):
         return 400, "Choose 1 option or type an answer, not both and not neither."
-    if option and not (option.isdigit() and 1 <= int(option) <= len(options)):
+    if option and not (_OPTION.fullmatch(option) and 1 <= int(option) <= len(options)):
         return 400, "That option is not an option of the card."
     for text in (typed, condition):
-        if text and not _ANSWER_TEXT.fullmatch(text):
-            return 400, "An answer or a condition is 1 line of at most 500 characters."
+        if text and not one_line(text):
+            return 400, UNSAFE_WORDS
     number = int(option) if option else None
     words = options[number - 1].get("words") if number else None
     return {"id": os.urandom(8).hex(), "kind": "answer", "target": question, "question": question, "option": number,
@@ -918,8 +930,15 @@ def inbox_import(a, folder):
             else:
                 who = {"slug": person["slug"], "name": person.get("name") or None,
                        "github": person.get("github") or None}
-                code, words = send_request(snap, folder, kind, item_form(kind, item), now,
-                                           {"source": "live-artifact", "viewer": viewer, "item": iid, "person": who})
+                try:
+                    code, words = send_request(snap, folder, kind, item_form(kind, item), now,
+                                               {"source": "live-artifact", "viewer": viewer, "item": iid,
+                                                "person": who})
+                except OSError as err:  # a fault of the inbox, not of the item: fail closed (PLAN-STORY-780)
+                    raise FloorError(f"cannot write the request of an item: {type(err).__name__}") from None
+                except (ValueError, TypeError, KeyError, IndexError, AttributeError) as err:
+                    # PLAN-STORY-780: a data fault of 1 item must not stop the import of the others.
+                    code, words = 0, f"The floor could not check this item ({type(err).__name__})."
                 if code == 303:
                     out.update(result="sent", request=words)
                 else:
@@ -949,7 +968,7 @@ def cmd_inbox(a):
                                   "source": req.get("source") or "local", "viewer": req.get("viewer"),
                                   "person": req.get("person")}, sort_keys=True))
         return 0
-    if not (a.id and _REQUEST_ID.fullmatch(a.id)) or not (a.text and _ANSWER_TEXT.fullmatch(a.text)):
+    if not (a.id and _REQUEST_ID.fullmatch(a.id)) or not one_line(a.text):
         print("sofa-floor: inbox reply needs --id of a request and --text of 1 line of at most 500 characters",
               file=sys.stderr)
         return 2
@@ -2822,13 +2841,57 @@ def live_shell():
             f'<script>window.floorPeriod = "week";{AGE_JS}{NAV_JS}{LIVE_ARTIFACT_JS}</script>\n')
 
 
+def declaration_gaps(got):
+    """The differences between a read-back of the declaration of the live artifact and LIVE_CAPABILITIES
+    (PLAN-STORY-780, issue 3420): an empty list when they are the same. GOT is the capabilities object, or a
+    read-back that holds it under the key `capabilities`."""
+    if isinstance(got, dict) and isinstance(got.get("capabilities"), dict):
+        got = got["capabilities"]
+    if not isinstance(got, dict):
+        return ["the declaration is not a JSON object"]
+    gaps = [f"capability {k} is missing" for k in sorted(set(LIVE_CAPABILITIES) - set(got))]
+    gaps += [f"capability {k} is not in --rules" for k in sorted(set(got) - set(LIVE_CAPABILITIES))]
+    if "db" in got:
+        rules = got["db"].get("rules") if isinstance(got["db"], dict) else None
+        def key(r):
+            if not isinstance(r, dict):
+                return ("?", "?", "?")
+            return tuple(v if isinstance(v, str) else "?" for v in (r.get("path"), r.get("read"), r.get("write")))
+        want = {key(r) for r in LIVE_CAPABILITIES["db"]["rules"]}
+        have = {key(r) for r in rules} if isinstance(rules, list) else set()
+        gaps += [f"db rule {p} read {r} write {w} is missing" for p, r, w in sorted(want - have)]
+        gaps += [f"db rule {p} read {r} write {w} is not in --rules" for p, r, w in sorted(have - want, key=str)]
+        gaps += [f"db rule {r.get('path')} has the setting {k} that is not in --rules"
+                 for r in (rules if isinstance(rules, list) else []) if isinstance(r, dict)
+                 for k in sorted(set(r) - {"path", "read", "write"})]
+        extra = set(got["db"]) - {"rules"} if isinstance(got["db"], dict) else set()
+        gaps += [f"db setting {k} is not in --rules" for k in sorted(extra)]
+    if "user" in got and got["user"] != LIVE_CAPABILITIES["user"]:
+        gaps.append("the user capability has settings that are not in --rules")
+    return gaps
+
+
 def cmd_live_shell(a):
     """`sofa-floor live-shell --out FILE` writes the page of the live artifact; `--rules` prints its capabilities."""
     if a.rules:
         print(json.dumps(LIVE_CAPABILITIES))
         return 0
+    if a.check:
+        try:
+            with open(a.check, encoding="utf-8") as f:
+                got = json.load(f)
+        except (OSError, ValueError) as err:
+            print(f"sofa-floor: cannot read the declaration: {type(err).__name__}", file=sys.stderr)
+            return 2
+        gaps = declaration_gaps(got)
+        for g in gaps:
+            print(f"sofa-floor: {g}", file=sys.stderr)
+        if gaps:
+            return 1
+        print("sofa-floor: the declaration is the same as --rules")
+        return 0
     if not a.out:
-        print("sofa-floor: live-shell needs --out FILE or --rules", file=sys.stderr)
+        print("sofa-floor: live-shell needs --out FILE, --rules or --check FILE", file=sys.stderr)
         return 2
     with open(a.out, "w", encoding="utf-8") as f:
         f.write(live_shell())
@@ -3155,6 +3218,7 @@ def main(argv=None):
     ls = sub.add_parser("live-shell", help="write the page of the live artifact, or print its capabilities")
     ls.add_argument("--out", help="the HTML file of the page")
     ls.add_argument("--rules", action="store_true", help="print the capabilities to publish the page with")
+    ls.add_argument("--check", metavar="FILE", help="compare a read-back of the declaration with --rules")
     ls.set_defaults(func=cmd_live_shell)
     s = sub.add_parser("serve", parents=[common], help="serve the local live page on 127.0.0.1")
     s.add_argument("--port", type=int, default=0, help="the port (default: a free port)")
