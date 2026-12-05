@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.4
+
+- The helper `voice-profiler` is a forked skill (D-1064). The command `profile` starts it with the `Skill` tool, and it runs in the foreground in an interactive session too.
+- The helper reads the samples with the Read tool.
+
 ## 0.7.3
 
 - The commands `check`, `humanize` and `profile` name each `lib/` file that they run in their Bash grant (`lib/<file> *`). Before, the grant `lib/*` also permitted `uv run` of a file outside the `lib/` folder through a path with `..`, and of each `lib/` file that the command does not run (STORY-313).

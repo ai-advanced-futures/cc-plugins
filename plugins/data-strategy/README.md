@@ -22,7 +22,7 @@ The plugin runs Python scripts with `uv run`. Install `uv` first. The scripts ne
 
 ## The questions
 
-Only a skill asks you questions. The agents ask nothing. The questions are in `docs/intake.md`:
+Only a skill asks you questions. The helpers ask nothing. The questions are in `docs/intake.md`:
 
 1. Company context: what the company does, its stage, its main goal, and a maturity rating from 1 to 5.
 2. DAMA: a rating from 0 to 4 for each of the 11 knowledge areas.
@@ -32,7 +32,7 @@ Only a skill asks you questions. The agents ask nothing. The questions are in `d
 
 ## Frameworks
 
-| Framework | Agent | Domain |
+| Framework | Helper | Domain |
 |-----------|-------|--------|
 | DAMA-DMBOK (11 knowledge areas) | `strategy-assessor` | Governance maturity |
 | Gartner D&A Maturity (5 levels) | `strategy-assessor` | Business maturity |
@@ -54,13 +54,15 @@ The plugin writes to the folder `.data-strategy-tmp/<session_id>/` of the curren
 | `data-platform-adr.md` | Deliverable 2: platform decisions in an ADR |
 | `data-roadmap.md` | Deliverable 3: an effort and impact matrix |
 
-## Agents
+## Helpers
 
-The skill `data-strategy` runs the scripts and starts the agents, in the main conversation. No agent has `Bash` or `Agent`: an agent writes files and the skill runs the scripts on them. The skill starts the agents in this order: the 3 domain agents (`strategy-assessor`, `platform-auditor`, `product-analyst`) one at a time, each in the foreground, then `synthesizer`, then `deliverable-generator`. `product-analyst` and `synthesizer` run 2 times each, with the field `step` set to `inputs` and then to `report`. The skill runs a scoring script between the 2 runs. See `docs/adr/ADR-001-data-strategy-plugin-architecture.md` and `docs/diagrams/data-strategy-c4.md`.
+The 5 helpers are forked skills (`context: fork`, `background: false`) in `skills/<helper>/`. You cannot start a helper yourself: only the skills of this plugin start them, with the `Skill` tool. A helper runs as a subagent, and the skill waits for it, also in an interactive session.
+
+The skill `data-strategy` runs the scripts and starts the helpers, in the main conversation. No helper has `Bash` or `Agent`: a helper writes files and the skill runs the scripts on them. The skill starts the helpers in this order: the 3 domain helpers (`strategy-assessor`, `platform-auditor`, `product-analyst`) one at a time, then `synthesizer`, then `deliverable-generator`. `product-analyst` and `synthesizer` run 2 times each, with the field `step` set to `inputs` and then to `report`. The skill runs a scoring script between the 2 runs. See `docs/adr/ADR-001-data-strategy-plugin-architecture.md` and `docs/diagrams/data-strategy-c4.md`.
 
 ## Scripts
 
-Scripts do the scoring, so the agents do not calculate the numbers. The skills run each one with `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/<file>.py <input.json> --out <output.json>`. The script writes the result to the output file and prints one line.
+Scripts do the scoring, so the helpers do not calculate the numbers. The skills run each one with `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/<file>.py <input.json> --out <output.json>`. The script writes the result to the output file and prints one line.
 
 | Script | Purpose |
 |--------|---------|
@@ -73,7 +75,7 @@ Scripts do the scoring, so the agents do not calculate the numbers. The skills r
 
 ## Data and privacy
 
-The plugin reads your answers. With your consent, it reads file names in the current project with `find`. It writes only to `.data-strategy-tmp/`. No agent can search the web or run a shell command. Do not give secrets in your answers.
+The plugin reads your answers. With your consent, it reads file names in the current project with `find`. It writes only to `.data-strategy-tmp/`. No helper can search the web or run a shell command. Do not give secrets in your answers.
 
 ## Tests
 

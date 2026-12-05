@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.5
+
+- The helpers `strategy-assessor`, `platform-auditor`, `product-analyst`, `synthesizer` and `deliverable-generator` are forked skills (D-1064). The skills start them with the `Skill` tool, and they run in the foreground in an interactive session too.
+
 ## 0.3.4
 
 - `product_portfolio_scorer.py` reads an object with a `products` list, as well as a list. Before, an agent that wrote `{"session_id": ..., "note": ..., "products": [...]}` made the scorer stop with the line `'str' object has no attribute 'get'`, and the run stopped (STORY-337).

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.12.10
+
+- The helper `vendor-archetype-classifier-agent` is a forked skill (D-1064). The skills start it with the `Skill` tool, and it runs in the foreground in an interactive session too.
+- The helper writes `confidence` as `"high"`, `"medium"` or `"low"`, the values that the loader takes.
+
 ## 1.12.4
 
 ### Fixed

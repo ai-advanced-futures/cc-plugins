@@ -14,7 +14,7 @@ A script gets free text as a file, never as an argument.
 
 The commands run the flows in the main conversation and start every agent with
 the Agent tool. The command `check` starts the question-adjudicator and the
-detection-analyst. The command `profile` starts the voice-profiler. The command
+detection-analyst. The command `profile` starts the voice-profiler, a forked skill, with the `Skill` tool. The command
 `humanize` starts the extraction-agent, the question-adjudicator, the humanizer,
 the grounded-synthesis orchestrator, and the detection-analyst. The command
 `setup` has no agent. The detection-analyst reads the JSON files that the command
@@ -57,7 +57,7 @@ C4Container
         Container(checkcommand, "check", "Command (main conversation)", "Scans, adjudicates, scores, runs both checkers, then starts the detection-analyst")
         Container(humanizecommand, "humanize", "Command (main conversation)", "Drives the humanize loop, manages run dir + handoff, starts the agents")
         Container(profilecommand, "profile", "Command (main conversation)", "Asks the person, starts the voice-profiler, validates the profile")
-        Container(voiceprofiler, "voice-profiler", "Agent / opus", "Distills a voice profile YAML from 3+ writing samples")
+        Container(voiceprofiler, "voice-profiler", "Forked skill / opus", "Distills a voice profile YAML from 3+ writing samples")
         Container(humanizer, "humanizer", "Agent / opus", "Rewrites flagged ai-zones per tell report + voice profile")
         Container(detectionanalyst, "detection-analyst", "Agent / sonnet", "Reads the score, checker and delta JSON files; returns the verdict report as text")
         Container(extractionagent, "extraction-agent", "Agent / haiku", "Resolves ambiguous code-surface zone-mapping calls")
@@ -172,7 +172,7 @@ C4Container
 
 | Agent | Model | Reason |
 |---|---|---|
-| voice-profiler | opus | The agent distills a coherent voice profile from samples. This needs nuanced pattern synthesis, not structured extraction |
+| voice-profiler | opus | The helper distills a coherent voice profile from samples. This needs nuanced pattern synthesis, not structured extraction |
 | humanizer | opus | The agent rewrites text to defeat detectors, keeps the meaning, and matches a voice profile. This is the highest-stakes generative task in the plugin |
 | detection-analyst | sonnet | The agent makes a structured report from scores that the scripts already computed |
 | extraction-agent | haiku | Narrow, bounded include/exclude calls on flagged zones. No open-ended reasoning |

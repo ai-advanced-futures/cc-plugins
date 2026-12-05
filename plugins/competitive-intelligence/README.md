@@ -140,7 +140,7 @@ The skills start the agents with the `Agent` tool. An agent asks you nothing, be
 | `lens-executor` | Sonnet | Phase 4: read each lens skill and follow it, one layer after the other. |
 | `synthesizer` | Opus | Phase 5: write the SWOT and the recommendations. |
 | `deliverable-generator` | Sonnet | Phase 6: write the deliverables. It also holds the rules of the result file. |
-| `vendor-archetype-classifier-agent` | Sonnet | Find the pricing signals of one vendor and write the input file. The skill runs the classifier. |
+| `vendor-archetype-classifier-agent` | Sonnet | A forked skill (`context: fork`) in `skills/`, not an agent file. The skill `vendor-archetype-classify` starts it with the `Skill` tool. Find the pricing signals of one vendor and write the input file. The skill runs the classifier. |
 
 Each agent has a short list of tools. No agent has `Bash` or `Agent`: a skill runs each program and starts each agent. The intelligence gatherer has only `Read`, `Write`, `Grep`, `Glob`, `WebSearch` and `WebFetch`.
 

@@ -21,7 +21,7 @@ C4Container
         Container(lenses, "Lens skills (6)", "SKILL.md, not user-invocable", "lenses-jtbd-performance, lenses-forces-analysis, lenses-economic-value, lenses-strategic-positioning, lenses-technology-disruption, lenses-loss-churn")
         Container(phase5, "synthesizer (phase 5)", "Claude Opus / .md", "Writes the SWOT, the implications, and the recommendations")
         Container(phase6, "deliverable-generator (phase 6)", "Claude Sonnet / .md", "Writes the chosen deliverables and the rules of the result file")
-        Container(vendor, "vendor-archetype-classifier-agent", "Claude Sonnet / .md", "Extracts the pricing signals of one vendor and writes the input file. It has no shell")
+        Container(vendor, "vendor-archetype-classifier-agent", "Forked skill / Sonnet", "Extracts the pricing signals of one vendor and writes the input file. It has no shell")
         Container(scripts, "Python scripts", "Python 3.11", "Result file name, vendor archetype pipeline, and the library modules for scoring, comparison, and schema checks")
         Container(brainSkills, "Skills setup, learn, ask", "SKILL.md, main conversation", "Make the graph and its router block, confirm the pages of a run, and answer a question from the graph")
         Container(saveCode, "Save code ci_graph.py", "Python 3.11", "The only writer of the graph: ingest, view, results, pages, regen, and check")

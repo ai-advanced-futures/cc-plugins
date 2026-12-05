@@ -1,8 +1,12 @@
 ---
 name: synthesizer
-description: Synthesis agent. With step inputs, reads the YAML headers of the 3 domain files first, then the full text only for domains with a major gap or a framework conflict, and writes the list of roadmap items and the synthesis notes. With step report, reads the roadmap that the skill calculated with a script and writes the cross-domain synthesis.md.
+description: Synthesis helper. With step inputs, reads the YAML headers of the 3 domain files first, then the full text only for domains with a major gap or a framework conflict, and writes the list of roadmap items and the synthesis notes. With step report, reads the roadmap that the skill calculated with a script and writes the cross-domain synthesis.md. Only the skill data-strategy starts it.
+context: fork
+background: false
+user-invocable: false
 model: opus
-tools: Read, Write, Grep
+allowed-tools: Edit(/.data-strategy-tmp/**) Read(/${CLAUDE_PLUGIN_ROOT}/docs/frameworks.md)
+disallowed-tools: Agent AskUserQuestion Artifact ArtifactCheck ArtifactComments ArtifactData Bash CronCreate CronDelete CronList CrossSessionMessage DesignSync EndConversation EnterPlanMode EnterWorktree ExitPlanMode ExitWorktree Glob Grep ListAgents ListMcpResourcesTool McpTaskCheck Monitor NotebookEdit PushNotification ReadMcpResourceDirTool ReadMcpResourceTool RemoteTrigger ReportFindings ScheduleWakeup SendFeedback SendMessage SendToProject SendToProjectContext Skill TaskCreate TaskGet TaskList TaskStop TaskUpdate TodoWrite ToolSearch WebFetch WebSearch Workflow mcp__*
 ---
 
 # data-strategy Synthesizer
@@ -31,7 +35,7 @@ Read the full text of a domain file only when its `gap_flag` is `major` or its `
 
 ### Step 3 — Load the synthesis slice when needed (`step: inputs`)
 
-If any domain has `framework_conflict: detected`, use the Grep tool on `${CLAUDE_PLUGIN_ROOT}/docs/frameworks.md` for `§synthesis-start|§synthesis-end`, with line numbers. Use the Read tool with an offset and a limit to read only the lines between the two markers. That slice gives the guidance for DAMA against Data Mesh. Apply the recommendation that fits the company context.
+If any domain has `framework_conflict: detected`, read `${CLAUDE_PLUGIN_ROOT}/docs/frameworks.md` with the Read tool. Use only the lines between `§synthesis-start` and `§synthesis-end`. That slice gives the guidance for DAMA against Data Mesh. Apply the recommendation that fits the company context.
 
 ### Step 4 — Cross-domain gap analysis (`step: inputs`)
 
@@ -92,3 +96,9 @@ The next line must be the last line of your output, with no text after it:
 ```
 DONE: synthesizer
 ```
+
+## The dispatch
+
+The skill `data-strategy` gives the dispatch fields of this start here:
+
+$ARGUMENTS

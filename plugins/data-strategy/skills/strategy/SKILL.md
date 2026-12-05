@@ -1,14 +1,14 @@
 ---
 name: strategy
 description: Assesses the data strategy of a software company against the 11 DAMA-DMBOK knowledge areas and the 5 Gartner D&A maturity levels. Use when the person asks only for a data strategy or data governance check. Writes strategy.md.
-allowed-tools: Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/session_manager.py *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/dama_scorer.py *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/maturity_calculator.py *), Read(/${CLAUDE_PLUGIN_ROOT}/docs/intake.md), Read(/${CLAUDE_PLUGIN_ROOT}/docs/frameworks.md), Edit(/.data-strategy-tmp/**)
+allowed-tools: Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/session_manager.py *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/dama_scorer.py *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/maturity_calculator.py *), Read(/${CLAUDE_PLUGIN_ROOT}/docs/intake.md), Read(/${CLAUDE_PLUGIN_ROOT}/docs/frameworks.md), Edit(/.data-strategy-tmp/**), Skill(data-strategy:strategy-assessor)
 ---
 
 # Data strategy: strategy alignment only
 
-Ask the questions for the strategy domain, run the 2 scorers, then start the strategy assessor.
+Ask the questions for the strategy domain, run the 2 scorers, then start the strategy assessor helper.
 
-Run every agent you dispatch in the foreground and wait for it to finish; never run one in the background, because an agent that runs in the background returns in a new turn that does not have the `allowed-tools` of this skill, and the next step is then refused.
+Start each helper with the `Skill` tool, with its full name `data-strategy:<helper>`, and wait for its reply. A helper is a forked skill of this plugin (`context: fork`, `background: false`): it runs as a subagent, and this turn waits for it. Do not start a helper with an `Agent` call, because an `Agent` call goes to the background in an interactive session, and the next step of this skill is then refused.
 
 Run each command on its own, in one Bash call. Write no heredoc, no `; echo`, and no loop, because the tool refuses a joined command. Write each file with the Write tool.
 
@@ -21,5 +21,5 @@ After each script, if the exit code is not 0, show the error line of the script,
 5. Use the Write tool to write `dama_answers.json` and `gartner_answers.json` in the `output_dir`. Each file holds the object of the same name from `context.yaml`. Then run:
    - `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/dama_scorer.py '.data-strategy-tmp/<id>/dama_answers.json' --out '.data-strategy-tmp/<id>/dama_result.json'`
    - `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/maturity_calculator.py '.data-strategy-tmp/<id>/gartner_answers.json' --out '.data-strategy-tmp/<id>/gartner_result.json'`
-6. Start the agent `data-strategy:strategy-assessor` with the `Agent` tool, in the foreground: set `run_in_background: false`, and wait for it to finish. Give it the fields `session_id` and `output_dir` (`.data-strategy-tmp/<id>`).
-7. Check the output file: `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/session_manager.py has-files '.data-strategy-tmp/<id>' strategy.md`. If the exit code is 0, write the flag with `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/session_manager.py done '.data-strategy-tmp/<id>' strategy`, then show the path `.data-strategy-tmp/<id>/strategy.md`. Else show the last lines of the agent and say that the run failed. The line `DONE: strategy` is a second sign. Do not fail a run because the line is missing when the file exists.
+6. Start `data-strategy:strategy-assessor` with the `Skill` tool, and wait for its reply. Give these fields in `args`, as lines `key: value`: `session_id` and `output_dir` (`.data-strategy-tmp/<id>`).
+7. Check the output file: `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/session_manager.py has-files '.data-strategy-tmp/<id>' strategy.md`. If the exit code is 0, write the flag with `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/session_manager.py done '.data-strategy-tmp/<id>' strategy`, then show the path `.data-strategy-tmp/<id>/strategy.md`. Else show the last lines of the helper and say that the run failed. The line `DONE: strategy` is a second sign. Do not fail a run because the line is missing when the file exists.

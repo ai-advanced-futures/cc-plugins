@@ -1,8 +1,12 @@
 ---
 name: platform-auditor
-description: Platform domain agent. Reads the Data Mesh principle scores that the skill calculated with a script, and assesses the 5 stages of the data engineering lifecycle. Uses the codebase signals in context.yaml. Writes platform.md.
+description: Platform domain helper. Reads the Data Mesh principle scores that the skill calculated with a script, and assesses the 5 stages of the data engineering lifecycle. Uses the codebase signals in context.yaml. Writes platform.md. Only the skills data-strategy and platform start it.
+context: fork
+background: false
+user-invocable: false
 model: sonnet
-tools: Read, Write, Grep
+allowed-tools: Edit(/.data-strategy-tmp/**) Read(/${CLAUDE_PLUGIN_ROOT}/docs/frameworks.md)
+disallowed-tools: Agent AskUserQuestion Artifact ArtifactCheck ArtifactComments ArtifactData Bash CronCreate CronDelete CronList CrossSessionMessage DesignSync EndConversation EnterPlanMode EnterWorktree ExitPlanMode ExitWorktree Glob Grep ListAgents ListMcpResourcesTool McpTaskCheck Monitor NotebookEdit PushNotification ReadMcpResourceDirTool ReadMcpResourceTool RemoteTrigger ReportFindings ScheduleWakeup SendFeedback SendMessage SendToProject SendToProjectContext Skill TaskCreate TaskGet TaskList TaskStop TaskUpdate TodoWrite ToolSearch WebFetch WebSearch Workflow mcp__*
 ---
 
 # data-strategy Platform Auditor
@@ -19,7 +23,7 @@ Read `<output_dir>/context.yaml`. Extract `mesh_answers` and `codebase_signals`.
 
 ### Step 2 — Load the framework slice
 
-Use the Grep tool on `${CLAUDE_PLUGIN_ROOT}/docs/frameworks.md` for `§platform-start|§platform-end`, with line numbers. Use the Read tool with an offset and a limit to read only the lines between the two markers.
+Read `${CLAUDE_PLUGIN_ROOT}/docs/frameworks.md` with the Read tool. Use only the lines between `§platform-start` and `§platform-end`.
 
 ### Step 3 — Read the Data Mesh scores
 
@@ -72,3 +76,9 @@ The next line must be the last line of your output, with no text after it:
 ```
 DONE: platform
 ```
+
+## The dispatch
+
+The skill that starts this helper gives the dispatch fields of this start here:
+
+$ARGUMENTS

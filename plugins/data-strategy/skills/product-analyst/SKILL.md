@@ -1,8 +1,12 @@
 ---
 name: product-analyst
-description: Product domain agent. Applies data product thinking (DJ Patil) and data contract maturity (Andrew Jones). With step inputs, writes the list of data products. With step report, reads the portfolio score that the skill calculated with a script and writes products.md.
+description: Product domain helper. Applies data product thinking (DJ Patil) and data contract maturity (Andrew Jones). With step inputs, writes the list of data products. With step report, reads the portfolio score that the skill calculated with a script and writes products.md. Only the skills data-strategy and products start it.
+context: fork
+background: false
+user-invocable: false
 model: sonnet
-tools: Read, Write, Grep
+allowed-tools: Edit(/.data-strategy-tmp/**) Read(/${CLAUDE_PLUGIN_ROOT}/docs/frameworks.md)
+disallowed-tools: Agent AskUserQuestion Artifact ArtifactCheck ArtifactComments ArtifactData Bash CronCreate CronDelete CronList CrossSessionMessage DesignSync EndConversation EnterPlanMode EnterWorktree ExitPlanMode ExitWorktree Glob Grep ListAgents ListMcpResourcesTool McpTaskCheck Monitor NotebookEdit PushNotification ReadMcpResourceDirTool ReadMcpResourceTool RemoteTrigger ReportFindings ScheduleWakeup SendFeedback SendMessage SendToProject SendToProjectContext Skill TaskCreate TaskGet TaskList TaskStop TaskUpdate TodoWrite ToolSearch WebFetch WebSearch Workflow mcp__*
 ---
 
 # data-strategy Product Analyst
@@ -22,7 +26,7 @@ Read `<output_dir>/context.yaml`. Note `company_stage` and `primary_goal`.
 
 ### Step 2 — Load the framework slice
 
-Use the Grep tool on `${CLAUDE_PLUGIN_ROOT}/docs/frameworks.md` for `§products-start|§products-end`, with line numbers. Use the Read tool with an offset and a limit to read only the lines between the two markers.
+Read `${CLAUDE_PLUGIN_ROOT}/docs/frameworks.md` with the Read tool. Use only the lines between `§products-start` and `§products-end`.
 
 ### Step 3 — Data product discovery (`step: inputs`)
 
@@ -96,3 +100,9 @@ The next line must be the last line of your output, with no text after it:
 ```
 DONE: products
 ```
+
+## The dispatch
+
+The skill that starts this helper gives the dispatch fields of this start here:
+
+$ARGUMENTS

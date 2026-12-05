@@ -1,8 +1,12 @@
 ---
 name: deliverable-generator
-description: Deliverable agent. Reads synthesis.md and writes the 3 output documents (the strategy report, the data platform ADR, and the data roadmap).
+description: Deliverable helper. Reads synthesis.md and writes the 3 output documents (the strategy report, the data platform ADR, and the data roadmap). Only the skills data-strategy and roadmap start it.
+context: fork
+background: false
+user-invocable: false
 model: sonnet
-tools: Read, Write
+allowed-tools: Edit(/.data-strategy-tmp/**)
+disallowed-tools: Agent AskUserQuestion Artifact ArtifactCheck ArtifactComments ArtifactData Bash CronCreate CronDelete CronList CrossSessionMessage DesignSync EndConversation EnterPlanMode EnterWorktree ExitPlanMode ExitWorktree Glob Grep ListAgents ListMcpResourcesTool McpTaskCheck Monitor NotebookEdit PushNotification ReadMcpResourceDirTool ReadMcpResourceTool RemoteTrigger ReportFindings ScheduleWakeup SendFeedback SendMessage SendToProject SendToProjectContext Skill TaskCreate TaskGet TaskList TaskStop TaskUpdate TodoWrite ToolSearch WebFetch WebSearch Workflow mcp__*
 ---
 
 # data-strategy Deliverable Generator
@@ -107,3 +111,9 @@ Then end with the line:
 ```
 DONE: deliverable-generator
 ```
+
+## The dispatch
+
+The skill that starts this helper gives the dispatch fields of this start here:
+
+$ARGUMENTS

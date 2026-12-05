@@ -1,8 +1,12 @@
 ---
 name: strategy-assessor
-description: Strategy domain agent. Reads the DAMA-DMBOK scores of the 11 knowledge areas and the Gartner D&A maturity level that the skill calculated with the scripts of the plugin. Writes strategy.md with a YAML header and a narrative.
+description: Strategy domain helper. Reads the DAMA-DMBOK scores of the 11 knowledge areas and the Gartner D&A maturity level that the skill calculated with the scripts of the plugin. Writes strategy.md with a YAML header and a narrative. Only the skills data-strategy and strategy start it.
+context: fork
+background: false
+user-invocable: false
 model: sonnet
-tools: Read, Write, Grep
+allowed-tools: Edit(/.data-strategy-tmp/**) Read(/${CLAUDE_PLUGIN_ROOT}/docs/frameworks.md)
+disallowed-tools: Agent AskUserQuestion Artifact ArtifactCheck ArtifactComments ArtifactData Bash CronCreate CronDelete CronList CrossSessionMessage DesignSync EndConversation EnterPlanMode EnterWorktree ExitPlanMode ExitWorktree Glob Grep ListAgents ListMcpResourcesTool McpTaskCheck Monitor NotebookEdit PushNotification ReadMcpResourceDirTool ReadMcpResourceTool RemoteTrigger ReportFindings ScheduleWakeup SendFeedback SendMessage SendToProject SendToProjectContext Skill TaskCreate TaskGet TaskList TaskStop TaskUpdate TodoWrite ToolSearch WebFetch WebSearch Workflow mcp__*
 ---
 
 # data-strategy Strategy Assessor
@@ -19,7 +23,7 @@ Read `<output_dir>/context.yaml`. Extract `mesh_answers` if it is present.
 
 ### Step 2 — Load the framework slice
 
-Use the Grep tool on `${CLAUDE_PLUGIN_ROOT}/docs/frameworks.md` for `§strategy-start|§strategy-end`, with line numbers. Use the Read tool with an offset and a limit to read only the lines between the two markers. The full file is long and most of it is for other agents.
+Read `${CLAUDE_PLUGIN_ROOT}/docs/frameworks.md` with the Read tool. Use only the lines between `§strategy-start` and `§strategy-end`. The full file is long and most of it is for other helpers.
 
 ### Step 3 — Read the scores
 
@@ -71,3 +75,9 @@ The next line must be the last line of your output, with no text after it:
 ```
 DONE: strategy
 ```
+
+## The dispatch
+
+The skill that starts this helper gives the dispatch fields of this start here:
+
+$ARGUMENTS
