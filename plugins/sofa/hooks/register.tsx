@@ -8,8 +8,8 @@ const COLOURS = new Set(['red', 'blue', 'green', 'yellow', 'purple', 'orange', '
 const PANE = 'sofa-dashboard'
 // Change the tag when Report changes: it declines what an earlier version stored.
 const report = atom({ plugin: 'sofa', key: 'report' } as const, { text: '', at: '' }, { shape: 'report-1' })
-// The team session name, kept from SessionStart for the Stop hook, which has
-// no session_title. In $.state, because a reload resets the module variables.
+// The team session name, kept from session.start for turn.complete. In $.state,
+// because a reload resets the module variables.
 const session = atom({ plugin: 'sofa', key: 'session' } as const, { name: '' }, { shape: 'session-1' })
 
 // The team prefix in section 1 of an ADLC file, or null. A Markdown formatter
@@ -75,6 +75,12 @@ export async function memberOf(fs: Fs, cwd: string, name: string, pluginRoot: st
   return { role, colour, model: roleColumn(adlc, 'Model').get(role) ?? null }
 }
 
+// Whether the folder has a docs/adlc.md with a team prefix: a repository that has a sofa team.
+export async function hasTeam(fs: Fs, cwd: string): Promise<boolean> {
+  const path = `${cwd}/docs/adlc.md`
+  return (await fs.exists(path)) && teamPrefix(await fs.read(path)) !== null
+}
+
 // The colour of a team session, or null for any other session.
 export async function colourFor(fs: Fs, cwd: string, name: string, pluginRoot: string): Promise<string | null> {
   return (await memberOf(fs, cwd, name, pluginRoot))?.colour ?? null
@@ -97,6 +103,20 @@ export function floorArgs(): string[] {
   return ['terminal', '--no-color']
 }
 
+// The name of the session row with this id in the output of `sofa-state session list --json`, or ''.
+// The fallback of a session that has no SOFA_SESSION_NAME in its env.
+export function nameById(listJson: string, id: string): string {
+  try {
+    const rows: unknown = JSON.parse(listJson)
+    if (!Array.isArray(rows)) return ''
+    const row = rows.find((r: unknown) => typeof r === 'object' && r !== null && (r as { id?: unknown }).id === id)
+    const name = (row as { name?: unknown } | undefined)?.name
+    return typeof name === 'string' ? name : ''
+  } catch {
+    return ''
+  }
+}
+
 // The sofa-state arguments that write the priced API calls of the logs of a
 // station (STORY-445). The id of this session goes first into the ids of the
 // station, so the scan also reads the log of a resumed session.
@@ -105,30 +125,57 @@ export function usageArgs(name: string, id: string | undefined): string[] {
   return id ? [...args, '--id', id] : args
 }
 
+// Whether this session is the `claude --bg -n <name>` session that dispatch.sh started. The --settings env
+// goes to each child process too, so a `claude -p` that a station runs also sees SOFA_SESSION_NAME. Only the
+// bg session itself has a job file, <config folder>/jobs/<first 8 characters of its id>/state.json, that holds the name.
+export function jobName(stateJson: string): string {
+  try {
+    const name = (JSON.parse(stateJson) as { name?: unknown }).name
+    return typeof name === 'string' ? name : ''
+  } catch {
+    return ''
+  }
+}
+
+// config: the Claude config folder (CLAUDE_CONFIG_DIR, else $HOME/.claude), or '' when not known.
+export async function ownsName(fs: Fs, config: string, id: string, name: string): Promise<boolean> {
+  if (id.length < 8 || config === '') return false
+  const path = `${config}/jobs/${id.slice(0, 8)}/state.json`
+  if (!(await fs.exists(path).catch(() => false))) return false
+  return jobName(await fs.read(path).catch(() => '')) === name
+}
+
 export const register: Register = on => {
   let timer: { cancel: () => void } | undefined
+  // The hooks are 'session.start' and 'turn.complete', not the classic.SessionStart and classic.Stop
+  // events: a managed-settings machine (cc-plugin-sec-default) skips each classic.* hook of a plugin.
   on('session.start', async ($, e, next) => {
     await $.command.register({ name: PANE, description: 'Show the sofa team dashboard in a pane' })
-    return next(e)
-  })
-
-  on('classic.SessionStart', async ($, e, next) => {
     const result = await next(e)
-    if (e.source === 'compact' || e.session_title === undefined) return result
     const log = (error: unknown) =>
       $.ui.log(`sofa: ${error instanceof Error ? error.message : String(error)}`, { to: 'debug' })
+    // dispatch.sh puts the session name in the env of --settings. A session with no name is not a team session.
+    const name = await $.env.get('SOFA_SESSION_NAME').catch(() => undefined)
+    if (name === undefined || name === '') return result
     const fs: Fs = { exists: path => $.fs.exists(path), read: path => $.fs.read(path) }
-    const member = await memberOf(fs, e.cwd, e.session_title, $.plugin.root).catch((error: unknown) => {
+    const config = async () => {
+      const own = await $.env.get('CLAUDE_CONFIG_DIR').catch(() => undefined)
+      const home = await $.env.get('HOME').catch(() => undefined)
+      return own || (home ? `${home}/.claude` : '')
+    }
+    const id = await $.session.id()
+    // An inherited name (a child claude of a station) is not this session's name: no upsert, no /color.
+    if (!(await ownsName(fs, await config(), id, name))) return result
+    const member = await memberOf(fs, e.cwd, name, $.plugin.root).catch((error: unknown) => {
       log(error)
       return null
     })
     if (member === null) {
       // A folder with docs/adlc.md and a session that is not of the team: say so, so the next fault shows.
       if (await $.fs.exists(`${e.cwd}/docs/adlc.md`).catch(() => false))
-        log(new Error(`${e.session_title} is not a team session of ${e.cwd} (no team prefix, or the name does not match)`))
+        log(new Error(`${name} is not a team session of ${e.cwd} (no team prefix, or the name does not match)`))
       return result
     }
-    const name = e.session_title
     await update($, session, () => ({ name })).catch(log)
     const state = async (args: string[]) => {
       const run = await $.process.run([`${$.plugin.root}/scripts/sofa-state`, ...args], { cwd: e.cwd, timeoutMs: 10_000 })
@@ -143,31 +190,62 @@ export const register: Register = on => {
         .run({ command: 'color', args: colour })
         .then(() => state(colourArgs(name, colour)))
         .catch(log)
-    state(upsertArgs(name, e.session_id, member)).catch(log)
+    state(upsertArgs(name, id, member)).catch(log)
     return result
   })
 
   // A heartbeat at each turn end of a team session, so the dashboard and the
-  // orchestrator see a live session. The Stop event has no session_title: the
-  // name comes from SessionStart, through $.state.
-  on('classic.Stop', async ($, e, next) => {
+  // orchestrator see a live session. Only the main loop counts: a subagent turn has an agentId.
+  // The name is from session.start ($.state). With no saved name (a session that has no
+  // SOFA_SESSION_NAME), the name is the row of this session id in the state store.
+  on('turn.complete', async ($, e, next) => {
     const result = await next(e)
+    if (e.agentId !== undefined) return result
     const log = (error: unknown) =>
       $.ui.log(`sofa: heartbeat: ${error instanceof Error ? error.message : String(error)}`, { to: 'debug' })
-    const { name } = await read($, session).catch(error => {
+    const cwd = await $.session.cwd().catch(() => undefined)
+    const sofaState = `${$.plugin.root}/scripts/sofa-state`
+    const sessionId = await $.session.id().catch(() => '')
+    let { name } = await read($, session).catch(error => {
       log(error)
       return { name: '' }
     })
-    // No store check: the name is set only when SessionStart made the store
-    // (sofa-state puts it in the main folder, which is not always e.cwd).
-    if (name === '') return result
+    if (name === '') {
+      const env = await $.env.get('SOFA_SESSION_NAME').catch(() => undefined)
+      const fs: Fs = { exists: path => $.fs.exists(path), read: path => $.fs.read(path) }
+      const config = async () => {
+        const own = await $.env.get('CLAUDE_CONFIG_DIR').catch(() => undefined)
+        const home = await $.env.get('HOME').catch(() => undefined)
+        return own || (home ? `${home}/.claude` : '')
+      }
+      if (env !== undefined && env !== '' && (await ownsName(fs, await config(), sessionId, env))) {
+        // Only a team session gets a heartbeat: a heartbeat of another name makes a stray row in the store.
+        const member = cwd === undefined ? null : await memberOf(fs, cwd, env, $.plugin.root).catch(() => null)
+        if (member === null) return result
+        name = env
+      } else {
+        // Only a folder that holds a team file may ask the store: sofa-state makes .sofa/state.db on a read,
+        // so any other repository would get an untracked .sofa/ at its first turn end.
+        // An inherited SOFA_SESSION_NAME also comes here: a child claude finds no row of its own id.
+        if (cwd === undefined || !(await hasTeam(fs, cwd).catch(() => false))) return result
+        if (sessionId === '') return result
+        const run = await $.process.run([sofaState, 'session', 'list', '--json'], { cwd, timeoutMs: 10_000 }).catch(() => undefined)
+        name = run !== undefined && run.exitCode === 0 ? nameById(run.stdout, sessionId) : ''
+      }
+      // No row for this id: not a team session, or the station has not written its row yet. Look again at the next turn end.
+      if (name === '') return result
+      const found = name
+      await update($, session, () => ({ name: found })).catch(log)
+    }
+    // No store check: the name is set only when the store has this session
+    // (sofa-state puts it in the main folder, which is not always the cwd).
     const state = (args: string[], timeoutMs: number) =>
-      $.process.run([`${$.plugin.root}/scripts/sofa-state`, ...args], { cwd: e.cwd, timeoutMs }).then(run => {
+      $.process.run([sofaState, ...args], { cwd, timeoutMs }).then(run => {
         if (run.exitCode !== 0) throw new Error(run.stderr.trim())
       })
     state(['session', 'heartbeat', '--name', name], 10_000).catch(log)
     // The token usage of the turn (STORY-445). A failure only goes to the debug log, as the heartbeat does.
-    state(usageArgs(name, e.session_id), 30_000).catch(log)
+    state(usageArgs(name, sessionId === '' ? undefined : sessionId), 30_000).catch(log)
     return result
   })
 

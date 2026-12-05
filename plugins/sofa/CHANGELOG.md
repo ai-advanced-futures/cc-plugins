@@ -1,5 +1,19 @@
 # Changelog
 
+## 22.6.85
+
+The mod of sofa no longer uses classic hooks. On a machine with managed settings, `cc-plugin-sec-default` skips each `classic.*` hook of a user-tier plugin, so the colour, the start upsert and the heartbeat did not run.
+
+- `hooks/register.tsx` has no `classic.SessionStart` and no `classic.Stop` hook. In `session.start`, after `next(e)`, the mod reads the name with `$.env.get('SOFA_SESSION_NAME')`. For a team member it keeps the name in the session atom, runs `sofa-state session upsert` with the id of `$.session.id()`, runs `/color`, and then runs `sofa-state session colour`. It does not await these calls.
+- A new `turn.complete` hook sends the heartbeat with the saved name. It acts only when `e.agentId` is not set, so a subagent turn sends none.
+- With no `SOFA_SESSION_NAME`, the `turn.complete` hook finds the name in `sofa-state session list --json` by `$.session.id()`.
+- `scripts/dispatch.sh` adds `"SOFA_SESSION_NAME": "<name>"` to the `env` object of the `--settings` JSON of each fresh start, the orchestrator start of `sofa:start` included (it uses `dispatch.sh`). A `--resume` of `dispatch.sh` passes no `--settings`. Proven: a `claude -p --resume <id>` with no `--settings` does not keep the env of the first start. The resumed session has no `SOFA_SESSION_NAME`, `session.start` runs no `sofa-state` and no `/color`, and `turn.complete` finds the name by the session id in `sofa-state session list --json` and sends the heartbeat. The row keeps its id, `since` and colour from the first start. Not yet proven: the same for `claude --bg --resume`, the resume path of `dispatch.sh`.
+- The token-usage scan of 15.5.0 runs from `turn.complete` after the heartbeat. A `turn.complete` event has no `session_id` and no `cwd`, so the scan takes the id from `$.session.id()` and the folder from `$.session.cwd()`, as the heartbeat does.
+- The env of `--settings` goes to each child process, so a `claude -p` that a station starts also has `SOFA_SESSION_NAME`. The mod uses the env name only when the job file of this session, `<config folder>/jobs/<first 8 characters of the id>/state.json`, has the same name. Only the `claude --bg -n <name>` session has that file. A child `claude -p` (no job file) or a child `claude --bg` with another name runs no upsert, no `/color`, no heartbeat and no usage scan for the station. In a folder with a team, its `turn.complete` uses the store lookup by its own id, and that finds no row.
+- `turn.complete` sends a heartbeat for the env name only when the name is a team session of the folder (the same check as `session.start`), so a session with another name makes no stray row in the store.
+- `tests/hooks.test.ts` tests the 2 hooks, and `tests/dispatch.test.sh` checks the session name in the `--settings` env of each fresh start.
+- No run stops. A session that dispatch started before this version has no `SOFA_SESSION_NAME`: its heartbeat uses the fallback, and it gets no colour until it starts again.
+
 ## 22.6.84
 
 The live floor writes a floor above 1 `ArtifactData` batch (PLAN-STORY-784, D-10237, D-10238, D-10239, D-10240, D-10278).

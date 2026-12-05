@@ -35,6 +35,9 @@
 # forced push (PLAN-STORY-713), so it gets a --settings value also with no App
 # values and no output style. A resume gets no new value.
 #
+# The value always holds env.SOFA_SESSION_NAME=<session name> on a fresh start: the mod reads it
+# at session.start (the classic.* hooks do not run under managed settings).
+#
 # Exit 0 when the session started (or on --dry-run), 1 when claude gave no
 # session id, 2 on a bad argument, a bad ADLC file or a broken App setup, 3 when
 # the session of --resume still runs (no session started, or the copy stopped),
@@ -200,7 +203,14 @@ deny = data.setdefault("permissions", {}).setdefault("deny", [])
 deny.extend(rule for rule in sys.argv[2:] if rule not in deny)
 print(json.dumps(data, separators=(",", ":")))' "$settings" "${push_deny[@]}")" || fail "cannot add the deny rules of a forced push to the settings"
   fi
-  [ -z "$settings" ] || cmd+=(--settings "$settings")
+  # The env object of --settings gets SOFA_SESSION_NAME. The mod of sofa (hooks/register.tsx) reads it
+  # with $.env.get at session.start, to give the session its colour and its row. Other keys stay.
+  settings="$(python3 -c '
+import json, sys
+s = json.loads(sys.argv[1]) if sys.argv[1] else {}
+s.setdefault("env", {})["SOFA_SESSION_NAME"] = sys.argv[2]
+print(json.dumps(s, separators=(",", ":")))' "$settings" "$name")" || fail "could not add SOFA_SESSION_NAME to the settings"
+  cmd+=(--settings "$settings")
   cmd+=(--permission-mode "$mode")
   cmd+=("$prompt")
 fi
