@@ -182,6 +182,22 @@ def is_link(value: str) -> bool:
     return bool(GRAPH_LINK_RE.match(value))
 
 
+BARE_GRAPH_LINK_RE = re.compile(r"^([a-z][a-z0-9-]*):([^/\s]\S*)$")
+
+
+def bare_key(value: str) -> str:
+    """The full form of a key or a link target that has no slash at the start or after the colon.
+
+    Git Bash changes an argument that starts with "/" into a Windows path before it starts uv.exe,
+    so a skill writes "index.md" for "/index.md" and "<graph>:<path>" for "<graph>:/<path>"."""
+    found = BARE_GRAPH_LINK_RE.match(value)
+    if found:
+        return f"{found.group(1)}:/{found.group(2)}"
+    if value.endswith(".md") and not value.startswith("/") and ":" not in value:
+        return "/" + value
+    return value
+
+
 def frontmatter_links(data) -> list[tuple[str, str]]:
     found = []
 

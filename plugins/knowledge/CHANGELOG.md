@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.2.12
+
+### Fixed
+
+- `/knowledge:learn` works in Git Bash on Windows (PLAN-STORY-738). Git Bash changes an argument that starts with `/` into a Windows path before `uv.exe` starts. The save code now reads a key or a link target with no `/` at the start: `index.md` is `/index.md`, and `<graph>:<path>` is `<graph>:/<path>`. Learn writes these forms. A key or a target that starts with a drive (`C:/`) gives a usage error that names Git Bash.
+- Learn, setup, forget and checking write each command in full, with the script path and the git root in double quotes. They keep no command in a variable (`G`, `K`, `S`, `ROOT`), so a space in a path and zsh no longer break a command.
+- The learn guard is `regen --check`. On exit 2 it shows the real error text (no graph, or a root that does not match the registry), not a fixed "no knowledge graph" line.
+- Learn now gets the 2 checks 1 time, in Step 5 (`knowledge:checking`), and not after each call, because the hook does not run for a quoted script path. `regen` still runs after each write.
+- `knowledge:checking` grants the quoted and the unquoted form of its 2 commands.
 ## 2.2.9
 
 - The hook shows each `ERROR`, `WARN` and `SKIP` line of a changed page, and 1 count line for each rule and level of the other pages (`<rule> errors|warnings|SKIP lines on pages that did not change: <N>.`). An error on a page that did not change no longer stops the command. A line that names no page shows 1 time in a session. Both checks run each time. (STORY-20)

@@ -10,12 +10,14 @@ Use `AskUserQuestion` for each question or confirmation directed to the user.
 
 The target is: **$ARGUMENTS**
 
-`ROOT` is `$(git rev-parse --show-toplevel)`.
-`K` is `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py --root "$ROOT"`.
+Run `git rev-parse --show-toplevel` on its own. Its output is `<git root>`.
+When it fails, stop with: "This is not a git repository." Write that path
+itself in each command, and not a command or a variable. Run one command for
+each Bash call.
 
 ## Step 1: the plan
 
-Run `$K forget-plan $ARGUMENTS`. Each line has one of these forms:
+Run `uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py" --root "<git root>" forget-plan $ARGUMENTS`. Each line has one of these forms:
 
 | Line | Meaning |
 |---|---|
@@ -40,17 +42,18 @@ The person gives one yes for the whole tree.
 
 For each graph of the plan, read `plugin` and `save_code` in its
 `manifest.md`, and find the plugin:
-`uv run ${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py --root "$ROOT" brain-root --graph <graph>`.
+`uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py" --root "<git root>" brain-root --graph <graph>`.
 It prints the plugin root. On exit 1, stop and report its stderr line.
-`S` is `uv run <plugin root>/<save_code> --root "$ROOT"`.
+The save code of that graph is `uv run "<plugin root>/<save_code>" --root "<git root>"`.
+Write it in full in each command below.
 
 Do the steps in this order, for local graphs only:
 
-1. For each UNLINK line: `$S unlink <path> <field> <value>`.
-2. For each REMOVE line, last line first: `$S remove <path>`.
+1. For each UNLINK line: `uv run "<plugin root>/<save_code>" --root "<git root>" unlink <path> <field> <value>`.
+2. For each REMOVE line, last line first: `uv run "<plugin root>/<save_code>" --root "<git root>" remove <path>`.
 3. For each EDIT line: open the page, and change the mention so that it does
    not name the page. Write one Report entry for each edit:
-   `$S log Report "forget: I edited <node> line <line>: <what changed>"`.
+   `uv run "<plugin root>/<save_code>" --root "<git root>" log Report "forget: I edited <node> line <line>: <what changed>"`.
 
 When an operation fails, stop, and report the failed command and its output.
 
@@ -59,9 +62,9 @@ When an operation fails, stop, and report the failed command and its output.
 For each REMOTE line, ask a separate yes: "Open a pull request in <repo>
 that removes these references?" On yes:
 
-1. `$K remote-checkout <graph>`. It prints the clone folder.
+1. `uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py" --root "<git root>" remote-checkout <graph>`. It prints the clone folder.
 2. Do Step 3 with `--root <clone>` for the lines of that graph.
-3. `$K remote-publish <graph> --branch knowledge/forget-<date> --title "Forget <target>" --body-file <file>`.
+3. `uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py" --root "<git root>" remote-publish <graph> --branch knowledge/forget-<date> --title "Forget <target>" --body-file <file>`.
 
 One pull request for each repository. Until it merges, the remote graph can
 still link to the page. The general check reports that link as a warning.

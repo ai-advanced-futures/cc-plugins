@@ -130,6 +130,11 @@ def new(root, type_name, title, description, sets=(), actor=None, slug=None) -> 
     return file
 
 
+DRIVE_RE = re.compile(r"^[A-Za-z]:[/\\]")
+GIT_BASH_HINT = ("is a Windows path, not a page: Git Bash changes an argument that starts with /."
+                 " Write the path with no / at the start, for example index.md or <graph>:<path>")
+
+
 def resolve(root, key) -> Path:
     bundle = bundle_dir(root)
     if key.startswith("/"):
@@ -138,9 +143,14 @@ def resolve(root, key) -> Path:
             return file
         raise DataError(f"no page is at {key}")
     file, reason = links.find_key(bundle, key, TYPES.values())
-    if file is None:
-        raise DataError(reason)
-    return file
+    if file is not None:
+        return file
+    if DRIVE_RE.match(key):
+        raise UsageError(f"{key} {GIT_BASH_HINT}")
+    bare = okf.bare_key(key)
+    if bare.startswith("/"):
+        return resolve(root, bare)
+    raise DataError(reason)
 
 
 def set_fields(root, key, sets, actor=None) -> Path:
@@ -226,8 +236,10 @@ def body(root, key, text, append=False, actor=None, section=None) -> Path:
 def _link_check(field, target) -> None:
     if field not in LINK_FIELDS:
         raise UsageError(f"{field} is not a link field: use {', '.join(LINK_FIELDS)}")
+    if DRIVE_RE.match(target):
+        raise UsageError(f"{target} {GIT_BASH_HINT}")
     if not okf.is_link(target):
-        raise UsageError(f"{target!r} is not a link: use /<path> or <graph>:/<path>")
+        raise UsageError(f"{target!r} is not a link: use <path>.md, /<path>, <graph>:<path> or <graph>:/<path>")
 
 
 def _source_entry(root, target) -> dict:
@@ -245,6 +257,7 @@ def _source_entry(root, target) -> dict:
 
 
 def link(root, key, field, target, actor=None) -> Path:
+    target = okf.bare_key(target)
     _link_check(field, target)
 
     def change(frontmatter):
@@ -257,6 +270,7 @@ def link(root, key, field, target, actor=None) -> Path:
 
 
 def unlink(root, key, field, target, actor=None) -> Path:
+    target = okf.bare_key(target)
     _link_check(field, target)
 
     def change(frontmatter):

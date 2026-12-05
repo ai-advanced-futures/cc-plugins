@@ -1,14 +1,15 @@
 ---
 description: Runs both checks after a write to a graph - the brain check of each changed brain, then the full general check of the knowledge plugin - and returns each ERROR, WARN, and SKIP line. knowledge:learn, knowledge:forget, and the learn skill of each brain call it. Do not use it for any other task.
 user-invocable: false
-allowed-tools: Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py brain-check *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py check *), Bash(git rev-parse *)
+allowed-tools: Bash(uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py" brain-check *), Bash(uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py" check *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py brain-check *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py check *), Bash(git rev-parse *)
 ---
 
 # Run both checks
 
 Inputs: the names of the graphs that changed.
 
-`ROOT` is the output of `git rev-parse --show-toplevel`.
+Run `git rev-parse --show-toplevel` on its own. Its output is `<git root>`.
+Write that path itself in each command, and not a command or a variable.
 
 Run each command of this skill as it is written, one command for each Bash
 call, because the skill grants only these commands.
@@ -18,7 +19,7 @@ call, because the skill grants only these commands.
 Run 1 command, with one `--graph` for each graph that changed:
 
 ```bash
-uv run ${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py brain-check --root "$ROOT" --graph <graph>
+uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py" brain-check --root "<git root>" --graph <graph>
 ```
 
 The command finds the plugin of each graph and runs the `check` of its save
@@ -37,7 +38,7 @@ Run the full general check one time. It reads each graph in
 `.claude/knowledge.json`, and it reports a graph with no manifest:
 
 ```bash
-uv run ${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py check --root "$ROOT"
+uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py" check --root "<git root>"
 ```
 
 ## Step 3: the result
