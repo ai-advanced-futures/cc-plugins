@@ -81,6 +81,10 @@ CREATE TABLE IF NOT EXISTS usage_calls (
     message_id TEXT PRIMARY KEY, session TEXT, item TEXT, model TEXT, input INTEGER, output INTEGER,
     cache_read INTEGER, cache_write INTEGER, at TEXT, job TEXT);
 CREATE TABLE IF NOT EXISTS usage_files (file TEXT PRIMARY KEY, offset INTEGER);
+-- PLAN-STORY-823: 1 row for each subagent start in a scanned log, with the session, item and job of a call at that
+-- time. found is 1 when a scan listed the log agent-<agent_id>.jsonl; it never goes back to 0.
+CREATE TABLE IF NOT EXISTS usage_children (agent_id TEXT PRIMARY KEY, session TEXT, item TEXT, job TEXT, at TEXT,
+                                           found INTEGER NOT NULL DEFAULT 0);
 -- STORY-459: each step that only a person can do: the station that waits for it, the work order, the words of the
 -- step, the state (open or done), the times, and who did it.
 CREATE TABLE IF NOT EXISTS chores (
@@ -287,6 +291,8 @@ def open_db(path):
     add_column(con, "usage_calls", "job", "TEXT")
     # The cache write tokens of a 1-hour cache, a part of cache_write (STORY-454).
     add_column(con, "usage_calls", "cache_write_1h", "INTEGER")
+    # 1 when the subagent starts of the log are in usage_children (PLAN-STORY-823, the back-fill).
+    add_column(con, "usage_files", "children", "INTEGER")
     # The work type of a work order (STORY-446, STORY-461).
     add_column(con, "items", "work_type", "TEXT")
     add_column(con, "items", "waits_on", "TEXT")  # STORY-460
@@ -1465,7 +1471,42 @@ def log_time(text, default):
     return t.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def read_calls(path, offset, default_at):
+BACKFILL_SECONDS = 15
+
+
+def log_start(d, default_at):
+    """The subagent start of the log line D as (agent id, at), or None (PLAN-STORY-823, design 1). A start is a line
+    whose toolUseResult is an object with a non-empty string agentId, and is not a split-pane teammate."""
+    r = d.get("toolUseResult") if isinstance(d, dict) else None
+    if not isinstance(r, dict):
+        return None
+    agent = r.get("agentId")
+    if not isinstance(agent, str) or not agent:
+        return None
+    if r.get("status") == "teammate_spawned" and r.get("is_splitpane") is True:
+        return None
+    return agent, log_time(d.get("timestamp"), default_at)
+
+
+def read_starts(path, end, default_at):
+    """The subagent starts in the full lines of the log PATH from byte 0 to END (the back-fill of design 3)."""
+    with open(path, "rb") as f:
+        data = f.read(end)
+    data = data[:data.rfind(b"\n") + 1]
+    starts = []
+    for line in data.splitlines():
+        if b'"agentId"' not in line:
+            continue
+        try:
+            start = log_start(json.loads(line), default_at)
+        except ValueError:
+            continue
+        if start:
+            starts.append(start)
+    return starts
+
+
+def read_calls(path, offset, default_at, starts=None):
     """The priced API calls in the log PATH after byte OFFSET, and the offset of the end of its last full line.
 
     A half-written last line stays for the next scan. A file that is shorter than OFFSET was cut or replaced, so it is
@@ -1484,6 +1525,9 @@ def read_calls(path, offset, default_at):
             d = json.loads(line)
         except ValueError:
             continue
+        start = log_start(d, default_at) if starts is not None else None
+        if start:
+            starts.append(start)
         m = d.get("message") if isinstance(d, dict) else None
         usage = m.get("usage") if isinstance(m, dict) else None
         mid, model = (m.get("id"), m.get("model")) if isinstance(m, dict) else (None, None)
@@ -1514,18 +1558,21 @@ def cmd_usage_scan(con, a):
         con.execute("INSERT OR IGNORE INTO usage_logs (name, id, at) VALUES (?, ?, ?)", (a.name, a.id, a.at))
     sids = [r[0] for r in con.execute("SELECT id FROM usage_logs WHERE name = ? ORDER BY at, id", (a.name,))]
     con.commit()
-    root, found = logs_root(), []
+    root, found, agents, began = logs_root(), [], set(), time.monotonic()
     for sid in sids:
         if not _UUID.fullmatch(sid or ""):
             continue
         for path in session_log_files(root, sid):
+            if path.parent.name == "subagents" and path.name.startswith("agent-") and path.name.endswith(".jsonl"):
+                agents.add(path.name[len("agent-"):-len(".jsonl")])
             key = hashlib.sha256(str(path).encode("utf-8", "surrogateescape")).hexdigest()
             row = con.execute("SELECT offset FROM usage_files WHERE file = ?", (key,)).fetchone()
+            starts = []
             try:
-                calls, end = read_calls(path, row[0] if row else 0, a.at)
+                calls, end = read_calls(path, row[0] if row else 0, a.at, starts)
             except OSError:
                 continue
-            found.append((key, calls, end))
+            found.append((key, calls, end, starts, path))
     marks = ", ".join("?" for _ in STARTED_STATES)
     con.execute("BEGIN IMMEDIATE")
     try:
@@ -1539,12 +1586,18 @@ def cmd_usage_scan(con, a):
         tasks = con.execute("SELECT at, subject FROM messages WHERE type = 'TASK' AND to_name = ? AND at IS NOT NULL "
                             "ORDER BY at, id", (a.name,)).fetchall()
         task_times = [t["at"] for t in tasks]
+
+        def item_job(at):
+            """The work order and the job of a call or a start at AT."""
+            item = order["id"] if order is not None and (order["picked_up_at"] or "") <= at else None
+            last = bisect.bisect_right(task_times, at)
+            return item, tasks[last - 1]["subject"] if last else None
+
         new = 0
-        for key, calls, end in found:
+        for key, calls, end, starts, _ in found:
+            write_starts(con, a.name, starts, agents, item_job)
             for mid, model, counts, at in calls:
-                item = order["id"] if order is not None and (order["picked_up_at"] or "") <= at else None
-                last = bisect.bisect_right(task_times, at)
-                job = tasks[last - 1]["subject"] if last else None
+                item, job = item_job(at)
                 new += con.execute("SELECT 1 FROM usage_calls WHERE message_id = ?", (mid,)).fetchone() is None
                 con.execute("""
                     INSERT INTO usage_calls (message_id, session, item, model, input, output, cache_read, cache_write, at,
@@ -1558,13 +1611,56 @@ def cmd_usage_scan(con, a):
                         cache_write = MAX(usage_calls.cache_write, excluded.cache_write),
                         cache_write_1h = MAX(COALESCE(usage_calls.cache_write_1h, 0), excluded.cache_write_1h)
                 """, dict(mid=mid, session=a.name, item=item, model=model, at=at, job=job, **counts))
-            con.execute("INSERT INTO usage_files (file, offset) VALUES (?, ?) "
+            con.execute("INSERT INTO usage_files (file, offset, children) VALUES (?, ?, 1) "
                         "ON CONFLICT(file) DO UPDATE SET offset = MAX(usage_files.offset, excluded.offset)", (key, end))
+        con.executemany("UPDATE usage_children SET found = 1 WHERE agent_id = ? AND found = 0",
+                        [(agent,) for agent in sorted(agents)])
         con.commit()
     except BaseException:
         con.rollback()
         raise
     print(f"usage scan: {new} new calls from {len(found)} logs")
+    # The back-fill (design 3): the starts in the part of a log that a scan read before usage_children was there.
+    limit = backfill_seconds()
+    waiting, done = 0, 0
+    for key, _, _, _, path in found:
+        row = con.execute("SELECT offset, children FROM usage_files WHERE file = ?", (key,)).fetchone()
+        if row is None or row["children"] is not None or not row["offset"]:
+            continue
+        if done and time.monotonic() - began >= limit:
+            waiting += 1
+            continue
+        try:
+            starts = read_starts(path, row["offset"], a.at)
+        except OSError:
+            waiting += 1
+            continue
+        con.execute("BEGIN IMMEDIATE")
+        try:
+            write_starts(con, a.name, starts, agents, item_job)
+            con.execute("UPDATE usage_files SET children = 1 WHERE file = ?", (key,))
+            con.commit()
+        except BaseException:
+            con.rollback()
+            raise
+        done += 1
+    if waiting:
+        print(f"usage scan: {waiting} logs wait for the start back-fill")
+
+
+def backfill_seconds():
+    """The time limit of the back-fill: SOFA_BACKFILL_SECONDS (a whole number, 0 or more), else BACKFILL_SECONDS."""
+    text = os.environ.get("SOFA_BACKFILL_SECONDS", "")
+    return int(text) if text.isdigit() else BACKFILL_SECONDS
+
+
+def write_starts(con, name, starts, agents, item_job):
+    """Write the subagent starts STARTS of station NAME to usage_children (design 2): 1 row for each agent id, with
+    the item and the job of a call at that time, and found 1 when the scan listed its log (the set AGENTS)."""
+    for agent, at in starts:
+        item, job = item_job(at)
+        con.execute("INSERT OR IGNORE INTO usage_children (agent_id, session, item, job, at, found) "
+                    "VALUES (?, ?, ?, ?, ?, ?)", (agent, name, item, job, at, 1 if agent in agents else 0))
 
 
 def cmd_queue_set(con, a):
@@ -1885,6 +1981,11 @@ def story_sides(con, story, models):
     if starts:
         floor = (parse_iso(min(starts)) - timedelta(seconds=SPAN_SLACK_SECONDS)).strftime("%Y-%m-%dT%H:%M:%SZ")
     calls = con.execute("SELECT * FROM usage_calls WHERE at >= ? ORDER BY at, message_id", (floor,)).fetchall() if floor else []
+    # The subagent starts with no log (PLAN-STORY-823): each goes to a work order by the rule of a call.
+    children = con.execute("SELECT * FROM usage_children WHERE found = 0 AND at >= ? ORDER BY at, agent_id",
+                           (floor,)).fetchall() if floor else []
+    child_order = {row["agent_id"]: call_order(row, spans)[0] or row["item"] for row in children}
+    audit_missing = sum(1 for order in child_order.values() if order in audit_calls)
     resolved = {}
     for call in calls:
         resolved[call["message_id"]] = call_order(call, spans)
@@ -1932,6 +2033,15 @@ def story_sides(con, story, models):
             part["usd"] += usd
             if phase != "after":
                 by_model[call["model"]] = by_model.get(call["model"], 0.0) + usd
+        missing = 0
+        for row in children:
+            order = child_order[row["agent_id"]]
+            if order is not None:
+                missing += 1 if phase_of.get(order) else 0
+                continue
+            phase = job_phase(row["job"], story, mode, prs)
+            if phase and not (phase != "after" and ended and (row["at"] or "") > ended):
+                missing += 1
         span = lambda end: round((parse_iso(end) - parse_iso(started)).total_seconds() / 3600, 2) if started and end else None
         # The approval: the pick-up of the first merge work order of the side (the 4 checks passed at 1 head). A side
         # with no merge work order (a developer that does not merge) is approved at its end.
@@ -1978,12 +2088,14 @@ def story_sides(con, story, models):
             "calls_after_end": late,
             "unpriced_calls": unpriced,
             "orders_without_calls": silent,
-            "coverage": "incomplete" if unpriced or silent else "complete",
+            "missing_child_logs": missing,
+            "coverage": "incomplete" if unpriced or silent or missing else "complete",
         })
     every = [call for rows in audit_calls.values() for call in rows]
     count, usd, unpriced = _sum_calls(every, models)
     audit = {"work_orders": [row["id"] for row in audits], "calls": count, "usd": usd, "unpriced_calls": unpriced,
-             "orders_without_calls": sorted(item for item, rows in audit_calls.items() if not rows and item in spanned)}
+             "orders_without_calls": sorted(item for item, rows in audit_calls.items() if not rows and item in spanned),
+             "missing_child_logs": audit_missing}
     return out, audit
 
 
@@ -2030,7 +2142,7 @@ def cmd_metrics(con, a):
         for key in ("work_orders", "prs"):
             print(f"  {key}: {' '.join(side[key])}")
         for key in ("started_at", "ended_at", "hours", "approved_at", "hours_to_approval", "held_hours", "trips", "defects", "calls", "usd", "inferred_calls",
-                    "ambiguous_calls", "calls_after_end", "unpriced_calls", "coverage"):
+                    "ambiguous_calls", "calls_after_end", "unpriced_calls", "missing_child_logs", "coverage"):
             print(f"  {key}: {'' if side[key] is None else side[key]}")
         for kind in _TOKEN_KINDS:
             print(f"  tokens {kind}: {side['tokens'][kind]}")
@@ -2042,9 +2154,12 @@ def cmd_metrics(con, a):
             print(f"  audit {role}: {result['blocking']} blocking, {result['non_blocking']} non-blocking")
         if side["orders_without_calls"]:
             print(f"  orders_without_calls: {' '.join(side['orders_without_calls'])}")
+        if side["missing_child_logs"]:
+            print(f"  usd and tokens are a lower bound (missing subagent logs: {side['missing_child_logs']})")
     if m.get("audit_cost") and m["audit_cost"]["work_orders"]:
         cost = m["audit_cost"]
-        print(f"audit_cost: calls {cost['calls']}, usd {cost['usd']}, unpriced_calls {cost['unpriced_calls']}")
+        print(f"audit_cost: calls {cost['calls']}, usd {cost['usd']}, unpriced_calls {cost['unpriced_calls']}, "
+              f"missing_child_logs {cost['missing_child_logs']}")
         print(f"  work_orders: {' '.join(cost['work_orders'])}")
         if cost["orders_without_calls"]:
             print(f"  orders_without_calls: {' '.join(cost['orders_without_calls'])}")
@@ -4217,12 +4332,15 @@ ROW_TABLES = {
     "items": {"key": "id", "form": _ID, "label": "item",
               "places": [("sessions", "item"), ("queue", "item"), ("open_asks", "story"), ("decisions_24h", "story")],
               "refs": [("sessions", "item"), ("queue", "item"), ("trips", "item"), ("usage", "item"),
-                         ("usage_calls", "item"), ("usage_calls", "job"), ("item_history", "item"), ("messages", "subject"), ("asks", "story"), ("decisions", "story"),
+                         ("usage_calls", "item"), ("usage_calls", "job"), ("usage_children", "item"),
+                         ("usage_children", "job"), ("item_history", "item"), ("messages", "subject"),
+                         ("asks", "story"), ("decisions", "story"),
                          ("interactions", "story")]},
     "sessions": {"key": "name", "form": _NAME, "label": "session",
                  "places": [("items", "session")],
                  "refs": [("items", "session"), ("heartbeats", "name"), ("usage", "session"),
-                            ("usage_calls", "session"), ("usage_logs", "name"), ("messages", "from_name"), ("messages", "to_name")]},
+                            ("usage_calls", "session"), ("usage_children", "session"), ("usage_logs", "name"),
+                            ("messages", "from_name"), ("messages", "to_name")]},
 }
 # The rows of each section of the snapshot: the query of build_snapshot (decisions_24h takes the time 24 hours ago).
 PLACE_QUERIES = {"queue": "SELECT item FROM queue ORDER BY position",

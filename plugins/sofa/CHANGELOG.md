@@ -1,5 +1,13 @@
 # Changelog
 
+## 22.6.76
+
+`metrics --sides` marks a side `incomplete` when a subagent of its work has no log (PLAN-STORY-823).
+
+- `sofa-state usage scan` writes each subagent start of a log to the new table `usage_children`, and marks a start as found when the log of the subagent is there.
+- The scan back-fills the starts of the logs that it read before this version, for at most 15 seconds for each scan. While logs wait, it prints a second line: `usage scan: <k> logs wait for the start back-fill`. Before you compare the sides of an older story, run `sofa-state usage scan --name <station>` for each station of the story until the second line is gone.
+- `metrics --sides` gives `missing_child_logs` for each side and for `audit_cost`. A side with a start that has no log has `coverage: incomplete`, and its text form prints `usd and tokens are a lower bound (missing subagent logs: <n>)`. The `audit_cost` text line ends with `missing_child_logs <n>`.
+
 ## 22.6.75
 
 The Board data keeps an `agent:` owner only when the text after `agent:` is a station name (issue 3619).
