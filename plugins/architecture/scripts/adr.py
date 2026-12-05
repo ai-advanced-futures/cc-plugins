@@ -120,7 +120,9 @@ def write_manifest(c) -> bool:
     fields = manifest_fields(c)
     if path.is_file():
         old = yaml.safe_load(adr_lib.split_frontmatter(path.read_text("utf-8"))[0])
-        fields["retired_ids"] = old.get("retired_ids") or []
+        # Keep each key of the old manifest that the save code does not write, for example a
+        # hand-set `cite_folders` (brain standard, section 6). The fields of the save code win.
+        fields = {**old, **fields, "retired_ids": old.get("retired_ids") or []}
         if {k: v for k, v in old.items() if k != "generated"} == {k: v for k, v in fields.items() if k != "generated"}:
             return False
     head = yaml.safe_dump(fields, sort_keys=False, width=1000)

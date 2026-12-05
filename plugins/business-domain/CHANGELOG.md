@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.6
+
+### Fixed
+
+- `ddd.py upgrade` and `ddd.py init` keep each key of the manifest that they do not write, for example a hand-set `cite_folders` or `size_limit`. Before, they removed it, and `K-cite` stopped for the domain graph with no message.
+
 ## 2.0.4
 
 ### Fixed

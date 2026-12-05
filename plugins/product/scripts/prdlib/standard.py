@@ -41,7 +41,9 @@ def write_manifest(root, bundle) -> bool:
     retired_file = bundle_dir(root, bundle) / ".retired-ids.json"
     if path.is_file():
         old = yaml.safe_load(split_frontmatter(path.read_text("utf-8"))[0]) or {}
-        data["retired_ids"] = old.get("retired_ids") or []
+        # Keep each key of the old manifest that the save code does not write, for example a
+        # hand-set `cite_folders` (brain standard, section 6). The fields of the save code win.
+        data = {**old, **data, "retired_ids": old.get("retired_ids") or []}
         if {k: v for k, v in old.items() if k != "generated"} == {k: v for k, v in data.items() if k != "generated"}:
             return False
     elif retired_file.is_file():
@@ -98,7 +100,8 @@ def stale_manifests(root) -> list[Path]:
 def refresh_id_folders(root, bundle) -> bool:
     """Write the manifest again when a folder that holds an ID page is not in
     its `id_folders` (the first Experience page of a bundle that an older
-    release made). `write_manifest` keeps `retired_ids`. With no manifest it
+    release made). `write_manifest` keeps `retired_ids` and each key that it
+    does not write, for example `cite_folders`. With no manifest it
     writes nothing. Returns True when it wrote."""
     manifest = bundle_dir(root, bundle) / "manifest.md"
     if manifest not in stale_manifests(root):

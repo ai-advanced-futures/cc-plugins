@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.13
+
+### Fixed
+
+- `adr.py upgrade` and `adr.py init` keep each key of the manifest that they do not write, for example a hand-set `cite_folders`. Before, they removed it, and `K-cite` stopped for the ADR graph with no message. A hand-set `size_limit` still goes back to 150 lines and 3500 words.
+
 ## 1.3.11
 
 ### Fixed

@@ -1,5 +1,11 @@
 # Changelog
 
+## 6.12.12
+
+### Fixed
+
+- `prd.py upgrade`, and `prd.py regen` and `prd.py new` when they add a folder to `id_folders`, keep each key of the manifest that they do not write, for example a hand-set `cite_folders` or `size_limit`. Before, they removed it, and `K-cite` stopped for that bundle with no message.
+
 ## 6.12.6
 
 ### Fixed
