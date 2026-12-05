@@ -135,31 +135,55 @@ def save(data: dict, path) -> None:
         raise
 
 
-def issues_by_page(data: dict, stored: dict | None = None) -> dict:
-    """page ID -> the issue record. The OKF marker is the key, not the title:
-    a person can rename an issue and the link must survive it.
-
-    `_issue` reads the marker out of the body one time, into `okf`, so that
-    key is the only source of the marker here. A second read of the body
-    would make `okf: null` unreachable, and Task 17 needs it to tell a stray
-    issue from a page. [inferred]
+def issues_by_page(data: dict, stored: dict | None = None,
+                   refusals: list | None = None,
+                   pages: set | None = None) -> dict:
+    """page ID -> the issue record (STORY-37).
 
     `stored` maps an issue number to the page whose `github` field names it.
-    An adopted page has the number, but its issue has no marker until the
-    next apply sends the body, so the number finds the issue. With no
-    number match, `plan` would make a second issue for that page. The marker
-    wins: it is what GitHub holds."""
-    found = {}
+    The stored number of a page wins: a page with a number gets only the
+    issue with that number, also when that issue has no marker, a marker of
+    another page, or a marker of no page. A person who can edit an issue can
+    write a marker, so a marker in another issue binds nothing.
+
+    A marker binds only a page with no stored number, and only when 1 issue
+    holds it. An issue whose number is the number of another page binds no
+    page by its marker. `_issue` reads the marker out of the body one time,
+    into `okf`, so that key is the only source of the marker here.
+
+    2 marker issues of 1 page give a refusal in `refusals`, only for a work
+    item page in `pages`: a marker of no page must not stop each plan."""
+    stored = stored or {}
     issues = data.get("issues") or []
+    found = {}
+    for issue in issues:
+        page = stored.get(issue["number"])
+        if page:
+            found[page] = issue
+    numbered = set(stored.values())
+    by_marker: dict[str, list[dict]] = {}
     for issue in issues:
         target = issue.get("okf")
-        if target:
-            found[page_id_of(target)] = issue
-    for issue in issues:
-        page = (stored or {}).get(issue["number"])
-        if page and not issue.get("okf") and page not in found:
-            found[page] = issue
+        if not target or issue["number"] in stored:
+            continue
+        page = page_id_of(target)
+        if page not in numbered:
+            by_marker.setdefault(page, []).append(issue)
+    for page, candidates in sorted(by_marker.items()):
+        if len(candidates) == 1:
+            found[page] = candidates[0]
+        elif refusals is not None and pages is not None and page in pages:
+            refusals.append(_marker_refusal(page, candidates))
     return found
+
+
+def _marker_refusal(page: str, candidates: list) -> str:
+    numbers = sorted(issue["number"] for issue in candidates)
+    held = " and ".join(f"#{escape_controls(n)}" for n in numbers)
+    page = escape_controls(page)
+    return (f"{page} has no issue number, and issues {held} hold its "
+            f"marker. Write the number of its issue in the `github` field "
+            f"of the page, or remove the marker from the other issue.")
 
 
 def refs(data: dict, stored: dict | None = None) -> dict:

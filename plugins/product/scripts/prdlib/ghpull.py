@@ -45,34 +45,10 @@ class Report:
     applied: list = field(default_factory=list)
 
 
-def live_payload(root: Path, snapshot: dict, issue: dict, page_id: str,
-                 frontmatter: dict | None = None,
-                 mode: str | None = None) -> dict:
-    """The nine values, read from GitHub, in the same form the push uses.
-
-    `frontmatter` is the page, and `mode` is the type mode, when the caller
-    already holds them."""
-    if frontmatter is None:
-        frontmatter, _body = ghplan.work_items(root)[page_id]
-    if mode is None:
-        mode = ghplan.type_mode(collect(root), snapshot)
-    label = ghplan.type_label(frontmatter, mode)
-    item = issue.get("project_item") or {}
-    return {
-        "title": issue.get("title", ""),
-        "body": issue.get("body", ""),
-        "type": ghmodel.live_type(issue, label),
-        "parent": issue.get("parent"),
-        "blocked_by": sorted(issue.get("blocked_by") or []),
-        "milestone": issue.get("milestone"),
-        "planned_start": item.get("planned_start"),
-        "planned_end": item.get("planned_end"),
-        "labels": sorted(issue.get("labels") or []),
-    }
-
-
-def live_hash(root: Path, snapshot: dict, issue: dict, page_id: str) -> str:
-    return ghmodel.push_hash(live_payload(root, snapshot, issue, page_id))
+# The two names moved to ghplan (STORY-37), so the plan can compare the
+# live values. The aliases keep the callers of ghpull working.
+live_payload = ghplan.live_payload
+live_hash = ghplan.live_hash
 
 
 def pull(root: Path, snapshot: dict, login: str, adopt: bool = False,
@@ -105,7 +81,7 @@ def _pull(root: Path, snapshot: dict, login: str, adopt: bool = False,
         if issue is None:
             continue
         if not stored:
-            if ghplan.is_bound(stored, issue):
+            if ghplan.is_bound(stored, issue, page_id):
                 report.bound.append(
                     f"{escape_controls(page_id)}: issue "
                     f"#{escape_controls(issue['number'])} holds the title and "
@@ -309,6 +285,10 @@ def _adopt(root, snapshot, report, adopt, stored, mode):
     known = {issue["number"] for issue in
              ghsnapshot.issues_by_page(snapshot, stored).values()}
     known |= set(stored)
+    # A marker issue that binds no page (STORY-37) is not a new page: it
+    # holds the marker of another page.
+    known |= {issue["number"] for issue in snapshot.get("issues") or []
+              if issue.get("okf")}
     for issue in snapshot.get("issues") or []:
         # An issue with no card is not roadmap work, such as a bug report.
         # Only the Project says what belongs to the roadmap.

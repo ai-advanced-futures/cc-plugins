@@ -174,7 +174,8 @@ def build(root: Path, snapshot: dict, keep=()) -> Plan:
     pages = work_items(root, tree)
     criteria = criteria_of(root, tree)
     stored = numbers_of(pages)
-    pushed = ghsnapshot.issues_by_page(snapshot, stored)
+    pushed = ghsnapshot.issues_by_page(snapshot, stored, plan.refusals,
+                                       set(pages))
     refs = ghsnapshot.refs(snapshot, stored)
     unknown = sorted(set(keep) - set(pushed))
     if unknown:
@@ -194,6 +195,7 @@ def build(root: Path, snapshot: dict, keep=()) -> Plan:
             change = _update_change(page_id, frontmatter, body,
                                     pushed[page_id], label,
                                     criteria.get(page_id, []), refs,
+                                    snapshot, mode, plan.conflicts,
                                     force=page_id in keep)
             if change:
                 used_labels.update(change.detail["labels"])
@@ -294,15 +296,65 @@ def _card(frontmatter: dict) -> dict:
                          if owner.startswith("human:") else None)}
 
 
-def is_bound(pushed_hash, issue) -> bool:
+def is_bound(pushed_hash, issue, page_id) -> bool:
     """A bound page has a number, no `pushed_hash`, and an issue with no OKF
-    marker: the issue holds text that a person wrote. An issue with the
-    marker was made by the sync, and the next plan pushes it again."""
-    return not pushed_hash and not issue.get("okf")
+    marker of this page: the issue holds text that a person wrote. An issue
+    with the marker of this page was made by the sync, and the next plan
+    pushes it again. A marker of another page or of no page is no proof
+    (STORY-37): each person who can edit the issue can write it."""
+    return not pushed_hash and (
+        not issue.get("okf")
+        or ghmodel.page_id_of(issue["okf"]) != page_id)
+
+
+def live_payload(root: Path, snapshot: dict, issue: dict, page_id: str,
+                 frontmatter: dict | None = None,
+                 mode: str | None = None) -> dict:
+    """The nine values, read from GitHub, in the same form the push uses.
+
+    `frontmatter` is the page, and `mode` is the type mode, when the caller
+    already holds them. `root` is read only when one of them is None."""
+    if frontmatter is None:
+        frontmatter, _body = work_items(root)[page_id]
+    if mode is None:
+        mode = type_mode(collect(root), snapshot)
+    label = type_label(frontmatter, mode)
+    item = issue.get("project_item") or {}
+    return {
+        "title": issue.get("title", ""),
+        "body": issue.get("body", ""),
+        "type": ghmodel.live_type(issue, label),
+        "parent": issue.get("parent"),
+        "blocked_by": sorted(issue.get("blocked_by") or []),
+        "milestone": issue.get("milestone"),
+        "planned_start": item.get("planned_start"),
+        "planned_end": item.get("planned_end"),
+        "labels": sorted(issue.get("labels") or []),
+    }
+
+
+def live_hash(root: Path, snapshot: dict, issue: dict, page_id: str) -> str:
+    return ghmodel.push_hash(live_payload(root, snapshot, issue, page_id))
+
+
+def _edit_conflict(page_id, issue, live, payload) -> str:
+    """The CONFLICT line of a person edit of the issue of a changed page."""
+    if payload is None:
+        names = "the values of the issue"
+    else:
+        names = ", ".join(escape_controls(key) for key in sorted(payload)
+                          if live.get(key) != payload.get(key))
+    page = escape_controls(page_id)
+    return (f"{page}: a person changed issue "
+            f"#{escape_controls(issue['number'])} after the last sync, and "
+            f"the page changed too. GitHub and the bundle differ in {names}. "
+            f"The plan sends no update. Keep the bundle values with "
+            f"`github apply --keep {page}`, or take the GitHub values into "
+            f"the page.")
 
 
 def _update_change(page_id, frontmatter, body, issue, label, criteria, refs,
-                   force=False):
+                   snapshot, mode, conflicts, force=False):
     """The update of one pushed page, or None when nothing changed. `force`
     is the `--keep` of the page: the update goes even with an unchanged hash.
 
@@ -322,11 +374,22 @@ def _update_change(page_id, frontmatter, body, issue, label, criteria, refs,
     stored = (frontmatter.get("github") or {}).get("pushed_hash")
     # Only `--keep` sends the bundle text over a bound page: an edit of the
     # page is not a choice. [inferred]
-    if is_bound(stored, issue):
+    if is_bound(stored, issue, page_id):
         if not force:
             return None
         reason = ("the user sends the bundle text over the text that a "
                   "person wrote")
+    elif stored and stored != new_hash:
+        # The page changed. A person edit of the issue since the last sync
+        # would be lost without a word, so it is a conflict (STORY-37).
+        live = live_payload(None, snapshot, issue, page_id, frontmatter, mode)
+        if ghmodel.push_hash(live) != stored:
+            if not force:
+                conflicts.append(_edit_conflict(page_id, issue, live,
+                                                payload))
+                return None
+            reason = ("the user keeps the bundle values over the edit in "
+                      "GitHub")
     elif new_hash and stored == new_hash:
         if not force:
             return None

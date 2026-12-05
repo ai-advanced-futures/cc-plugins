@@ -1,5 +1,13 @@
 # Changelog
 
+## 6.12.19
+
+### Fixed
+
+- `prd.py github plan` and `github apply` trust the OKF marker in an issue body only for the issue of the page (STORY-37, issue 92). Each person who can edit an issue can write a marker. The number in the `github` field of a page now wins: a marker in another issue no longer binds a page with a number, sends it no text, and does not hide its issue. A marker binds a page with no number only when 1 issue holds it.
+- New stop: `github plan` sends no update for a page whose issue a person changed after the last sync when the page also changed. It prints `CONFLICT: <ID>: a person changed issue #<n> after the last sync, and the page changed too. ...`, with the names of the values that differ. Before, `apply` sent the page over the edit of the person. To continue, run `github apply --keep <ID>` to send the bundle values, or take the GitHub values into the page.
+- New stop: `github plan` refuses a page with no issue number when 2 issues hold its marker (`<ID> has no issue number, and issues #<a> and #<b> hold its marker.`), and `apply` stops. Before, the plan took 1 of the 2 issues. To continue, write the number of its issue in the `github` field of the page, or remove the marker from the other issue.
+
 ## 6.12.12
 
 ### Fixed
