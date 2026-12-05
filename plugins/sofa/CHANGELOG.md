@@ -1,5 +1,11 @@
 # Changelog
 
+## 22.6.91
+
+A fix of the hook `merge-gate-guard` (verifier-2, PR 3825).
+
+- The hook opened the store with `mode=ro`. On some SQLite builds (macOS `/usr/bin/python3`, SQLite 3.54), a read-only open of a WAL store with no `-wal` and `-shm` files fails with "unable to open database file". The hook then refused each tool call of each subagent in the repository, also when no process held the merge lease. Now the hook opens the store with `mode=rw`. It still makes no store, and it still refuses a subagent call when the store cannot be opened or read.
+
 ## 22.6.90
 
 The live proof of the parallel merge gates (PLAN-STORY-898, spec PLAN-STORY-894).

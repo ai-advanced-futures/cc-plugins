@@ -11,7 +11,7 @@ hash, a gate name or a path under `<main folder>/.claude/worktrees/`, and that h
 each other call with exit 2. A call with no `agent_id` (the coordinator itself) is allowed.
 
 It never makes the store: with no `.sofa/state.db` in the main folder, it allows the call. When the store is there but
-cannot be read, it refuses a subagent call (fail closed), because it cannot know if the process holds a merge lease.
+cannot be opened read-write or read, it refuses a subagent call (fail closed), because it cannot know if the process holds a merge lease.
 
 Note (review of PR 3814): `sofa-state gate end` does not check the merge lease. It refuses only a row of another
 holder, so it accepts a result after an expiry, a `lease release` or a take by another process. The guards are this
@@ -77,7 +77,10 @@ def main_folder(cwd):
 def guarded(db, caller):
     """True when the caller process has a row in merge_lease_holders. Refuses (exit 2) when the store cannot be read."""
     try:
-        con = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=5)
+        # mode=rw, not mode=ro: a read-only open of a WAL store with no -wal and -shm files fails with "unable to
+        # open database file" on some SQLite builds (macOS /usr/bin/python3), and the hook then refused each subagent
+        # call with no lease held. mode=rw never makes a missing file; a store that cannot be opened is refused below.
+        con = sqlite3.connect(f"file:{db}?mode=rw", uri=True, timeout=5)
         try:
             rows = con.execute("SELECT holder_start FROM merge_lease_holders WHERE holder_pid = ?",
                                (caller[0],)).fetchall()
