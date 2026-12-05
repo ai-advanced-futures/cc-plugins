@@ -5,6 +5,7 @@ drives a recorded reply and no test touches the network.
 """
 import json
 import subprocess
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -14,6 +15,11 @@ from .page import load_page
 from .textsafe import escape_controls
 
 PROJECT_PAGE = "PROJECT-01"
+
+# The error code of a GraphQL reply that the rate limit refuses (STORY-497).
+RATE_LIMIT_CODE = "graphql_rate_limit"
+# The message of such a reply (docs/adlc.md, rule 9).
+RATE_LIMIT_TEXT = "api rate limit already exceeded"
 
 # Every scope that a classic token needs, and what each one pays for.
 # `project` reads and writes the Project card, the Status option, and the two
@@ -77,20 +83,75 @@ class Gh:
         self.runner = runner
 
     def call(self, args) -> Completed:
-        return self.runner(args)
+        """Run gh. Each `gh api graphql` call gets `--include`, so a refusal
+        of the rate limit gives its reset time (STORY-497)."""
+        args = list(args)
+        if not _is_graphql(args):
+            return self.runner(args)
+        asked = "--include" in args
+        if not asked:
+            args = [*args[:2], "--include", *args[2:]]
+        done = self.runner(args)
+        headers, body = _split_reply(done.stdout)
+        refusal = _rate_limit_refusal(headers, body)
+        if refusal:
+            raise UsageError(refusal)
+        return done if asked else Completed(done.returncode, body, done.stderr)
 
     def text(self, args) -> str:
         done = self.call(args)
         if done.returncode != 0:
             # An argument holds a title, a body or an owner of a page, and
             # the error text is the text of GitHub. Both are escaped.
+            error = (done.stderr or done.stdout).strip()
+            hint = ""
+            if list(args[:1]) != ["api"] and "rate limit" in error.lower():
+                hint = (" GitHub refused the call for a rate limit. This gh "
+                        "command shows no reset time.")
             raise UsageError(
                 f"`gh {escape_controls(' '.join(args))}` failed: "
-                f"{escape_controls((done.stderr or done.stdout).strip())}")
+                f"{escape_controls(error)}{hint}")
         return done.stdout
 
     def json(self, args):
         return json.loads(self.text(args) or "null")
+
+
+def _is_graphql(args) -> bool:
+    return args[:1] == ["api"] and "graphql" in args[1:3]
+
+
+def _split_reply(text: str) -> tuple[dict, str]:
+    if text.startswith("HTTP/"):
+        return split_include(text)
+    return {}, text
+
+
+def _rate_limit_refusal(headers: dict, body: str) -> str | None:
+    """The message for a reply that the GraphQL rate limit refused, else
+    None."""
+    try:
+        reply = json.loads(body or "null")
+    except ValueError:
+        return None
+    errors = reply.get("errors") if isinstance(reply, dict) else None
+    if not errors:
+        return None
+    coded = any(RATE_LIMIT_CODE in (error.get("code"), error.get("type"),
+                                    (error.get("extensions") or {}).get("code"))
+                or RATE_LIMIT_TEXT in str(error.get("message", "")).lower()
+                for error in errors if isinstance(error, dict))
+    if not coded and headers.get("x-ratelimit-remaining") != "0":
+        return None
+    reset = headers.get("x-ratelimit-reset", "")
+    if reset.isdigit():
+        when = time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(int(reset)))
+        wait = f"It resets at {when}. Run the command again after that time."
+    else:
+        wait = "The reply gives no reset time (no X-Ratelimit-Reset header)."
+    return (f"GitHub refused a GraphQL call: the GraphQL rate limit "
+            f"({RATE_LIMIT_CODE}) is used up. {wait} `gh api rate_limit` "
+            f"does not show this limit.")
 
 
 def project_field(root: Path) -> dict:
@@ -143,7 +204,7 @@ def _rights_data(body: str, stderr: str) -> dict:
 
 def preconditions(root: Path, client: Gh) -> Context:
     field = project_field(root)
-    repo = client.json(["repo", "view", "--json", "name,owner"])
+    repo = client.json(["api", "repos/{owner}/{repo}"])
     full = f"{repo['owner']['login']}/{repo['name']}"
     number = int(field["number"])
     done = client.call([

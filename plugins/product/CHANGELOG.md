@@ -1,5 +1,11 @@
 # Changelog
 
+## 6.12.6
+
+### Fixed
+- When GitHub refuses a GraphQL call of `prd.py github` for the rate limit (`graphql_rate_limit`), `prd.py` prints the time when the limit resets, as a UTC time from the `X-Ratelimit-Reset` header of the refused reply, and exits 2. `gh api rate_limit` does not show this limit. A `gh project` or `gh issue` command that fails with a rate limit text says that it shows no reset time (STORY-497).
+- The first call of `prd.py github` reads the owner and the name of the repository by REST (`gh api repos/{owner}/{repo}`), not by `gh repo view`, so it uses no GraphQL point (STORY-497).
+
 ## 6.12.5
 
 ### Added
