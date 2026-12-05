@@ -115,8 +115,23 @@ Each gate must pass. When one fails, list what failed and stop.
       fails.
     - **It prints a ref:** the branch was pushed, and its remote-tracking ref is gone. A deleted
       remote branch does this, and so does `git fetch --prune` in any worktree, because remote refs
-      are shared. The work is not local-only. Record that this gate could not run. Step 3 then
-      accepts only exit 0.
+      are shared. The work is not local-only. Find out if the local head was pushed. Run this
+      script of the skill by its absolute path, with no `bash` prefix and no variable:
+
+      ```
+      ${CLAUDE_SKILL_DIR}/scripts/head-on-remote.sh origin <branch>
+      ```
+
+      It reads the pull request heads (GitHub) and the merge request heads (GitLab) of the
+      remote with 1 `git ls-remote`. The host keeps these refs after the merge deletes the branch.
+      The exit code is the verdict:
+      - **Exit 0, PUSHED.** A request head on the remote is the local head. The gate passes. Keep
+        the evidence line for the report. Step 3 then works as for a branch with an upstream.
+      - **Exit 1, NOT-FOUND, or exit 2, INCONCLUSIVE.** The gate fails. Stop, and do not run step
+        3. No request head is the local head: a commit after the last push, or no request at all.
+        The file check of step 3 can read CONTAINED for a local commit after the last push, so its
+        exit 0 does not make this gate pass. Report the evidence line. Tell the user to push the
+        branch, or to remove it by hand when the local commits are not needed.
 
 When this gate passes normally it proves every commit is on the remote, and that is what makes the
 deletions in step 4 safe.
@@ -149,7 +164,10 @@ check is not a pass.
 
 The exit code is the verdict. The text is one evidence line for the report, so do not parse it.
 The script compares content and not ancestry, because a squash merge leaves none of the original
-commits as an ancestor of the default branch.
+commits as an ancestor of the default branch. It has 3 arms: the patch of each commit, the patch of
+the whole branch, and a file check. The file check merges the branch into each later commit of the
+default branch that changes the files of the branch, newest first, at most 100 commits. When 1 such
+merge changes no file, the work landed.
 
 - **Exit 0, CONTAINED.** The changes are on the default branch. Go to step 4 with no question. Keep
   the evidence line: it names the squash commit, so the report cites a sha and not only a verdict.
@@ -162,10 +180,13 @@ Without a remote ref, a commit made after the last push exists nowhere else, and
 lead the user to delete it.
 
 Two properties of the check go into your report:
-- CONTAINED proves the work landed. NOT-CONTAINED does not prove it did not land: the patch identity
-  includes the diff context lines, so an edit to the same lines on the default branch before the
-  squash, or a conflict resolution during the merge, reads NOT-CONTAINED for a branch that merged.
-  That is why exit 1 asks and does not refuse.
+- CONTAINED proves the work landed. NOT-CONTAINED does not prove it did not land. A branch that
+  merged reads NOT-CONTAINED when the squash has a conflict fix on the same lines as the branch, or
+  when more than 100 later commits change the files of the branch. A git older than 2.38 cannot run
+  the file check and gives exit 2. That is why exit 1 asks and does not refuse.
+- The file check can read CONTAINED for a local commit after the last push. Step 2 stops that
+  commit, because it is not on the remote: with an upstream, `@{u}..HEAD` is not empty; with the
+  remote branch gone, `head-on-remote.sh` does not give exit 0.
 - A branch that was squash-merged and then reverted reads CONTAINED. The changes did land, and the
   revert is a later act. Step 2 already proved every commit is on the remote, so nothing is lost.
 

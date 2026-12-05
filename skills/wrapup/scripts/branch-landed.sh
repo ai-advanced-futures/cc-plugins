@@ -9,12 +9,20 @@
 # looks the same for a branch that never merged at all. This script tells the two
 # apart by CONTENT instead of by ancestry.
 #
-# Two arms, in order:
+# Three arms, in order:
 #   1. per-commit — `git cherry` marks every branch commit `-` when an equivalent
 #      patch is already upstream. This catches a rebase merge and a cherry-pick.
 #   2. squash — build a throw-away commit that holds the branch's whole tree on top
 #      of the merge base, then ask `git cherry` whether THAT single patch is
 #      upstream. This catches a squash merge.
+#   3. files — take the files that the branch changed. Walk the first-parent
+#      commits of the upstream after the merge base that change these files,
+#      newest first, at most 100. For each one, merge the branch into it with
+#      `git merge-tree`. When the merge changes no file, that commit already holds
+#      each change of the branch. This catches a branch with a merge of the default
+#      branch, and a squash whose diff context the default branch changed before
+#      or after it. A later change of the default branch, also of a generated file,
+#      stays in the merge, so no list of generated files is necessary.
 #
 # Exit code IS the verdict. Always read it, never parse the text:
 #   0  CONTAINED     — the changes are upstream. Safe to `git branch -D`.
@@ -27,11 +35,17 @@
 # Run this against a FRESHLY FETCHED remote ref (`git fetch origin <default>` first).
 # A stale local default branch has not seen the squash commit and reads NOT-CONTAINED.
 #
-# Limit, by design: patch-id hashes the diff INCLUDING its context lines. If the
-# default branch edited the same lines before the squash landed, the context shifted
-# and the ids differ, so a genuinely merged branch reads NOT-CONTAINED. The verdict
-# is one-way — CONTAINED is proof the work landed, NOT-CONTAINED is not proof it did
-# not.
+# Limits, by design. The verdict is one-way: CONTAINED is proof the work landed,
+# NOT-CONTAINED is not proof it did not.
+#   a. A squash whose conflict fix edits the same lines as the branch: the merge of
+#      arm 3 conflicts, so the result is NOT-CONTAINED.
+#   b. When more than 100 later commits change the files of the branch, arm 3 does
+#      not reach the squash and gives NOT-CONTAINED.
+#   c. Arm 3 needs git 2.38 or later (`git merge-tree --write-tree`). With an older
+#      git it gives INCONCLUSIVE.
+#   d. A file name with a newline is out of scope.
+# Arm 3 can read CONTAINED for a local commit after the last push that puts a change
+# of the branch back to the base. The caller must check that the head was pushed.
 set -uo pipefail
 
 if [ "$#" -ne 2 ]; then
@@ -97,5 +111,33 @@ case "$squash" in
     ;;
 esac
 
-echo "NOT-CONTAINED: $missing of $total commit(s) of '$br' have no equivalent patch on '$up', and the combined diff does not match a squash commit there"
+# --- arm 3: do the files of the branch agree with an upstream commit? ---
+# Merge the branch into each first-parent commit of base..up that changes a file of the branch,
+# newest first, at most 100. When the merge result has the tree of that commit, the commit
+# already holds each change of the branch: a merge of the branch there changes nothing.
+paths=$(git diff --no-ext-diff --no-renames --name-only -z "$base" "$br" 2>/dev/null | tr '\0' '\n') || {
+  echo "INCONCLUSIVE: git diff failed for the files of '$br'"; exit 2; }
+if [ -n "$paths" ]; then
+  git merge-tree --write-tree "$up" "$br" >/dev/null 2>&1
+  mt=$?
+  if [ "$mt" -gt 1 ]; then
+    echo "INCONCLUSIVE: git merge-tree failed (exit $mt); git 2.38 or later runs the file arm"; exit 2
+  fi
+  checked=0
+  npaths=$(printf '%s\n' "$paths" | grep -c .)
+  while read -r c; do
+    # cheap filter: c can hold each change only when each file of the branch differs there from the base
+    n=$(git diff-tree -r -z --no-renames --name-only "$base" "$c" 2>/dev/null | tr '\0' '\n' | grep -cFx -f <(printf '%s\n' "$paths"))
+    [ "$n" -eq "$npaths" ] || continue
+    checked=$((checked + 1))
+    t=$(git merge-tree --write-tree "$c" "$br" 2>/dev/null) || continue
+    t=$(printf '%s\n' "$t" | head -n 1)
+    if [ "$t" = "$(git rev-parse "$c^{tree}")" ]; then
+      echo "CONTAINED: a merge of '$br' into $(git log -1 --format='%h %s' "$c") changes no file (the files of the branch agree with '$up' at that commit)"
+      exit 0
+    fi
+  done < <({ printf '%s\n' "$base..$up" --; printf '%s\n' "$paths"; } | git rev-list --first-parent --max-count=100 --stdin 2>/dev/null)
+fi
+
+echo "NOT-CONTAINED: $missing of $total commit(s) of '$br' have no equivalent patch on '$up', the combined diff does not match a squash commit there, and no commit of '$up' that changes a file of the branch holds each change (${checked:-0} checked)"
 exit 1
