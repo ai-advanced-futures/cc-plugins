@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.6.83
+
+`sofa-board serve` shows a Plan change in about 20 seconds (before, 30 to 70 seconds) (PLAN-STORY-900). The new data is published at once with the last forecast, and the new forecast follows in a second update, about 35 seconds later. A change of a title, an owner or a pull request no longer runs the forecast again. `serve` reads GitHub in its own thread, so a slow GitHub read does not hold a Plan change. The default `refresh.server_s` is now 10 seconds; set it in an existing `.claude/sofa-board.json` to get the shorter wait. No run stops.
+
 ## 22.6.82
 
 `sofa-board` finds a Plan install at the scope `project` or `local` (PLAN-STORY-899). Before, `sofa-board data`, `live-data` and `serve` stopped with "the Plan plugin is missing" when Plan was not installed at the scope `user` and `SOFA_PLAN_ROOT` was not set.

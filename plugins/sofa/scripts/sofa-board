@@ -381,8 +381,9 @@ def cmd_serve(a):
     root, profile = find_root(a)
     cfg = sofa_board.read_config(root)
     live = sofa_board_serve.Live(cfg, Src(a, root, profile, cfg),
-                                 guard=lambda data: sofa_board.private_found(data, guard_values(root)))
-    live.tick()
+                                 guard=lambda data: sofa_board.private_found(data, guard_values(root)),
+                                 forecast_in_background=True)
+    live.tick()  # the first build runs the forecast in the tick: there is no last forecast yet
     if live.data is None:
         raise BoardError("the first read failed: %s" % live.error)
     from http.server import ThreadingHTTPServer
@@ -391,6 +392,7 @@ def cmd_serve(a):
     stop = threading.Event()
     threading.Thread(target=sofa_board_serve.run_loop, daemon=True,
                      args=(live, a.interval, stop, lambda m: print("sofa-board: %s" % m, file=sys.stderr, flush=True))).start()
+    threading.Thread(target=sofa_board_serve.run_github_loop, daemon=True, args=(live, 5.0, stop)).start()
     print("board page: http://127.0.0.1:%d/" % server.server_address[1], flush=True)
     try:
         server.serve_forever()

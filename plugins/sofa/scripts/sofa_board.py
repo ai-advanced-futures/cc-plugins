@@ -11,6 +11,7 @@ The pure part (`build_data`) takes the inputs as values, so a test runs it with 
 from __future__ import annotations
 
 import collections
+import copy
 import datetime as dt
 import hashlib
 import importlib.machinery
@@ -48,7 +49,7 @@ class BoardError(Exception):
 
 # ---------------------------------------------------------------- the configuration
 
-DEFAULTS = {
+DEFAULTS: dict = {
     "schema_version": SCHEMA_VERSION,
     "title": None,
     "timezone": "+00:00",
@@ -59,7 +60,7 @@ DEFAULTS = {
                  "gate_opens_after_h": 72},
     "gates": {"file": None},
     "waiting": {"file": None},
-    "refresh": {"server_s": 30, "artifact_min": 1},
+    "refresh": {"server_s": 10, "artifact_min": 1},
 }
 
 
@@ -212,7 +213,7 @@ def proposal(root, items, labels=(), form_exists=False, repo_url=None):
            "forecast": {"enabled": True, "min_done": 5, "implementers": [1, 2, 4], "weights": [1, 2, 3, 5],
                         "focus_story": None, "gated_milestones": {}, "after_milestone": {}, "outside": {},
                         "gate_opens_after_h": 72},
-           "gates": {"file": None}, "waiting": {"file": None}, "refresh": {"server_s": 30, "artifact_min": 1}}
+           "gates": {"file": None}, "waiting": {"file": None}, "refresh": {"server_s": 10, "artifact_min": 1}}
     return cfg
 
 
@@ -415,8 +416,30 @@ def board_owner(value):
     return "person"
 
 
+# The fields that sofa_board_forecast.simulate reads (also with .get()). The forecast gets only these, so its memo key
+# does not change when another field (a title, an owner, a pull request) changes (PLAN-STORY-900, decision 1).
+FORECAST_FIELDS = {
+    "story": ("id", "col", "milestone", "feature", "blockedBy", "hasSpec"),
+    "feature": ("id", "specDir", "stories", "blockedBy", "milestone"),
+    "milestone": ("id",),
+}
+
+
+def forecast_inputs(stories, features, miles):
+    """The projection of the records that the forecast reads: new dicts and lists, so a later change of the records
+    does not change it."""
+    pick = lambda rows, kind: [{k: copy.deepcopy(r[k]) for k in FORECAST_FIELDS[kind]} for r in rows]
+    return pick(stories, "story"), pick(features, "feature"), pick(miles, "milestone")
+
+
+def run_forecast(args):
+    """Run the forecast on ARGS, the tuple that build_data gives to `forecast_later`."""
+    stories, features, miles, durations, spec_rates, now, rules, held = args
+    return sofa_board_forecast.simulate(stories, features, miles, durations, spec_rates, now, rules, outside_extra=held)
+
+
 def build_data(cfg, items, prs, desc, reqs, *, now, head, head_time, repo_url, gate=None, gates_doc=None,
-               waiting_rows=None, title_default="Board", forecast_memo=None, store_rows=None, repo_files=None,
+               waiting_rows=None, title_default="Board", forecast_memo=None, store_rows=None, repo_files=None, forecast_later=None,
                release=None):
     """The data of the Board, as a dict, from made-up or real inputs. It reads no file and runs no command.
 
@@ -549,15 +572,20 @@ def build_data(cfg, items, prs, desc, reqs, *, now, head, head_time, repo_url, g
                     held.setdefault(x, w.get("team"))
         rules = dict(fc, base_milestone=miles[0]["id"] if miles else None)
         held = {k: v for k, v in held.items() if v}
+        p_stories, p_features, p_miles = forecast_inputs(stories, features, miles)
         memo_key = None
         if forecast_memo is not None:
-            memo_key = hashlib.sha256(json.dumps([stories, features, miles, durations, spec_rates, rules, held],
+            memo_key = hashlib.sha256(json.dumps([p_stories, p_features, p_miles, durations, spec_rates, rules, held],
                                                  sort_keys=True, default=str).encode("utf-8")).hexdigest()
+        args = (p_stories, p_features, p_miles, durations, spec_rates, now, rules, held)
         if memo_key is not None and memo_key in forecast_memo:
             forecast = dict(forecast_memo[memo_key], startedAt=now.isoformat())
+        elif memo_key is not None and forecast_later is not None and forecast_memo:
+            # the last forecast now, the new one later (serve runs it in its worker)
+            forecast = dict(list(forecast_memo.values())[-1], startedAt=now.isoformat())
+            forecast_later(memo_key, args)
         else:
-            forecast = sofa_board_forecast.simulate(stories, features, miles, durations, spec_rates, now, rules,
-                                                    outside_extra=held)
+            forecast = run_forecast(args)
             if memo_key is not None:
                 forecast_memo.clear()
                 forecast_memo[memo_key] = forecast
