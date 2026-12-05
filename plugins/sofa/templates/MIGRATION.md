@@ -56,13 +56,14 @@ Do not set the key `chat.connector.handover`: only the orchestrator writes it, a
 
 ## 15 → 16
 
-In Slack, a card gets a quote message: the question again, with the answer line. This step changes only section 7.
+In Slack, a card gets a quote message: the question again, with the answer line. This step changes only section 7, and has 1 step for the machine.
 
 1. Section 7, the list of the Slack messages: add the template item 3 (the quote message), and make the option messages item 4. When the repository section 7 already has a quote message with an answer line, keep it, and show the user the differences from the template.
 2. Section 7, the rule `Emojis`: replace it with the template rule.
 3. Section 7, the rule `AskUserQuestion`: replace it with the template rule.
-4. Section 9: add the row `Migrated to sofa template version 16; a Slack card has a quote message with the answer line`.
-5. Set `<!-- sofa-template-version: 16 -->`.
+4. Machine: when `sofa:readiness` shows `floor-config` as `wrong` with "git ignores .claude/sofa-floor.json", do sub-steps 7 and 8 of `/sofa:setup` (step 5.7). When it shows `floor-config` as `missing`, offer `/sofa:setup` (step 5.7).
+5. Section 9: add the row `Migrated to sofa template version 16; a Slack card has a quote message with the answer line`.
+6. Set `<!-- sofa-template-version: 16 -->`.
 
 ## 14 → 15
 

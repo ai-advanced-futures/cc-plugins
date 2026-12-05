@@ -1,5 +1,15 @@
 # Changelog
 
+## 22.6.78
+
+The floor configuration `.claude/sofa-floor.json` stays in git (PLAN-STORY-756).
+
+- `/sofa:setup` step 5.7 has a new sub-step 7, "Keep the file in git". When a rule ignores the file, setup adds the keep block (`!/.claude/`, `/.claude/*`, `!/.claude/sofa-floor.json`), or only the last line, at the end of the ignore source of the rule: `.gitignore`, or `.git/info/exclude` for a rule of this machine. It changes no line that exists. The PR is now sub-step 8, and it holds the change of `.gitignore`.
+- New stop of step 5.7: when a rule of another source (for example `.claude/.gitignore`) ignores the file, setup shows the rule and opens no PR. Remove that rule, then run step 5.7 again.
+- `sofa:readiness` shows `floor-config` as `wrong` when git ignores the file. The fix is `/sofa:setup` (step 5.7). When the file exists, do only sub-steps 7 and 8.
+- The message for a missing floor configuration names the fix: `run /sofa:setup (step 5.7), or make it with sofa-state floor init --write`.
+- `MIGRATION.md`, section 15 → 16: a new machine step for `floor-config`.
+
 ## 22.6.77
 
 The live stream of the floor and of the Board sends the beat only after 15 seconds with no byte, as its texts say. Before, it sent a beat each 15 seconds, also between events. No run stops.

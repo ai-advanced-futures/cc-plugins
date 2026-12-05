@@ -963,6 +963,8 @@ def check_human(repo):
 
 
 FLOOR_FIX = "/sofa:setup (step 5.7)"
+FLOOR_IGNORED = ("git ignores .claude/sofa-floor.json, so a fresh clone or another machine has no floor configuration; "
+                 "git check-ignore -v .claude/sofa-floor.json shows the rule")
 
 
 def check_floor_config(repo):
@@ -972,7 +974,8 @@ def check_floor_config(repo):
     calls its reader, so it opens no store and makes no file."""
     import importlib.machinery
     import importlib.util
-    path = Path(main_folder(repo.root) or repo.root) / ".claude" / "sofa-floor.json"
+    main = main_folder(repo.root)
+    path = Path(main or repo.root) / ".claude" / "sofa-floor.json"
     if not path.exists():
         return item("floor-config", "team", "missing",
                     "no .claude/sofa-floor.json: the floor views and the operating loop are off", FLOOR_FIX)
@@ -988,6 +991,10 @@ def check_floor_config(repo):
         mod.read_floor_config(str(path), ".claude/sofa-floor.json")
     except mod.UsageError as err:
         return item("floor-config", "team", "wrong", str(err), FLOOR_FIX)
+    # PLAN-STORY-756: exit 0 means that a rule ignores the file. With no --no-index, git does not report a file in
+    # the index, so a file that git tracks is ok.
+    if main and run(["git", "-C", main, "check-ignore", "-q", ".claude/sofa-floor.json"])[0] == 0:
+        return item("floor-config", "team", "wrong", FLOOR_IGNORED, FLOOR_FIX)
     return item("floor-config", "team", "ok", ".claude/sofa-floor.json passes the strict reader")
 
 

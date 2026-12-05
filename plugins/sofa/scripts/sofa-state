@@ -2823,8 +2823,8 @@ def read_floor_config(path, name):
     keys = ["schema_version"] + FLOOR_SETS
     where = f"the floor configuration ({name})"
     if not os.path.exists(path):
-        raise UsageError(f"no floor configuration: {name} does not exist; create it with the keys "
-                         "schema_version (1), health, streams and prices (and the optional key policies)")
+        raise UsageError(f"no floor configuration: {name} does not exist; run /sofa:setup (step 5.7), "
+                         "or make it with sofa-state floor init --write")
     try:
         with open(path, "rb") as f:
             raw = f.read(FLOOR_MAX_BYTES + 1)
