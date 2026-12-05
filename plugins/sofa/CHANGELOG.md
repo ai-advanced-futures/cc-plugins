@@ -1,5 +1,12 @@
 # Changelog
 
+## 22.6.74
+
+hitl gives no `ANSWER` for a Teams card that a person who is not on the human team closed. No run stops.
+
+- `hitl.md`, `event: closed`: a closer with a value who is not on the human team is no answer, as a closer with no value. hitl sends no `ANSWER`, keeps the question open, sends `requests` a `TASK` to interview that person, and asks the question again (`BLOCKED · team` and a new card with `asked again`). Before, hitl sent the `ANSWER` with the line `closed by <value>, not on the human team` (PLAN-STORY-751).
+- Tests: `template.test.sh`, `integration/test_chatrole_roles_live.py` (case `hitl_outside_closer`, red arm `hitl_outside_closer_old`).
+
 ## 22.6.73
 
 The floor refuses unsafe characters, 1 bad item does not stop the import, and the floor checks its declaration after publish (PLAN-STORY-780, D-10200 to D-10204, D-10217).
