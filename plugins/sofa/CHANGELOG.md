@@ -1,5 +1,11 @@
 # Changelog
 
+## 22.6.95
+
+### Changed
+
+- The orchestrator role file has the steps of `PAUSE now` (`/sofa:pause --now`, PLAN-STORY-877). The orchestrator sets `team.state` to `paused` before the first stop, so the status check restarts no session. It keeps hitl, requests, monitoring, chat-connector and board-writer live, holds each message for a stopped session until `RESUME`, and reports each session as `stopped`, `stopped mid-turn`, `not stopped`, `not stopped: busy` or `already stopped`. `commands/pause.md` points to these steps.
+
 ## 22.6.94
 
 The live floor page shows the row of an old snapshot by itself (PLAN-STORY-785).
