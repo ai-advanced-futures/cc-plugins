@@ -50,7 +50,7 @@ def registry_add(root, name, path) -> bool:
         return False
     data["graphs"][name] = {"path": path}
     file.parent.mkdir(parents=True, exist_ok=True)
-    file.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    file.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8", newline="\n")
     return True
 
 

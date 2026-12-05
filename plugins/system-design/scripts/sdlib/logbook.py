@@ -28,4 +28,4 @@ def append(path, operation, text, actor) -> None:
         lines.insert(at, line)
     else:
         lines[1:1] = ["", heading, line]
-    path.write_text("\n".join(lines).rstrip("\n") + "\n", encoding="utf-8")
+    path.write_text("\n".join(lines).rstrip("\n") + "\n", encoding="utf-8", newline="\n")

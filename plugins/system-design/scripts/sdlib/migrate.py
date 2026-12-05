@@ -44,7 +44,7 @@ def upgrade(root, directory=None) -> list[str]:
             write_text(path, dump({**page.frontmatter, "generated": {"by": ACTOR, "at": logbook.stamp(when)}}, page.body))
             changes.append(f"updated {path.relative_to(root).as_posix()}")
     if not (folder / "log.md").exists():
-        (folder / "log.md").write_text(logbook.HEADER + "\n", encoding="utf-8")
+        (folder / "log.md").write_text(logbook.HEADER + "\n", encoding="utf-8", newline="\n")
         changes.append("added log.md")
     changes += [f"regenerated {p.relative_to(root).as_posix()}" for p in regen.write(root, folder)]
     data = manifest.read(folder)
