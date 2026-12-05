@@ -152,9 +152,9 @@ uv run "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" init --case '/srv/acme/business-cases/a
 ```
 
 ```bash
-# keep the session ID below as written, Claude Code wrote it in; substitute the --case value
+# substitute the --case value
 uv run "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" session --case '/srv/acme/business-cases/acme-notes' \
-  --id ${CLAUDE_SESSION_ID} --automated
+  --automated
 ```
 
 2. Intake. Store the proposal with `ingest`, and the strategy the same
@@ -248,9 +248,9 @@ uv run "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" init --case '/srv/acme/business-cases/a
 ```
 
 ```bash
-# keep the session ID below as written, Claude Code wrote it in; substitute the --case value
+# substitute the --case value
 uv run "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" session --case '/srv/acme/business-cases/acme-notes' \
-  --id ${CLAUDE_SESSION_ID} --name 'Dana Reyes'
+  --name 'Dana Reyes'
 ```
 
 Store each input once with `ingest`: the proposal, and the strategy when
@@ -939,7 +939,7 @@ of these four branches:
 - **If the refusal starts `REFUSED: the judge's reply is from another session`**
   (the case's current session is not yours, for example after you resumed
   an earlier conversation): make your session current again with
-  `uv run "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" session --case "<case folder>" --id ${CLAUDE_SESSION_ID} --name "<the user's name>"`,
+  `uv run "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" session --case "<case folder>" --name "<the user's name>"`,
   the name you gave in step 1. Then run
   `save-report --brief` again with the same path. This costs no judge run.
   If `save-report` is refused the same way again, the reply came from

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12.6
+
+### Fixed
+
+- The case records the session from `CLAUDE_CODE_SESSION_ID`, so the receipt check no longer refuses a judge or analyst reply at step 1 of a build (STORY-417). Before, the coach typed `--id ${CLAUDE_SESSION_ID}`, and in 6 of 9 full builds the case recorded an id that was not the session, so `team-reply --check` refused the reply. `bc.py session --id` is now optional: Claude Code sets the variable in each Bash call. A `--id` that is not the session is replaced, and `session` prints `note: --id <given> is not this session's ID; the case records <real>`. With no variable and no `--id`, `session` refuses: `REFUSED: no session ID: CLAUDE_CODE_SESSION_ID is not set and no --id is given`. What you change: outside Claude Code, give `--id`. The runner guard marks a build session after each `bc.py session` call that worked.
+
 ## 0.12.5
 
 ### Fixed

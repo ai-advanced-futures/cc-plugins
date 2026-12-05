@@ -210,12 +210,27 @@ def cmd_init(a) -> int:
     return 0
 
 
+def _session_id(given):
+    """STORY-417: the session that runs bc.py is CLAUDE_CODE_SESSION_ID, the `session_id` of the hooks and of the
+    judge receipt. A typed `--id` counts only when the variable is not set (a run outside Claude Code)."""
+    real = (os.environ.get("CLAUDE_CODE_SESSION_ID") or "").strip()
+    if real:
+        note = None if given in (None, real) else f"note: --id {given} is not this session's ID; the case records {real}"
+        return real, note
+    if given is None or not given.strip():
+        raise case_files.CaseRefused("no session ID: CLAUDE_CODE_SESSION_ID is not set and no --id is given")
+    return given, None
+
+
 def cmd_session(a) -> int:
-    entry = case_files.start_session(a.case, session_id=a.id, name=a.name, automated=a.automated)
+    session_id, note = _session_id(a.id)
+    entry = case_files.start_session(a.case, session_id=session_id, name=a.name, automated=a.automated)
     if entry.get("resumed"):
         print(f"session {entry['id']} ({entry['mode']}) resumed; {entry['judge_runs']} judge runs used")
     else:
         print(f"session {entry['id']} ({entry['mode']})")
+    if note:
+        print(note)
     return 0
 
 
@@ -813,7 +828,7 @@ def build_parser() -> argparse.ArgumentParser:
                    help="the rubric version; with none, the newest rubric that ships")
 
     p = sub("session", cmd_session, "Start a session: a named person, or an automated run with none.")
-    p.add_argument("--id", required=True, help="the Claude Code session ID")
+    p.add_argument("--id", help="the session ID, only when CLAUDE_CODE_SESSION_ID is not set")
     who = p.add_mutually_exclusive_group(required=True)
     who.add_argument("--name", help="the person in this session")
     who.add_argument("--automated", action="store_true", help="an automated run; it records no decision")

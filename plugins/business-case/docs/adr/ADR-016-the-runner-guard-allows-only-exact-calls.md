@@ -1,6 +1,6 @@
 # ADR-016 — The runner guard allows only exact calls
 
-**Status:** Accepted · **Date:** 2026-11-09
+**Status:** Accepted · **Date:** 2026-11-09 · **Amended:** 2026-12-05 (v0.12.6, STORY-417: the mark needs no `--id` word)
 
 ## Context
 
@@ -31,7 +31,8 @@ handler runs on each `Bash` call of each session, so an error must never stop
 a call. Each error gives no decision and exit code 0.
 
 - `post-bash` writes a mark file `$CLAUDE_PLUGIN_DATA/build-sessions/<session_id>`
-  after a `bc.py session --id <this session id>` call that worked. A mark older
+  after a `bc.py session` call that worked (the case records the session from
+  `CLAUDE_CODE_SESSION_ID`, STORY-417). A mark older
   than 30 days goes when the next mark is written.
 - `pre-bash` gives an `allow` for a command only in a marked session, and only
   when the command is exactly 1 call: `uv run <absolute script path> <words>`

@@ -4,7 +4,7 @@
 A grant of `allowed-tools` ends with the turn, and its `*` matches any text. This hook gives an `allow` that
 does not end with the turn, for 1 call at a time:
 
-- post-bash: a `bc.py session --id <this session>` call that worked marks the session as a build session, and adds
+- post-bash: a `bc.py session` call that worked marks the session as a build session, and adds
   its `--case` folder to the mark.
 - pre-bash: in a marked session, allow a command that is exactly 1 call of a script in RUNNER_CALLS, of bc.py, or
   of `bc_graph.py publish`.
@@ -268,8 +268,9 @@ def session_cases(session: str) -> list:
 def post_bash(data: dict) -> None:
     session = data.get("session_id") or ""
     words = words_of(data.get("tool_input", {}).get("command", "")) or []
-    if (SESSION_NAME.match(session) and words[:2] == ["uv", "run"] and words[3:4] == ["session"] and _is_bc(words[2])
-            and "--id" in words and words[words.index("--id") + 1:][:1] == [session]):
+    # STORY-417: bc.py records the session from CLAUDE_CODE_SESSION_ID, the `session_id` of this hook, so a call
+    # that worked marks this session with no condition on a `--id` word.
+    if SESSION_NAME.match(session) and words[:2] == ["uv", "run"] and words[3:4] == ["session"] and _is_bc(words[2]):
         given = words[words.index("--case") + 1:][:1] if "--case" in words else []
         # bc.py takes the last of 2 `--case` words, and argparse takes an abbreviation: only 1 exact `--case` word and
         # no other word that starts with `--ca` names the case of this call, else the call adds no line.
