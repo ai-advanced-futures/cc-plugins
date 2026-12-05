@@ -75,6 +75,7 @@ The result: `docs/adlc.md` and `docs/adlc/roles/` on `main` meet the current `te
    and docs/adlc/roles/orchestrator.md if it exists. Where they differ, the repository file wins.
    Do the role "orchestrator" as written there. Start with "At start".
    Machine values: main folder <main folder>, skill folder <skill folder>, GitHub account <gh account>.
+   Your store name is <prefix>-orchestrator. Use it in session upsert and in each --session and --from.
    The launcher is <launcher name>. Send it a DONE message when all always sessions of the team are ready.
    ```
 

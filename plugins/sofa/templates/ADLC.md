@@ -1,6 +1,6 @@
 # ADLC — Agent Development Life Cycle
 
-<!-- sofa-template-version: 20 -->
+<!-- sofa-template-version: 21 -->
 
 This file defines the agent team for this repository.
 The `sofa:start` skill reads this file to start the team.
@@ -418,6 +418,8 @@ Exception, a fresh restart: when the orchestrator stops a session and starts a f
 
 A live session does not change its model, effort, compact value or output style after `RELOAD`. If section 3 changes one of them, restart each session of that role when it has no work. The colour of each role is in `<skill folder>/references/colours.md`, not in this file. The orchestrator restarts a session that does not have the colour of its role (orchestrator role file, "Status check").
 
+A session also keeps the `PATH` and the git credential helper of its start, with the skill folder of that time. `RELOAD` and `claude respawn` keep them as they are. So after a sofa update that changes the skill folder, the orchestrator does a fresh restart of each session when it has no work (the paragraph "Exception, a fresh restart"), not a respawn. The sessions of hitl, requests and monitoring get `RELOAD` with the new skill folder in place of a fresh restart (orchestrator role file, "A fresh restart"), so they keep the `PATH` and the git credential helper of their start until the next start of the team.
+
 If a session stops before its item is done, the `scheduler` (system cron, `bg-watch check`) restarts it and sends it `retry`. The orchestrator checks the stopped sessions with an open item. It does a fresh restart of each one that the scheduler did not restart in 15 minutes (the paragraph "Exception, a fresh restart"). It runs the dispatch script with no `--resume` and with the store name of the session. The first message of the start prompt starts with the line `First message: RESUME · orchestrator → <role> · <item>` and the line `You have a fresh start. Continue your open item <item>.` The next lines give the branch, the PR and the worktree of the item when the store has them (orchestrator role file, "A fresh restart"). It does not resume the old id, because a resume can make a copy that runs in another permission mode and has no App env.
 
 Start prompt:
@@ -427,12 +429,15 @@ You are the <role> of the <prefix> team. Load the skill sofa:station and do what
 Your role files: <skill folder>/references/roles/<role>.md, and docs/adlc/roles/<role>.md if it exists.
 The orchestrator is <orchestrator name>.
 Machine values: main folder <main folder>, skill folder <skill folder>, GitHub account <gh account>.
+Your store name is <session name>. Use it in session upsert and in each --session and --from.
 ```
 
 The orchestrator start prompt is in the `sofa:start` skill. It gives the machine values, and the orchestrator copies them into each start prompt.
+
+Each start prompt names the store name of its session. The orchestrator writes it with the name that it gives to the dispatch script, and the session uses it in `sofa-state session upsert` and in each `--session` and `--from` (station skill, step 3). Why: a session that guesses its name can write the row of another session.
 
 ## 9. Change log
 
 | Date | Change | Why |
 |---|---|---|
-| `<date>` | Created from the sofa template version 20 | Team setup for `<repo>` |
+| `<date>` | Created from the sofa template version 21 | Team setup for `<repo>` |

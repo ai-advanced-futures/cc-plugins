@@ -2,6 +2,16 @@
 
 The `sofa:start` skill reads this file when `docs/adlc.md` has a lower `sofa-template-version` than `templates/ADLC.md`. Apply each step from the version of the file to the current version, in order. Keep each value and each repository rule of the file. Ask the user only for the values that a step marks `ask`.
 
+## 20 → 21
+
+The start prompt names the store name of the session, and section 8 says why a sofa update that changes the skill folder needs a fresh restart. This step changes only section 8 and section 9, and starts no session.
+
+1. Section 8: when section 8 holds the words `keeps the `PATH` and the git credential helper of its start`, skip this item. Else add the template paragraph that starts with `A session also keeps the `PATH``, after the paragraph that starts with `A live session does not change its model`.
+2. Section 8, the start prompt: when it has a line that starts with `Your store name is`, skip this item. Else add the template line `Your store name is <session name>. Use it in session upsert and in each --session and --from.` after the line that starts with `Machine values:`.
+3. Section 8: when section 8 holds the words `Each start prompt names the store name`, skip this item. Else add the template paragraph that starts with `Each start prompt names the store name of its session`, after the paragraph that starts with `The orchestrator start prompt is in the`.
+4. Section 9: add the row `Migrated to sofa template version 21; the store name line and the fresh restart after a sofa update`.
+5. Set `<!-- sofa-template-version: 21 -->`.
+
 ## 19 → 20
 
 The template points to where the project defines its Definition of done, and names the file that the Board reads for it. This step changes only section 1, section 3 and section 9, and starts no session.

@@ -7,7 +7,7 @@ metadata:
 
 # station — how every session of the team works
 
-You are 1 session of a software factory (the team). Your start prompt gives your role, the team prefix, the orchestrator name, and the machine values (main folder, skill folder, GitHub account). Section numbers below are the sections of `docs/adlc.md`.
+You are 1 session of a software factory (the team). Your start prompt gives your role, the team prefix, the orchestrator name, your store name, and the machine values (main folder, skill folder, GitHub account). In this skill, `<your name>` is that store name. When your start prompt has no store name line, use the name that it gives in another form, else `<prefix>-<role>`. Section numbers below are the sections of `docs/adlc.md`.
 
 ## At start, and after `RELOAD`
 

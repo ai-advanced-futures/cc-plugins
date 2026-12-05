@@ -1,5 +1,13 @@
 # Changelog
 
+## 22.6.71
+
+The start prompt of each session names its store name, and the team docs say why a sofa update that changes the skill folder needs a fresh restart (PLAN-STORY-726). Template version 21.
+
+- The start prompt of `docs/adlc.md` section 8 and the orchestrator start prompt of `sofa:start` have the line `Your store name is <name>. Use it in session upsert and in each --session and --from.` The orchestrator writes the name that it gives to the dispatch script. Before, a session guessed its name and could write the row of another session.
+- A session keeps the `PATH` and the git credential helper of its start. So after a sofa update that changes the skill folder, the orchestrator does a fresh restart of each free session, not `claude respawn`, which keeps the old scripts and the old App shim.
+- The migration step `20 → 21` adds the line and the 2 paragraphs to section 8, and skips each one that the file has. No run stops.
+
 ## 22.6.70
 
 A fresh restart now waits for the ready message of the new session (PLAN-STORY-769).
