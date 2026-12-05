@@ -708,6 +708,8 @@ def make_action_request(snap, kind, form, now):
     def one(k):
         return ((form.get(k) or [""])[0]).strip()
     if not any(x.get("role") == "hitl" and x.get("state") == "live" for x in snap.get("sessions") or []):
+        if kind in FACTORY_LINES:
+            return 409, f"hitl does not run, so this page sends nothing. Run /sofa:{kind} in the main folder."
         return 409, "hitl does not run, so this page sends nothing. Answer in Slack or in the hitl session."
     if kind in FACTORY_LINES:
         run = (snap.get("factory") or {}).get("run")
@@ -1806,10 +1808,12 @@ SHAPE_DEFS = ('<svg width="0" height="0" style="position:absolute" aria-hidden="
               + '</defs></svg>')
 
 
-def shape_svg(level, size=14):
-    """The shape of LEVEL (no text, so the word or a title carries the meaning)."""
+def shape_svg(level, size=14, title=True):
+    """The shape of LEVEL (no text, so the word or a title carries the meaning). With TITLE it has the title of its
+    level; give False only when the element around it has a title."""
     pulse = ' class="pulse"' if level == "working" else ""
-    return (f'<span class="shape" aria-hidden="true"><svg width="{size}" height="{size}"{pulse}>'
+    hint = f' title="{e(LEVEL_HINTS[level])}"' if title else ""
+    return (f'<span class="shape" aria-hidden="true"{hint}><svg width="{size}" height="{size}"{pulse}>'
             f'<use href="#{shape_id(level)}"/></svg></span>')
 
 
@@ -1819,7 +1823,7 @@ def level_html(level, scope, extra="", word=True):
     shown = f'<span class="word">{e(level)}</span>' if word else f'<span class="sr">{e(level)}</span>'
     return (f'<span class="lvl lvl-{e(level.replace(" ", "-"))}" data-scope="{e(scope)}" data-level="{e(level)}" '
             f'title="{e(LEVEL_HINTS[level])}">'
-            f'{shape_svg(level)}{shown}{extra}</span>')
+            f'{shape_svg(level, title=False)}{shown}{extra}</span>')
 
 
 WORKING_STATES = {"in progress", "in review", "fix round"}
@@ -2365,12 +2369,26 @@ def render_quality(q, kpis=None, first="week"):
             fix = (f'<tr><td>Fix rate (closed / found)</td><td class="v{" " + tone if tone else ""}">'
                    f'{e(format(p["fix_rate"], "g")) if p.get("fix_rate") is not None else "not measured"}</td>'
                    f'<td class="d"><div class="muted">No data for {e(BEFORE_WORDS[period])}.</div></td></tr>')
-        rows = (fix + f'<tr><td>Problems closed of found</td><td class="v">{e(p.get("closed", 0))} of {e(p.get("found", 0))}'
-                '</td><td class="d"></td></tr>'
-                f'<tr><td>Median time to close</td><td class="v">'
+        prev = p.get("previous") or {}
+        share = change(None if p.get("fix_rate") is None else p["fix_rate"] * 100,
+                       None if prev.get("fix_rate") is None else prev["fix_rate"] * 100)
+        if share is not None and share[2] != "same":
+            share = (share[0], f"{share[1]} pts", share[2])
+        of = kpi_row("Problems closed of found", (p.get("closed", 0), p.get("found", 0)),
+                     (prev["closed"], prev["found"]) if "found" in prev and "closed" in prev else None, share, period,
+                     fmt=lambda v: f"{v[0]} of {v[1]}")
+        opened = ""
+        if series:
+            now_open = series[-1].get("open")
+            start_open = (now_open - p["found"] + p["closed"]
+                          if period != "selected" and now_open is not None and p.get("found") is not None
+                          and p.get("closed") is not None else None)
+            start_open = start_open if start_open is None or start_open >= 0 else None
+            opened = kpi_row("Problems open now", now_open, start_open, change(now_open, start_open, False), period)
+        rows = (fix + of
+                + '<tr><td>Median time to close</td><td class="v">'
                 + (f'{p["median_hours"]:g} h' if p.get("median_hours") is not None else "none closed") + '</td><td class="d"></td></tr>'
-                + (f'<tr><td>Problems open now</td><td class="v">{e(series[-1].get("open"))}</td><td class="d"></td></tr>'
-                   if series else "")
+                + opened
                 + f'<tr><td>Escape rate</td><td class="v">{e(q.get("escape_rate"))}</td><td class="d"></td></tr>'
                 f'<tr><td>Security findings</td><td class="v">{e(q.get("security_findings"))}</td><td class="d"></td></tr>')
         parts.append(f'<div data-period="{period}" data-level="{e(level)}" data-word="{e(word)}"'
@@ -2475,7 +2493,8 @@ def tile_html(t):
     what = t["order"] or ("free" if t["state"] == "live" else (t["state"] or "not running"))
     return (f'<a class="tile" href="#station={e(t["station"])}" data-station="{e(t["station"])}" '
             f'title="{e(t["name"])}: {e(TILE_WORDS[t["lv"]])}" '
-            f'data-lv="{e(t["lv"])}"><span class="tn">{shape_svg(t["lv"])}<span>{e(t["name"])}</span></span>'
+            f'data-lv="{e(t["lv"])}"><span class="tn">{shape_svg(t["lv"], title=False)}'
+            f'<span>{e(t["name"])}</span></span>'
             f'<span class="tw">{e(what)}</span><span class="sr">{e(t["station"])}: {e(TILE_WORDS[t["lv"]])}</span></a>')
 
 
@@ -2541,15 +2560,10 @@ def drawer(view, name, back, back_words, label, title, body):
 
 
 def render_details(m):
-    """The 3 levels under the overview (STORY-451) in the form of the prototype: the floor (variant D: the verdict and
-    the top need, the line, the open chores and the bays), and each station and each work order as a drawer over it."""
-    f = m["floor"]
+    """The 3 levels under the overview (STORY-451) in the form of the prototype: the floor (the line and the bays; the
+    verdict and its lamp are on the overview, PLAN-STORY-746), and each station and each work order as a drawer
+    over it."""
     parts = [render_replay(m), '<section data-view="floor" hidden><p><a class="back" href="#overview">Back to the overview</a></p>']
-    calm = m["run"] == "running" and LEVELS.index(f["level"]) <= LEVELS.index("working")
-    bulb = '<span class="bulb run" aria-hidden="true"></span>' if calm else \
-        f'<span class="bulb" aria-hidden="true">{shape_svg(f["level"], 20)}</span>'
-    parts.append(f'<div class="panel"><div class="lamp">{bulb}<div>{headline_html(m)}<div class="word">'
-                 f'{level_html(f["level"], "floor")}</div><p class="sentence">{e(f["sentence"])}</p></div></div></div>')
     parts.append(line_html(m))
     parts.append(bays_html(m))
     parts.append(f'<p class="muted" style="font-size:.82rem">The page holds the open work orders and the last {CLOSED_VIEWS} '

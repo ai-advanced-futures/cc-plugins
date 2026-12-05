@@ -1,5 +1,14 @@
 # Changelog
 
+## 22.6.66
+
+The floor page (PLAN-STORY-746, D-10139 to D-10143).
+
+- Each level shape has the title of its level, on itself or on the element around it.
+- On the Quality card, "Problems closed of found" shows the change of the share in points, and "Problems open now" shows the change against the start of the period. Both values have the colour of their change.
+- The Floor tab shows the line and the bays, with no lamp. The overview keeps the lamp.
+- With no live hitl, pause and resume answer 409 with "Run /sofa:pause in the main folder." (or /sofa:resume).
+
 ## 22.6.64
 
 The orchestrator forwards each card of decision-judge to hitl in the same turn, unchanged, and writes no card of its own in its place. decision-judge sends each card only to the orchestrator, never straight to hitl, so the person gets 1 card (PLAN-STORY-813). No run stops.
