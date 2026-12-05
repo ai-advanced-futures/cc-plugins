@@ -38,6 +38,30 @@ FIELD_TARGETS = {
 MAPPING_FIELDS = {"includes": "to", "traces": "to"}
 CYCLE_FIELDS = {"parent": "E5", "blocked_by": "E6", "depends_on": "E6"}
 
+# GitHub holds 100 sub-issues for each parent (D-7149). `prd.py check`
+# (W10, E11) and `prd.py github plan` read these 2 values, and no other
+# module holds them.
+MAX_SUB_ISSUES = 100
+SUB_ISSUE_WARNING = 95
+
+
+def page_id_of(target: str) -> str:
+    """The page ID of a bundle-relative target, such as /stories/STORY-11.md."""
+    return target.rsplit("/", 1)[-1].removesuffix(".md")
+
+
+def child_counts(frontmatters) -> dict[str, int]:
+    """The page ID of each parent -> the number of pages that name it in
+    `parent`. The caller gives the pages to count. A `parent` that is not a
+    text or is empty is skipped: E2 (the schema) already refuses it."""
+    counts: dict[str, int] = {}
+    for frontmatter in frontmatters:
+        parent = frontmatter.get("parent")
+        if isinstance(parent, str) and parent:
+            page_id = page_id_of(parent)
+            counts[page_id] = counts.get(page_id, 0) + 1
+    return counts
+
 
 def entries_of(frontmatter: dict, field: str) -> list[tuple[str, object]]:
     """(target, stored entry) pairs of one field. A mapping with no `to` and

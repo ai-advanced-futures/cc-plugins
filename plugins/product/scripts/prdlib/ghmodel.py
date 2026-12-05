@@ -9,7 +9,7 @@ box in the stored body would give a difference that no page change explains.
 import json
 import re
 
-from .graph import CROSS_BUNDLE_PREFIX, entries_of
+from .graph import CROSS_BUNDLE_PREFIX, entries_of, page_id_of
 from .hashing import GENERATED_BLOCK_RE, short_digest
 from .registry import DELIVERED_STATES, STATES, TYPES
 from .textsafe import escape_controls
@@ -153,11 +153,6 @@ def conflict_line(page_id: str, field: str, page_value, live_value) -> str:
             f"{escape_controls(live_value)} in GitHub. Both changed since the "
             f"last sync. "
             f"Choose one and run the sync again.")
-
-
-def page_id_of(target: str) -> str:
-    """The page ID of a bundle-relative target, such as /stories/STORY-11.md."""
-    return target.rsplit("/", 1)[-1].removesuffix(".md")
 
 
 def _number(refs: dict, target: str) -> int:

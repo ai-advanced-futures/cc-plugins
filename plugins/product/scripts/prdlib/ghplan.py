@@ -10,14 +10,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import UsageError, ghmodel, ghsnapshot
-from .graph import find_cycle
+from .graph import MAX_SUB_ISSUES, child_counts, find_cycle
 from .regen import collect, read_tree, require_readable
 from .registry import TYPES, WORK_ITEMS
 from .textsafe import escape_controls
 
 # The documented GitHub limits. The probe has not run (D37), so `plan` refuses
 # a change set that goes over them instead of letting the API refuse it.
-MAX_SUB_ISSUES = 100
 MAX_LEVELS = 8
 
 STATUS_FIELD = "Status"
@@ -444,11 +443,7 @@ def _milestone_changes(root: Path, snapshot: dict,
 
 
 def _limit_refusals(pages: dict) -> list:
-    counts = {}
-    for _page_id, (frontmatter, _body) in pages.items():
-        parent = _page_of(frontmatter.get("parent"))
-        if parent:
-            counts[parent] = counts.get(parent, 0) + 1
+    counts = child_counts(frontmatter for frontmatter, _body in pages.values())
     return [f"{escape_controls(parent)} has {count} children. GitHub holds "
             f"{MAX_SUB_ISSUES} sub-issues for each parent. Move the extra "
             f"children under another parent."

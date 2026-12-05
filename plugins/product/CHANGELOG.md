@@ -1,5 +1,13 @@
 # Changelog
 
+## 6.12.5
+
+### Added
+- `prd.py check` counts the children of each parent, as `prd.py github plan` does, because GitHub holds 100 sub-issues for each parent. W10 (a warning) names a parent with 95 to 100 children. E11 (an error) names a parent with more than 100 children. The brain hook runs `prd.py check` after each edit of a bundle page, so the hook shows W10 and E11 too. A partial scan (`check --bundle prd`) now prints `SKIP: W1-W10` and `SKIP: E11` (STORY-496, D-7149).
+
+### Changed
+- New stop: a `prd.py check` that exited 0 for a parent with more than 100 children now exits 1 with E11. Move the extra children under another parent with `prd.py set <ID> parent=<path of the other parent>`, then run `prd.py check` again (STORY-496).
+
 ## 6.12.4
 
 ### Fixed

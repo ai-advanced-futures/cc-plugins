@@ -14,10 +14,12 @@ from pathlib import Path
 import yaml
 
 from . import DataError, git
-from .graph import CYCLE_FIELDS, FIELD_TARGETS, find_cycle, level_of, \
+from .graph import CYCLE_FIELDS, FIELD_TARGETS, MAX_SUB_ISSUES, \
+    SUB_ISSUE_WARNING, child_counts, find_cycle, level_of, \
     milestone_difference, relative_target, target_path, targets_of
 from .page import load_page, normalise, safe_load, split_frontmatter
-from .registry import BY_DIRECTORY, CLOSED_STATES, DELIVERED_STATES, TYPES
+from .registry import BY_DIRECTORY, CLOSED_STATES, DELIVERED_STATES, TYPES, \
+    WORK_ITEMS
 from .schema import path_problems, validate_frontmatter
 from .textsafe import escape_controls
 from .times import parse_time
@@ -225,9 +227,35 @@ def _spec_owners(root: Path) -> dict:
     return owners
 
 
+def _work_item_children(pages: dict) -> tuple[dict[str, int], dict[str, Path]]:
+    """The child count of each parent, over the roadmap work items that
+    `github plan` counts, and the path of each work item page by its stem."""
+    items = {path: frontmatter
+             for path, (bundle, frontmatter, _text) in pages.items()
+             if bundle == "roadmap" and frontmatter.get("type") in WORK_ITEMS}
+    return (child_counts(items.values()),
+            {path.stem: path for path in items})
+
+
+def _too_many_children(page_id: str, count: int) -> str:
+    return (f"{page_id} has {count} children. GitHub holds {MAX_SUB_ISSUES} "
+            f"sub-issues for each parent, and `prd.py github plan` refuses "
+            f"this parent. Move the extra children under another parent.")
+
+
+def check_child_limit(root: Path, pages: dict) -> list[Issue]:
+    """E11. A parent with more than MAX_SUB_ISSUES children (D-7149)."""
+    counts, paths = _work_item_children(pages)
+    return [Issue(_relative(root, paths[page_id]), 1, ERROR, "E11",
+                  _too_many_children(page_id, count))
+            for page_id, count in sorted(counts.items())
+            if count > MAX_SUB_ISSUES and page_id in paths]
+
+
 def check_warnings(root: Path, pages: dict) -> list[Issue]:
-    """W2 to W9. Each one is advice. Only --strict makes it an error."""
+    """W2 to W10. Each one is advice. Only --strict makes it an error."""
     issues = []
+    counts, item_paths = _work_item_children(pages)
     children = {}
     for path, (_bundle, frontmatter, _text) in pages.items():
         parent = frontmatter.get("parent")
@@ -239,6 +267,14 @@ def check_warnings(root: Path, pages: dict) -> list[Issue]:
         rel = _relative(root, path)
         type_name = frontmatter.get("type")
 
+        count = counts.get(path.stem, 0)
+        if item_paths.get(path.stem) == path \
+                and SUB_ISSUE_WARNING <= count <= MAX_SUB_ISSUES:
+            issues.append(Issue(rel, 1, WARN, "W10",
+                                f"{path.stem} has {count} children. GitHub "
+                                f"holds {MAX_SUB_ISSUES} sub-issues for each "
+                                f"parent. Put the next children under another "
+                                f"parent."))
         if type_name in ("Epic", "Feature") and not frontmatter.get("traces"):
             issues.append(Issue(rel, 1, WARN, "W2",
                                 f"a {type_name} traces one PRD page or more"))
@@ -328,8 +364,9 @@ def check_generated(root: Path, pages: dict) -> list[Issue]:
 WHOLE_GRAPH_RULES = {
     "E4-E8": check_graph,
     "E9": check_runs_unchanged,
-    "W1-W9": check_warnings,
+    "W1-W10": check_warnings,
     "E10": check_generated,
+    "E11": check_child_limit,
 }
 
 
