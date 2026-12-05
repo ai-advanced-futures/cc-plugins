@@ -1,5 +1,16 @@
 # Changelog
 
+## 22.6.89
+
+The check helper, its hook and the gate scripts of the merger (PLAN-STORY-897, spec PLAN-STORY-894).
+
+- New skill `merge-gate-check`: the check helper. It runs the head-only gate scripts of 1 PR in a forked background session and returns 1 JSON line for each gate. It has no free `Bash`.
+- New `PreToolUse` hook `merge-gate-guard` (switch `CC_PLUGINS_SOFA_MERGE_GATE_GUARD_ENABLED`). For a subagent of a process that took the merge lease, it allows only 1 gate script with plain arguments, and refuses each other call with exit 2. It acts on no other session.
+- New script `merge-gate-ci-wait`: waits for `ci-required` at a head with REST `GET` only.
+- The merger role text: the coordinator loop, the helper start, the final validation, `lease release` at a stop, and a brain question in an `ASK` to the orchestrator.
+- `sofa-state gate end` does not check the merge lease. The guards are the hook and the `lease check` before the merge command.
+- No change to a current run until the merger role text of the repository starts the helpers.
+
 ## 22.6.88
 
 The gate results and the merge lease of the merger in `sofa-state` (PLAN-STORY-896, ADR-0038, D-10393).

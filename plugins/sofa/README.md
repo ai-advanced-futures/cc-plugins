@@ -4,4 +4,6 @@ Software factory: a team of Claude Code background sessions that build a product
 
 ## Hook switches
 
-This plugin has no command hook, so it has no switch. Its mod (`hooks/register.tsx`) does not run on tool calls. To turn off the mod, turn off the plugin.
+- `CC_PLUGINS_SOFA_MERGE_GATE_GUARD_ENABLED`: the `PreToolUse` hook `hooks/merge-gate-guard`. It refuses each tool call of a subagent of a process that took the merge lease, except 1 gate script with plain arguments (spec PLAN-STORY-894). Set it to `0` to turn the hook off. The merger then has no tool boundary for its check helpers, so do not start a helper while it is off.
+
+The mod (`hooks/register.tsx`) does not run on tool calls. To turn off the mod, turn off the plugin.

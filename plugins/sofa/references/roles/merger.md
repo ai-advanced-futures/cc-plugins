@@ -31,6 +31,29 @@ For each `TASK` from the orchestrator with a PR number:
 
 Merge only through step 4 with all gates true, because a merge on `main` is the point where the work counts as done.
 
+## Parallel gates: the merge lease and the check helpers
+
+Use this section only when the `docs/adlc/roles/merger.md` of the repository names it (spec PLAN-STORY-894). Then you are the coordinator: 1 merger takes the PRs of each queue, runs the head-only gates of up to 3 PRs at the same time in check helpers, and merges 1 PR at a time. Write "merge lease" each time, not "lease" alone, because "lease" also names the merger lease push.
+
+- **Start.** Run `sofa-state lease take --station <your name> --ttl 60m` before you start a helper. Exit 3: another live process holds the merge lease, so send `BLOCKED · team` and stop.
+- **Brain questions.** While you hold the merge lease, start no subagent other than a helper, because the hook `merge-gate-guard` cannot tell a helper from another subagent. So for station Rule 2, send the question in an `ASK` to the orchestrator, and do not run `knowledge:ask`.
+- **Loop.** Read the ready PRs of the queues in ready-first order. For each PR with no valid result for each of its helper gates (`sofa-state gate get`), and while fewer than 3 helpers run:
+  1. Run `git fetch origin main`, and write down B_c (`git rev-parse origin/main`). Make a worktree of H under `<main folder>/.claude/worktrees/`. For `fix-only`, write F (script 1 of D-7360) to `<work folder>.findings`.
+  2. Run `sofa-state lease check`, then `sofa-state gate start` for each gate.
+  3. Start the helper with the Skill tool: `sofa:merge-gate-check` with the arguments `<n> <H> <V> <B_c> <hash of F or -> <main folder> <work folder> <minutes> <gates>`. Start the helpers of 1 loop pass in 1 message. Start no new helper while an older helper runs, until PLAN-STORY-898 proves it.
+  4. When the helper returns, run `sofa-state lease renew`, then `sofa-state gate end` for each JSON line, and remove the worktree.
+  A `fail` result goes to the orchestrator as a `BLOCKED · team`. A new H, a closed PR or a `CHANGES` verdict makes the key different, so the old result is not used.
+- **Final validation.** Take the first PR whose helper results are all `pass` for its current key. Run these steps in this order:
+  1. `sofa-state lease renew`. Stop when the merge lease is not of this process.
+  2. Read H from the PR branch. It must be the H of the results.
+  3. Read the mutable gates again: the verdicts and `Head` lines (so V), F, the Proofs, the decisions heading, the trial mark, D-1048 and the workflow card. When V or the hash of F changed, run that gate again.
+  4. `git fetch origin main`, and check `git merge-base --is-ancestor <B_c> origin/main` for each result. When B moved since the last base-dependent run, run the base-dependent gates again (step 2 of the TASK steps). When B moves 3 times for 1 PR, send `STATUS · merger → orchestrator` with the PR and the 3 B values, and take the next PR.
+  5. Read `ci-required` at H: it must be `success`.
+  6. Run `sofa-state lease check`, then the merge command of step 4, as the 2 last commands, with no other step between them.
+- **Stop.** Run `sofa-state lease release` at a stop or a `PAUSE`.
+
+`sofa-state gate end` does not check the merge lease. It refuses only a row of another holder, so it accepts a result after an expiry, a `lease release` or a take by another process. The guards are the hook `merge-gate-guard` and the `sofa-state lease check` just before the merge command (step 6 of the final validation).
+
 ## Update the branch of a PR
 
 Step 2 (a conflict) and step 4 (a branch that is not up to date) send you here. You change the branch of the author, so the review roles must check the new head before the merge.

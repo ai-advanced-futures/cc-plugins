@@ -1,0 +1,144 @@
+#!/usr/bin/env python3
+"""merge-gate-guard: the PreToolUse hook of the check helpers of the merger (PLAN-STORY-897, spec PLAN-STORY-894 §2).
+
+It acts on each call with an `agent_id` field (a subagent) whose Claude Code process has a row in
+`merge_lease_holders` of the sofa store and still runs (same process ID and start time). It reads that table, not the
+`merge_lease` row, so it still guards a helper after an expiry, a `lease release` or a take by another process.
+
+For such a call, it allows only a Bash call whose first word is a file in `<main folder>/scripts/merge-gates/`
+or the script `merge-gate-ci-wait` of sofa, whose other words are a PR number, a 40-character commit, a 64-character
+hash, a gate name or a path under `<main folder>/.claude/worktrees/`, and that has no shell metacharacter. It refuses
+each other call with exit 2. A call with no `agent_id` (the coordinator itself) is allowed.
+
+It never makes the store: with no `.sofa/state.db` in the main folder, it allows the call. When the store is there but
+cannot be read, it refuses a subagent call (fail closed), because it cannot know if the process holds a merge lease.
+
+Note (review of PR 3814): `sofa-state gate end` does not check the merge lease. It refuses only a row of another
+holder, so it accepts a result after an expiry, a `lease release` or a take by another process. The guards are this
+hook and the `sofa-state lease check` just before the merge command (spec section 3, step 6).
+"""
+import json
+import os
+import re
+import sqlite3
+import subprocess
+import sys
+
+LEASE_PROCESS = "claude"
+META = set("|&;<>$`(){}'\"\\\n\r")
+WORD = re.compile(r"[0-9]{1,7}|[0-9a-f]{40}|[0-9a-f]{64}|[a-z0-9][a-z0-9-]{0,63}")
+
+
+def refuse(why):
+    print(f"merge-gate-guard: {why}. A check helper may run only 1 gate script of the allowlist.", file=sys.stderr)
+    sys.exit(2)
+
+
+def ps_line(pid, fields):
+    try:
+        run = subprocess.run(["ps", "-ww", "-o", fields, "-p", str(pid)], capture_output=True, text=True, timeout=10, start_new_session=True)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    out = run.stdout.strip()
+    return out if run.returncode == 0 and out else None
+
+
+def claude_above():
+    """(process ID, start time) of the first `claude` process above this hook, as `lease_caller()` of sofa-state."""
+    pid = os.getppid()
+    for _ in range(64):
+        if pid <= 1:
+            return None
+        line = ps_line(pid, "ppid=,command=")
+        if line is None:
+            return None
+        ppid, _, command = line.partition(" ")
+        words = command.split()
+        if words and os.path.basename(words[0]) == LEASE_PROCESS:
+            start = ps_line(pid, "lstart=")
+            return (pid, start) if start else None
+        try:
+            pid = int(ppid)
+        except ValueError:
+            return None
+    return None
+
+
+def main_folder(cwd):
+    try:
+        run = subprocess.run(["git", "-C", cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                             capture_output=True, text=True, timeout=10, start_new_session=True)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    common = run.stdout.strip()
+    return os.path.dirname(os.path.realpath(common)) if run.returncode == 0 and common else None
+
+
+def guarded(db, caller):
+    """True when the caller process has a row in merge_lease_holders. Refuses (exit 2) when the store cannot be read."""
+    try:
+        con = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=5)
+        try:
+            rows = con.execute("SELECT holder_start FROM merge_lease_holders WHERE holder_pid = ?",
+                               (caller[0],)).fetchall()
+        finally:
+            con.close()
+    except sqlite3.OperationalError as e:
+        if "no such table" in str(e):
+            return False  # an older store: no process ever took a merge lease
+        refuse(f"the sofa store cannot be read ({e})")
+    except sqlite3.Error as e:
+        refuse(f"the sofa store cannot be read ({e})")
+    return any(r[0] == caller[1] for r in rows)
+
+
+def allowed_bash(cmd, main, ci_wait):
+    if not cmd or any(c in META for c in cmd):
+        return False
+    words = cmd.split()
+    first = words[0]
+    gate_dir = os.path.join(main, "scripts", "merge-gates") + "/"
+    trees = os.path.join(main, ".claude", "worktrees") + "/"
+    is_gate = first.startswith(gate_dir) and "/" not in first[len(gate_dir):] and os.path.isfile(first)
+    if not (is_gate or first in ci_wait) or ".." in cmd:
+        return False
+    for w in words[1:]:
+        if WORD.fullmatch(w):
+            continue
+        if w.startswith(trees) and re.fullmatch(r"[A-Za-z0-9._/-]+", w[len(trees):] or "-"):
+            continue
+        return False
+    return True
+
+
+def main():
+    try:
+        data = json.load(sys.stdin)
+    except ValueError:
+        sys.exit(0)
+    if not isinstance(data, dict) or not data.get("agent_id"):
+        sys.exit(0)
+    main = main_folder(data.get("cwd") or os.getcwd())
+    if not main:
+        sys.exit(0)
+    db = os.path.join(main, ".sofa", "state.db")
+    if not os.path.isfile(db):
+        sys.exit(0)
+    caller = claude_above()
+    if caller is None or not guarded(db, caller):
+        sys.exit(0)
+    tool = data.get("tool_name", "")
+    if tool != "Bash":
+        refuse(f"the tool {tool or '(none)'} is not open to a check helper")
+    cmd = (data.get("tool_input") or {}).get("command", "")
+    ci_wait = {os.path.join(main, "plugins", "sofa", "scripts", "merge-gate-ci-wait")}
+    root = os.environ.get("CLAUDE_PLUGIN_ROOT")
+    if root:
+        ci_wait.add(os.path.join(root, "scripts", "merge-gate-ci-wait"))
+    if not allowed_bash(cmd if isinstance(cmd, str) else "", main, ci_wait):
+        refuse("this command is not 1 gate script with plain arguments")
+    sys.exit(0)
+
+
+if __name__ == "__main__":
+    main()

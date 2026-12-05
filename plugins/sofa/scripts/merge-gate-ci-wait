@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# merge-gate-ci-wait: wait for the check run `ci-required` at a head (PLAN-STORY-897, spec PLAN-STORY-894 section 2).
+# Usage: merge-gate-ci-wait <work folder> <H> <minutes>. It reads the check runs with REST GET only, from the
+# repository of the work folder. Output: the last line is "ci-required <status> <conclusion>".
+# Exit 0: completed success (pass). Exit 1: completed with another conclusion (fail). Exit 3: no result before
+# <minutes> ended, or a read failed (uncertain). The coordinator reads ci-required again just before the merge.
+# Swap point (PLAN-STORY-865): when the pr-flow call of that story ships, replace the body of read_check() with it.
+# Note (review of PR 3814): `sofa-state gate end` does not check the merge lease. It refuses only a row of another
+# holder, so it accepts a result after an expiry, a `lease release` or a take by another process. The guards are the
+# hook merge-gate-guard and the `sofa-state lease check` just before the merge command (spec section 3, step 6).
+set -o pipefail
+if [ "${1:-}" = version ]; then
+  shasum -a 256 "$0" | cut -d' ' -f1
+  exit 0
+fi
+[ "$#" -eq 3 ] || { echo "uncertain: $# arguments, need 3"; exit 3; }
+[[ $2 =~ ^[0-9a-f]{40}$ ]] || { echo "uncertain: H is not a 40-character commit"; exit 3; }
+[[ $3 =~ ^[0-9]{1,3}$ ]] || { echo "uncertain: minutes is not a number"; exit 3; }
+cd -- "$1" || { echo "uncertain: no work folder $1"; exit 3; }
+H=$2; END=$(( $(date +%s) + $3 * 60 ))
+
+read_check() { # prints "<status> <conclusion>" of the newest ci-required check run at H, or nothing
+  gh api "repos/{owner}/{repo}/commits/$H/check-runs?check_name=ci-required" --method GET \
+    --jq '.check_runs | sort_by(.started_at) | last | select(.) | "\(.status) \(.conclusion)"'
+}
+
+while :; do
+  r=$(read_check) || { echo "uncertain: the REST read failed"; exit 3; }
+  case "$r" in
+    "completed success") echo "ci-required $r"; exit 0;;
+    completed\ *) echo "ci-required $r"; exit 1;;
+  esac
+  [ "$(date +%s)" -lt "$END" ] || { echo "ci-required ${r:-missing} (time ended)"; exit 3; }
+  sleep 30
+done

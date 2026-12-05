@@ -1,1 +1,13 @@
-{ "modules": ["./register.tsx"] }
+{
+  "modules": ["./register.tsx"],
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {"type": "command", "command": "[ \"${CC_PLUGINS_SOFA_MERGE_GATE_GUARD_ENABLED:-1}\" = 0 ] || python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/merge-gate-guard.py\"", "timeout": 30}
+        ]
+      }
+    ]
+  }
+}
