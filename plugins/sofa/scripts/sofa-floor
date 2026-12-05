@@ -52,6 +52,9 @@ REASON_WORDS = {
 }
 RUN_WORDS = {"running": "Running", "paused": "Paused at a safe point", "not running": "Not running"}
 DEFAULT_MAX_AGE = 1800  # seconds, when the snapshot carries no `health.snapshot_max_age_seconds` (STORY-444)
+# The live artifact shows the row of an old snapshot past the limit plus this margin (PLAN-STORY-785, D-10253):
+# hitl writes a floor only at a tick, and the p90 of its idle ticks is about 30 minutes.
+LIVE_OLD_MARGIN = 1800
 TIME_FORM = "%Y-%m-%dT%H:%M:%SZ"
 
 
@@ -117,7 +120,8 @@ def view_model(snap, now, mode):
     taken = parse_time(snap.get("taken_at"))
     age = max(0.0, (now - taken).total_seconds()) if taken else None
     limit = ((snap.get("rules") or {}).get("health") or {}).get("snapshot_max_age_seconds") or DEFAULT_MAX_AGE
-    old = age is not None and age > limit
+    # The live artifact: the page script shows the row of an old snapshot (PLAN-STORY-785).
+    old = age is not None and age > limit and mode != "live-artifact"
     alerts = []
     since = factory.get("last_handoff_at") or snap.get("taken_at")
     if run == "not running":
@@ -803,7 +807,8 @@ LIVE_ITEMS_MAX = 50
 # The form of the page of the live artifact. 2: the page reads `floor_parts/<text_digest>-<n>`, and
 # `floor_parts/<n>` for a state with no text_digest (PLAN-STORY-784). A writer publishes the page again
 # when `floor.live.shell` is not this form.
-LIVE_SHELL_FORM = 2
+# 3: the page shows the row of an old snapshot by itself (PLAN-STORY-785).
+LIVE_SHELL_FORM = 3
 
 
 def item_form(kind, item):
@@ -1805,6 +1810,10 @@ function stamp() {
     el.textContent = s < 60 ? Math.floor(s) + ' s' : s < 3600 ? Math.floor(s / 60) + ' min' :
       s < 86400 ? Math.floor(s / 3600) + ' h' : Math.floor(s / 86400) + ' d';
   });
+  document.querySelectorAll('[data-old-after]').forEach(function (el) {
+    var t = Date.parse(el.getAttribute('data-taken'));
+    el.hidden = isNaN(t) || (now - t) / 1000 <= Number(el.getAttribute('data-old-after'));
+  });
 }
 stamp(); setInterval(stamp, 15000);
 """
@@ -1993,6 +2002,12 @@ def band_html(m):
     for alert in m["alerts"]:
         rows.append(f'<div class="bandrow alert {e(alert["level"].replace(" ", "-"))}" role="status"><span class="grow">'
                     f'{shape_svg(alert["level"])}<span>{e(alert["text"])}</span></span></div>')
+    if m["mode"] == "live-artifact" and m["taken_at"]:
+        rows.append(f'<div class="bandrow alert caution" role="status" data-old-after="{m["limit"] + LIVE_OLD_MARGIN}" '
+                    f'data-taken="{e(m["taken_at"])}" hidden><span class="grow">{shape_svg("caution")}<span>The snapshot is '
+                    f'<span data-time="{e(m["taken_at"])}">{e(age_words(m["age"] or 0))}</span> old (limit '
+                    f'{e(age_words(m["limit"]))}, and {e(age_words(LIVE_OLD_MARGIN))} for 1 hitl tick). Each figure is as of '
+                    f'{e(show_time(m["taken_at"]))}.</span></span></div>')
     return f'<section class="band {run_cls}" aria-label="Factory">' + "".join(rows) + '</section>'
 
 

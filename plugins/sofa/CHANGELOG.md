@@ -1,5 +1,12 @@
 # Changelog
 
+## 22.6.94
+
+The live floor page shows the row of an old snapshot by itself (PLAN-STORY-785).
+
+- The page of the live artifact (`/sofa:floor live artifact`) now shows the caution row "The snapshot is ... old" when the snapshot is older than `health.snapshot_max_age_seconds` plus 30 minutes (1 idle tick of hitl). The page script shows the row with no new write, so the row also comes when hitl stops. The page does not dim the figures. The other views keep the row at the limit.
+- The form of the page goes from 2 to 3, so the next floor write publishes the page again 1 time after the update.
+
 ## 22.6.93
 
 No session asks a person in its own session (PLAN-STORY-704).
