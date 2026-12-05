@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.6.82
+
+`sofa-board` finds a Plan install at the scope `project` or `local` (PLAN-STORY-899). Before, `sofa-board data`, `live-data` and `serve` stopped with "the Plan plugin is missing" when Plan was not installed at the scope `user` and `SOFA_PLAN_ROOT` was not set.
+
 ## 22.6.81
 
 The floor page closes 4 differences from the prototype. In the header, the period control comes first, and the replay and the needs button are under it. Each stream card has 1 disclosure: the next step and the normal ranges are in it, and the stall words are on the warn line of the card. The live page shows the latest 6 hand-offs above the bays, with the time, the type and the 2 roles, and no subject. A tile shows the worst open work order of its session, not the first one. No run stops.

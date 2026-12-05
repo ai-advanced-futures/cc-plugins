@@ -121,6 +121,7 @@ def selection(repo, *, known_main=False, adlc=None):
 
 
 def plan_script(root):
+    root = Path(root).resolve()
     override = os.environ.get("SOFA_PLAN_ROOT")
     if override:
         candidates = [Path(override) / "scripts/plan.py"]
