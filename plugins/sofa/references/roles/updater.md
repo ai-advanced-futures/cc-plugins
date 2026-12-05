@@ -17,7 +17,7 @@ A tick with no new version sends nothing.
 
 A message cannot reload a session. A session that receives the text `/reload-skills` or `/reload-plugins` as a message reads it as text, not as a command, and does not run it (tested with Claude Code 2.1.316). Thus the orchestrator restarts the session when it is free and at a safe point, with a fresh restart (orchestrator role file, "A fresh restart"):
 
-1. Stop the old session by its full id: `claude stop <id>`.
+1. Stop the old session by its job id: `claude stop <job id>`. The job id is the field `id` of its row in `claude agents --json` (the row whose `sessionId` is the full session id of the store row), not the full session id.
 2. Start it again with the dispatch script with no `--resume`. Give it the store name of the old session (`--n <n>` when the name ends with `-<n>`) and its start prompt (`docs/adlc.md` section 8). The new session loads the latest skills and plugins. It has a new id and no conversation of the old session. It reads its role files and the store again. A free session of a timer role gets the first message of a timer run. Why not `--resume`: a resume with an option makes a copy. A copy can run in another permission mode, and a resume gives the session no App env.
 3. Within 5 minutes, check that the store row of the name has the new id, and that `claude agents --json` shows it with a `pid`. If not, the orchestrator follows step 5 of "A fresh restart".
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## 22.6.63
+
+The fresh restart, the reload, `/sofa:pause --now` and `/sofa:stop` stop a session with its 8-character job id: `claude stop <job id>`. The job id is the field `id` of the row of the session in `claude agents --json`. Before, step 1 of the fresh restart and the reload said to stop a session by its full id. `claude stop` refuses a full session id, so each fresh restart stopped at step 1. No run stops (PLAN-STORY-734).
+
+- Tests: `tests/template.test.sh` (the job id in `orchestrator.md`, `updater.md`, `commands/pause.md` and `commands/stop.md`).
+
 ## 22.6.62
 
 hitl posts a roadmap report in the Slack channel every 4 hours (STORY-391).
