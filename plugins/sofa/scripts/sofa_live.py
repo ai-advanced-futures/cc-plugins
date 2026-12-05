@@ -80,25 +80,27 @@ def stream_events(handler, step, pause=0.5, beat_every=SSE_BEAT_EVERY):
     """Serve 1 server-sent-events connection on HANDLER (a `BaseHTTPRequestHandler`) until the client goes away.
 
     It sends the headers, then loops: it calls `STEP(send)`, where `send(name, data)` writes 1 event and flushes; when no
-    byte went out for BEAT_EVERY seconds it writes a comment line (`SSE_BEAT`); then it sleeps PAUSE seconds. A closed
-    connection (`BrokenPipeError`, `ConnectionResetError`) ends the loop with no error."""
+    byte went out for more than BEAT_EVERY seconds it writes a comment line (`SSE_BEAT`); then it sleeps PAUSE seconds.
+    A closed connection (`BrokenPipeError`, `ConnectionResetError`) ends the loop with no error."""
     handler.send_response(200)
     handler.send_header("Content-Type", "text/event-stream")
     handler.send_header("Cache-Control", "no-cache")
     handler.end_headers()
 
+    last = [time.monotonic()]  # the time of the last byte that went out
+
     def send(name, data):
         handler.wfile.write(sse_event(name, data))
         handler.wfile.flush()
+        last[0] = time.monotonic()
 
-    beat = time.monotonic()
     try:
         while True:
             step(send)
-            if time.monotonic() - beat > beat_every:
+            if time.monotonic() - last[0] > beat_every:
                 handler.wfile.write(SSE_BEAT)
                 handler.wfile.flush()
-                beat = time.monotonic()
+                last[0] = time.monotonic()
             time.sleep(pause)
     except (BrokenPipeError, ConnectionResetError):
         return

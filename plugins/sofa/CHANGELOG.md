@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.6.77
+
+The live stream of the floor and of the Board sends the beat only after 15 seconds with no byte, as its texts say. Before, it sent a beat each 15 seconds, also between events. No run stops.
+
 ## 22.6.76
 
 `metrics --sides` marks a side `incomplete` when a subagent of its work has no log (PLAN-STORY-823).
