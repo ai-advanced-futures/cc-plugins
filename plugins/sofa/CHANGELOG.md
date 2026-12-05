@@ -1,5 +1,11 @@
 # Changelog
 
+## 22.6.75
+
+The Board data keeps an `agent:` owner only when the text after `agent:` is a station name (issue 3619).
+
+- `scripts/sofa_board.py`: `board_owner()` keeps `agent:<station>` only when `<station>` has the form of `_NAME` of sofa-state, `[a-z0-9][a-z0-9._-]{0,63}`. Each other `agent:` value, for example `agent:` with a space, a capital letter, a `/` or an email address, shows `person`. No run stops.
+
 ## 22.6.74
 
 hitl gives no `ANSWER` for a Teams card that a person who is not on the human team closed. No run stops.

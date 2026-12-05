@@ -400,12 +400,19 @@ def build_requests(issues, comments_of, team_login, now, label_days=REQUEST_DAYS
     return sorted(out, key=lambda r: -r["n"])[:REQUEST_ROWS]
 
 
+# The form of a station name, the same as `_NAME` of sofa-state (issue 3619).
+STATION_NAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
+
+
 def board_owner(value):
-    """The owner in the data: None for no owner, an `agent:<station>` owner as it is,
-    and `person` for each other form."""
+    """The owner in the data: None for no owner, an `agent:<station>` owner as it is when <station> is a
+    station name, and `person` for each other form (issue 3619)."""
     if not value:
         return None
-    return value if str(value).startswith("agent:") else "person"
+    text = str(value)
+    if text.startswith("agent:") and STATION_NAME.fullmatch(text[len("agent:"):]):
+        return text
+    return "person"
 
 
 def build_data(cfg, items, prs, desc, reqs, *, now, head, head_time, repo_url, gate=None, gates_doc=None,
