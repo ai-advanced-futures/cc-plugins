@@ -1,5 +1,11 @@
 # Changelog
 
+## 22.6.96
+
+### Changed
+
+- A new station now reads `ANTHROPIC_DEFAULT_<FAMILY>_MODEL`. When the Model cell of the role row is a family model (the alias `opus`, `sonnet`, `haiku` or `fable`, or a full ID `claude-<family>-<n>[-<n>...]`), `dispatch.sh` gives `--model` the value of that variable. An unset, empty or only-spaces variable keeps the row model, and each other model stays as it is. `--dry-run` prints the row model and 1 stderr line that names the variable, never its value. A resume does not change: it passes no model.
+
 ## 22.6.95
 
 ### Changed
@@ -21,6 +27,7 @@ No session asks a person in its own session (PLAN-STORY-704).
 - The orchestrator and decision-judge role files name the rule. The orchestrator sends an item of its own to decision-judge or chores, never straight to hitl.
 - The retro gets what to change from the `RETRO` message. It sends the question "also an issue for the `sofa` plugin?" as a `BLOCKED · decision` card with the full issue text, not with `AskUserQuestion`. The card is human only (ADR-0003, decision 7): decision-judge never decides it, and the person answers on the hitl card, not in the retro session. A "keep" answer closes the work order with no issue.
 - No run stops.
+
 ## 22.6.92
 
 ### Fixed

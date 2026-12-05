@@ -10,6 +10,9 @@
 # of that row, and the --permission-mode of the section 1 row `Permission mode`
 # (`auto` or `bypassPermissions`; `auto` when the row is missing). It prints one
 # line: `<session id> <session name>`.
+# On a fresh start, a model of a family (an alias, or `claude-<family>-<n>...`)
+# takes the value of `ANTHROPIC_DEFAULT_<FAMILY>_MODEL` when that variable has a
+# value; a resume passes no model.
 # With --resume it runs only `claude --bg --resume <id> <prompt>`: the session
 # keeps its saved options, and any other option starts a copy. A resume of a
 # session whose process still runs also starts a copy (with no --settings, in
@@ -166,13 +169,42 @@ unset PLAN_WORKSPACE
 plan_workspace="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("env", {}).get("PLAN_WORKSPACE", ""))' "$plan_settings")"
 [ -z "$plan_workspace" ] || export PLAN_WORKSPACE="$plan_workspace"
 
+# PLAN-STORY-902: the variable that gives the --model value of a fresh start.
+# `claude --model` maps an alias (`opus`, `sonnet`, `haiku`, `fable`) through
+# ANTHROPIC_DEFAULT_<FAMILY>_MODEL itself, but not a full ID such as
+# `claude-sonnet-5-5`. So a role model of a family (an alias, or
+# `claude-<family>-<n>[-<n>...]`) takes the value of that variable when the
+# variable has a character that is not a space. Each other model stays. The
+# function prints only the variable name, never its value, and nothing else.
+model_variable() {
+  local family="" var
+  if [[ "$1" =~ ^(opus|sonnet|haiku|fable)$ ]]; then
+    family="${BASH_REMATCH[1]}"
+  elif [[ "$1" =~ ^claude-(opus|sonnet|haiku|fable)-[0-9]+(-[0-9]+)*$ ]]; then
+    family="${BASH_REMATCH[1]}"
+  fi
+  [ -n "$family" ] || return 0
+  var="ANTHROPIC_DEFAULT_$(printf '%s' "$family" | tr '[:lower:]' '[:upper:]')_MODEL"
+  if [[ "${!var-}" =~ [^[:space:]] ]]; then printf '%s\n' "$var"; fi
+  return 0
+}
+
 if [ -n "$resume" ]; then
   # A background session keeps its own saved options. Any other option with
   # --resume makes Claude Code start a copy under a new id ("Without flags,
   # the same command continues <id> itself"), so a resume passes none.
   cmd=(claude --bg --resume "$resume" "$prompt")
 else
-  cmd=(claude --bg -n "$name" --model "$model")
+  launch_model="$model"
+  model_var="$(model_variable "$model")"
+  if [ -n "$model_var" ]; then
+    if [ "$dry_run" -eq 1 ]; then
+      echo "dispatch.sh: a start with no --dry-run gives --model the value of $model_var, not $model" >&2
+    else
+      launch_model="${!model_var}"
+    fi
+  fi
+  cmd=(claude --bg -n "$name" --model "$launch_model")
   if [ -n "$effort" ] && [ "$effort" != "—" ]; then cmd+=(--effort "$effort"); fi
   cmd+=(--autocompact "$compact")
   if [ -n "$plan_workspace" ]; then
