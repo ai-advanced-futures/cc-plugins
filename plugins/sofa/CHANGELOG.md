@@ -1,5 +1,13 @@
 # Changelog
 
+## 22.6.64
+
+The orchestrator forwards each card of decision-judge to hitl in the same turn, unchanged, and writes no card of its own in its place. decision-judge sends each card only to the orchestrator, never straight to hitl, so the person gets 1 card (PLAN-STORY-813). No run stops.
+
+- `references/roles/orchestrator.md`, Work: a new rule for the forward.
+- `references/roles/decision-judge.md`, Rules: each `Ask` card goes only to the orchestrator, as step 7 says.
+- Tests: `tests/template.test.sh` (the card route cases).
+
 ## 22.6.63
 
 The fresh restart, the reload, `/sofa:pause --now` and `/sofa:stop` stop a session with its 8-character job id: `claude stop <job id>`. The job id is the field `id` of the row of the session in `claude agents --json`. Before, step 1 of the fresh restart and the reload said to stop a session by its full id. `claude stop` refuses a full session id, so each fresh restart stopped at step 1. No run stops (PLAN-STORY-734).

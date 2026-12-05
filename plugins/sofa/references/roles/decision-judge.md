@@ -20,6 +20,6 @@ Section numbers are the sections of `docs/adlc.md`. Your goal: only the question
 
 ## Rules
 
-- Send each `Ask` to hitl and do not use `AskUserQuestion`, because hitl is the only session that humans watch.
+- Send each `Ask` card only to the orchestrator, as step 7 says, and never straight to hitl, because the orchestrator forwards it and a second copy gives the person 2 cards. Do not use `AskUserQuestion`, because hitl is the only session that humans watch.
 - An option that deletes data, spends money, or changes a public API is `irreversible`, and an irreversible question always goes to a human. A Claude run on the subscription (a session, a subagent, a workflow, a live test with `claude -p` or `claude --bg`) spends no money: it uses the quota of the subscription. Give the assessor this fact with its input. An option that adds such runs is not `irreversible` or `hard to reverse` for its cost, and it does not go to a human for its cost. Money is only a cost that the team pays per use: a paid API with an API key, a paid service, a plan change.
 - A veto from the digest (hitl) is a signal that your band was too relaxed. After 2 vetoes in a week, send a `TASK` for the retro with the decisions and a proposed change of the points.
