@@ -61,12 +61,11 @@ def compare_approaches(requests_per_day: int, training_hours: float = 8) -> list
 
 def main(argv=None):
     import argparse
-    import json
     import sys
     from pathlib import Path
 
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from _safe_input import finite_float, finite_int
+    from _safe_input import NotFiniteError, dumps_finite, finite_float, finite_int
 
     def fail(message):
         print(f"error: {message}", file=sys.stderr)
@@ -103,9 +102,9 @@ def main(argv=None):
     else:
         result = {"options": compare_approaches(args.requests_per_day, args.training_hours)}
     try:
-        text = json.dumps(result, allow_nan=False)
-    except ValueError:
-        fail("the result holds a number that is not finite")
+        text = dumps_finite(result)
+    except NotFiniteError as exc:
+        fail(str(exc))
     print(text)
 
 

@@ -92,17 +92,21 @@ def check_input(data):
 
 def main(argv=None):
     import argparse
-    import json
     import sys
     from pathlib import Path
 
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from cost_estimator import estimate_inference_cost, estimate_training_cost
     from data_validator import estimate_minimum_samples
-    from _safe_input import InputFileError, read_json
+    from _out_path import out_path_error
+    from _safe_input import InputFileError, NotFiniteError, dumps_finite, read_json
 
     def finish(result, out, code):
-        text = json.dumps(result, allow_nan=False)  # the check at "too large to calculate" keeps it finite
+        try:
+            text = dumps_finite(result)  # the check at "too large to calculate" keeps it finite
+        except NotFiniteError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            sys.exit(1)
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(text + "\n", encoding="utf-8")
         if code:
@@ -116,11 +120,22 @@ def main(argv=None):
             print(f"error: {message}", file=sys.stderr)
             sys.exit(1)
 
-    parser = Parser(description="Feasibility check. Reads one JSON file, writes one JSON file.")
+    parser = Parser(description="Feasibility check. Reads one JSON file, writes one JSON file.", allow_abbrev=False)
     parser.add_argument("--input", required=True, help="the JSON input file")
     parser.add_argument("--out", required=True, help="the JSON output file")
     args = parser.parse_args(argv)
+    refused = out_path_error("--out", args.out)
+    if refused:
+        print(refused, file=sys.stderr)
+        sys.exit(1)
     out = Path(args.out)
+    try:
+        out.unlink()
+    except FileNotFoundError:
+        pass
+    except OSError as exc:
+        print(f"error: {args.out}: cannot remove the old file: {exc.strerror}", file=sys.stderr)
+        sys.exit(1)
 
     try:
         data = read_json(args.input)

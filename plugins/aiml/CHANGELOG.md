@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.8.2
+
+### Fixed
+
+- `feasibility_check.py --out` takes only a file inside the folder `.aiml` of the current directory, and refuses an abbreviated option. It refuses another path with 1 line and exit 1, before it reads the input.
+
+### Changed
+
+- A whole number above 10**15 in an input file or a number option gives 1 line and exit 1, and not a traceback. Before, the limit was the largest number that a float holds. If you give a larger count, use a smaller unit.
+- The 3 emitters print `the result holds a number that is not finite` in place of `Output holds a number that is not finite`. The exit code stays 2.
+
 ## 0.8.1
 
 ### Fixed

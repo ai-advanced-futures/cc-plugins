@@ -1,7 +1,9 @@
-"""Shared check of the output path for the 3 emitters of the aiml plugin.
+"""The 1 output-path rule of the aiml plugin (STORY-377).
 
-A skill runs an emitter with a grant for the script only, so the grant cannot limit the value of the
-output option. The emitter limits it: the output file must be inside the folder `.aiml` of the current
+The 3 emitters, the 3 validators and feasibility_check.py call out_path_error.
+
+A skill runs a script with a grant for the script only, so the grant cannot limit the value of the
+output option. out_path_error limits it: the output file must be inside the folder `.aiml` of the current
 directory. A `..`, an absolute path outside it, and a link to an outside folder are refused.
 """
 from __future__ import annotations

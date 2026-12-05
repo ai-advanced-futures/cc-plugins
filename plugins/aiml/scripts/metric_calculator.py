@@ -57,13 +57,14 @@ def roc_auc_estimate(tpr_fpr_pairs: list) -> float:
 
 def main(argv=None):
     import argparse
-    import json
     import os
     import sys
     from pathlib import Path
 
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from _safe_input import InputFileError, finite_float, is_finite, read_json
+    from _out_path import out_path_error
+
+    from _safe_input import NotFiniteError, dumps_finite, InputFileError, finite_float, is_finite, read_json
 
     def fail(message):
         print(f"error: {message}", file=sys.stderr)
@@ -81,8 +82,10 @@ def main(argv=None):
         """
         if out is None:
             return
-        if not os.path.realpath(out).startswith(os.path.join(os.path.realpath("."), ".aiml") + os.sep):
-            fail(f"{out}: --out must be a file inside the folder .aiml of the current directory")
+        refused = out_path_error("--out", out)
+        if refused:
+            print(refused, file=sys.stderr)
+            sys.exit(1)
         try:
             os.unlink(out)
         except FileNotFoundError:
@@ -93,9 +96,9 @@ def main(argv=None):
     def emit(result, out):
         """Print the JSON object, or write it to `out` (the object and a new line) and print nothing."""
         try:
-            text = json.dumps(result, allow_nan=False)
-        except ValueError:
-            fail("the result holds a number that is not finite")
+            text = dumps_finite(result)
+        except NotFiniteError as exc:
+            fail(str(exc))
         if out is None:
             print(text)
             return

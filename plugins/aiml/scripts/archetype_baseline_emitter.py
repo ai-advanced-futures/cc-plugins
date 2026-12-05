@@ -34,7 +34,7 @@ from _jsonschema_formats import FORMAT_CHECKER, SCHEMAS_DIR  # noqa: E402
 from _out_path import out_path_error  # noqa: E402
 from archetype_baseline_aggregator import aggregate  # noqa: E402
 from archetype_baseline_input_loader import load_and_validate  # noqa: E402
-from _safe_input import InputFileError  # noqa: E402
+from _safe_input import InputFileError, NotFiniteError, dumps_finite  # noqa: E402
 
 OUTPUT_SCHEMA_PATH = SCHEMAS_DIR / "archetype-baseline-telemetry.schema.json"
 DEFAULT_OUTPUT = ".aiml/archetype-baseline-telemetry.json"
@@ -113,9 +113,9 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     try:
-        text = json.dumps(out, indent=2, sort_keys=True, allow_nan=False)
-    except ValueError:
-        print("Output holds a number that is not finite", file=sys.stderr)
+        text = dumps_finite(out, indent=2, sort_keys=True)
+    except NotFiniteError as exc:
+        print(str(exc), file=sys.stderr)
         return 2
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(text + "\n")

@@ -2,11 +2,14 @@
 
 read_json(path) opens the file 1 time, checks the open file with fstat, and reads at most MAX_INPUT_BYTES. It
 accepts only a regular file: a link is followed, and its target must be a regular file. O_NONBLOCK keeps the open of
-a named pipe from waiting. Each number must be a finite float: NaN, Infinity, 1e999 and an integer too large for a
-float are refused. Each of these problems raises InputFileError with 1 line that starts with the path. A missing
+a named pipe from waiting. Each number must be a finite float: NaN, Infinity and 1e999 are refused. A whole number
+with an absolute value above WHOLE_NUMBER_LIMIT (10**15) is refused, so that a later sum or conversion cannot
+overflow (STORY-377). Each of these problems raises InputFileError with 1 line that starts with the path. A missing
 file raises FileNotFoundError, as before, so each script keeps its own line for it.
 
-finite_float is an argparse type that accepts only a finite number, and is_finite tests a parsed value.
+finite_float is an argparse type that accepts only a finite number, finite_int a whole number inside the limit,
+and is_finite tests a parsed value. dumps_finite writes JSON with allow_nan=False and raises NotFiniteError with 1
+message for a value that is not finite.
 
 Standard library only. A helper script imports this module inside main(), after it puts the folder of the script on
 sys.path.
@@ -20,6 +23,7 @@ import os
 import stat
 
 MAX_INPUT_BYTES = 8 * 1024 * 1024
+WHOLE_NUMBER_LIMIT = 10 ** 15
 
 
 class InputFileError(ValueError):
@@ -28,6 +32,25 @@ class InputFileError(ValueError):
 
 class _NumberError(ValueError):
     pass
+
+
+class NotFiniteError(ValueError):
+    """A result that holds a number that is not finite."""
+
+
+def too_large(value: int, text: str) -> str | None:
+    """1 line when the whole number is above the limit, else None."""
+    if abs(value) > WHOLE_NUMBER_LIMIT:
+        return f"the number {text[:20]}{'...' if len(text) > 20 else ''} is too large"
+    return None
+
+
+def dumps_finite(value, **kwargs) -> str:
+    """json.dumps with allow_nan=False. A value that is not finite raises NotFiniteError."""
+    try:
+        return json.dumps(value, allow_nan=False, **kwargs)
+    except ValueError:
+        raise NotFiniteError("the result holds a number that is not finite") from None
 
 
 def _float(text):
@@ -39,10 +62,9 @@ def _float(text):
 
 def _int(text):
     value = int(text)  # more than 4300 digits raises ValueError
-    try:
-        float(value)
-    except OverflowError:
-        raise _NumberError(f"the number {text[:20]}... is too large") from None
+    message = too_large(value, text)
+    if message:
+        raise _NumberError(message)
     return value
 
 
@@ -111,13 +133,12 @@ def finite_float(text):
 
 
 def finite_int(text):
-    """An argparse type: a whole number that a float can hold. 10**400 is refused."""
+    """An argparse type: a whole number with an absolute value of at most WHOLE_NUMBER_LIMIT."""
     try:
         value = int(text)  # more than 4300 digits raises ValueError
     except ValueError:
         raise argparse.ArgumentTypeError(f"invalid whole number: {text[:40]!r}") from None
-    try:
-        float(value)
-    except OverflowError:
-        raise argparse.ArgumentTypeError(f"the number {text[:20]}... is too large") from None
+    message = too_large(value, text)
+    if message:
+        raise argparse.ArgumentTypeError(message)
     return value

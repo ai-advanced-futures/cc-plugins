@@ -30,7 +30,7 @@ sys.path.insert(0, str(SCRIPTS_DIR))
 
 from _jsonschema_formats import FORMAT_CHECKER, SCHEMAS_DIR  # noqa: E402
 from _out_path import out_path_error  # noqa: E402
-from _safe_input import InputFileError, is_finite  # noqa: E402
+from _safe_input import InputFileError, NotFiniteError, dumps_finite, is_finite  # noqa: E402
 from p15_trigger_detector import derive_severity, detect  # noqa: E402
 from p15_trigger_input_loader import (  # noqa: E402
     NoThresholdsResolvedError,
@@ -152,9 +152,9 @@ def main(argv: list[str] | None = None) -> int:
 
     # Step 8: mkdir + write
     try:
-        text = json.dumps(envelope, indent=2, sort_keys=True, allow_nan=False)
-    except ValueError:
-        print("Output holds a number that is not finite", file=sys.stderr)
+        text = dumps_finite(envelope, indent=2, sort_keys=True)
+    except NotFiniteError as exc:
+        print(str(exc), file=sys.stderr)
         return 2
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(text + "\n")

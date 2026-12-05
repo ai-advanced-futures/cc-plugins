@@ -22,6 +22,7 @@ import jsonschema
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _jsonschema_formats import FORMAT_CHECKER, SCHEMAS_DIR  # noqa: E402
 from _out_path import out_path_error  # noqa: E402
+from _safe_input import NotFiniteError, dumps_finite  # noqa: E402
 from amplifier_composer import AmplifierCompositeResult, compose  # noqa: E402
 from amplifier_telemetry_loader import (  # noqa: E402
     AmplifierTelemetryInput,
@@ -141,9 +142,9 @@ def main(argv=None) -> int:
         return 1
 
     try:
-        text = json.dumps(out_dict, indent=2, allow_nan=False)
-    except ValueError:
-        print("Output holds a number that is not finite", file=sys.stderr)
+        text = dumps_finite(out_dict, indent=2)
+    except NotFiniteError as exc:
+        print(str(exc), file=sys.stderr)
         return 2
     out_path = Path(args.out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
