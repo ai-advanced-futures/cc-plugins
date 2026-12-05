@@ -66,6 +66,18 @@ def pick(source, *names):
     return None
 
 
+CATEGORY_LABELS = {"overserved": "Overserved", "appropriately served": "Appropriately Served",
+                   "underserved": "Underserved", "severely underserved": "Severely Underserved",
+                   "extremely underserved": "Severely Underserved"}
+
+
+def category_label(value):
+    """The label of opportunity_scorer.py for an opportunity category of p6.json, else None (STORY-292)."""
+    if not isinstance(value, str):
+        return None
+    return CATEGORY_LABELS.get(" ".join(value.lower().replace("_", " ").replace("-", " ").split()))
+
+
 def load_json(path, required=False):
     path = Path(path)
     if not path.is_file():
@@ -372,7 +384,7 @@ class Build:
                       "satisfaction": number(score.get("satisfaction")),
                       "gap": number(pick(score, "importance_satisfaction_gap", "gap")),
                       "opportunity_score": number(pick(score, "opportunity_score", "odi_score")),
-                      "opportunity_category": pick(score, "category", "opportunity_category"),
+                      "opportunity_category": self.category_of(need, score),
                       "annual_evc": number(value.get("total_annual_evc")),
                       "evc_breakdown": breakdown if isinstance(breakdown, dict) else None}
             page = self.w.make("Outcome", statement, f"Desired outcome {fields['need_id'] or ''}: {clean(statement, 140)}".replace(" :", ":"),
@@ -382,6 +394,17 @@ class Build:
         for dropped in scores:
             if dropped not in self.outcomes:
                 self.w.warnings.append(f"p6.json scores the need {dropped!r}, which p3.json does not list: no Outcome page")
+
+    def category_of(self, need, score):
+        """The opportunity category of a scored need: the first of category, opportunity_category, level and status."""
+        value = pick(score, "category", "opportunity_category", "level", "status")
+        if value is None:
+            return None
+        label = category_label(value)
+        if label is None:
+            self.w.warnings.append(f"p6.json gives the need {need.get('need_id')} the opportunity category {value!r}, "
+                                   "which is not one of the 4 labels: the page has no category")
+        return label
 
     def outcome_of(self, item):
         return next((self.outcomes[k] for k in need_keys(item) if k in self.outcomes), None)

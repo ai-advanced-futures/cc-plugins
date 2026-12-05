@@ -158,7 +158,8 @@ Next Steps:
 
 **Required — the skill reads this for Phases 7 and 8.**
 
-Write phase output to `{session_dir}/p6.json` before signaling completion. Write it with the `Write` tool. When your dispatch context has no `session_dir`, stop and say so. Its shape. `top_opportunities` holds the top needs. `scored` holds each scored need, the top needs too:
+Write phase output to `{session_dir}/p6.json` before signaling completion. Write it with the `Write` tool. When your dispatch context has no `session_dir`, stop and say so. Its shape. `top_opportunities` holds the top needs. `scored` holds each scored need, the top needs too. Write the category of each need under `category`, with 1 of these 4 labels: `Overserved`, `Appropriately Served`, `Underserved`, `Severely Underserved`.
+
 ```
 {
     "job_statement": "...",
@@ -171,7 +172,7 @@ Write phase output to `{session_dir}/p6.json` before signaling completion. Write
             "importance": 9.2,
             "satisfaction": 3.1,
             "opportunity_score": 15.3,
-            "level": "Severely Underserved"
+            "category": "Severely Underserved"
         }
     ],
     "scored": [
@@ -181,7 +182,7 @@ Write phase output to `{session_dir}/p6.json` before signaling completion. Write
             "importance": 9.2,
             "satisfaction": 3.1,
             "opportunity_score": 15.3,
-            "level": "Severely Underserved"
+            "category": "Severely Underserved"
         }
     ],
     "distribution": {

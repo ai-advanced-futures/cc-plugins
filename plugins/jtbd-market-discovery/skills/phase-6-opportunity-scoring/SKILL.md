@@ -17,18 +17,20 @@ description: Phase 6 of JTBD discovery — calculate ODI opportunity scores for 
 
 | Score | Market Status |
 |-------|--------------|
-| 15-20 | Extremely underserved — high priority |
+| 15-20 | Severely Underserved — high priority |
 | 12-15 | Underserved — solid opportunity |
-| 10-12 | Appropriately served — niche |
+| 10-12 | Appropriately Served — niche |
 | < 10 | Overserved — skip |
 
 ## Calculation Example
 
 Need: "Minimize time to identify traffic delays"
 - Importance: 9.2 | Satisfaction: 3.1
-- ODI Score: 9.2 + max(9.2 - 3.1, 0) = **15.3** ← Extremely underserved
+- ODI Score: 9.2 + max(9.2 - 3.1, 0) = **15.3** ← Severely Underserved
 
 ## Output Schema (p6.json)
+
+Write the category of each need under `category`, with 1 of these 4 labels: `Overserved`, `Appropriately Served`, `Underserved`, `Severely Underserved`.
 
 ```json
 {
@@ -39,7 +41,7 @@ Need: "Minimize time to identify traffic delays"
       "importance": 9.2,
       "satisfaction": 3.1,
       "opportunity_score": 15.3,
-      "status": "extremely_underserved",
+      "category": "Severely Underserved",
       "rank": 1
     }
   ],
@@ -50,7 +52,7 @@ Need: "Minimize time to identify traffic delays"
       "importance": 9.2,
       "satisfaction": 3.1,
       "opportunity_score": 15.3,
-      "status": "extremely_underserved"
+      "category": "Severely Underserved"
     }
   ],
   "top_10": ["N001", "N017", "N023"]

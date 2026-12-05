@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.12.5
+
+### Fixed
+
+- Each scored Outcome page of a discover run gets its opportunity category again. The phase 6 helpers write the category under `category`, with 1 of the 4 labels `Overserved`, `Appropriately Served`, `Underserved` or `Severely Underserved`. `write-run` also reads the old keys `level` and `status` and maps the old values (for example `extremely_underserved` becomes `Severely Underserved`). An unknown value gives a warning, and the page has no category (STORY-292).
+
 ## 1.12.3
 
 ### Fixed
