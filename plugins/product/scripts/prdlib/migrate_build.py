@@ -647,12 +647,12 @@ def write_archive(tree: Path, ids: dict, mapping: dict | None) -> None:
         lines.append(f"| {old_id} | {new_id} | "
                      f"{spec.bundle}/{spec.directory}/{new_id}.md |")
     (archive / "id-map.md").write_text("\n".join(lines) + "\n",
-                                       encoding="utf-8")
+                                       encoding="utf-8", newline="\n")
     if mapping is not None:
         (archive / "migrate-map.yaml").write_text(
             safe_dump(mapping, sort_keys=False, allow_unicode=True,
                            default_flow_style=False),
-            encoding="utf-8")
+            encoding="utf-8", newline="\n")
 
 
 def write_drift_record(tree: Path, ids: dict, items, blocks,
@@ -679,7 +679,7 @@ def write_drift_record(tree: Path, ids: dict, items, blocks,
     (archive / "migrate-drift.yaml").write_text(
         safe_dump(entries, sort_keys=False, allow_unicode=True,
                        default_flow_style=False),
-        encoding="utf-8")
+        encoding="utf-8", newline="\n")
 
 
 def _require_clean_product(root: Path) -> bool:

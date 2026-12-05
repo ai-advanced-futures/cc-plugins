@@ -18,7 +18,7 @@ def timestamp(when: datetime) -> str:
 
 def init_log(path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(HEADER + "\n", encoding="utf-8")
+    path.write_text(HEADER + "\n", encoding="utf-8", newline="\n")
 
 
 def state_line(page_id: str, link: str, old: str, new: str,
@@ -69,4 +69,4 @@ def append_entries(path: Path, new_lines: list, when: datetime) -> None:
     else:
         lines[1:1] = ["", heading, *block]
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("\n".join(lines).rstrip("\n") + "\n", encoding="utf-8")
+    path.write_text("\n".join(lines).rstrip("\n") + "\n", encoding="utf-8", newline="\n")

@@ -95,7 +95,7 @@ def refresh(path: Path) -> None:
         raise UsageError(
             f"{escape_controls(path)} is no longer held by this process: another prd.py "
             f"took it. Run the command again.")
-    path.write_text(f"{os.getpid()} {time.time()}\n", encoding="utf-8")
+    path.write_text(f"{os.getpid()} {time.time()}\n", encoding="utf-8", newline="\n")
 
 
 def _release(path: Path) -> None:

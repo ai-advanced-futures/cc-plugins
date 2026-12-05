@@ -1,5 +1,11 @@
 # Changelog
 
+## 6.12.20
+
+### Fixed
+
+- The save code writes LF line endings on each platform, also on Windows (PLAN-STORY-767). 1 `prd.py regen` run writes again with LF each generated file that an older version wrote with CRLF on Windows.
+
 ## 6.12.19
 
 ### Fixed

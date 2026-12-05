@@ -221,7 +221,7 @@ def _mark_pulled(root, page_id):
         if line.startswith(f"* **State**: [{page_id}]"):
             lines[index] = line + PULLED
             break
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
 
 
 def _pull_owner(page, page_id, issue, report):

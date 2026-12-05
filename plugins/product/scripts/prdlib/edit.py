@@ -140,14 +140,14 @@ def _remove(root, key, actor) -> Path:
         head, body = split_frontmatter(manifest.read_text("utf-8"))
         data = yaml.safe_load(head)
         data["retired_ids"] = sorted(set(data.get("retired_ids") or []) | {path.stem})
-        manifest.write_text("---\n" + yaml.safe_dump(data, sort_keys=False, width=1000) + "---\n" + body, encoding="utf-8")
+        manifest.write_text("---\n" + yaml.safe_dump(data, sort_keys=False, width=1000) + "---\n" + body, encoding="utf-8", newline="\n")
     else:
         # Before Task 62 writes a manifest, `remove` keeps its own record of retired IDs, so
         # `next_id` never gives one out again here. Task 62's `write_manifest` folds this file
         # into `retired_ids` the first time it writes a manifest, and removes the file. [inferred]
         retired_file = base / ".retired-ids.json"
         existing = json.loads(retired_file.read_text("utf-8")) if retired_file.is_file() else []
-        retired_file.write_text(json.dumps(sorted(set(existing) | {path.stem})), encoding="utf-8")
+        retired_file.write_text(json.dumps(sorted(set(existing) | {path.stem})), encoding="utf-8", newline="\n")
     link_text = "/" + path.relative_to(base).as_posix()
     path.unlink()
     logbook.append_entries(base / "log.md", [logbook.entry_line(

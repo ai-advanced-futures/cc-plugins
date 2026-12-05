@@ -163,4 +163,4 @@ def dump_page(page: Page) -> str:
 
 def write_page(page: Page) -> None:
     page.path.parent.mkdir(parents=True, exist_ok=True)
-    page.path.write_text(dump_page(page), encoding="utf-8")
+    page.path.write_text(dump_page(page), encoding="utf-8", newline="\n")

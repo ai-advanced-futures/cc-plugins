@@ -338,9 +338,9 @@ def write_locked(root: Path) -> list[Path]:
         path.unlink()
         written.append(path)
     for path, text in planned.items():
-        if not path.exists() or path.read_text(encoding="utf-8") != text:
+        if not path.exists() or path.read_bytes() != text.encode("utf-8"):
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(text, encoding="utf-8")
+            path.write_text(text, encoding="utf-8", newline="\n")
             written.append(path)
     from . import standard
     for bundle in BUNDLES:

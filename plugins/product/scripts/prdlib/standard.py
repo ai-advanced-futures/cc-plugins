@@ -52,7 +52,7 @@ def write_manifest(root, bundle) -> bool:
         data["retired_ids"] = json.loads(retired_file.read_text("utf-8"))
         retired_file.unlink()
     path.write_text("---\n" + yaml.safe_dump(data, sort_keys=False, width=1000) + "---\n\n"
-                    f"# The {bundle} brain\n\nAsk with `/product:ask`. Learn with `/product:learn`.\n", encoding="utf-8")
+                    f"# The {bundle} brain\n\nAsk with `/product:ask`. Learn with `/product:learn`.\n", encoding="utf-8", newline="\n")
     return True
 
 
@@ -118,7 +118,7 @@ def registry_add(root) -> bool:
         return False
     graphs.update(wanted)
     file.parent.mkdir(parents=True, exist_ok=True)
-    file.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    file.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8", newline="\n")
     return True
 
 
@@ -158,7 +158,7 @@ def _upgrade(root) -> list[str]:
     for bundle in BUNDLES:
         log = bundle_dir(root, bundle) / "log.md"
         if not log.exists():
-            log.write_text(logbook.HEADER + "\n", encoding="utf-8")
+            log.write_text(logbook.HEADER + "\n", encoding="utf-8", newline="\n")
             changes.append(f"added {bundle}/log.md")
     changes += ["regenerated " + escape_controls(p.relative_to(root).as_posix())
                 for p in regen.write_locked(root)]
