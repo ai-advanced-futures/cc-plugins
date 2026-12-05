@@ -1,5 +1,12 @@
 # Changelog
 
+## 22.6.69
+
+New stop: `sofa-state kv set line.label <value>` exits 2 for a value that is not in the form `[a-z0-9][a-z0-9-]{0,31}`, and writes nothing. Give a name of 1 to 32 lower case letters, digits and `-` (PLAN-STORY-732).
+
+- A stored `line.label` value in another form (from an older sofa) now shows as `line-` and 6 hex digits of the store id, not `None` or `no line`, and still counts in `nulled`.
+- `/sofa:setup` step 5.7 proposes the repository name in that form, and asks again when `kv set` exits 2.
+
 ## 22.6.68
 
 Readiness and setup check the `crossSessionInbound` value of Claude Code (PLAN-STORY-628).
