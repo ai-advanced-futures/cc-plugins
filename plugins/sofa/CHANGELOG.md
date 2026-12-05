@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.6.79
+
+A fresh start of a role now stops each older live session of the same store name before it starts the new one (PLAN-STORY-768). `dispatch.sh` with no `--resume` reads the full session ids of the name with the new command `sofa-state session ids`, and runs `claude stop <job id>` for each of them that still runs, also a session that Claude Code renamed. New stop: when a stop fails, a session still runs after the stop, or the state of the sessions cannot be read, `dispatch.sh` starts no session and exits 5. To continue, stop the session with `claude stop <job id>` (`claude agents --all` shows it), then start the role again. `--dry-run` and `--resume` stop no session.
+
 ## 22.6.78
 
 The floor configuration `.claude/sofa-floor.json` stays in git (PLAN-STORY-756).

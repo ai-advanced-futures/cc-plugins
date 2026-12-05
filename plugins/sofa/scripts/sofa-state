@@ -41,6 +41,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.parse
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -264,14 +265,16 @@ def rev_parse(args, limit=None):
     return out.strip()
 
 
-def db_path(arg):
-    """Find the database path from the flag, the environment or the main folder."""
+def db_path(arg, make=True):
+    """Find the database path from the flag, the environment or the main folder. With make=False, it makes no
+    .sofa folder (a read that must leave no store, PLAN-STORY-768)."""
     if arg:
         return arg
     if os.environ.get("SOFA_STATE_DB"):
         return os.environ["SOFA_STATE_DB"]
     folder = os.path.join(main_folder(), ".sofa")
-    os.makedirs(folder, exist_ok=True)
+    if make:
+        os.makedirs(folder, exist_ok=True)
     return os.path.join(folder, "state.db")
 
 
@@ -404,6 +407,43 @@ def cmd_session_list(con, a):
     rows = con.execute("SELECT * FROM sessions ORDER BY name").fetchall()
     emit(rows, a.json, ["name", "id", "role", "model", "state", "item", "since",
                         "last_heartbeat", "free_since", "colour"])
+
+
+def cmd_session_ids(con, a):
+    """Print each full session id that usage_logs holds for the name, oldest first (PLAN-STORY-768). With --json,
+    each item also has `holders`: the names of the sessions rows that hold the id. con is None when there is no
+    store: then the name has no ids."""
+    items = []
+    if con is not None:
+        try:
+            rows = con.execute("SELECT id, at FROM usage_logs WHERE name = ? ORDER BY at, id", (a.name,)).fetchall()
+            for r in rows:
+                holders = sorted(h for (h,) in con.execute("SELECT name FROM sessions WHERE id = ?", (r["id"],)))
+                items.append({"id": r["id"], "at": r["at"], "holders": holders})
+        except sqlite3.OperationalError as e:
+            if "no such table" not in str(e):
+                raise
+            items = []
+    if a.json:
+        print(json.dumps(items))
+        return
+    for item in items:
+        print(item["id"])
+
+
+def run_read_only(a):
+    """Run a leaf that makes no store: no .sofa folder, no file, no schema. A missing file is an empty store."""
+    path = a.db_path = db_path(a.db, make=False)
+    if not os.path.isfile(path):
+        a.func(None, a)
+        return
+    con = sqlite3.connect(f"file:{urllib.parse.quote(os.path.abspath(path))}?mode=ro", uri=True, timeout=5)
+    con.row_factory = sqlite3.Row
+    try:
+        con.execute("PRAGMA busy_timeout=5000")
+        a.func(con, a)
+    finally:
+        con.close()
 
 
 # --- items ---
@@ -4712,6 +4752,11 @@ def build_parser():
     sp.set_defaults(lock_tries=1, locked="session rename: the store is locked by another writer; no change (try again)")
     sp = leaf(s, "list", cmd_session_list, "print all sessions")
     sp.add_argument("--json", action="store_true")
+    sp = leaf(s, "ids", cmd_session_ids, "print each full session id of the name in usage_logs, oldest first; "
+              "--json adds the time and the names of the sessions rows that hold the id. It makes no store")
+    sp.add_argument("--name", required=True)
+    sp.add_argument("--json", action="store_true")
+    sp.set_defaults(read_only=True)
 
     i = group("item", "work items (stories, features)")
     sp = leaf(i, "set", cmd_item_set, "insert or update an item; an empty value clears --pr, --branch, --worktree, --waits-for, and --session of a roadmap row. The guards (reopen, session, owner) are a consistency check, not a security boundary: they run only when the caller is known (CLAUDE_CODE_SESSION_ID names a session). It prints 1 stderr line `<id>: <old> -> <new>` for each other row that the map of old state words changed")
@@ -4906,6 +4951,9 @@ def run_with_retry(a):
     deadlock between two connections in rollback mode. Each command commits only
     at its end, so a new try does not write a row twice.
     """
+    if getattr(a, "read_only", False):
+        run_read_only(a)
+        return
     path = a.db_path = db_path(a.db)
     # A leaf may set lock_tries and locked (the output line of its stop): `snapshot take` and
     # the 4 leaves remove and rename of items and sessions make 1 try, so they stop at the first "database is locked"

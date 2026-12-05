@@ -3,6 +3,7 @@
 
     sofa_resume.py check --session <full session id> --name <store name> [--settle SECONDS] [--limit SECONDS]
     sofa_resume.py stop --id <short id> [--limit SECONDS]
+    sofa_resume.py stop-older --name <store name> [--settle SECONDS] [--limit SECONDS]
 
 A `claude --bg --resume <id>` of a session whose process still runs starts a copy
 with a new id, with no --settings and in auto mode. So `check` passes only a session
@@ -12,6 +13,15 @@ that `claude agents --json --all` shows with no pid in 2 reads, SETTLE seconds a
 Exit codes of `check`: 0 the session is stopped; 3 the session runs (a pid in a
 read); 4 the state cannot be read, or no row has the id; 2 a bad argument.
 Exit codes of `stop`: the exit code of `claude stop`, 4 when it did not end.
+
+`stop-older` (PLAN-STORY-768) runs at each fresh start of `dispatch.sh`. It reads the
+full ids of the name with `sofa-state session ids`, keeps each id that no other name
+holds and that is not CLAUDE_CODE_SESSION_ID, and stops each row of
+`claude agents --json --all` with such a sessionId and a pid, by the job id of the row.
+It matches the rows by sessionId, never by name, because Claude Code renames a session.
+Then it reads the list again until no target has a pid.
+Exit codes of `stop-older`: 0 no other live session of the name; 5 a session still
+runs, a stop failed, or the state cannot be read; 2 a bad argument.
 Each child runs in its own process group with a time limit.
 """
 import argparse
@@ -141,6 +151,109 @@ def stop(args):
     return code
 
 
+def read_rows(limit):
+    """All rows of `claude agents --json --all`."""
+    try:
+        done = run(["claude", "agents", "--json", "--all"], limit)
+    except OSError as error:
+        raise Unread(f"claude agents did not start ({type(error).__name__})") from None
+    if done is None:
+        raise Unread(f"claude agents did not end in {limit:g} seconds")
+    code, out, _ = done
+    if code != 0:
+        raise Unread(f"claude agents exited {code}")
+    try:
+        rows = json.loads(out)
+    except ValueError:
+        raise Unread("claude agents gave no JSON") from None
+    if not isinstance(rows, list):
+        raise Unread("claude agents gave no list")
+    return [row for row in rows if isinstance(row, dict)]
+
+
+def session_ids(name, limit):
+    """The ids of the name that `sofa-state session ids --json` prints, with their holders."""
+    state = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sofa-state")
+    try:
+        done = run([sys.executable, state, "session", "ids", "--name", name, "--json"], limit)
+    except OSError as error:
+        raise Unread(f"sofa-state did not start ({type(error).__name__})") from None
+    if done is None:
+        raise Unread(f"sofa-state did not end in {limit:g} seconds")
+    code, out, err = done
+    if code != 0:
+        raise Unread(f"sofa-state exited {code}: {' '.join(err.split())}")
+    try:
+        items = json.loads(out)
+    except ValueError:
+        raise Unread("sofa-state gave no JSON") from None
+    if not isinstance(items, list) or not all(isinstance(i, dict) and isinstance(i.get("id"), str) for i in items):
+        raise Unread("sofa-state gave no list of ids")
+    return items
+
+
+def stop_older(args):
+    try:
+        items = session_ids(args.name, args.limit)
+    except Unread as why:
+        print(f"cannot read the session ids of {args.name}: {why}", file=sys.stderr)
+        return 5
+    me = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
+    kept = [i["id"] for i in items
+            if i["id"] != me and all(h == args.name for h in (i.get("holders") or []))]
+    if not kept:
+        return 0
+    try:
+        rows = read_rows(args.limit)
+    except Unread as why:
+        print(f"cannot read the sessions: {why}", file=sys.stderr)
+        return 5
+    targets = []
+    for sid in kept:
+        targets += [row for row in rows if row.get("sessionId") == sid and runs(row)]
+    if not targets:
+        return 0
+    failed = []
+    for row in targets:
+        job = str(row.get("id") or "")
+        if not SHORT_ID.fullmatch(job):
+            failed.append(f"{job or 'no job id'} ({row.get('sessionId')}): the row has no job id of 8 characters")
+            continue
+        try:
+            done = run(["claude", "stop", job], args.limit)
+        except OSError as error:
+            failed.append(f"{job}: claude stop did not start ({type(error).__name__})")
+            continue
+        if done is None:
+            failed.append(f"{job}: claude stop did not end in {args.limit:g} seconds")
+            continue
+        code, out, err = done
+        if code != 0:
+            failed.append(f"{job}: {' '.join((out + ' ' + err).split()) or f'claude stop exited {code}'}")
+    if failed:
+        print("claude stop failed: " + "; ".join(failed), file=sys.stderr)
+        return 5
+    wanted = {row["sessionId"] for row in targets}
+    end = time.monotonic() + args.limit
+    while True:
+        time.sleep(max(args.settle, 0.5))
+        try:
+            rows = read_rows(args.limit)
+        except Unread as why:
+            print(f"cannot read the sessions after the stop: {why}", file=sys.stderr)
+            return 5
+        left = [row for row in rows if row.get("sessionId") in wanted and runs(row)]
+        if not left:
+            break
+        if time.monotonic() >= end:
+            print("still runs after the stop: " + "; ".join(
+                f"{row.get('id')} ({row.get('sessionId')})" for row in left), file=sys.stderr)
+            return 5
+    for row in targets:
+        print(f"stopped {row['id']} ({row['sessionId']}, name {row.get('name') or 'no name'})", file=sys.stderr)
+    return 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="sofa_resume.py")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -152,8 +265,12 @@ def main(argv=None):
     two = sub.add_parser("stop")
     two.add_argument("--id", required=True)
     two.add_argument("--limit", type=seconds, default=30.0)
+    three = sub.add_parser("stop-older")
+    three.add_argument("--name", required=True)
+    three.add_argument("--settle", type=seconds, default=2.0)
+    three.add_argument("--limit", type=seconds, default=30.0)
     args = parser.parse_args(argv)
-    return check(args) if args.command == "check" else stop(args)
+    return {"check": check, "stop": stop, "stop-older": stop_older}[args.command](args)
 
 
 if __name__ == "__main__":

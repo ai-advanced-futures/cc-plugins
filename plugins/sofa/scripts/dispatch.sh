@@ -19,6 +19,12 @@
 # (default 2). After the resume, a printed id whose first 8 characters are not
 # the first 8 characters of the id is a copy: the script stops it and exits 3.
 #
+# A fresh start (no --resume) first stops each other live session of the store
+# name by its job id, also a session that Claude Code renamed (PLAN-STORY-768):
+# `sofa_resume.py stop-older` reads the full ids of the name in the store and
+# stops each row of `claude agents --json --all` with such an id and a pid. A dry
+# run stops no session.
+#
 # The --settings value comes from `sofa-github settings`. When the state store has
 # the GitHub App values of the team, the value also holds an env object, so each gh
 # and each git of the session acts as the App (STORY-148). With no App values
@@ -32,7 +38,9 @@
 # Exit 0 when the session started (or on --dry-run), 1 when claude gave no
 # session id, 2 on a bad argument, a bad ADLC file or a broken App setup, 3 when
 # the session of --resume still runs (no session started, or the copy stopped),
-# 4 when the state of the session of --resume cannot be read.
+# 4 when the state of the session of --resume cannot be read, 5 when a live
+# session of the name still runs after the stop, a stop failed, or the state
+# cannot be read (no session started).
 set -euo pipefail
 
 usage='usage: dispatch.sh --adlc <path to docs/adlc.md> --role <role> [--n <number>] (--prompt-file <file> | --prompt <text>) [--resume <session id>] [--cwd <main folder>] [--dry-run]'
@@ -200,6 +208,17 @@ fi
 if [ "$dry_run" -eq 1 ]; then
   printf '%q\n' "${cmd[@]}"
   exit 0
+fi
+
+# PLAN-STORY-768: a fresh start first stops each other live session of the name.
+if [ -z "$resume" ]; then
+  older_rc=0
+  older="$(cd "$cwd" && python3 "$resume_helper" stop-older --name "$name" --settle "${DISPATCH_RESUME_SETTLE:-2}" --limit "${DISPATCH_RESUME_LIMIT:-30}" 2>&1)" || older_rc=$?
+  if [ "$older_rc" -ne 0 ]; then
+    echo "dispatch.sh: a live session of $name still runs (${older:-no output}); no session started. Stop it with claude stop <job id> (claude agents --all shows it), then start again." >&2
+    exit 5
+  fi
+  [ -z "$older" ] || printf '%s\n' "$older" >&2
 fi
 
 out="$(cd "$cwd" && "${cmd[@]}" 2>&1 || true)"
