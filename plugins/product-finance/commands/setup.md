@@ -329,6 +329,9 @@ Creates a README explaining the directory structure and data files.
 ### Console Output
 
 **Summary of collected assumptions:**
+
+Print the lines of this block as written, with the run's values. Write the target line as `Rule of 40 target: <value>`.
+
 ```
 Product Finance Setup Complete!
 ================================

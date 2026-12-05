@@ -288,8 +288,11 @@ def checked_input(cls: Type[T], data: Any) -> T:
     return typing.cast(T, obj)
 
 
-def read_json_input(path: Optional[Path]) -> Any:
-    """The JSON read from `path`, else from stdin, or one line on stderr and exit 1."""
+def read_json_input(path: Optional[Path], *, label: Optional[str] = None) -> Any:
+    """The JSON read from `path`, else from stdin, or one line on stderr and exit 1.
+
+    With `label`, each line names the file as `the <label> <path>`.
+    """
     try:
         if path is not None:
             return json.loads(path.read_text(encoding="utf-8"))
@@ -297,8 +300,15 @@ def read_json_input(path: Optional[Path]) -> Any:
     except (OSError, UnicodeDecodeError) as e:
         source = "standard input" if path is None else path
         why = getattr(e, "strerror", None) or e
-        print(f"Error: cannot read {source}: {why}", file=sys.stderr)
+        if label is not None:
+            print(f"Error: the {label} {source} cannot be read: {why}", file=sys.stderr)
+        else:
+            print(f"Error: cannot read {source}: {why}", file=sys.stderr)
         sys.exit(1)
     except (ValueError, RecursionError) as e:
-        print(f"Error: Invalid JSON input: {e}", file=sys.stderr)
+        if label is not None:
+            source = "standard input" if path is None else path
+            print(f"Error: the {label} {source} is not valid JSON: {e}", file=sys.stderr)
+        else:
+            print(f"Error: Invalid JSON input: {e}", file=sys.stderr)
         sys.exit(1)

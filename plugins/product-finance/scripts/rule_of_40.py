@@ -24,6 +24,7 @@ License: MIT
 import json
 import sys
 from dataclasses import dataclass
+from enum import Enum
 from fractions import Fraction
 from pathlib import Path
 from typing import Any, ClassVar, Dict, List, Optional, Tuple
@@ -105,21 +106,20 @@ class AssumptionsTargets:
     targets: Optional[RuleOf40Targets] = None
 
 
+class TargetSource(str, Enum):
+    """Where the graded target came from. The JSON output holds the text value."""
+    CHOSEN = "chosen"
+    SETUP = "setup"
+    DEFAULT = "default"
+
+
 def read_stored_target(path: Path) -> Optional[int]:
     """Setup's stored target from the assumptions file at `path`, or None when absent.
 
     A file that cannot be read or does not parse prints one line and exits 1. A file
     with problems prints its own header and one line per problem, and exits 3.
     """
-    try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError) as e:
-        why = getattr(e, "strerror", None) or e
-        print(f"Error: the assumptions file {path} cannot be read: {why}", file=sys.stderr)
-        sys.exit(1)
-    except (ValueError, RecursionError) as e:
-        print(f"Error: the assumptions file {path} is not valid JSON: {e}", file=sys.stderr)
-        sys.exit(1)
+    raw = read_json_input(path, label="assumptions file")
     found, problems = check(AssumptionsTargets, raw)
     if problems or found is None:
         print(f"Error: Invalid assumptions file {path}:", file=sys.stderr)
@@ -324,8 +324,8 @@ class RuleOf40Result:
             markdown prints it; the JSON does not (spec section 5)
         health_status: Overall health assessment
         target: The target graded against: 40, 50 or 60
-        target_source: "chosen" when the input gave the target, else "setup" when
-            setup's stored target applied, else "default"
+        target_source: TargetSource.CHOSEN when the input gave the target, else
+            TargetSource.SETUP when setup's stored target applied, else TargetSource.DEFAULT
         target_status: "met", "short", "split" or "not_graded"
         target_lines: One line per given margin, EBITDA first
         target_notes: The Target section's split, age and size lines, without "- ",
@@ -347,7 +347,7 @@ class RuleOf40Result:
     fcf_margin: Optional[Number]
     health_status: MetricHealth
     target: int
-    target_source: str
+    target_source: TargetSource
     target_status: str
     target_lines: List[TargetLine]
     target_notes: str
@@ -419,11 +419,11 @@ def calculate_rule_of_40(
 
     # Grade against the target, on each given margin (spec section 2)
     if data.target is not None:
-        target, target_source = data.target, "chosen"
+        target, target_source = data.target, TargetSource.CHOSEN
     elif stored_target is not None:
-        target, target_source = stored_target, "setup"
+        target, target_source = stored_target, TargetSource.SETUP
     else:
-        target, target_source = DEFAULT_TARGET, "default"
+        target, target_source = DEFAULT_TARGET, TargetSource.DEFAULT
     fcf_margin = None if data.fcf_margin is None else as_written(data.fcf_margin)
     target_status, target_lines = target_status_for(
         growth, margin, fcf_margin, target, data.months_of_revenue)
@@ -776,8 +776,8 @@ def format_result_as_markdown(result: RuleOf40Result) -> str:
 
     lines.append("## Target")
     lines.append("")
-    source = {"default": "default", "chosen": "your choice",
-              "setup": "set in setup"}[result.target_source]
+    source = {TargetSource.DEFAULT: TargetSource.DEFAULT.value, TargetSource.CHOSEN: "your choice",
+              TargetSource.SETUP: "set in setup"}[result.target_source]
     lines.append(f"- **Target**: {result.target} ({source})")
     for line in result.target_lines:
         if line.status == "met":

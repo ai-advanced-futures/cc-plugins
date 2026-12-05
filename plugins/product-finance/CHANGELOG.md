@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.16.4
+
+- **change:** `rule_of_40.py` reads the setup assumptions file with the shared `read_json_input`, which takes a new keyword `label`. The 2 error lines of the file do not change. The 3 values of `target_source` are the enum `TargetSource`; the JSON output keeps the same text (STORY-397).
+- **docs:** `setup` tells the run to print the lines of the summary block as written, with the target line `Rule of 40 target: <value>` (STORY-397).
+
 ## 0.16.2
 
 ### Fixed
