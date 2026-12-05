@@ -277,7 +277,29 @@ def check_claude(repo):
         items.append(item("advisor", "claude", "ok", "advisor is on"))
     else:
         items.append(item("advisor", "claude", "wrong", "advisor is off", "/advisor"))
+    items.append(inbound_item(repo))
     return items
+
+
+def inbound_item(repo):
+    """The item cross-session-inbound (PLAN-STORY-628): the effective crossSessionInbound value of Claude Code."""
+    import importlib.machinery
+    import importlib.util
+    script = Path(__file__).resolve().parent / "sofa_inbound.py"
+    try:
+        loader = importlib.machinery.SourceFileLoader("sofa_inbound_readiness", str(script))
+        spec = importlib.util.spec_from_loader(loader.name, loader)
+        mod = importlib.util.module_from_spec(spec)
+        loader.exec_module(mod)
+    except (OSError, SyntaxError, ImportError, AttributeError):
+        return item("cross-session-inbound", "claude", "unknown", "sofa_inbound.py is not beside readiness.py",
+                    "update the sofa plugin")
+    try:
+        status, detail, fix = mod.item_for(mod.read_scopes(Path(main_folder(repo.root) or repo.root)))
+    except Exception as err:  # the guard of run_checks, for 1 item
+        return item("cross-session-inbound", "claude", "unknown",
+                    "cannot check crossSessionInbound: %s" % type(err).__name__, "report the error")
+    return item("cross-session-inbound", "claude", status, detail, fix)
 
 
 def code_folders(root):

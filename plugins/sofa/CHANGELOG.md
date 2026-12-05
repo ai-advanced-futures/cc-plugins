@@ -1,5 +1,15 @@
 # Changelog
 
+## 22.6.68
+
+Readiness and setup check the `crossSessionInbound` value of Claude Code (PLAN-STORY-628).
+
+- New readiness item `cross-session-inbound`: `ok` when the effective value is `accept`; `missing`, `wrong` or `unknown` otherwise. It never blocks. It reads the managed settings, `~/.claude/settings.json`, and the project and local settings of the main folder, with the precedence rule of Claude Code. The output holds only the value word and the scope.
+- New script `scripts/sofa_inbound.py` (`check`, `set`). `set` writes `accept` to `~/.claude/settings.json` only when that makes the value `ok`, keeps the other keys and the file mode, and keeps a copy of the old file.
+- `/sofa:setup` step 5.10 sets the value with the consent of the person. Step 7 names the item when it is not `ok`.
+- `dispatch.sh` does not put the key in `--settings`.
+- Tests: `tests/test_inbound.py` (39 tests), 17 new checks in `readiness.test.sh`, 2 in `dispatch.test.sh`.
+
 ## 22.6.66
 
 The floor page (PLAN-STORY-746, D-10139 to D-10143).

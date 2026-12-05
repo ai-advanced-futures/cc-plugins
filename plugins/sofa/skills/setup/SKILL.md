@@ -20,7 +20,7 @@ Use the `osaat` way: for each item that is not `ok`, in the order of the table (
 
 There are 4 kinds of fix:
 
-- **The skill does it** (a script or a file change): add `.sofa/` to `.git/info/exclude`; `scripts/sofa-state init`; `knowledge.py registry add <name> --path <path>` for a brain folder that exists but is not registered; install the scheduler cron line (step 4); write `docs/adlc.md` (step 3).
+- **The skill does it** (a script or a file change): add `.sofa/` to `.git/info/exclude`; `scripts/sofa-state init`; `knowledge.py registry add <name> --path <path>` for a brain folder that exists but is not registered; install the scheduler cron line (step 4); write `docs/adlc.md` (step 3); set `crossSessionInbound` with `sofa_inbound.py set` (step 5.10).
 - **The user runs a command** (built-in commands and `disable-model-invocation` skills that you cannot run): show the command with the `$ ` prefix on its own line, wait for the user to say it is done, then check again. Examples: `/init`, `/config` (autocompact, project instructions), `/advisor`, `/code-review:setup` (the review contract; it writes files in the working tree, so land them on `main` as the next kind of fix says), `/auto-mode-setup`, `/knowledge:setup`, `/architecture:setup`, `/system-design:setup`, `/business-domain:setup`, `/product:setup`, `gh auth login`, `claude plugin install <plugin>@<marketplace>`.
 - **A change in the repository** (a router `CLAUDE.md`, a `.gitignore` line, a project `verify` skill): make it in a worktree, open a PR, and tell the user. On a repository with a running team, send it to the orchestrator as a `TASK` for the designer instead.
 - **Setup installs a program** that a setup step needs and the machine does not have: show the command and how long it takes, ask, run it after the user agrees, then check the program (`<program> --version`). Install from a pinned version, and only when the install tool is on the machine. With no install tool, show the exact step to get it and wait until the program is there. `jag` is the first program of this kind (step 4). Do not use this kind for `gh` or Node.js: they stay "the user runs a command".
@@ -213,6 +213,16 @@ The Definition of Done says what must be true before a piece of work counts as f
 4. Write the checklist file at the path of the row `Done checklist file`; when the row is `none`, propose `docs/done-checklist.json` and confirm it. Build the first checklist from all the chosen sources together: each item names the file it comes from as its source, and when 2 sources disagree, ask the user which one holds. Give each item a status that a source proves (`met`, with the check as its source); an item that no source proves is `notdefined`, never `met` on a guess. Run `<skill folder>/scripts/sofa-board check` until it exits 0, then show the user the rows (the name, where it is checked, the status) and ask for confirmation. Set the 3 rows of section 1. Open a PR with the checklist file and the 3 rows, because both are files of the repository.
 5. Tell the user that they can run this step again at any time with `/sofa:setup`, and that the readiness item `definition-of-done` says when the file is missing or wrong.
 
+## Step 5.10 — Messages from the other sessions (any time)
+
+The readiness item `cross-session-inbound` says if Claude Code delivers each message from another session of the person. The team needs this, because a held message reaches no role.
+
+1. Run `python3 <skill folder>/scripts/sofa_inbound.py check --repo <main folder>`. When `status` is `ok`, this step is done.
+2. When `settable` is false, show `detail` and `fix`, and do not offer a write. The cause is managed settings, a project or local file, a managed preferences policy, or a user file that does not parse.
+3. When `settable` is true, ask the person with `AskUserQuestion`. Tell the person: with `accept`, Claude Code delivers each message from each other session of the person on this machine, also from a session in another permission mode, with no question; the team needs this, because a held message reaches no role. The options: "Set accept in ~/.claude/settings.json (Recommended)", and "Do not change it". With the second option, readiness keeps the item, and this step is done.
+4. After a yes, run `python3 <skill folder>/scripts/sofa_inbound.py set --repo <main folder>`. Show the path of the copy.
+5. When `set` exits 3, show its `detail` and `fix`, and do not show the steps below: a write of the user value does not help. When `set` exits 1, or the command is refused, or `status` is not `ok`: do not try another way. Show the step for the person, with the `$ ` prefix where it is a command: in `/config`, the row "Messages from your other sessions" (Claude Code 2.1.232 or later), the value that delivers the messages; or add `"crossSessionInbound": "accept"` to `~/.claude/settings.json`. Do not show `/config crossSessionInbound=accept`, because Claude Code rejects it. Wait for the person, then run step 1 again.
+
 ## Step 6 — The human team
 
 The outcome: 1 person page for each person of the human team in the `knowledge` brain, from 1 confirmed table, in 1 PR, with 0 knowledge check errors. The user types only corrections, because `<skill folder>/scripts/sofa-people draft` already gathers what GitHub, git and Slack know. Show each `unavailable` source with its cause.
@@ -223,4 +233,4 @@ The person who starts the team needs a person page with the tag `github:<login>`
 
 ## Step 7 — Report
 
-Run `sofa:readiness` again and show the table. List the items the user skipped. Show the 1 PR flow line of step 3.5. Report publication separately as disabled, ready, verified, partial, failed, or blocked, using the command evidence. Ready means configured, not a verified live publication.
+Run `sofa:readiness` again and show the table. List the items the user skipped. Show the 1 PR flow line of step 3.5. When the item `cross-session-inbound` is not `ok`, name it and step 5.10. Report publication separately as disabled, ready, verified, partial, failed, or blocked, using the command evidence. Ready means configured, not a verified live publication.
