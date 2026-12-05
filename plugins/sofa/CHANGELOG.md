@@ -1,5 +1,17 @@
 # Changelog
 
+## 22.6.87
+
+After a fresh restart, chores, hitl and requests keep following up their `waiting` rows (PLAN-STORY-857).
+
+- Station step 3: chores, hitl and requests write each left-over `waiting` row again with no `--waits-for`, and do not name it on the `left over:` line.
+- hitl posts the open cards with no answer once a day in Slack, with a link to each card ("Open cards with no answer").
+- chores keeps the full text of each user step (`chores.text.<chore id>`), gives each open step again at its start, and reminds the person of each open step after the re-ping time.
+- The orchestrator "Follow-up check" sends chores 1 follow-up `TASK` in each re-ping time, and starts chores when it does not run.
+- New command `sofa-slack link --ts TS` (`chat.getPermalink`, no new scope).
+- Template version 23: the section 1 row `Re-ping time` (`24h`), with the step `22 → 23` in `MIGRATION.md`.
+- Tests: `tests/template.test.sh`, `tests/sofa-state.test.sh` (`restartwait`), `tests/sofa-slack.test.sh` (`link`), `tests/integration/test_app_post.py`.
+
 ## 22.6.86
 
 - A first start of `slack-listen` (no listen mark) spools 1 `gap` line with `from` `null`, so the chat-connector asks hitl for a recheck of each open Slack card (PLAN-STORY-722).

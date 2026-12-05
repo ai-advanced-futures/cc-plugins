@@ -71,7 +71,7 @@ The `scheduler` restarts the sessions that stopped on an API error (section 8). 
 - For an open item that the scheduler did not restart in 15 minutes (section 8).
 - A restart that the operator asks for on the floor page: hitl sends the line `Restart the stopped session <name> of the <role> station.` (STORY-464). Do a fresh restart of that session (see "A fresh restart"). If it is live, do nothing and tell hitl that it runs.
 
-If `sofa-state kv get reload.pending` prints names, do a fresh restart of each free live session of that list (see "A fresh restart"). Then write the list again without the names that you restarted and without the stopped sessions. Why: the next start of a stopped session loads the latest skills. The check sends no other messages to the sessions, except the `TASK`s of the 3 bullets below, because each message interrupts the work of a session. The colour check and the backup check can each send 1 `TASK`. The chat check can restart the `chat-connector` and send chores 1 user step.
+If `sofa-state kv get reload.pending` prints names, do a fresh restart of each free live session of that list (see "A fresh restart"). Then write the list again without the names that you restarted and without the stopped sessions. Why: the next start of a stopped session loads the latest skills. The check sends no other messages to the sessions, except the `TASK`s of the 3 bullets below, because each message interrupts the work of a session. The colour check, the backup check and the follow-up check can each send 1 `TASK`, and the follow-up check can start chores for its `TASK`. The chat check can restart the `chat-connector` and send chores 1 user step.
 
 - For each `left over: <id>` line in a `DONE · ready`, send that session 1 `TASK` for each id: continue it (with the branch, the PR and the worktree of `sofa-state item list --session <name> --json`), or close it as `cancelled` when the work is gone. Write no row yourself.
 - When you give a session the work order of another session (for example the next review round of a PR to another reviewer), say `--take-over` in the `TASK`, and `--reopen` when the row is closed.
@@ -91,6 +91,16 @@ Do this check only with the backend `plan`. Run `<skill folder>/scripts/sofa-pla
 - The key holds `reported`: do nothing.
 
 A failed backup stops no work, because the Plan store of the factory is complete without it.
+
+### Follow-up check
+
+Read the re-ping time: the value of the row `Re-ping time` of section 1 (for example `24h`), or 24 hours when section 1 has no such row. Run `sofa-state chore list --json`, and take each chore with `"state": "open"` whose `opened_at` is older than the re-ping time.
+
+- No such chore: do nothing.
+- `sofa-state kv get followup.chores` prints a UTC time that is newer than the re-ping time: do nothing, because chores got a follow-up `TASK` in this time.
+- Else send 1 `TASK · orchestrator → chores · follow-up` with the ids of those chores, then run `sofa-state kv set followup.chores <UTC time>`. If chores has a stopped session, "Stopped sessions" restarts it before the message. If chores has no session, start it with the dispatch script (see "Work", the first message bullet) with this `TASK` as the first message.
+
+Never send a user step to hitl or to a chat for a follow-up, because a user step is work in the chores session.
 
 ### Timer roles
 

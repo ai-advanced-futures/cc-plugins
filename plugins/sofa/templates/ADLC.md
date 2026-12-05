@@ -1,6 +1,6 @@
 # ADLC — Agent Development Life Cycle
 
-<!-- sofa-template-version: 22 -->
+<!-- sofa-template-version: 23 -->
 
 This file defines the agent team for this repository.
 The `sofa:start` skill reads this file to start the team.
@@ -38,6 +38,7 @@ The `sofa:setup` skill fills these values.
 | Exemptions | `<where the list of rules that are skipped for now is kept, or none>` |
 | Reference program | `<a program whose behavior is a source for inferred rows, with its pinned version, or none>` |
 | Slack | `<channel name, or none>` (the token is in the environment, never in this file, because this file is in the repository) |
+| Re-ping time | `24h` (how long an open card or an open user step waits with no answer before hitl lists the card in Slack, or chores reminds the person of the step) |
 
 A repository has 1 factory on 1 machine. The `Factory` row names it: the slug of the GitHub App of the factory, or `none` for a team with no App. The readiness item `factory-machine` stops a start on a machine whose App slug is not this value, because a second team would take the same items. Other people work with the factory through PRs, issues and requests (Slack or `/sofa:request`).
 
@@ -442,4 +443,4 @@ Each start prompt names the store name of its session. The orchestrator writes i
 
 | Date | Change | Why |
 |---|---|---|
-| `<date>` | Created from the sofa template version 22 | Team setup for `<repo>` |
+| `<date>` | Created from the sofa template version 23 | Team setup for `<repo>` |

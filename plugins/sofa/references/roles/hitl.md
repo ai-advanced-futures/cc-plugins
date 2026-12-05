@@ -216,6 +216,18 @@ With Teams, once a day (first tick after 09:00 local), send the digest as a card
 - Run `sofa-chat send --cards <file> --role hitl`. Then run `sofa-state kv set hitl.digest.<card id> <date>` and `sofa-state kv set hitl.digest <card id>`. `hitl.digest` names the last digest card, for the close of the next day.
 - Handle each `veto <number>` in a `turn` event of a digest card as a veto in a Slack thread, also on the card of an earlier day. Ignore the other events of a digest card.
 
+## Open cards with no answer
+
+At the tick of the daily digest (first tick after 09:00 local), after the digest, follow up the open cards. Do this only when the target is `slack` (`sofa-chat show`). With `teams` or `none`, post nothing, because the floor page shows each open card.
+
+1. Read the re-ping time: the value of the row `Re-ping time` of section 1 (for example `24h`), or 24 hours when section 1 has no such row.
+2. Run `sofa-state ask list --json`. Take each ask with an empty `closed_at`, a `channel` that is not `teams` or `claude`, and an `opened_at` older than the re-ping time. A card with a reply and no answer counts too, because only an `ANSWER` closes it. With no such ask, post nothing.
+3. For each ask, find the `ts` of message 1 of its card: run `sofa-state kv list --prefix hitl.thread.`, and take the key whose value is the question ID. The `ts` is the key with no `hitl.thread.` prefix. Run `<skill folder>/scripts/sofa-slack link --ts <ts>`, and keep the link that it prints. With no key, or when the command exits with a code that is not 0, use `no link`.
+4. Write the message to a file in your temp folder with the Write tool: the first line `Open cards with no answer: <count>`, then 1 line for each ask, the oldest first: `- <the first line of the question, at most 150 characters, or the story when the question is empty>, open <age in hours> h, <link>`. Post it with `sofa-slack post --text-file <file>`, and use the exit-code rules of "With Slack". Then run `sofa-state kv set slack.route.<ts> hitl:followup:<date>` with the `ts` that the script printed.
+5. Do nothing for a reply in the thread of this message, because an answer goes in the thread of the card.
+
+Never put a user step in this message, because a user step is work in the chores session.
+
 ## Roadmap report
 
 Every 4 hours, post 1 roadmap report in the channel, with its details in a thread. Make the report only when `sofa-chat show` prints the target `slack`. With `teams` or `none`, make no report and write no key.

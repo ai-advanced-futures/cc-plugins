@@ -2,6 +2,14 @@
 
 The `sofa:start` skill reads this file when `docs/adlc.md` has a lower `sofa-template-version` than `templates/ADLC.md`. Apply each step from the version of the file to the current version, in order. Keep each value and each repository rule of the file. Ask the user only for the values that a step marks `ask`.
 
+## 22 → 23
+
+The section 1 row `Re-ping time`. This step changes only section 1 and section 9, and starts no session.
+
+1. Section 1: when it has a row `Re-ping time`, skip this item. Else add the template row `Re-ping time` with the value `24h`, after the row `Slack`.
+2. Section 9: add the row `Migrated to sofa template version 23; the row Re-ping time`.
+3. Set `<!-- sofa-template-version: 23 -->`.
+
 ## 21 → 22
 
 A read at the start of a Slack watch is never its base. This step changes only section 7 and section 9, and starts no session.

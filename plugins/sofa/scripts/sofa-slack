@@ -40,6 +40,9 @@
            Read the reactions of the message TS as the app (reactions.get with the bot
            token). Print 1 JSON line for each reaction: ts, name, count and users. A message
            with no reaction gives 1 line with name null, count 0 and no users.
+  link --ts TS [--channel NAME]
+           Print the link of the message TS (chat.getPermalink with the bot token):
+           1 line with the permalink.
   react --ts TS --name NAME [--channel NAME]
            Add the reaction NAME (such as saluting_face, with no colons) to the message TS as
            the app (reactions.add with the bot token). Print 1 JSON line: channel, ts, name
@@ -54,7 +57,7 @@ goes to that URL, so only https://slack.com/api/ and an http address on this com
 The Slack calls are in slack_web.py, which sofa-people uses too.
 
 Exit code: 0 on success, 1 on a failed check or a Slack error (for post, replies,
-reactions and react: also no channel in docs/adlc.md, a channel that the bot cannot see, and a list
+reactions, react and link: also no channel in docs/adlc.md, a channel that the bot cannot see, and a list
 that does not end: more than 50 pages, or a cursor that Slack gave 2 times; for
 whoami: also a missing scope), 2 on a usage error or a value that breaks a rule, 3 when there
 is no bot token (the fix is /sofa:setup).
@@ -83,6 +86,7 @@ from slack_web import Fail, SlackError, find_channel_id, slack_call, slack_pages
 METHOD_SCOPES = {
     "auth.test": [],
     "chat.postMessage": ["chat:write"],
+    "chat.getPermalink": [],
     "conversations.history": ["channels:history", "groups:history"],
     "conversations.list": ["channels:read", "groups:read"],
     "conversations.members": ["channels:read", "groups:read"],
@@ -463,6 +467,17 @@ def cmd_reactions(args):
         print(json.dumps({"ts": args.ts, "name": None, "count": 0, "users": []}))
 
 
+def cmd_link(args):
+    token = bot_token(args.root)
+    check_ts("--ts", args.ts)
+    name, channel_id = resolve_channel(token, args)
+    reply = read_call(token, name, lambda: slack_call(token, "chat.getPermalink",
+                                                      {"channel": channel_id, "message_ts": args.ts}))
+    if not reply.get("permalink"):
+        raise Fail("chat.getPermalink: no permalink", 1)
+    print(reply["permalink"])
+
+
 REACTION_NAME_RE = re.compile(r"[a-z0-9_+-]{1,64}")
 
 
@@ -529,6 +544,11 @@ def main():
     p.add_argument("--channel", help="the channel name (default: Slack of docs/adlc.md)")
     p.add_argument("--root", default=".")
     p.set_defaults(run=cmd_reactions)
+    p = sub.add_parser("link")
+    p.add_argument("--ts", required=True, help="the time stamp of the message")
+    p.add_argument("--channel", help="the channel name (default: Slack of docs/adlc.md)")
+    p.add_argument("--root", default=".")
+    p.set_defaults(run=cmd_link)
     p = sub.add_parser("react")
     p.add_argument("--ts", required=True, help="the time stamp of the message")
     p.add_argument("--name", required=True, help="the reaction name with no colons, such as saluting_face")
