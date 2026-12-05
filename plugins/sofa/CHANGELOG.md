@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.6.72
+
+`sofa-board data --save` writes the answers only after the private-value check passed; before, a refused run said "nothing was written" and left the answers in the folder (PLAN-STORY-834). The Board fetch of `origin main` writes no `FETCH_HEAD`, so the Board server no longer changes the file that the merger and other sessions of the main folder read; a git that refuses `--no-write-fetch-head` gets the plain fetch (PLAN-STORY-840).
+
 ## 22.6.71
 
 The start prompt of each session names its store name, and the team docs say why a sofa update that changes the skill folder needs a fresh restart (PLAN-STORY-726). Template version 21.

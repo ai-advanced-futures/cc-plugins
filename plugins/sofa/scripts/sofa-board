@@ -93,20 +93,32 @@ def find_root(a):
 
 
 def load_inputs(a, root, profile, cfg, now):
-    """The Plan, GitHub and repository answers: from a cache folder, or live. --save writes them (tokens already out)."""
+    """The Plan, GitHub and repository answers: from a cache folder, or live. cmd_data saves them after the guard."""
     if a.cache:
         items, desc = plan_records(a, root, profile)
         return items, read_cache(a.cache, "prs.json", []), desc, read_cache(a.cache, "requests.json", []), \
             read_cache(a.cache, "repo.json", {"url": ""})
     items, desc = plan_records(a, root, profile)
     prs, reqs, url = fetch_github(root, cfg, now)
-    if a.save:
-        os.makedirs(a.save, exist_ok=True)
-        for n, v in (("list.json", items), ("prs.json", prs), ("describe.json", desc), ("requests.json", reqs),
-                     ("repo.json", {"url": url})):
-            with open(os.path.join(a.save, n), "w", encoding="utf-8") as f:
-                json.dump(v, f)
     return items, prs, desc, reqs, {"url": url}
+
+
+def save_answers(folder, items, prs, desc, reqs, repo):
+    """--save: write the live answers (tokens already out) to FOLDER. cmd_data calls it only after the guard passed."""
+    os.makedirs(folder, exist_ok=True)
+    for n, v in (("list.json", items), ("prs.json", prs), ("describe.json", desc), ("requests.json", reqs),
+                 ("repo.json", repo)):
+        with open(os.path.join(folder, n), "w", encoding="utf-8") as f:
+            json.dump(v, f)
+
+
+def fetch_main(root):
+    """Fetch origin main and write no FETCH_HEAD, because another session of the main folder reads it. A git that does
+    not know the option (exit 129, `unknown option`) gets the plain fetch. As before, a failed fetch keeps
+    origin/main."""
+    code, _, err = sofa_plan.run(["git", "fetch", "--no-write-fetch-head", "-q", "origin", "main"], cwd=root, limit=120)
+    if code == 129 and "no-write-fetch-head" in (err or ""):
+        sofa_plan.run(["git", "fetch", "-q", "origin", "main"], cwd=root, limit=120)
 
 
 PR_FIELDS = ("number", "title", "state", "isDraft", "createdAt", "mergedAt", "closedAt", "headRefName", "url")
@@ -179,7 +191,7 @@ def fetch_github(root, cfg, now, prs=None):
 
 def check_main(root, allow_stale):
     """The Board shows facts of main: the checkout is at origin/main, unless the caller says otherwise."""
-    sofa_plan.run(["git", "fetch", "-q", "origin", "main"], cwd=root, limit=120)
+    fetch_main(root)
     head = run(["git", "rev-parse", "HEAD"], root).strip()
     try:
         origin = run(["git", "rev-parse", "origin/main"], root).strip()
@@ -306,6 +318,8 @@ def cmd_data(a):
     kinds = sofa_board.private_found(json.loads(text), guard_values(root))
     if kinds:
         raise BoardError("the data holds %s; nothing was written" % ", ".join(kinds))
+    if a.save and not a.cache:
+        save_answers(a.save, items, prs, desc, reqs, repo)
     out = os.path.abspath(a.out)
     os.makedirs(os.path.dirname(out), exist_ok=True)
     tmp = out + ".tmp"
@@ -336,7 +350,7 @@ class Src:
         return items, desc
 
     def github(self):
-        sofa_plan.run(["git", "fetch", "-q", "origin", "main"], cwd=self.root, limit=120)
+        fetch_main(self.root)
         return fetch_github(self.root, self.cfg, dt.datetime.now(dt.timezone.utc), self.pulls.read(self.root))
 
     def head(self):
