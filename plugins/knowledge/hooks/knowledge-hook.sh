@@ -42,9 +42,14 @@
 #   no error on a changed page        exit 0, the lines as additionalContext
 #   an error on a changed page        exit 2, the lines on stderr
 #   a failed step                     exit 2, its full output on stderr
+#   no uv and no good python3         exit 0, the setup line as additionalContext
 #
 # KNOWLEDGE_PYTHON names the Python to use. The tests set it. When it is not
-# set, the hook uses `uv run`, or python3 when uv is absent.
+# set, the hook uses uv on PATH, then uv in the folders of BRAIN_UV_PATHS
+# (separated by ":"; an empty value means no folder; default: $XDG_BIN_HOME,
+# $XDG_DATA_HOME/../bin, ~/.local/bin, $CARGO_HOME/bin or ~/.cargo/bin,
+# /opt/homebrew/bin, /usr/local/bin), then a python3 that is 3.11 or newer and
+# has pyyaml and jsonschema.
 set -uo pipefail
 
 json_get() {
@@ -60,6 +65,35 @@ except Exception:
     print('')
 " 2>/dev/null
   fi
+}
+
+# pick_runner PYTHON: fill the array runner with the command that starts a
+# script. PYTHON is the value of the Python variable of the hook (the tests set
+# it). Then uv on PATH, then uv in the folders of BRAIN_UV_PATHS (default: the
+# uv executable folders, the folder of uv installers before 0.5.0, and the
+# Homebrew folders), then a python3 that is 3.11
+# or newer and has pyyaml and jsonschema. Return 1 when no runner is found.
+pick_runner() {
+  local dir dirs cargo
+  if [ -n "$1" ]; then runner=("$1"); return 0; fi
+  if command -v uv >/dev/null 2>&1; then runner=(uv run --quiet); return 0; fi
+  if [ -n "${BRAIN_UV_PATHS+set}" ]; then
+    dirs="$BRAIN_UV_PATHS"
+  else
+    cargo="${CARGO_HOME:-${HOME:+$HOME/.cargo}}"
+    dirs="${XDG_BIN_HOME:-}:${XDG_DATA_HOME:+$XDG_DATA_HOME/../bin}:${HOME:+$HOME/.local/bin}:${cargo:+$cargo/bin}:/opt/homebrew/bin:/usr/local/bin"
+  fi
+  while [ -n "$dirs" ]; do
+    dir="${dirs%%:*}"
+    case "$dirs" in *:*) dirs="${dirs#*:}" ;; *) dirs="" ;; esac
+    if [ -n "$dir" ] && [ -f "$dir/uv" ] && [ -x "$dir/uv" ]; then
+      runner=("$dir/uv" run --quiet); return 0
+    fi
+  done
+  if python3 -c 'import sys; sys.version_info >= (3, 11) or sys.exit(1); import yaml, jsonschema' >/dev/null 2>&1; then
+    runner=(python3); return 0
+  fi
+  return 1
 }
 
 # The awk program of strip_quoted. It reads the command one time, from left to
@@ -122,13 +156,13 @@ runs_save_script() {
   case "$1" in *"$SAVE_SCRIPT"*) ;; *) return 1 ;; esac # the common case: no quote scan
   local script="${SAVE_SCRIPT//./\\.}"
   local assign='([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*'
-  local runner='((uv[[:space:]]+run|python3?|bash|env|exec)([[:space:]]+-[^[:space:]]+)*[[:space:]]+)*'
+  local launcher='((uv[[:space:]]+run|python3?|bash|env|exec)([[:space:]]+-[^[:space:]]+)*[[:space:]]+)*'
   # One command for each line: split at ; & | ( and the new line, then match each
   # line at its start. Each step is linear in the length of the command (one big
   # regex with a search from each position is not). grep reads all its input, so
   # pipefail sees no SIGPIPE.
   strip_quoted "$1" | tr ';&|(' '\n\n\n\n' |
-    LC_ALL=C grep -E "^[[:space:]]*${assign}${runner}[^[:space:]]*${script}([[:space:])]|\$)" >/dev/null
+    LC_ALL=C grep -E "^[[:space:]]*${assign}${launcher}[^[:space:]]*${script}([[:space:])]|\$)" >/dev/null
 }
 
 input="$(cat)"
@@ -178,12 +212,12 @@ changed="$(printf '%s\n' "$changed" | sed '/^$/d')"
 # No list at all means that no run wrote one, so check everything.
 if [ -z "$changed" ] && [ "$took_list" = 1 ]; then exit 0; fi
 
-run() {
-  if [ -n "${KNOWLEDGE_PYTHON:-}" ]; then "$KNOWLEDGE_PYTHON" "$@"
-  elif command -v uv >/dev/null 2>&1; then uv run --quiet "$@"
-  else python3 "$@"
-  fi
-}
+if ! pick_runner "${KNOWLEDGE_PYTHON:-}"; then
+  printf '{"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": "%s"}}\n' \
+    "knowledge hook: the regen and the checks did not run, because no uv and no python3 3.11 or newer with pyyaml and jsonschema was found. Install uv, or put its folder on PATH (for example /opt/homebrew/bin or ~/.local/bin), then run knowledge_graph.py regen and knowledge_graph.py check."
+  exit 0
+fi
+run() { "${runner[@]}" "$@"; }
 
 # No step of the hook writes a list, so a list never holds the writes of the hook.
 export KNOWLEDGE_NO_CHANGE_LIST=1

@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.2.20
+
+### Fixed
+
+- The knowledge hook no longer blocks a tool call when `uv` is not on `PATH` and the system `python3` is older than 3.11 (STORY-58). It looks for `uv` in the usual install folders (`~/.local/bin`, `~/.cargo/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, or the folders of `BRAIN_UV_PATHS`), then for a `python3` 3.11 or newer with `pyyaml` and `jsonschema`. When it finds none, it runs no step, shows 1 setup line (install `uv` or put its folder on `PATH`), and exits 0. `KNOWLEDGE_PYTHON` still wins.
 ## 2.2.18
 
 ### Fixed
