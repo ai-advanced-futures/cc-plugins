@@ -2,6 +2,14 @@
 
 The `sofa:start` skill reads this file when `docs/adlc.md` has a lower `sofa-template-version` than `templates/ADLC.md`. Apply each step from the version of the file to the current version, in order. Keep each value and each repository rule of the file. Ask the user only for the values that a step marks `ask`.
 
+## 21 → 22
+
+A read at the start of a Slack watch is never its base. This step changes only section 7 and section 9, and starts no session.
+
+1. Section 7: when section 2 or section 7 holds the words `never its base`, skip this item. Else add the template paragraph that starts with `A read at the start of a Slack watch is never its base`, after the item of the Slack card thread that starts with `In the thread: 1 short message for each option`.
+2. Section 9: add the row `Migrated to sofa template version 22; no read at the start of a Slack watch is its base`.
+3. Set `<!-- sofa-template-version: 22 -->`.
+
 ## 20 → 21
 
 The start prompt names the store name of the session, and section 8 says why a sofa update that changes the skill folder needs a fresh restart. This step changes only section 8 and section 9, and starts no session.

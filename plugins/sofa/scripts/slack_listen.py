@@ -447,13 +447,15 @@ class Listener:
         with self.state_lock:
             self.state, self.since = "connected", iso(now)
             if mark is None and not unread:
-                # A first start: no old message comes as a new one.
+                # A first start: no recovery poll; the gap line with no "from" asks for a recheck of each open card.
                 self.recovering, self.need_recovery = False, False
             else:
                 self.recovering, self.need_recovery = True, True
         if mark is None:
             if not unread:
                 self._set(MARK_KEY, slack_ts(now))
+                # A first start: no old message comes as a new one, but each open card gets a recheck.
+                self.spool.append({"source": "socket", "type": "gap", "from": None, "to": iso(now)})
         elif now - mark > GAP_SECONDS:
             self.spool.append({"source": "socket", "type": "gap", "from": iso(mark), "to": iso(now)})
         self.heartbeat()

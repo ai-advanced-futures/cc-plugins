@@ -1,5 +1,12 @@
 # Changelog
 
+## 22.6.86
+
+- A first start of `slack-listen` (no listen mark) spools 1 `gap` line with `from` `null`, so the chat-connector asks hitl for a recheck of each open Slack card (PLAN-STORY-722).
+- hitl: a read at the start of a watch is never its base. Before each start of a watch, hitl reads the current reactions and replies of each open card.
+- `sofa-slack reactions` names the `ts` of the message on each line, and a message with no reaction gives 1 line with `name` null and `count` 0. hitl reads 1 option message in each Bash call and takes the option from the `ts` (D-10006): before, an option with no reaction printed nothing, and hitl could send the `ANSWER` for the wrong option.
+- Template version 22: section 7 of `docs/adlc.md` gets the paragraph of the start read. `/sofa:start` applies the step `21 → 22` of `MIGRATION.md`.
+
 ## 22.6.85
 
 The mod of sofa no longer uses classic hooks. On a machine with managed settings, `cc-plugin-sec-default` skips each `classic.*` hook of a user-tier plugin, so the colour, the start upsert and the heartbeat did not run.

@@ -38,7 +38,8 @@
            --limit N (1 to 1000) prints at most N messages.
   reactions --ts TS [--channel NAME]
            Read the reactions of the message TS as the app (reactions.get with the bot
-           token). Print 1 JSON line for each reaction: name, count and users.
+           token). Print 1 JSON line for each reaction: ts, name, count and users. A message
+           with no reaction gives 1 line with name null, count 0 and no users.
   react --ts TS --name NAME [--channel NAME]
            Add the reaction NAME (such as saluting_face, with no colons) to the message TS as
            the app (reactions.add with the bot token). Print 1 JSON line: channel, ts, name
@@ -453,9 +454,13 @@ def cmd_reactions(args):
     name, channel_id = resolve_channel(token, args)
     reply = read_call(token, name, lambda: slack_call(token, "reactions.get",
                                                       {"channel": channel_id, "timestamp": args.ts, "full": "true"}))
-    for r in (reply.get("message") or {}).get("reactions", []):
-        print(json.dumps({"name": r.get("name", ""), "count": r.get("count", 0), "users": r.get("users", [])},
-                         ensure_ascii=False))
+    # Each line names the message, also with no reaction, so 2 reads in 1 call stay apart (D-10006).
+    reactions = (reply.get("message") or {}).get("reactions", [])
+    for r in reactions:
+        print(json.dumps({"ts": args.ts, "name": r.get("name", ""), "count": r.get("count", 0),
+                          "users": r.get("users", [])}, ensure_ascii=False))
+    if not reactions:
+        print(json.dumps({"ts": args.ts, "name": None, "count": 0, "users": []}))
 
 
 REACTION_NAME_RE = re.compile(r"[a-z0-9_+-]{1,64}")

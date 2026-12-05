@@ -80,7 +80,7 @@ Run `chat-watch drop (--seq <n> | --key <key>) --reason <words> --root <main fol
 
 ## Other lines of the watch
 
-- `gap` (Slack): the listener was down. When `sofa-state ask list` shows an open ask, send hitl `TASK · chat-connector → hitl · gap <from> to <to>` ("recheck each open Slack card"), then run `chat-watch ack --seq <n> --action route --root <main folder>`. Else drop it with the reason `gap-with-no-open-card`.
+- `gap` (Slack): the listener was down. A `gap` line with `from` `null` is the first start of the listener (it had no listen mark): handle it the same way, with the subject `gap start to <to>`. When `sofa-state ask list` shows an open ask, send hitl `TASK · chat-connector → hitl · gap <from> to <to>` ("recheck each open Slack card"), then run `chat-watch ack --seq <n> --action route --root <main folder>`. Else drop it with the reason `gap-with-no-open-card`.
 - `listener-stale`: run `slack-listen start --root <main folder>`, as at start.
 - `poller` with a `held:` line: send `BLOCKED · user step` with the line and the output of `sofa-chat check`. Send it 1 time for each outage: send it again only after a `started` line came. A `started` line needs no action.
 - `watch-error`: for `sofa-chat poller ensure` with exit 3, send `BLOCKED · user step` with the line. For each other `watch-error`, send `BLOCKED · team` with the line. Send each 1 time, until the watch prints another line for the same command.

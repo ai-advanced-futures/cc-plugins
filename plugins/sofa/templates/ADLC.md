@@ -1,6 +1,6 @@
 # ADLC — Agent Development Life Cycle
 
-<!-- sofa-template-version: 21 -->
+<!-- sofa-template-version: 22 -->
 
 This file defines the agent team for this repository.
 The `sofa:start` skill reads this file to start the team.
@@ -368,6 +368,8 @@ In Slack, hitl posts the card as a thread (`<skill folder>/references/roles/hitl
 3. In the thread: the quote message, the question again as a quote, and the answer line `React with ✅ on the option that you choose, or reply with ✅, decided or confirmed.`
 4. In the thread: 1 short message for each option. A ✅ reaction of a person of the human team on 1 option message is the answer.
 
+A read at the start of a Slack watch is never its base, because a person can give a reaction before that read. The first check of each watch reports each reaction on an option message of an open card as new, and before each start of a watch hitl reads the current reactions and replies of each open card (`<skill folder>/references/roles/hitl.md`, "With Slack").
+
 Example of the option messages (markdown source):
 
 ```markdown
@@ -440,4 +442,4 @@ Each start prompt names the store name of its session. The orchestrator writes i
 
 | Date | Change | Why |
 |---|---|---|
-| `<date>` | Created from the sofa template version 21 | Team setup for `<repo>` |
+| `<date>` | Created from the sofa template version 22 | Team setup for `<repo>` |
