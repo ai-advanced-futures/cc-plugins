@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.6.81
+
+The floor page closes 4 differences from the prototype. In the header, the period control comes first, and the replay and the needs button are under it. Each stream card has 1 disclosure: the next step and the normal ranges are in it, and the stall words are on the warn line of the card. The live page shows the latest 6 hand-offs above the bays, with the time, the type and the 2 roles, and no subject. A tile shows the worst open work order of its session, not the first one. No run stops.
+
 ## 22.6.80
 
 The page copy of the floor snapshot gives the left-out count of each state (PLAN-STORY-736). The key `page_copy` has the new key `left_out_by_state`: `{"roadmap_rows": {STATE: N}, "work_orders": {STATE: N}}`. The kept merged and released work orders plus `work_orders.merged` give the merged count of the page, so a reader can check the page against its block. `items_left_out` and `rule` do not change. No run stops.
