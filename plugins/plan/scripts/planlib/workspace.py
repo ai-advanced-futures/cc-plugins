@@ -234,7 +234,8 @@ def read_retry() -> float:
     return value if 0 <= value <= 60 else READ_RETRY_DEFAULT
 
 
-HOLDER_FILE = "plan-holder.json"  # the holder record of the store lock (PLAN-STORY-854, D-9978)
+HOLDER_FILE = "holder.json"  # the holder record of the store lock, in WAITS_FOLDER (PLAN-STORY-854, PLAN-STORY-873)
+OLD_HOLDER_FILE = "plan-holder.json"  # the place of the holder record in plan 0.16.2 to 0.17.16 (D-10258)
 RETRY_SECONDS = 60  # the retry time of a busy refusal when the holder gives no better time (D-9980)
 BUSY_START = "workspace is busy; no operation started. No roadmap item changed."
 BUSY_HINT = "Run lsof on the file plan.lock in the Beads directory to find the process."
@@ -366,19 +367,19 @@ def _waits_folder(beads_dir: Path) -> Path | None:
     return folder if stat.S_ISDIR(found.st_mode) else None
 
 
-def _append_wait(beads_dir: Path, line: bytes, rotate: bool) -> bool:
-    """Append 1 line. Only a holder of plan.lock rotates (D-10137). A failed write never fails the command."""
+def _lock_folder(beads_dir: Path) -> Path | None:
+    """Make the folder plan-lock and its .gitignore (D-10137, D-10257). None when a check or a write fails."""
     nofollow = getattr(os, "O_NOFOLLOW", 0)
     try:
         folder = _waits_folder(beads_dir)
         if folder is None:
-            return False
+            return None
         try:
             folder.mkdir(mode=0o700)
         except FileExistsError:
             pass
         if _waits_folder(beads_dir) is None:
-            return False
+            return None
         try:
             descriptor = os.open(folder / ".gitignore", os.O_WRONLY | os.O_CREAT | os.O_EXCL | nofollow, 0o600)
             try:
@@ -387,6 +388,18 @@ def _append_wait(beads_dir: Path, line: bytes, rotate: bool) -> bool:
                 os.close(descriptor)
         except FileExistsError:
             pass
+        return folder
+    except (OSError, ValueError, TypeError):
+        return None
+
+
+def _append_wait(beads_dir: Path, line: bytes, rotate: bool) -> bool:
+    """Append 1 line. Only a holder of plan.lock rotates (D-10137). A failed write never fails the command."""
+    nofollow = getattr(os, "O_NOFOLLOW", 0)
+    try:
+        folder = _lock_folder(beads_dir)
+        if folder is None:
+            return False
         path = folder / WAITS_FILE
         if rotate:
             try:
@@ -458,7 +471,7 @@ def store_lock(beads_dir: Path, timeout: float | None = None, *, command: str | 
         raise PlanError("selected Beads directory does not exist; initialize it explicitly first")
     if path.is_symlink():
         raise PlanError("workspace lock cannot be a symbolic link")
-    holder_path = path.parent / HOLDER_FILE
+    holder_path: Path | None = None
     arrived, took = _wall(), None
     seen: set[str] = set()
     last: dict | None = None
@@ -475,7 +488,8 @@ def store_lock(beads_dir: Path, timeout: float | None = None, *, command: str | 
                 ended = time.monotonic() - started >= timeout
                 if read_at is None or ended or time.monotonic() - read_at >= 1.0:
                     read_at = time.monotonic()
-                    found = _read_holder(holder_path)
+                    found_folder = _waits_folder(beads_dir)
+                    found = None if found_folder is None else _read_holder(found_folder / HOLDER_FILE)
                     if found is not None:
                         seen.add(found["lock_id"])
                         last = found
@@ -486,10 +500,25 @@ def store_lock(beads_dir: Path, timeout: float | None = None, *, command: str | 
                     raise StoreBusy(busy_text(len(seen), last, alive, timeout, time.time()))
                 time.sleep(0.05)
         took = _wall()
-        wrote = _write_holder(holder_path, command, actor, limit)
+        try:
+            (path.parent / OLD_HOLDER_FILE).unlink(missing_ok=True)
+        except OSError:
+            pass
+        folder = _lock_folder(beads_dir)
+        if folder is None:
+            # A record that a killed holder left must not name the old holder (854 row 6).
+            stale = _waits_folder(beads_dir)
+            if stale is not None:
+                try:
+                    (stale / HOLDER_FILE).unlink(missing_ok=True)
+                except OSError:
+                    pass
+        else:
+            holder_path = folder / HOLDER_FILE
+            wrote = _write_holder(holder_path, command, actor, limit)
         yield descriptor
     finally:
-        if wrote:
+        if wrote and holder_path is not None:
             try:
                 holder_path.unlink(missing_ok=True)
             except OSError:

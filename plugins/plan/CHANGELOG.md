@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.17.17
+
+The holder record of the store lock is git-ignored in a project that `bd init` made (PLAN-STORY-873).
+
+- The holder record of the store lock moves to `plan-lock/holder.json` in the Beads directory, so git ignores it in a project that `bd init` made (PLAN-STORY-873, D-10256). A hold removes an old `plan-holder.json`.
+- During an update, a waiter of the other Plan version can fail to name the holder. It says "Plan cannot name the holder.", or names a holder that stopped. The lock does not change.
+- What you change: nothing.
+
 ## 0.17.16
 
 ### Fixed
