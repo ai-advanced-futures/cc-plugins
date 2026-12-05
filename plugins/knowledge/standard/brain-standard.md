@@ -228,8 +228,16 @@ it reports the problem and the reason (section 10).
   root of the `cwd` of the hook input, so a session in a worktree checks that
   worktree. When that root has no bundle of the brain, the hook does nothing. Claude Code runs the hooks of one event in parallel, so one
   hook does the three steps in this order. A hook can skip its steps when no
-  file of its bundle changed, and it can print the `K-size` and `K-cite`
-  warnings of the changed files only, with a count of the others.
+  file of its bundle changed. It can give only the lines of the changed pages:
+  each `ERROR` and `WARN` line of a changed file, and each `SKIP` line whose
+  message starts with the path of a changed file. For the lines of the other
+  pages, it gives 1 count line for each rule and level,
+  `<rule> errors|warnings|SKIP lines on pages that did not change: <N>.` It
+  can give a line that names no page 1 time in a session. When it gives only
+  these lines, it exits 2 only for an `ERROR` line of a changed page, or for a
+  step that fails: a check that exits with a code that is not 0 or 1, or that
+  exits 1 with no `ERROR` finding line. Each check runs, also after an error of
+  an earlier check.
 - Code that needs another plugin finds it with its copy of
   `probe-plugin.sh <name> <probe-path>`. The probe tries the sibling folder
   first (`<own root>/../<name>`), and uses it only when its `plugin.json`

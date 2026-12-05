@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.2.9
+
+- The hook shows each `ERROR`, `WARN` and `SKIP` line of a changed page, and 1 count line for each rule and level of the other pages (`<rule> errors|warnings|SKIP lines on pages that did not change: <N>.`). An error on a page that did not change no longer stops the command. A line that names no page shows 1 time in a session. Both checks run each time. (STORY-20)
+
 ## 2.2.8
 
 ### Fixed

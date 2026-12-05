@@ -128,12 +128,13 @@ changed files in the change list that `knowledge_graph.py` writes
 (`<git dir>/knowledge-changed`), and in the file of an `Edit` or a `Write`.
 After a command that changed no file, the hook gives no output. When a command leaves no list (for example, `git` failed), the hook checks everything and shows every warning, as it did before the list.
 
-The hook shows each `K-size` and each `K-cite` warning only for a page that
-changed. For each of the 2 rules, it shows one line with the count of the
-warnings of the other pages, for example
-`K-size warnings on pages that did not change: 3.` or
-`K-cite warnings on pages that did not change: 3.` Each other `WARN` and `SKIP`
-line stays.
+The hook shows each line of a page that changed: each `ERROR`, `WARN`, and
+`SKIP` line of that page. For the other pages, it shows 1 line for each rule
+and level with the count, for example
+`G4 warnings on pages that did not change: 43.` A line that names no page, for
+example a `SKIP` line of a missing plugin, shows 1 time in a session. The hook
+exits 2 only for an error on a changed page, or when a check fails as a step.
+An error on a page that did not change is a count line.
 
 `KNOWLEDGE_NO_CHANGE_LIST=1` stops `knowledge_graph.py` from writing the change
 list.

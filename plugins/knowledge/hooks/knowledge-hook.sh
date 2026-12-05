@@ -29,15 +29,19 @@
 # reads it twice. A list with no changed file ends the hook with no output.
 # When a Bash command leaves no list (a run that could not write it), the hook
 # checks everything and shows every warning, as it did before the list.
-# The hook keeps the K-size and K-cite warnings of the changed files, and it counts the others
-# (each rule has its own count line).
+# The hook keeps each line of a changed page (ERROR, WARN, and a SKIP line whose
+# message starts with a page path), and gives 1 count line for each rule and
+# level of the other pages. A line that names no page shows 1 time in a session
+# (<git dir>/knowledge-hook-shown, by the session_id of the hook input).
+# Both checks run each time.
 # The root of a Bash command is the git root of the session folder (the cwd of
 # the hook input), so a session in a worktree checks that worktree. An input
 # with no cwd uses CLAUDE_PROJECT_DIR.
 #
-#   no finding                    exit 0, no output
-#   warnings or SKIP lines only   exit 0, the lines as additionalContext
-#   an error, or a failed step    exit 2, the output on stderr
+#   no line after the filter          exit 0, no output
+#   no error on a changed page        exit 0, the lines as additionalContext
+#   an error on a changed page        exit 2, the lines on stderr
+#   a failed step                     exit 2, its full output on stderr
 #
 # KNOWLEDGE_PYTHON names the Python to use. The tests set it. When it is not
 # set, the hook uses `uv run`, or python3 when uv is absent.
@@ -187,41 +191,90 @@ if ! out="$(run "$save" --root "$root" regen 2>&1)"; then
   printf 'knowledge hook: knowledge_graph.py regen failed:\n%s\n' "$out" >&2
   exit 2
 fi
-if ! brain="$(run "$save" --root "$root" check 2>&1)"; then
-  printf 'knowledge hook: the brain check found errors. Correct the page:\n%s\n' "$brain" >&2
+# Both checks run, also after an error of the first one, because the filter
+# below decides from the findings of both.
+brain="$(run "$save" --root "$root" check 2>&1)"; brain_rc=$?
+general_out="$(run "$general" --root "$root" check --graph knowledge --cache-only 2>&1)"; general_rc=$?
+# A check failed as a step when its exit code is not 0 or 1, or when it exits 1
+# with no ERROR finding line (a data or a file error). Then the hook shows the
+# full output and exits 2, as before the filter.
+FINDING_RE='^ERROR: .+:[0-9]+ \['
+failed_step() { # $1 name, $2 exit code, $3 output
+  if [ "$2" = 0 ]; then return 1; fi
+  if [ "$2" = 1 ] && grep -Eq "$FINDING_RE" <<<"$3"; then return 1; fi
+  printf 'knowledge hook: %s failed:\n%s\n' "$1" "$3" >&2
+  return 0
+}
+failed_step "the brain check (knowledge_graph.py check)" "$brain_rc" "$brain" && exit 2
+failed_step "the general check (knowledge.py check)" "$general_rc" "$general_out" && exit 2
+
+# The filter (standard section 9). A finding line names a page: the hook keeps
+# it when the page changed, and counts it in the line of its rule and level
+# when the page did not change. A SKIP line names a page when its message
+# starts with a path that has a /. A line that names no page shows one time in
+# a session: the file <git dir>/knowledge-hook-shown keeps the lines that this
+# session saw. With no change list after a Bash command, each page counts as
+# changed, as before the list.
+git_dir="$(git -C "$root" rev-parse --absolute-git-dir 2>/dev/null)"
+shown_file="$git_dir/knowledge-hook-shown"
+session="$(printf '%s' "$input" | json_get '.session_id' 'd.get("session_id")')"
+all=0
+if [ -z "$changed" ]; then all=1; fi
+changed_file="$(mktemp)"; new_shown="$(mktemp)"
+trap 'rm -f "$changed_file" "$new_shown"' EXIT
+printf '%s\n' "$changed" > "$changed_file"
+filtered="$(printf '%s\n%s\n' "$brain" "$general_out" | LC_ALL=C awk -F '\t' \
+  -v all="$all" -v session="$session" -v changed_file="$changed_file" \
+  -v shown_file="$shown_file" -v new_shown="$new_shown" '
+BEGIN {
+  while ((getline l < changed_file) > 0) if (l != "") changed[l] = 1
+  if (session != "")
+    while ((getline l < shown_file) > 0) {
+      tab = index(l, "\t")
+      if (tab && substr(l, 1, tab - 1) == session) { seen[substr(l, tab + 1)] = 1; print l > new_shown }
+    }
+  word["ERROR"] = "errors"; word["WARN"] = "warnings"; word["SKIP"] = "SKIP lines"
+}
+function page_line(level, page, rule) {
+  if (all || (page in changed)) { print "K " $0; if (level == "ERROR") print "E"; return }
+  count[level " " rule]++
+}
+function no_page_line() {
+  if (session != "" && ($0 in seen)) return
+  if (session != "") { seen[$0] = 1; print session "\t" $0 > new_shown }
+  print "K " $0
+}
+/^(ERROR|WARN): .+:[0-9]+ \[[^]]+\]/ {
+  level = substr($0, 1, index($0, ":") - 1)
+  rest = substr($0, length(level) + 3)
+  page = rest; sub(/:[0-9]+ \[.*/, "", page)
+  rule = rest; sub(/^[^[]*\[/, "", rule); sub(/\].*/, "", rule)
+  page_line(level, page, rule); next
+}
+/^(ERROR|WARN|SKIP): / {
+  if ($0 ~ /^SKIP: [^ ]+ \([^:]*\/[^:]*: /) {
+    rule = $0; sub(/^SKIP: /, "", rule); sub(/ .*/, "", rule)
+    page = $0; sub(/^SKIP: [^ ]+ \(/, "", page); sub(/: .*/, "", page)
+    page_line("SKIP", page, rule); next
+  }
+  no_page_line(); next
+}
+END {
+  n = 0
+  for (k in count) keys[++n] = k
+  for (i = 2; i <= n; i++) for (j = i; j > 1 && order(keys[j]) < order(keys[j - 1]); j--) { t = keys[j]; keys[j] = keys[j - 1]; keys[j - 1] = t }
+  for (i = 1; i <= n; i++) {
+    split(keys[i], p, " ")
+    print "K " p[2] " " word[p[1]] " on pages that did not change: " count[keys[i]] "."
+  }
+}
+function order(k,   p) { split(k, p, " "); return (p[1] == "ERROR" ? 1 : p[1] == "WARN" ? 2 : 3) " " p[2] }
+')"
+if [ -n "$session" ] && [ -n "$git_dir" ]; then mv "$new_shown" "$shown_file" 2>/dev/null; fi
+notes="$(printf '%s\n' "$filtered" | sed -n 's/^K //p')"
+if grep -qx 'E' <<<"$filtered"; then
+  printf 'knowledge hook: the checks found errors on the changed pages. Correct the page:\n%s\n' "$notes" >&2
   exit 2
-fi
-if ! general_out="$(run "$general" --root "$root" check --graph knowledge --cache-only 2>&1)"; then
-  printf 'knowledge hook: the general check found errors. Correct the page:\n%s\n' "$general_out" >&2
-  exit 2
-fi
-# Keep a K-size or K-cite warning only for a changed file. Count the others, each rule apart.
-notes=""
-skipped=0
-skipped_cite=0
-while IFS= read -r line; do
-  case "$line" in
-    "WARN: "*"[K-size]"*|"WARN: "*"[K-cite]"*)
-      file="$(printf '%s' "$line" | sed -E 's/^WARN: (.*):[0-9]+ \[K-(size|cite)\].*/\1/')"
-      if [ -z "$changed" ] || printf '%s\n' "$changed" | grep -Fxq -- "$file"; then notes="$notes$line"$'\n'
-      else
-        case "$line" in
-          *"[K-cite]"*) skipped_cite=$((skipped_cite + 1)) ;;
-          *) skipped=$((skipped + 1)) ;;
-        esac
-      fi
-      ;;
-    "WARN: "*|"SKIP: "*) notes="$notes$line"$'\n' ;;
-  esac
-done <<EOF_CHECKS
-$(printf '%s\n%s\n' "$brain" "$general_out")
-EOF_CHECKS
-notes="${notes%$'\n'}"
-if [ "$skipped" -gt 0 ]; then
-  notes="${notes:+$notes$'\n'}K-size warnings on pages that did not change: $skipped."
-fi
-if [ "$skipped_cite" -gt 0 ]; then
-  notes="${notes:+$notes$'\n'}K-cite warnings on pages that did not change: $skipped_cite."
 fi
 [ -n "$notes" ] || exit 0
 context="The knowledge checks gave notes after the change:
