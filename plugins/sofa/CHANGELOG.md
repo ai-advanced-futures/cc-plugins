@@ -1,5 +1,13 @@
 # Changelog
 
+## 22.6.90
+
+The live proof of the parallel merge gates (PLAN-STORY-898, spec PLAN-STORY-894).
+
+- The merger role text: the coordinator can start a new check helper while an older helper runs in the background. Before, it waited for each helper.
+- The merger role text: after each run of the base-dependent gates, the coordinator fetches `main` again. When `main` moved during the run, it runs the gates again with the new base.
+- A live fixture run proves the change: 4 PRs, helpers in parallel, merges 1 at a time in ready-first order, a rerun after a push of another writer, and a resumed copy of the session that cannot take the lease (exit 3).
+
 ## 22.6.89
 
 The check helper, its hook and the gate scripts of the merger (PLAN-STORY-897, spec PLAN-STORY-894).
