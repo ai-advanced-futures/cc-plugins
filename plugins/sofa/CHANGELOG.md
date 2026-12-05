@@ -1,5 +1,14 @@
 # Changelog
 
+## 22.6.70
+
+A fresh restart now waits for the ready message of the new session (PLAN-STORY-769).
+
+- Step 4 of "A fresh restart" in the orchestrator role writes the kv key `ready.restart.<name>`. The ready message of the name clears it.
+- When no ready message comes within 10 minutes, the status check sends the session 1 `station-start` `TASK`. When no ready message comes 10 minutes after that, or the new id has no `pid`, it sends 1 `TASK` to the troubleshooter and writes `reported`. So the orchestrator waits up to 20 minutes, and a session that did not load its station no longer goes unseen.
+- A missing ready message never starts the session again.
+- Tests: `tests/template.test.sh` (PLAN-STORY-769 checks).
+
 ## 22.6.69
 
 New stop: `sofa-state kv set line.label <value>` exits 2 for a value that is not in the form `[a-z0-9][a-z0-9-]{0,31}`, and writes nothing. Give a name of 1 to 32 lower case letters, digits and `-` (PLAN-STORY-732).
