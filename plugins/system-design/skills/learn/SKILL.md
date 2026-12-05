@@ -1,13 +1,14 @@
 ---
 description: Saves supplied system-design findings through system_design.py, records expensive decisions through architecture:learn, and runs both graph checks without repeating discovery. Use for "/system-design:learn", "save these design findings", or "record this component". Use system-design:explore for open design questions.
 argument-hint: "[findings | explicit migration request]"
-allowed-tools: Read, Skill, Bash(uv run *), Bash(git rev-parse *), Bash(gh issue create *), Bash(test *)
+allowed-tools: Read, Skill, AskUserQuestion, Bash(uv run *), Bash(git rev-parse *), Bash(gh issue create *), Bash(test *)
 ---
 
 # Learn the system design
 
 Save **$ARGUMENTS** or this session's confirmed findings, then return to the caller.
 Do not ask design questions, because `system-design:explore` owns the interview.
+In interactive sessions, use `AskUserQuestion` for each question or confirmation directed to the user.
 With no finding, including an area name alone, save nothing and recommend
 `/system-design:explore [area]`. Report missing required facts and leave that finding
 unsaved, including for an unattended caller. Uncertain findings belong in `open_rows`,

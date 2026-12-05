@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.2
+
+### Fixed
+
+- Use `AskUserQuestion` for missing prompt requirements and confirmations.
+
 ## 1.1.1
 
 ### Changed

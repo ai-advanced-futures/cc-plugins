@@ -8,7 +8,7 @@ allowed-tools: ["Read(*)", "Write(*)", "Agent", "Glob(*)", "Grep(*)", "WebSearch
 Run only this plugin's own scripts, as `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/<file>.py ...`, one command per Bash call. The permission rule matches only that command line, so inline code (`python3 -c`, `node -e`, a heredoc) and scripts of your own fail. Write each file with the Write tool.
 Run each agent you dispatch in the foreground and wait for it to finish, because the result file is written after the agent ends.
 This plugin's root is `${CLAUDE_PLUGIN_ROOT}`; wherever a file you read writes `${CLAUDE_PLUGIN_ROOT}`, use that path.
-Ask for a number or free text in one chat message. Offer only options that are real values, because an option such as "Type amount" gives the person no value to pick.
+Use `AskUserQuestion` [q: none] for every question to the person, including numbers and free text. Offer only options that are real values or actions; the person can enter another value through **Other**. Never offer a placeholder such as "Type amount", because selecting it gives no value.
 
 ## Purpose
 

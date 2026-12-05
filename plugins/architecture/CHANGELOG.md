@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.11
+
+### Fixed
+
+- Use `AskUserQuestion` for ADR grooming choices and rewrite confirmations.
+
 ## 1.3.10
 
 ### Added

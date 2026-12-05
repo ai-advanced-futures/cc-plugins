@@ -3,6 +3,13 @@
 All notable changes to relay are documented here. This project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## 5.5.8
+
+### Fixed
+
+- Use `AskUserQuestion` for setup and install consent, and for the continue, accept, or stop choice after refinement.
+- Setup under `--non-interactive` or `RELAY_NON_INTERACTIVE=1` returns `setup needs interactive approval` without an install. Run `/relay:setup` interactively to approve provisioning.
+
 ## 5.5.7 — 2026-12-04
 
 ### Fixed

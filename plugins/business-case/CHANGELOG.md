@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12.5
+
+### Fixed
+
+- Use `AskUserQuestion` for all interactive questions, including login and intake names. With no name choices, use **Other**, **Skip for now**, or **Stop**; a missing required name prevents session creation.
+
 ## 0.12.4
 
 - A settings change during a session no longer turns the judge guard off for a brief that the guard hooks saw (issue 3637). When the judge guard passes the dispatch of a judge or analyst brief, it writes `guard-on-NNN.json` next to the brief. A reply to that brief then needs its receipt, also when a settings file sets `CC_PLUGINS_BUSINESS_CASE_JUDGE_GUARD_ENABLED` to `0` after the session starts. What you change: nothing. To turn the guard off, set the switch before the session starts.

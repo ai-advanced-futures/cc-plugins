@@ -6,6 +6,8 @@ allowed-tools: Read, Skill, AskUserQuestion, Bash(uv run ${CLAUDE_PLUGIN_ROOT}/s
 
 # Learn into the value-ip graph
 
+Use `AskUserQuestion` for every question and confirmation, including approval of a public issue body.
+
 Run `git rev-parse --show-toplevel` on its own. Its output is `<git root>`. When that command fails, stop with: "This is not a git repository." Write that path itself in each command, and not a command or a variable, because Claude Code cannot check such a command before it runs, and it then asks the person or refuses the command.
 Run each command on its own: one command per Bash call, with no pipe (`|`), no `;` and no `&&`.
 `V` is `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/vip_graph.py --root "<git root>"`. Write the script path with no quotes, because the hook of this plugin runs the checks only after a command that has the script path outside quotes.
@@ -13,7 +15,7 @@ Run each command on its own: one command per Bash call, with no pipe (`|`), no `
 ## Step 0: the guards
 
 1. Run `$V regen --check`. When it exits 2, stop with: "This repository has no value-ip graph. Run `/value-ip:setup` first." Exit 0 and exit 1 are not a stop, because Step 5 runs the checks.
-2. Run `gh api user --jq .login`. The output is `<login>`. When the command fails, ask the person for a login in chat text. A login is safe in a command only when it matches `[A-Za-z0-9-]{1,39}`. When it does not match, stop and show it.
+2. Run `gh api user --jq .login`. The output is `<login>`. When the command fails, ask for the GitHub login through **Other** in `AskUserQuestion`. A login is safe in a command only when it matches `[A-Za-z0-9-]{1,39}`. When it does not match, stop and show it.
 
 ## Step 1: choose the work
 

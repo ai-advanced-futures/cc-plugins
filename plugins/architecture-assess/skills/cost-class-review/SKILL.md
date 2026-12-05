@@ -16,6 +16,9 @@ band, and an advisory remediation.
 - "Run the cost-class design-review gate on this readout."
 - "Every new agentic feature requires a cost-class declaration at design review."
 
+Use `AskUserQuestion` for every question, including the layer basis and feature
+ID. Use **Other** for free text. Ask only for values not already supplied.
+
 ## Steps
 
 1. Find the readout: the path in the text after the command, else `.aiml/cost-amplifier-readout.json`. When the file does not exist, say so, name `/aiml:cost-amplifier-readout` as the command that writes it, and stop.

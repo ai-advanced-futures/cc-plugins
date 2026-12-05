@@ -2,7 +2,7 @@
 name: value-metric-tree-walk
 description: Walk the 6-archetype → 8-terminal value-metric decision tree from the Agentic Pricing Framework — produces value-metric-tree-walk JSON with terminal_node, archetype, layer classification, and recommended pattern_ids.
 model: sonnet
-allowed-tools: Bash(uv run "${CLAUDE_PLUGIN_ROOT}/scripts/tree_walk.py" *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/tree_walk.py *), Edit(/.pricing/**)
+allowed-tools: AskUserQuestion, Bash(uv run "${CLAUDE_PLUGIN_ROOT}/scripts/tree_walk.py" *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/tree_walk.py *), Edit(/.pricing/**)
 audience: mixed
 ---
 
@@ -17,6 +17,8 @@ Run only the script of this skill, as `uv run "${CLAUDE_PLUGIN_ROOT}/scripts/tre
 Check dispatch context for `automated: true` before proceeding.
 - **Automated** (`automated: true`): Skip all `AskUserQuestion` calls. Use values from the dispatch context. Proceed through all steps without pausing for user input.
 - **Interactive** (default): Engage Socratic dialogue at checkpoints as described in the workflow below.
+
+In interactive mode, use `AskUserQuestion` for each question and confirmation.
 
 ## Purpose
 

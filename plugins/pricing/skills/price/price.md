@@ -8,7 +8,7 @@ tools: Read(*), Write(*), Bash(*), Skill(*), AskUserQuestion(*)
 # Price Skill
 
 Run only this plugin's own scripts, as `uv run "${CLAUDE_PLUGIN_ROOT}/scripts/<file>.py" ...`, one command per Bash call. Never run inline code in any language (`python3 -c`, `python3 -`, `ruby -e`, `node -e`, a heredoc), never write a script of your own and run it, and write every file with the Write tool, never with a shell command, because the Bash grant covers only the plugin scripts.
-Ask a number or a free-text input in one chat message, or offer options that are real values; never offer an option that only says to type, such as "Type amount", "Type it", "Enter figures" or "List them", because a person cannot pick a value from such an option.
+Use `AskUserQuestion` [q: none] for every question to the person, including numbers and free text. Offer only options that are real values or actions; the person can enter another value through **Other**. Never offer a placeholder such as "Type amount", because selecting it gives no value.
 
 ## Purpose
 

@@ -11,6 +11,9 @@ dependency check (Workstream D) runnable on a fresh machine. Runs only on the cl
 only leaf skills are provisioned into codex. This is a skill + command, no agents — see
 `docs/agent-roster.md` for the agent-roster inventory.
 
+Use `AskUserQuestion` for every question or confirmation to the user, including consent to install skills.
+Under `--non-interactive` or `RELAY_NON_INTERACTIVE=1`, ask nothing and install nothing. Report `setup needs interactive approval` and return; run `/relay:setup` interactively to approve provisioning.
+
 ## Inputs
 
 - `RELAY_ENGINE`, `RELAY_AGENT` — exported by `parse-engine-agent.sh` (the `/relay:setup` command

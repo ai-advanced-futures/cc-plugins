@@ -1,10 +1,13 @@
 ---
 description: Saves knowledge into the ux-hci-design graph - it confirms the pages of a run after the person accepts them and saves the behavior results into the PRD and the design tokens into the system design, or it saves a fact that the person gives - through ux_graph.py, then runs both checks and reports. Use for "/ux-hci-design:learn" and the "Learn these results?" offer of the ux-design skill.
 argument-hint: "[RUN ID | a fact]"
-allowed-tools: Read, Skill, Bash(uv run *), Bash(git rev-parse *), Bash(gh api user --jq .login)
+allowed-tools: Read, Skill, AskUserQuestion, Bash(uv run *), Bash(git rev-parse *), Bash(gh api user --jq .login)
 ---
 
 # Learn into the ux-hci-design graph
+
+In interactive sessions, use `AskUserQuestion` for each user question or confirmation, with `Other` for free-text answers such as a login.
+For unattended callers, report missing required input and return without waiting.
 
 Run `git rev-parse --show-toplevel` on its own. Its output is `<git root>`. When that command fails, stop with: "This is not a git repository." Write that path itself in each command, and not a command or a variable, because Claude Code cannot check such a command before it runs, and it then asks the person or refuses the command.
 Run each command on its own: one command per Bash call, with no pipe (`|`), no `;` and no `&&`. Also, do not add an `echo` of the exit code, because the Bash tool shows the exit code of a command that fails.

@@ -2,6 +2,12 @@
 
 This file records the changes of the ux-hci-design plugin. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/). The version numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 1.10.3 - 2026-12-04
+
+### Fixed
+
+- Use `AskUserQuestion` for interactive learn questions and accept a login through **Other**. Unattended callers return missing input without waiting.
+
 ## 1.10.2 - 2026-12-04
 
 - Each command hook has a switch, `CC_PLUGINS_UX_HCI_DESIGN_BRAIN_HOOK_ENABLED`: set it to `0` in the `env` of the project settings to turn the hook off. The README lists the switches.

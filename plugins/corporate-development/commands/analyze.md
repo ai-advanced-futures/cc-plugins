@@ -4,6 +4,8 @@ argument-hint: "[--target <id or name>]"
 ---
 # /corporate-development:analyze
 
+When run alone in an interactive session, use `AskUserQuestion` for each user question or confirmation. Pipeline phase agents ask no human questions.
+
 Perform financial due diligence: evaluate revenue quality, unit economics, growth sustainability, and valuation appropriateness.
 
 ## When to use

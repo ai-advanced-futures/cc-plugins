@@ -15,7 +15,7 @@ Run each command on its own: one command per Bash call, with no pipe (`|`), no `
    jtbd graph. Run `/jtbd-market-discovery:setup` first." The output also
    lists the Run pages and their `status`.
 2. Run `gh api user --jq .login` on its own. Its output is `<login>`. When
-   that command fails, ask the person for a name in chat text. A login is safe
+   that command fails, use `AskUserQuestion` [q: none] to ask for the GitHub login through **Other**. A login is safe
    in a command only when it matches `[A-Za-z0-9-]{1,39}`. When `<login>` does
    not match, it is not a login: do not put it in a command; stop and show it.
 

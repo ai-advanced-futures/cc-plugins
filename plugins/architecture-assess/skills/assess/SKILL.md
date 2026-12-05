@@ -17,6 +17,9 @@ Orchestrated, multi-agent assessment of your software architecture. All detected
 
 The assessors `software-architecture-assessor` (the 7 layers, the Architecture Principles + Fowler + Uncle Bob + Evans) and `infrastructure-assessor` (Serverless-First Ladder, Well-Architected) always run. The domain assessors `aiml-assessor`, `cicd-assessor`, `data-mesh-assessor`, `observability-assessor`, `testing-assessor` and `agentic-plugin-assessor` run when the orchestrator detects their domain.
 
+Use `AskUserQuestion` for every question and confirmation, including the domain
+plan, changes to that plan, and optional diagrams.
+
 ## Steps
 
 1. Ask with `AskUserQuestion`: "What is the business stage of this product? (Pre-PMF / Early Growth / Scale / Enterprise)". Then ask: "What are the top 1–2 architectural concerns you want me to focus on?" (optional). Skip a question that the text after the command already answers.

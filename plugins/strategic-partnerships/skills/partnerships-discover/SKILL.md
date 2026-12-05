@@ -7,6 +7,8 @@ allowed-tools: Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/session_manager.py *), 
 
 ## Routing
 
+Use `AskUserQuestion` for every question to the person, in both routing paths.
+
 **Quick interactive** (the person explores, gives no session id, and asks for no scored analysis): apply the framework of this skill in this conversation, and ask the person for missing facts.
 
 **Full quality** (the person gives a session id, or asks for a scored analysis):

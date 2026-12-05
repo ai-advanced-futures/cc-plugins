@@ -8,7 +8,7 @@ allowed-tools: Bash, Read, Grep, Glob, Skill, AskUserQuestion, Write, Edit
 # /architecture:groom
 
 Invoke the `architecture:grooming-adrs` Skill and pass `$ARGUMENTS` through verbatim as the job selector
-(`merge`, `retire`, `compress`, or `archive`; ask which job when no argument is given).
+(`merge`, `retire`, `compress`, or `archive`; use `AskUserQuestion` to ask which job when no argument is given).
 
 The skill owns all four jobs, the plan and the diff that come before each write, and the
 path-aware archive and register repair after a move.

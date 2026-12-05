@@ -370,7 +370,7 @@ The object carries `cause`, with the value `rounds` or `stalled`. `cause` is `ro
 
 This is the answer to "why does it not converge". Three counts alone do not answer it.
 
-**Ask the person.** MAIN runs `refine-trend.sh <findings_path> <subject_path>` and prints its output before the summary table. For the cause `stalled`, the question starts with one sentence: the count of critical and important findings set no new low in the last 5 reviews. The three answers do not change. Print the summary as a table. Read the findings file at `findings_path` and show the section and the concern of each open critical and important finding, at most ten. Then ask one question with three answers:
+**Ask the person.** MAIN runs `refine-trend.sh <findings_path> <subject_path>` and prints its output before the summary table. For the cause `stalled`, the question starts with one sentence: the count of critical and important findings set no new low in the last 5 reviews. The three answers do not change. Print the summary as a table. Read the findings file at `findings_path` and show the section and the concern of each open critical and important finding, at most ten. Then use `AskUserQuestion` to ask one question with three answers. Put the cause and open findings in `question`, because the dialog can hide the earlier summary:
 
 1. **Continue** — another `ROUNDS` fix rounds, opening with the fresh critic pass described above. That pass resets the count of the trend script, so the next `stalled` is 5 rounds later at the earliest.
 2. **Accept the open findings and continue** — the run goes on to the next step with the findings listed in the report. This builds on a subject that a review still rejects. The person takes that decision, never the script.

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.20.5
+
+### Fixed
+
+- Use `AskUserQuestion` for standalone interviews and pipeline intake. Dispatched phase agents still return questions to their caller.
+
 ## 0.20.4
 
 - `deal-advisor` reads the pages of a run of the optional `value-ip` graph when a run is about the target, and writes the `status` of each page next to the claim that it uses. With no such run, it names value-ip as not used, as before.

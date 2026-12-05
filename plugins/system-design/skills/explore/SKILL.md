@@ -1,7 +1,7 @@
 ---
 description: Guides system-design discovery one choice at a time and sends confirmed findings to system-design:learn. Use for "/system-design:explore", "design the system", "decide the data area", or "resume system design".
 argument-hint: "[area]"
-allowed-tools: Read, Skill(product:ask), Skill(architecture:ask), Skill(business-domain:ask), Skill(knowledge:ask), Skill(system-design:learn), Bash(git rev-parse *), Bash(uv run */scripts/system_design.py --root * resolve system), Bash(test *)
+allowed-tools: Read, AskUserQuestion, Skill(product:ask), Skill(architecture:ask), Skill(business-domain:ask), Skill(knowledge:ask), Skill(system-design:learn), Bash(git rev-parse *), Bash(uv run */scripts/system_design.py --root * resolve system), Bash(test *)
 ---
 
 # Explore the system design
@@ -44,8 +44,9 @@ continue from saved open questions and changed evidence, not unchanged decided a
 A `fog` area needs more context before its question can be stated. Deferred or
 uncertain choices remain open, not accepted decisions.
 
-Ask one question at a time, as chat text: context, two or three options with
-advantages and disadvantages, and one recommendation. The person can defer,
+Use `AskUserQuestion` for every question and confirmation. Ask one question at a time.
+Put context, two or three options with advantages and disadvantages, and one
+recommendation in the tool fields. The person can use **Other** to defer,
 choose another area, or stop. Wait for the answer.
 
 For each confirmed finding, invoke `system-design:learn` through Skill with

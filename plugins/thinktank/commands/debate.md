@@ -13,25 +13,13 @@ model simulates alone produces no real disagreement.
 
 ## Setup
 
+Use `AskUserQuestion` for every question or confirmation to the user. Pass the JSON blocks below as tool arguments. Questions between agents stay in the debate files.
+
 ### Step 1: Confirm the topic
 
 If the conversation already holds a clear problem or topic, confirm it with
-the user. If not, ask for it:
-
-```json
-{
-  "questions": [
-    {
-      "question": "What topic or problem should we analyze in this Think Tank debate?",
-      "header": "Debate Topic",
-      "multiSelect": false,
-      "options": [
-        {"label": "Enter topic", "description": "Provide the problem, feature, or decision to analyze"}
-      ]
-    }
-  ]
-}
-```
+the user. Otherwise, offer 2 to 4 concrete topic choices from the available
+context. Use the tool's Other field for a different topic.
 
 Store the confirmed topic as `DEBATE_TOPIC`.
 
@@ -83,22 +71,9 @@ Ask whether the user wants custom roles:
 }
 ```
 
-If the user selects "Yes", ask:
-
-```json
-{
-  "questions": [
-    {
-      "question": "Define each custom role. Format: [Role Name]: [Description of strategic lens]",
-      "header": "Custom Role Definitions",
-      "multiSelect": false,
-      "options": [
-        {"label": "Enter custom roles", "description": "One role per line (e.g., 'Security-First: Focus on security constraints')"}
-      ]
-    }
-  ]
-}
-```
+If the user selects "Yes", offer 2 to 4 concrete custom role suggestions with
+strategic lenses. Use the tool's Other field for custom definitions in the
+form `[Role Name]: [Description of strategic lens]`, one role per line.
 
 Append the custom roles to `ACTIVE_ROLES`. A custom role goes through every
 phase that a standard role goes through.

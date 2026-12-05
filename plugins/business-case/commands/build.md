@@ -218,7 +218,7 @@ DONE: business-case
 
 ### Interactive mode
 
-Talk with the user in plain words. Ask one question at a time.
+Talk with the user in plain words. Use `AskUserQuestion` for every question and confirmation. Ask one question at a time.
 The intake card of step 1, the card batches of step 4b and the figure confirmations of step 5 each ask several questions in one `AskUserQuestion` call.
 Never call
 an item met: only the judge's report can do that, and only code reads it.
@@ -230,7 +230,7 @@ Give each question two to four options, and add no option for typing: the user t
 For the name, offer the name `git config user.name` prints, when it prints one, and the people the proposal names as its authors, each name once.
 `git config user.name` is outside this command's permission, so it may ask the user once.
 For the offering, offer the names the proposal gives it and the proposal's title, each name once.
-Invent no name: when a question has fewer than two names to offer, ask it in the chat after the intake card, and tell the user first that a typed reply makes the next `bc.py` call ask once.
+Invent no name: when a question has fewer than two names to offer, use `AskUserQuestion` with the known name, when available, and the actions **Skip for now** and **Stop**. The user enters a name through **Other**. A skip leaves that field unanswered; do not call `session` until all required fields have values. A stop ends the intake without creating a session.
 For the market, offer `B2B`, `B2C` and `both`.
 When an answer is blank or unclear, tell the user in one line why you ask it again, then ask that question again on a card.
 Then create the case and start the session. If `init` is refused because

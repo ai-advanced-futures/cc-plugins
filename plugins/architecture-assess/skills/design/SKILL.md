@@ -13,6 +13,9 @@ Design a software architecture from scratch. Business strategy always comes befo
 - "We need to redesign from the ground up"
 - "What's the right architecture for our stage and goals?"
 
+Use `AskUserQuestion` for every question and confirmation, including the domain
+plan, changes to that plan, and optional diagrams.
+
 ## Steps
 
 1. Business Foundation: ask the 6 business questions with `AskUserQuestion`, in this order. Make no technical decision before the person has answered. Skip a question that the text after the command already answers.

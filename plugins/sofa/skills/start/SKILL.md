@@ -31,6 +31,10 @@ The skill folder is the root of the `sofa` plugin: two folders up from this file
 
 A change that all repositories need goes to `ai-advanced-futures/cc-plugins` as an issue, which the retro offers.
 
+Use `AskUserQuestion` for every launcher question and confirmation. Put the
+context in the question and wait for the answer. This does not change the
+team's separate asynchronous question channels.
+
 ## Step 1 — Readiness
 
 Run `git fetch origin` in the main checkout, because the `review-contract` check reads the local `origin` ref. Then run the `sofa:readiness` skill. If it reports a `missing` or `wrong` item that blocks the start (marked `blocks start`), tell the user to run `/sofa:setup` and stop. The item `adlc-version` is the exception: go on, because step 2 migrates `docs/adlc.md`. The item `factory-machine` is such an item: it is `wrong` on a machine that is not the factory of the `Factory` row of `docs/adlc.md`, and a team must not start there, because a repository has 1 factory. Other missing items go in the `DONE` report at the end, so the user can fix them later with `/sofa:setup`.

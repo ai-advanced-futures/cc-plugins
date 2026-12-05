@@ -2,7 +2,7 @@
 name: sensitivity-stress
 description: Apply the S1-S5 sensitivity matrix stress test to a portco's pricing model + composite cost amplifier — produces sensitivity-stress.json feeding product-finance cost-coverage-readout. Internal-only diagnostic.
 model: sonnet
-allowed-tools: Bash(uv run "${CLAUDE_PLUGIN_ROOT}/scripts/sensitivity_stress.py" *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/sensitivity_stress.py *), Edit(/.pricing/**)
+allowed-tools: AskUserQuestion, Bash(uv run "${CLAUDE_PLUGIN_ROOT}/scripts/sensitivity_stress.py" *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/sensitivity_stress.py *), Edit(/.pricing/**)
 audience: internal
 ---
 
@@ -17,6 +17,8 @@ Run only the script of this skill, as `uv run "${CLAUDE_PLUGIN_ROOT}/scripts/sen
 Check dispatch context for `automated: true` before proceeding.
 - **Automated** (`automated: true`): Skip all `AskUserQuestion` calls. Use values from the dispatch context. Proceed through all steps without pausing for user input.
 - **Interactive** (default): Engage Socratic dialogue at checkpoints as described in the workflow below.
+
+In interactive mode, use `AskUserQuestion` for each question and confirmation.
 
 ## Purpose
 

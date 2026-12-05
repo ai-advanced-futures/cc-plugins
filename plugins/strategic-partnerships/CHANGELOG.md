@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.2.2
+
+### Fixed
+
+- Use `AskUserQuestion` for human questions in standalone partnership skills, in both routing paths.
+
 ## 2.2.1
 
 - Each skill names each script that it runs in its Bash grant (`scripts/<file> *`). Before, the grant `scripts/*` also permitted `uv run` of a file outside the scripts folder through a path with `..`, also a file of the project (STORY-283).

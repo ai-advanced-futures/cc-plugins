@@ -10,7 +10,7 @@ allowed-tools: Task(*), Read(*), Write(*), Glob(*), Grep(*), AskUserQuestion(*),
 Run only this plugin's own scripts, as `python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/<file>.py" ...`, one command per Bash call. Run no inline code in any language (`python3 -c`, `python3 -`, `ruby -e`, `node -e`, a heredoc), write no script of your own to run, and write every file with the Write tool, because the grants of this command allow nothing else.
 Run every agent you dispatch in the foreground and wait for it to finish. A background run (`run_in_background: true`) ends after the command's turn, so the result file would not be written.
 This plugin's root is `${CLAUDE_PLUGIN_ROOT}`; wherever a file you read writes `${CLAUDE_PLUGIN_ROOT}`, use that path.
-Ask a number or a free-text input in one chat message, or offer options that are real values. An option that only says to type, such as "Type amount", "Type it", "Enter figures" or "List them", gives the person no value to pick, so leave it out.
+Use `AskUserQuestion` [q: none] for every question to the person, including numbers and free text. Offer only options that are real values or actions; the person can enter another value through **Other**. Never offer a placeholder such as "Type amount", because selecting it gives no value.
 
 ## Purpose
 
@@ -72,7 +72,7 @@ In a person's run, ask which artifact to analyze unless the person named it when
 
 **If `auto_mode: false` and no artifact was provided in the conversation:**
 
-Ask in one chat message which artifact to analyze for true value differentiation and IP: the path or URL of a plan, PRD, code or analysis file, a competitive-intelligence, pricing or corporate-development plugin output, or the plans discussed in this conversation.
+Use `AskUserQuestion` [q: none] to ask which artifact to analyze for true value differentiation and IP. Offer known artifacts as options and accept a path or URL through **Other**: the path or URL of a plan, PRD, code or analysis file, a competitive-intelligence, pricing or corporate-development plugin output, or the plans discussed in this conversation.
 
 **If `auto_mode: true`:**
 

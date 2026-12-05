@@ -173,7 +173,7 @@ A plugin run whose answers give no artifact and whose Moore agent failed, then a
 {
   "schema": "plugin-result/1",
   "plugin": "value-ip",
-  "plugin_version": "1.5.2",
+  "plugin_version": "1.5.3",
   "command": "value-ip:analyze",
   "run": {
     "started_at": "2026-11-01T10:00:00Z",
@@ -224,7 +224,7 @@ A plugin run whose answers give no artifact and whose Moore agent failed, then a
 {
   "schema": "plugin-result/1",
   "plugin": "value-ip",
-  "plugin_version": "1.5.2",
+  "plugin_version": "1.5.3",
   "command": "value-ip:analyze",
   "run": {
     "started_at": "2026-11-01T11:00:00Z",

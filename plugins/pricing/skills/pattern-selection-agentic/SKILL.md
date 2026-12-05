@@ -2,7 +2,7 @@
 name: pattern-selection-agentic
 description: Take a value-metric-tree-walk diagnosis, filter pattern_catalogue by ACV band, and recommend a pattern bundle — produces pattern-selection.json with customer_facing_name for each selected pattern.
 model: sonnet
-allowed-tools: Bash(uv run "${CLAUDE_PLUGIN_ROOT}/scripts/pattern_selection.py" *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/pattern_selection.py *), Edit(/.pricing/**)
+allowed-tools: AskUserQuestion, Bash(uv run "${CLAUDE_PLUGIN_ROOT}/scripts/pattern_selection.py" *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/pattern_selection.py *), Edit(/.pricing/**)
 audience: mixed
 ---
 
@@ -17,6 +17,8 @@ Run only the script of this skill, as `uv run "${CLAUDE_PLUGIN_ROOT}/scripts/pat
 Check dispatch context for `automated: true` before proceeding.
 - **Automated** (`automated: true`): Skip all `AskUserQuestion` calls. Use values from the dispatch context. Proceed through all steps without pausing for user input.
 - **Interactive** (default): Engage Socratic dialogue at checkpoints as described in the workflow below.
+
+In interactive mode, use `AskUserQuestion` for each question and confirmation.
 
 ## Purpose
 

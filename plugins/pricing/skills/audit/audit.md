@@ -7,7 +7,7 @@ tools: Read(*), Write(*), Bash(*), Skill(*), AskUserQuestion(*)
 
 # Audit Skill
 
-Ask a number or a free-text input in one chat message, or offer options that are real values; never offer an option that only says to type, such as "Type amount", "Type it", "Enter figures" or "List them", because a person cannot pick a value from such an option.
+Use `AskUserQuestion` [q: none] for every question to the person, including numbers and free text. Offer only options that are real values or actions; the person can enter another value through **Other**. Never offer a placeholder such as "Type amount", because selecting it gives no value.
 
 ## Purpose
 

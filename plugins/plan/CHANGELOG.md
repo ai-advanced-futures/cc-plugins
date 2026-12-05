@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.17.16
+
+### Fixed
+
+- Use `AskUserQuestion` for planning interviews and standalone missing-input questions and confirmations. Existing defaults and unattended behavior stay unchanged.
+
 ## 0.17.15
 
 `server move` and `backup --remote` accept a backup remote that is the git origin (PLAN-STORY-855 follow-up).

@@ -1,10 +1,13 @@
 ---
 description: Saves knowledge into the competitive-intelligence graph - it confirms the pages of a run after the person accepts them, or it saves a fact that the person gives - through ci_graph.py, then runs both checks and reports. Use for "/competitive-intelligence:learn" and the "Learn these results?" offer of a competitive-intelligence skill.
 argument-hint: "[RUN ID or session id | a fact]"
-allowed-tools: Read, Skill, Bash(uv run *), Bash(git rev-parse *), Bash(gh api user *)
+allowed-tools: Read, Skill, AskUserQuestion, Bash(uv run *), Bash(git rev-parse *), Bash(gh api user *)
 ---
 
 # Learn into the competitive-intelligence graph
+
+In interactive sessions, use `AskUserQuestion` [q: none] for each user question or confirmation, with `Other` for free-text answers such as a login.
+For unattended callers, report missing required input and return without waiting.
 
 Run `git rev-parse --show-toplevel` on its own. Its output is `<git root>`. When that command fails, stop with: "This is not a git repository." Write that path itself in each command, and not a command or a variable, because Claude Code cannot check such a command before it runs, and it then asks the person or refuses the command.
 Run each command on its own: one command per Bash call, with no pipe (`|`), no `;` and no `&&`. Also, do not add an `echo` of the exit code, because the Bash tool shows the exit code of a command that fails.

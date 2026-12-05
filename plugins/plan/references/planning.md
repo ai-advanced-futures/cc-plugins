@@ -38,7 +38,7 @@ The workspace has 1 Project from the PRD product summary. Every agreed phase has
 
 ## Conversation contract
 
-The active decision has 1 question at a time, with 2 to 4 distinct choices and the effect of each choice. A missing fact, an unclear answer, or an answer that conflicts with an earlier decision is a reason for a question. Answers already in the PRD or the current session remain evidence, not repeated questions.
+Use `AskUserQuestion` for every question or confirmation to the user, including missing inputs before planning. The active decision has 1 question at a time, with 2 to 4 distinct choices and the effect of each choice. A missing fact, an unclear answer, or an answer that conflicts with an earlier decision is a reason for a question. Answers already in the PRD or the current session remain evidence, not repeated questions.
 
 The user owns scope and order. Each set is confirmed before it becomes stored items. Questions end when the active skill has its answers, when the last 2 answers add no item or change, or when the user stops. A partial plan keeps the confirmed items and names the remaining decisions.
 

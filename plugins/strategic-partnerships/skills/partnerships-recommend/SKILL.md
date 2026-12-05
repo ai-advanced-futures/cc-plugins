@@ -7,6 +7,8 @@ allowed-tools: Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/simulate_phase.py *)
 
 ## Routing
 
+Use `AskUserQuestion` for every question to the person, in both routing paths.
+
 **Quick interactive** (the person explores, or gives no session id): apply the framework of this skill in this conversation, and ask the person for missing facts.
 
 **Full quality** (the person gives a session id, or asks for a scored analysis):

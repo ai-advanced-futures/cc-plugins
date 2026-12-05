@@ -5,6 +5,8 @@ description: Conduct operational due diligence on acquisition target
 
 # Operational Due Diligence
 
+When run alone in an interactive session, use `AskUserQuestion` for each user question or confirmation. Pipeline phase agents ask no human questions.
+
 Assess operational health of acquisition target across 5 key dimensions.
 
 ## When to Use

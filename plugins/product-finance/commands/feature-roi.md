@@ -1,6 +1,6 @@
 ---
 description: Calculate ROI for specific features or initiatives with build cost estimation, revenue impact, payback period, NPV analysis, and Build/Don't Build/Defer recommendation
-allowed-tools: Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/result_name.py *), Edit(/.product-finance/**), Read(/${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json), Read(/${CLAUDE_PLUGIN_ROOT}/agents/roi-calculator.md), Read(/${CLAUDE_PLUGIN_ROOT}/templates/assumptions.json), Read(/${CLAUDE_PLUGIN_ROOT}/skills/calculations-ltv-cac/SKILL.md), Read(/${CLAUDE_PLUGIN_ROOT}/skills/analysis-benchmark-comparison/SKILL.md)
+allowed-tools: AskUserQuestion, Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/result_name.py *), Edit(/.product-finance/**), Read(/${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json), Read(/${CLAUDE_PLUGIN_ROOT}/agents/roi-calculator.md), Read(/${CLAUDE_PLUGIN_ROOT}/templates/assumptions.json), Read(/${CLAUDE_PLUGIN_ROOT}/skills/calculations-ltv-cac/SKILL.md), Read(/${CLAUDE_PLUGIN_ROOT}/skills/analysis-benchmark-comparison/SKILL.md)
 ---
 
 # Feature ROI Command
@@ -8,7 +8,7 @@ allowed-tools: Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/result_name.py *), Edit
 Run only this plugin's own scripts, as `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/<file>.py ...`, one command per Bash call. Never run inline code in any language (`python3 -c`, `python3 -`, `uv run python`, `ruby -e`, `node -e`, a heredoc), never write a script of your own and run it, and write every file with the Write tool, never with a shell command, because only the plugin's own scripts are tested.
 Run every agent you dispatch in the foreground and wait for it to finish; never run one in the background (`run_in_background: true`) before the result file is written.
 This plugin's root is `${CLAUDE_PLUGIN_ROOT}`; wherever a file you read writes `${CLAUDE_PLUGIN_ROOT}`, use that path.
-Ask a number or a free-text input in one chat message, or offer options that are real values; never offer an option that only says to type, such as "Type amount", "Type it", "Enter figures" or "List them".
+Use `AskUserQuestion` [q: none] for every question or confirmation to the user, including numbers and free text. Offer real values or actions as options and use the tool's Other field for exact inputs.
 
 ## Every run
 

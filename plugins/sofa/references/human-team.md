@@ -59,7 +59,7 @@ A JSON list. 1 item for each person:
    - With no login in the draft row, the first option is the login of item 4, but only while no item of the batch and no person page has that login.
    - The last option is "no GitHub login". For that answer, leave out the key `github` of the item.
    - The user types another login with "Other".
-   - When "no GitHub login" is the only option left, ask for the login as text, not in an `AskUserQuestion`.
+   - When "no GitHub login" is the only known value, use `AskUserQuestion` with **no GitHub login** and **Skip this person**. The user enters another login through **Other**. A skip leaves the person out of this batch; it does not confirm a missing login.
 3. Ask for the Slack handle only when the draft has none.
 4. Check the page of the person who starts the team before you write the batch (the readiness item `operator-page`).
    - Find the login of that person: the active account of `gh auth status`. In a team session, `gh` acts as the App and gives no person: skip this check, because readiness checks the page at the next start. When `gh auth status` fails in another session, stop step 6 and say which source failed.

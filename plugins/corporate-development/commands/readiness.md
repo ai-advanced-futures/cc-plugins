@@ -4,6 +4,8 @@ argument-hint: "[company name]"
 ---
 # /corporate-development:readiness
 
+When run alone in an interactive session, use `AskUserQuestion` for each user question or confirmation. Pipeline phase agents ask no human questions.
+
 Assess organizational readiness and define strategic acquisition criteria before initiating M&A activities.
 
 ## When to use

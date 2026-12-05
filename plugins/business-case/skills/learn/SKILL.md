@@ -16,7 +16,7 @@ Run each command on its own: one command per Bash call, with no pipe (`|`), no `
    business-case graph. Run `/business-case:setup` first." Exit 0 and exit 1
    are not a stop, because Step 5 runs the checks.
 2. Run `gh api user --jq .login`. The output is `<login>`. When the command
-   fails, ask the person for a login in chat text. A login is safe in a
+   fails, use `AskUserQuestion` to ask for the GitHub login through **Other**. A login is safe in a
    command only when it matches `[A-Za-z0-9-]{1,39}`. When it does not match,
    stop and show it.
 3. Read the bundle folder of the graph `business-case` in

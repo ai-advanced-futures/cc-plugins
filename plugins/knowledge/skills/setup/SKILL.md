@@ -7,6 +7,8 @@ allowed-tools: Bash, Read, Grep, Glob, Edit, Skill, AskUserQuestion
 
 # Set up the knowledge graph
 
+Use `AskUserQuestion` for each question or confirmation directed to the user.
+
 `ROOT` is `$(git rev-parse --show-toplevel)`. When that command fails, stop
 with: "This is not a git repository."
 `G` is `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/knowledge_graph.py --root "$ROOT"`.

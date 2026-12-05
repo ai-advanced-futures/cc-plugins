@@ -6,6 +6,8 @@ allowed-tools: Read, Write, Edit, Glob, Grep, WebFetch, Skill, AskUserQuestion, 
 
 # Learn into the knowledge graph
 
+Use `AskUserQuestion` for each question or confirmation directed to the user.
+
 The input is: **$ARGUMENTS**
 
 `ROOT` is `$(git rev-parse --show-toplevel)`.

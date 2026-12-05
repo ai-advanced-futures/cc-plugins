@@ -4,6 +4,8 @@ argument-hint: "[company name] [--data-dir <folder>]"
 ---
 # /corporate-development:pipeline
 
+In the main conversation, use `AskUserQuestion` for each user question or confirmation, including the company name and initial intake. Phase agents ask no human questions.
+
 Run the complete M&A pipeline (Phase 0 to Phase 6) for one target. This command, in the main conversation, starts the phase agents. Each phase runs in its own agent with a fresh context window. Phase 3 and Phase 4 run in parallel. Only small handoff files (about 1 KB each) pass between the phases.
 
 ## When to use

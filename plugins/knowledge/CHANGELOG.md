@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.2.8
+
+### Fixed
+
+- Use `AskUserQuestion` for setup, save, removal, and public-issue confirmations.
+
 ## 2.2.7
 
 - K-link resolves a relative body link only from the folder of its page. The `id_folders` fallback now applies only to a 1-part path (`/<id>.md`, `<graph>:/<id>.md`). A path with a folder part (`/entities/gamma.md`) must be at its path. (PLAN-STORY-762)

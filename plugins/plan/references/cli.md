@@ -6,6 +6,8 @@ The Plan skills use the Python command line that ships with Plan. The Beads stor
 
 This rule covers all Plan questions, replies, reports, item views, saved prose, and published GitHub issue and board text.
 
+Use `AskUserQuestion` for every question or confirmation to the user, including missing inputs. Keep each skill's rules for when to ask and when to use supplied values or defaults.
+
 Only Milestones, Features, and Stories appear with IDs. Each mention includes both its exact returned ID and its English title. Unsaved proposals have titles but no invented IDs.
 
 Describe all PRD concepts and other Plan types in plain English: the relevant behavior, need, or constraint. Their IDs, aliases, and source paths stay out of visible text, source links, and quoted output so the explanation makes sense without a lookup. External links keep their destinations; their visible labels follow this rule. Code examples with commands or other literal content keep their text and arguments. A standalone source reference in inline code follows the display rule. Explain the code's purpose in nearby prose; do not use code blocks for reference lists. A missing source that Plan data or the PRD names (a trace, a link, a path with a PRD prefix) is a reported gap, not an invented description: publication stops and the error names the record and the reference. An ID or a path that no Plan record, PRD page or alias holds (a made-up example) stays as written.

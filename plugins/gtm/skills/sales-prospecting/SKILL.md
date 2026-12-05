@@ -22,7 +22,7 @@ From `icp-schema.json`, extract:
 - Intent signals: look for job postings as buying signals (company hiring SDRs → growing sales team → may need sales tools)
 
 ### Step 2: Enrich and Score Accounts
-When the tools `mcp__apollo__people_enrichment` and `mcp__apollo__organization_enrichment` are in the session, use them to add the items below. If they are not, ask the person for these data, or use public web sources:
+When the tools `mcp__apollo__people_enrichment` and `mcp__apollo__organization_enrichment` are in the session, use them to add the items below. If they are not, ask the person for these data with `AskUserQuestion`, or use public web sources:
 - Revenue, funding stage, tech stack
 - Seniority of contact
 - Social presence

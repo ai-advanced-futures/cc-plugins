@@ -1,7 +1,7 @@
 {
   "name": "prompt",
   "displayName": "prompt",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "Measures any prompt, skill, command, agent or plugin against the prompt engineering principles in its reference file, then shrinks it. Counts instructions rather than tokens, and proves the revision moved the count.",
   "author": {
     "name": "Yassel Piloto",

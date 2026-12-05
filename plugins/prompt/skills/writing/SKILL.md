@@ -32,7 +32,8 @@ Get four answers, from the user or from the code:
 3. The reference material, and its size and rate of change.
 4. The hard rules, which become gates and not prose.
 
-Ask for a missing answer rather than assuming one. An assumed output contract
+Use `AskUserQuestion` for every question or confirmation to the user, including
+missing answers. An assumed output contract
 is the fault that survives longest, because nothing measures it.
 
 ## While drafting

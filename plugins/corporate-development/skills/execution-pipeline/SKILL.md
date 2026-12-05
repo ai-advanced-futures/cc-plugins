@@ -5,6 +5,8 @@ description: Run the complete 7-phase M&A pipeline end-to-end with context-effic
 
 # M&A Pipeline Orchestration
 
+In interactive mode, use `AskUserQuestion` in the main conversation for each user question or confirmation, including initial intake. Phase agents ask no human questions.
+
 Runs the complete corporate development pipeline from Phase 0 (Acquisition Readiness) through Phase 6 (Deal Decision) as a single coordinated workflow. Each phase executes in an isolated context window; only compact PhaseHandoff summaries (~1KB each) are passed between phases. Phase 3 and Phase 4 run in parallel.
 
 ## What It Does

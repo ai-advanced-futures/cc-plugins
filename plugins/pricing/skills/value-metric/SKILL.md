@@ -1,7 +1,7 @@
 ---
 name: value-metric
 description: Select the right pricing axis (value metric) for a feature or product using Campbell's 3 criteria plus Amadeo's AI-era 4th criterion. Detects per-user pricing antipattern and recommends the metric that scales with Speed × Accuracy of Outcome.
-allowed-tools: Bash(uv run "${CLAUDE_PLUGIN_ROOT}/scripts/brain_read.py" *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/brain_read.py *), Edit(/.pricing/**), Read(//**/skills/value-metric/value-metric.md)
+allowed-tools: AskUserQuestion, Bash(uv run "${CLAUDE_PLUGIN_ROOT}/scripts/brain_read.py" *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/brain_read.py *), Edit(/.pricing/**), Read(//**/skills/value-metric/value-metric.md)
 ---
 
 # Value Metric — Select the Right Pricing Axis

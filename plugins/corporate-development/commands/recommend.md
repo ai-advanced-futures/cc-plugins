@@ -4,6 +4,8 @@ argument-hint: "[--target <id or name>]"
 ---
 # /corporate-development:recommend
 
+When run alone in an interactive session, use `AskUserQuestion` for each user question or confirmation. Pipeline phase agents ask no human questions.
+
 Synthesize all M&A investigation findings and provide final GO/NO_GO/CONDITIONAL recommendation with deal thesis and conditions.
 
 ## When to use

@@ -1,5 +1,11 @@
 # Changelog
 
+## 22.6.92
+
+### Fixed
+
+- Use `AskUserQuestion` for interactive setup and launcher questions. A missing login uses **Other**, **no GitHub login**, or **Skip this person**, not a chat prompt. Slack, Teams, and stored team questions keep their asynchronous delivery.
+
 ## 22.6.91
 
 A fix of the hook `merge-gate-guard` (verifier-2, PR 3825).

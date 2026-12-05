@@ -32,7 +32,7 @@ Discard companies that fail any hard filter. Flag borderline companies (within 1
 
 ### Step 3: Enrich Qualifying Companies via Apollo
 
-For each company that passes ICP filters, call `mcp__apollo__apollo_enrich_company` to retrieve the items below. If the tool is not in the session, use public web sources or ask the person, and mark each item that you could not verify:
+For each company that passes ICP filters, call `mcp__apollo__apollo_enrich_company` to retrieve the items below. If the tool is not in the session, use public web sources or ask the person with `AskUserQuestion`, and mark each item that you could not verify:
 - Verified domain, headquarters, founded year
 - Employee count, estimated annual revenue
 - Industry classification, sub-industry

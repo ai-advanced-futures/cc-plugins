@@ -7,6 +7,8 @@ allowed-tools: Bash, Read, Grep, Glob, Write, Edit, AskUserQuestion
 
 # grooming-adrs
 
+Use `AskUserQuestion` for each question or confirmation directed to the user.
+
 Grooming is invoked by a human -- it rewrites a corpus, so it does not fire on its own the way
 capture and recall do. Each job proposes a plan and shows a diff first, and it never rewrites
 before the person confirms, because the corpus holds decisions that other people wrote.

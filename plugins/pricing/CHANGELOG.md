@@ -4,6 +4,12 @@ All notable changes to the pricing plugin will be documented in this file.
 
 The first heading is the version in `.claude-plugin/plugin.json`. A test checks that they agree.
 
+## 1.13.12
+
+### Fixed
+
+- Use `AskUserQuestion` for interactive pricing inputs and confirmations. Accept exact values through **Other**; automated runs still ask nothing.
+
 ## 1.13.11
 
 - Each command hook has a switch, `CC_PLUGINS_PRICING_SESSION_START_ENABLED`: set it to `0` in the `env` of the project settings to turn the hook off. The README lists the switches.

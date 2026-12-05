@@ -9,7 +9,7 @@ allowed-tools: Read, Edit(/.jtbd-market-discovery/**), Glob, Skill, AskUserQuest
 Run only this plugin's own scripts, as `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/NAME.py ...` (NAME is the script name), one command per Bash call. Also, do not add an `echo` of the exit code, because the Bash tool shows the exit code of a command that fails. Put each `<...>` placeholder of a `uv run` line in single quotes, because the shell reads an unquoted `<` as a redirect. A value that the person gave (the survey path, a column name, `run_id`, `case`) can hold a `'`: write each `'` in it as `'\''`, because inside single quotes the shell runs nothing, and a lone `'` ends the quotes. Run no inline code in any language (`python3 -c`, `python3 -`, `ruby -e`, `node -e`, a heredoc), write no script of your own, and write every file with the Write tool, because a file that a shell command writes is not a file that this run can account for.
 This skill starts no agent: you run the check in this conversation, and the scripts give the numbers.
 This plugin's root is `${CLAUDE_PLUGIN_ROOT}`; wherever a file you read writes `${CLAUDE_PLUGIN_ROOT}`, use that path.
-Ask a number or a free-text input in one chat message, or offer options that are real values; never offer an option that only says to type, such as "Type amount", "Type it", "Enter figures" or "List them", because a person who picks such an option gives no value.
+Use `AskUserQuestion` [q: none] for every question to the person, including numbers and free text. Offer only options that are real values or actions; the person can enter another value through **Other**. Never offer a placeholder such as "Type amount", because selecting it gives no value.
 
 ## Plugin-run block
 

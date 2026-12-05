@@ -6,6 +6,8 @@ allowed-tools: Read, Edit, Grep, Glob, Skill, AskUserQuestion, Bash(uv run *), B
 
 # Forget a page
 
+Use `AskUserQuestion` for each question or confirmation directed to the user.
+
 The target is: **$ARGUMENTS**
 
 `ROOT` is `$(git rev-parse --show-toplevel)`.

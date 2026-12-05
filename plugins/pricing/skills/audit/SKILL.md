@@ -1,7 +1,7 @@
 ---
 name: audit
 description: Audit existing features for AI-era classification and pricing antipatterns using the two-layer Amadeo rubric (Layer 1 fast triage, Layer 2 high-multiplier gate). Classifies each feature as AI_ERA, HYBRID, or LEGACY and outputs a time-bound review schedule.
-allowed-tools: Bash(uv run "${CLAUDE_PLUGIN_ROOT}/scripts/brain_read.py" *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/brain_read.py *), Edit(/.pricing/**), Read(//**/skills/audit/audit.md)
+allowed-tools: AskUserQuestion, Bash(uv run "${CLAUDE_PLUGIN_ROOT}/scripts/brain_read.py" *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/brain_read.py *), Edit(/.pricing/**), Read(//**/skills/audit/audit.md)
 ---
 
 # Audit — AI-Era Classification

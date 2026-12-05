@@ -10,7 +10,7 @@ Run only this plugin's own scripts, as `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/NAM
 Run every agent in the foreground and wait for it to finish. Start none with `run_in_background: true`, because the result file must exist before the run ends.
 No agent of this plugin has `Bash`. You run each script between two dispatches. An agent reads the file that the script wrote, and writes the next input file with the Write tool.
 This plugin's root is `${CLAUDE_PLUGIN_ROOT}`; wherever a file you read writes `${CLAUDE_PLUGIN_ROOT}`, use that path.
-Ask a number or a free-text input in one chat message, or offer options that are real values; never offer an option that only says to type, such as "Type amount", "Type it", "Enter figures" or "List them", because a person who picks such an option gives no value.
+Use `AskUserQuestion` [q: none] for every question to the person, including numbers and free text. Offer only options that are real values or actions; the person can enter another value through **Other**. Never offer a placeholder such as "Type amount", because selecting it gives no value.
 
 ## Plugin-run block
 

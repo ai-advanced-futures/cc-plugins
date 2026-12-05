@@ -10,6 +10,11 @@ metadata:
 
 Run it any time. Fix missing or wrong readiness items after agreement. Also offer the optional GitHub publication setting (step 5.6), even on a ready repository. Keeping the current setting changes nothing. Do step 3.5 (the PR flow) and step 4.5 (the auto mode rules) in each run, because no readiness item reports them.
 
+Use `AskUserQuestion` for every interactive setup question and confirmation,
+including the human-team interview. Keep secrets in the local credential
+setup steps, not in question answers. This does not change the team's
+separate asynchronous question channels.
+
 ## Step 1 — Check
 
 Run the `sofa:readiness` skill. Keep its table. If all items are `ok`, tell the user and go to step 5.6. For a publication-only request, limit the work to its prerequisites, step 5.6, and the report.

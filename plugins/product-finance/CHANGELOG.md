@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.16.2
+
+### Fixed
+
+- Use `AskUserQuestion` for interactive finance inputs and correction requests. Accept exact numbers and text through **Other**; automated callers do not wait for input.
+
 ## 0.16.1
 
 - K-fresh of the knowledge check now runs the copy of a brain plugin that is installed for the project (an install of local or project scope, then of user scope, from `installed_plugins.json`), not the newest folder of the plugin cache. With no install for the project, K-fresh gives `SKIP: K-fresh (no installed <plugin> for this project)`. `scripts/probe-plugin.sh` gets the options `--project <dir>` and `--no-cache`; a call with no option finds a plugin as before (PLAN-STORY-800).

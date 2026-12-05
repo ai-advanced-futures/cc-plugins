@@ -1,10 +1,12 @@
 ---
 description: Saves domain knowledge into the ddd graph - a bounded context, a term, an aggregate, an event, a relationship, a question, or a source - through ddd.py, then runs both checks and reports. Use for "/business-domain:learn", "add this term to the domain model", and the "Learn these results?" offer of a domain skill.
 argument-hint: "[what to learn]"
-allowed-tools: Read, Grep, Glob, Skill, Bash(uv run *), Bash(git *), Bash(gh issue create *)
+allowed-tools: Read, Grep, Glob, Skill, AskUserQuestion, Bash(uv run *), Bash(git *), Bash(gh issue create *)
 ---
 
 # Learn into the domain model
+
+Use `AskUserQuestion` for each question or confirmation directed to the user.
 
 `D` is `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/ddd.py --root "$(git rev-parse --show-toplevel)"`.
 

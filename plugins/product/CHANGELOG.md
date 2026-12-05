@@ -1,5 +1,11 @@
 # Changelog
 
+## 6.12.4
+
+### Fixed
+
+- Use `AskUserQuestion` for simulation set review, with the full numbered gap list inside the dialog. Accept all gaps, review each one, or enter exceptions through **Other**.
+
 ## 6.12.3
 
 ### Fixed

@@ -1,7 +1,7 @@
 ---
 name: package
 description: Interactive agent-driven workflow for Good/Better/Best tier packaging. Walks users through feature collection, Killer/Leader/Filler classification, freemium gate decision tree, tier assignment, and 9-benefit complexity validation using Ramanujam's framework.
-allowed-tools: Bash(uv run "${CLAUDE_PLUGIN_ROOT}/scripts/brain_read.py" *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/brain_read.py *), Edit(/.pricing/**), Read(//**/skills/package/package.md)
+allowed-tools: AskUserQuestion, Bash(uv run "${CLAUDE_PLUGIN_ROOT}/scripts/brain_read.py" *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/brain_read.py *), Edit(/.pricing/**), Read(//**/skills/package/package.md)
 ---
 
 # Package — Interactive Good/Better/Best Tier Design

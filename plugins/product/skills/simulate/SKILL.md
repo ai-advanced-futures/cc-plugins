@@ -247,9 +247,11 @@ each gap one line:
 
     3. CAPABILITY-04 — a cancelled slot within one hour: refund in full. Detail, visible, high, early.
 
-Then ask the user to reply with `all`, or with `all except` and the numbers to
-hold back, for example `all except 3, 7`. Ask in chat text, not with
-`AskUserQuestion`, because the dialog hides the list.
+Then use `AskUserQuestion` to confirm the set. Put the full numbered list in
+`question`, because the dialog can hide earlier chat text. Offer **Accept all**
+and **Review each gap**. The user can enter `all except 3, 7` through **Other**.
+For **Review each gap**, treat every gap as held back and ask about each one
+below. Wait for the answer before recording decisions.
 
 - Each accepted gap is a decision of the owner. Record it as in step 3.
 - Ask the user about each held-back gap, one at a time, through
