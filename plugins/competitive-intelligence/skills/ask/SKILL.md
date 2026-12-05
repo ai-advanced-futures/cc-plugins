@@ -1,7 +1,7 @@
 ---
 description: Answers a question about the competitors of a market from the competitive-intelligence graph - which competitors a market has, what a run found, which evidence supports a finding - and follows links into the other graphs. Use for "/competitive-intelligence:ask" and "who are the competitors of X".
 argument-hint: "<question>"
-allowed-tools: Read, Grep, Glob, Agent, Skill, Bash(uv run *), Bash(git rev-parse *), Bash(bash ${CLAUDE_PLUGIN_ROOT}/scripts/probe-plugin.sh *)
+allowed-tools: Read, Grep, Glob, Agent, Skill, Bash(uv run *), Bash(git rev-parse *), Bash(bash ${CLAUDE_PLUGIN_ROOT}/scripts/probe-plugin.sh *), Bash(bash "${CLAUDE_PLUGIN_ROOT}/scripts/probe-plugin.sh" *)
 ---
 
 # Ask the competitive intelligence
@@ -29,22 +29,23 @@ for these queries. Check the selected source fields; search rank does not enforc
 
 Run `git rev-parse --show-toplevel` on its own. Its output is `<git root>`. When that command fails, stop with: "This is not a git repository." Write that path itself in each command, and not a command or a variable, because Claude Code cannot check such a command before it runs, and it then asks the person or refuses the command.
 Run each command on its own: one command per Bash call, with no pipe (`|`), no `;` and no `&&`. Also, do not add an `echo` of the exit code, because the Bash tool shows the exit code of a command that fails.
-`C` is `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/ci_graph.py --root <git root>`.
-`K` is `uv run <knowledge plugin>/scripts/knowledge.py --root <git root>`.
+Write each command in full in each Bash call. Do not keep a command in a variable, a function or an alias,
+because zsh does not split the text of a variable and bash splits it at each space of a path.
 Find the knowledge plugin with
-`bash ${CLAUDE_PLUGIN_ROOT}/scripts/probe-plugin.sh knowledge scripts/knowledge.py`.
+`bash "${CLAUDE_PLUGIN_ROOT}/scripts/probe-plugin.sh" knowledge scripts/knowledge.py`. Its output is
+`<knowledge plugin>`. Write that path itself in each command.
 When the probe exits 1, stop with: "competitive-intelligence:ask needs the knowledge
 plugin. Install it: claude plugin install knowledge@cc-plugins."
 
 Use only the check that fits the question. Read the selected pages to verify their fields.
 
-| Question | Shortcut |
+| Question | Command |
 |---|---|
-| Which competitors does market X have? | `$C pages Competitor`. Keep each page whose `market` is the page of X. |
-| What did the latest run find? | `$C results --latest`. |
-| What does the evidence say about competitor X? | `$K neighbors competitive-intelligence:/competitors/<ID>.md`. Keep the `in` rows of type Finding. |
-| What are the strengths and weaknesses of competitor X? | `$C pages SwotItem`. Keep each page whose `competitor` is the page of X. |
-| What did a run say, as the file it made? | `$C view <RUN ID> <file name>`. |
+| Which competitors does market X have? | `uv run "${CLAUDE_PLUGIN_ROOT}/scripts/ci_graph.py" --root "<git root>" pages Competitor`. Keep each page whose `market` is the page of X. |
+| What did the latest run find? | `uv run "${CLAUDE_PLUGIN_ROOT}/scripts/ci_graph.py" --root "<git root>" results --latest`. |
+| What does the evidence say about competitor X? | `uv run "<knowledge plugin>/scripts/knowledge.py" --root "<git root>" neighbors competitive-intelligence:/competitors/<ID>.md`. Keep the `in` rows of type Finding. |
+| What are the strengths and weaknesses of competitor X? | `uv run "${CLAUDE_PLUGIN_ROOT}/scripts/ci_graph.py" --root "<git root>" pages SwotItem`. Keep each page whose `competitor` is the page of X. |
+| What did a run say, as the file it made? | `uv run "${CLAUDE_PLUGIN_ROOT}/scripts/ci_graph.py" --root "<git root>" view <RUN ID> <file name>`. |
 
 ## Answer
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.12.4
+
+### Fixed
+
+- `ask` writes each command in full, with the script path and the git root in double quotes. It keeps no command in a variable, so the commands work in zsh and with a space in a path (PLAN-STORY-892).
+
 ## 1.12.3
 
 ### Fixed
