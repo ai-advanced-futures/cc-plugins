@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.5
+
+- `getting-prs-green` Step 0 now checks for uncommitted changes to tracked files before it moves to the PR branch, and stops with the `tracked-changes` line. Before, it moved to the PR branch and ran `git reset --hard`, which deleted the changes. To continue, commit or stash the changes, then run the skill again (PLAN-STORY-830).
+- Step 0 moves the local PR branch with `git merge --ff-only`, not `git reset --hard`. When the local branch has commits that are not on the PR branch, the fast-forward is refused and the skill stops. Before, the reset deleted those commits. To continue, push the commits, or move them to another branch.
+- After the fast-forward, Step 0 stops with the `unpushed-commits` line when the local PR branch has commits that are not on the PR branch. Before, the reset deleted them. Without this stop, the push of Step 4 would publish them. To continue, push the commits yourself, or move them to another branch.
+
 ## 1.4.4
 
 - The README has the section `## Hook switches`: this plugin has no command hook, so it has no switch. The README says how to turn off the mod (PLAN-STORY-801).

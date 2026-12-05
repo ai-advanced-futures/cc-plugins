@@ -1,7 +1,7 @@
 {
   "name": "pr-flow",
   "displayName": "pr-flow",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Drives a PR to green, approved and merged with the skills getting-prs-green, getting-prs-approved and getting-prs-merged. It reads the PR flow section of the code-review contract.",
   "author": {
     "name": "Yassel Piloto",

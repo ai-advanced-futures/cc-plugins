@@ -38,15 +38,37 @@ no PR, if `state != OPEN`, or if **the PR is a draft**, because the checks of a 
 advisory. For a draft, tell the user to mark it ready first.
 
 **Then put the working tree on the PR branch.** Every later step commits and pushes. Without
-this step, `getting-prs-green 123` from the default branch commits to the default branch:
+this step, `getting-prs-green 123` from the default branch commits to the default branch.
+
+First check for uncommitted changes to tracked files, before any checkout. The changes are the
+work of the user:
+
+```bash
+DIRTY="$(git status --porcelain --untracked-files=no)" || DIRTY="git status failed"
+echo "getting-prs-green: tracked-changes=${DIRTY:-none}"
+test -z "$DIRTY"
+```
+
+When `test -z` fails, **stop and report** the `tracked-changes` line. Do not check out, merge,
+reset, stash, or commit, so the changes stay as they are. Untracked files do not stop the skill,
+because the commands below keep them.
+
+Then move to the PR branch:
 
 ```bash
 git fetch origin "$HEAD_REF"
-git checkout "$HEAD_REF" && git reset --hard "origin/$HEAD_REF"
+git checkout "$HEAD_REF"
+git merge --ff-only "origin/$HEAD_REF"
+AHEAD="$(git rev-list --count "origin/$HEAD_REF..HEAD")"
+echo "getting-prs-green: unpushed-commits=$AHEAD"
+test "$AHEAD" = 0
 ```
 
-If the working tree has uncommitted changes, **stop and report** and keep the changes, because
-they are the user's work.
+When `git checkout` or `git merge --ff-only` is refused, **stop and report** the git message. A
+refused fast-forward means that the local branch has commits that are not on the PR branch.
+When `test "$AHEAD" = 0` fails, **stop and report** the `unpushed-commits` line: the local
+branch has commits that the PR branch does not have, and the push of Step 4 would publish them.
+Never do a hard reset of the branch here, because it deletes those commits.
 
 ## Step 1 — Read the PR state (the loop hooks)
 
