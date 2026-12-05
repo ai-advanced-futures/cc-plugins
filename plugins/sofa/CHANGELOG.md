@@ -1,5 +1,15 @@
 # Changelog
 
+## 22.6.88
+
+The gate results and the merge lease of the merger in `sofa-state` (PLAN-STORY-896, ADR-0038, D-10393).
+
+- New commands `lease take|renew|check|release|show`: 1 merge lease for the merges. The holder is the first `claude` process above the call (its process ID and start time), so a resumed copy of a session cannot use the merge lease of the old process. `lease take` exits 3 when another live process holds a merge lease that did not expire.
+- New commands `gate start|end|get`: 1 row for each PR, head, gate, inputs and script version. `gate get` exits 0 only for an ended pass of the same key. A started row of a gone holder or of an older generation is `unfinished`, never a pass. `gate end` refuses a row of another holder.
+- `lease release` keeps the holder and its row of `merge_lease_holders`. `lease take` removes only the rows of gone processes.
+- `prune` also removes gate results older than 14 days.
+- No change to a current run: no role or skill calls the new commands yet.
+
 ## 22.6.87
 
 After a fresh restart, chores, hitl and requests keep following up their `waiting` rows (PLAN-STORY-857).

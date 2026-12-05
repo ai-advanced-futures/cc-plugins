@@ -111,6 +111,17 @@ CREATE TABLE IF NOT EXISTS ask_options (
 CREATE TABLE IF NOT EXISTS heartbeats (name TEXT, at TEXT);
 CREATE TABLE IF NOT EXISTS queue (position INTEGER PRIMARY KEY, item TEXT);
 CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT);
+-- PLAN-STORY-896, ADR-0038: the gate results of the merger, its merge lease, and each live process that took it.
+CREATE TABLE IF NOT EXISTS gate_results (
+    pr INTEGER, head TEXT, gate TEXT, inputs TEXT, script_version TEXT, result TEXT, detail TEXT,
+    started_at TEXT, ended_at TEXT, holder TEXT, lease_generation INTEGER,
+    UNIQUE(pr, head, gate, inputs, script_version));
+CREATE TABLE IF NOT EXISTS merge_lease (
+    id INTEGER PRIMARY KEY CHECK (id = 1), holder_pid INTEGER, holder_start TEXT, station TEXT,
+    generation INTEGER, expires_at TEXT);
+CREATE TABLE IF NOT EXISTS merge_lease_holders (
+    holder_pid INTEGER, holder_start TEXT, station TEXT, generation INTEGER, taken_at TEXT,
+    UNIQUE(holder_pid, holder_start));
 """
 
 INTERACTION_KINDS = ["ask", "answer", "veto", "request", "defect"]
@@ -2272,11 +2283,336 @@ def cmd_report(con, a):
 
 
 def cmd_prune(con, a):
-    """Remove heartbeats and messages older than N days."""
+    """Remove heartbeats and messages older than N days, and gate results older than 14 days."""
     limit = (parse_iso(a.at) - timedelta(days=a.days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    gate_limit = (parse_iso(a.at) - timedelta(days=GATE_KEEP_DAYS)).strftime("%Y-%m-%dT%H:%M:%SZ")
     with con:
         con.execute("DELETE FROM heartbeats WHERE at < ?", (limit,))
         con.execute("DELETE FROM messages WHERE at < ?", (limit,))
+        con.execute("DELETE FROM gate_results WHERE started_at < ?", (gate_limit,))
+
+
+# --- gate results and the merge lease (PLAN-STORY-896, ADR-0038) ---
+# The merger (the coordinator of the merges) keeps the result of each gate in `gate_results`, and 1 merge lease in
+# `merge_lease`. The holder of the merge lease is a process, not a session: the first `claude` process above this call
+# (its process ID and its start time). A resumed copy of a session is a new process, so it cannot use the merge lease
+# of the old process. `merge_lease_holders` keeps 1 row for each live process that took the merge lease, also after a
+# release, an expiry or a take by another process, so the hook of the check helpers still guards that process. Only
+# `lease take` removes rows, and only rows of gone processes (D-10393). The merge lease is a guard of the factory, not a
+# security boundary.
+
+GATE_RESULTS = ["pass", "fail", "uncertain"]
+_GATE_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
+_HEAD = re.compile(r"[0-9a-f]{40}")
+_TTL = re.compile(r"([0-9]{1,6})([smh])")
+_SECRET = re.compile(r"gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[abposr]-[A-Za-z0-9-]{10,}"
+                     r"|-----BEGIN [A-Z ]*PRIVATE KEY-----|claim_token", re.IGNORECASE)
+GATE_KEEP_DAYS = 14
+LEASE_PROCESS = "claude"
+
+
+def ps_line(pid, fields):
+    """The `ps` output of 1 process, stripped, or None when the process is gone."""
+    try:
+        run = subprocess.run(["ps", "-ww", "-o", fields, "-p", str(pid)], capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    out = run.stdout.strip()
+    return out if run.returncode == 0 and out else None
+
+
+def process_start(pid):
+    """The start time of a process as `ps -o lstart=` gives it, or None when the process is gone."""
+    return ps_line(pid, "lstart=")
+
+
+def lease_caller():
+    """The holder value of this call: (process ID, start time) of the first `claude` process above it."""
+    pid = os.getppid()
+    for _ in range(64):
+        if pid <= 1:
+            break
+        line = ps_line(pid, "ppid=,command=")
+        if line is None:
+            break
+        ppid, _, command = line.partition(" ")
+        words = command.split()
+        if words and os.path.basename(words[0]) == LEASE_PROCESS:
+            start = process_start(pid)
+            if start is None:
+                break
+            return pid, start
+        try:
+            pid = int(ppid)
+        except ValueError:
+            break
+    raise UsageError(f"no {LEASE_PROCESS} process above this call, so it cannot hold the merge lease; no change")
+
+
+def process_alive(pid, start):
+    """True when a process with this ID and this start time runs."""
+    return process_start(pid) == start
+
+
+def parse_ttl(text):
+    match = _TTL.fullmatch(text or "")
+    if not match:
+        raise UsageError("--ttl is not <n>s, <n>m or <n>h; no change", code=2)
+    return timedelta(seconds=int(match.group(1)) * {"s": 1, "m": 60, "h": 3600}[match.group(2)])
+
+
+def iso_after(at, delta):
+    return (parse_iso(at) + delta).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def lease_row(con):
+    return con.execute("SELECT holder_pid, holder_start, station, generation, expires_at FROM merge_lease "
+                       "WHERE id = 1").fetchone()
+
+
+def lease_live(row, at):
+    return row is not None and parse_iso(row["expires_at"]) > parse_iso(at)
+
+
+def is_holder(row, caller):
+    return row is not None and (row["holder_pid"], row["holder_start"]) == caller
+
+
+def holder_text(pid, start):
+    return f"{pid}@{start}"
+
+
+def lease_report(row, at, caller=None):
+    if row is None:
+        return {"holder_pid": None, "holder_start": None, "station": None, "generation": 0, "expires_at": None,
+                "live": False}
+    out = {k: row[k] for k in ("holder_pid", "holder_start", "station", "generation", "expires_at")}
+    out["live"] = lease_live(row, at)
+    if caller is not None:
+        out["caller_is_holder"] = is_holder(row, caller)
+    return out
+
+
+def cmd_lease_take(con, a):
+    ttl = parse_ttl(a.ttl)
+    if not a.station.strip():
+        raise UsageError("--station is empty; no change", code=2)
+    caller = lease_caller()
+    con.execute("BEGIN IMMEDIATE")  # the compare-and-set: the read and the write under 1 write lock
+    try:
+        row = lease_row(con)
+        mine = is_holder(row, caller)
+        free = (row is None or not lease_live(row, a.at)
+                or not process_alive(row["holder_pid"], row["holder_start"]))
+        if not (mine or free):
+            con.rollback()
+            raise UsageError(f"lease take: the merge lease is held by station {row['station']} (generation "
+                             f"{row['generation']}) until {row['expires_at']}; no change", code=3)
+        generation = row["generation"] if (mine and row is not None) else (row["generation"] + 1 if row else 1)
+        expires = iso_after(a.at, ttl)
+        con.execute("INSERT INTO merge_lease (id, holder_pid, holder_start, station, generation, expires_at) "
+                    "VALUES (1, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET holder_pid = excluded.holder_pid, "
+                    "holder_start = excluded.holder_start, station = excluded.station, "
+                    "generation = excluded.generation, expires_at = excluded.expires_at",
+                    (caller[0], caller[1], a.station, generation, expires))
+        # Only rows of gone processes go away (D-10393); the row of a live process stays, also of an old holder.
+        for old in con.execute("SELECT holder_pid, holder_start FROM merge_lease_holders").fetchall():
+            if (old["holder_pid"], old["holder_start"]) != caller and not process_alive(*old):
+                con.execute("DELETE FROM merge_lease_holders WHERE holder_pid = ? AND holder_start = ?", tuple(old))
+        con.execute("INSERT INTO merge_lease_holders (holder_pid, holder_start, station, generation, taken_at) "
+                    "VALUES (?, ?, ?, ?, ?) ON CONFLICT(holder_pid, holder_start) DO UPDATE SET "
+                    "station = excluded.station, generation = excluded.generation, taken_at = excluded.taken_at",
+                    (caller[0], caller[1], a.station, generation, a.at))
+        con.commit()
+    except BaseException:
+        if con.in_transaction:
+            con.rollback()
+        raise
+    print(f"generation {generation} expires {expires}")
+
+
+def held_lease(con, caller, verb):
+    """The lease row when the caller holds it; else refuse with exit 3. Runs inside BEGIN IMMEDIATE."""
+    row = lease_row(con)
+    if not is_holder(row, caller):
+        raise UsageError(f"lease {verb}: this process does not hold the merge lease; no change", code=3)
+    return row, caller
+
+
+def cmd_lease_renew(con, a):
+    ttl = parse_ttl(a.ttl)
+    caller = lease_caller()  # the ps calls run before the write lock
+    con.execute("BEGIN IMMEDIATE")
+    try:
+        row, _ = held_lease(con, caller, "renew")
+        expires = iso_after(a.at, ttl)
+        con.execute("UPDATE merge_lease SET expires_at = ? WHERE id = 1", (expires,))
+        con.commit()
+    except BaseException:
+        if con.in_transaction:
+            con.rollback()
+        raise
+    print(f"generation {row['generation']} expires {expires}")
+
+
+def lease_check_reason(con, at, caller):
+    """None when the caller holds a live merge lease of its own generation; else the reason."""
+    row = lease_row(con)
+    if not is_holder(row, caller):
+        return "this process does not hold the merge lease"
+    own = con.execute("SELECT generation FROM merge_lease_holders WHERE holder_pid = ? AND holder_start = ?",
+                      caller).fetchone()
+    if own is None or own["generation"] != row["generation"]:
+        return "the generation of the merge lease changed"
+    if not lease_live(row, at):
+        return f"the merge lease expired at {row['expires_at']}"
+    return None
+
+
+def cmd_lease_check(con, a):
+    caller = lease_caller()
+    reason = lease_check_reason(con, a.at, caller)
+    if reason is not None:
+        raise UsageError(f"lease check: {reason}", code=3)
+    print(f"generation {lease_row(con)['generation']} ok")
+
+
+def cmd_lease_release(con, a):
+    caller = lease_caller()  # the ps calls run before the write lock
+    con.execute("BEGIN IMMEDIATE")
+    try:
+        held_lease(con, caller, "release")
+        # The holder and its row of merge_lease_holders stay, so the hook still guards the helpers of the process.
+        con.execute("UPDATE merge_lease SET expires_at = ? WHERE id = 1", (a.at,))
+        con.commit()
+    except BaseException:
+        if con.in_transaction:
+            con.rollback()
+        raise
+    print("released")
+
+
+def cmd_lease_show(con, a):
+    caller = None
+    try:
+        caller = lease_caller()
+    except UsageError:
+        pass
+    out = lease_report(lease_row(con), a.at, caller)
+    holders = [dict(r) for r in con.execute("SELECT holder_pid, holder_start, station, generation, taken_at "
+                                            "FROM merge_lease_holders ORDER BY taken_at")]
+    for h in holders:
+        h["alive"] = process_alive(h["holder_pid"], h["holder_start"])
+    out["holders"] = holders
+    print(json.dumps(out, indent=2 if not a.json else None, sort_keys=True))
+
+
+def gate_key(a):
+    try:
+        pr = int(a.pr)
+    except ValueError:
+        pr = 0
+    if pr <= 0:
+        raise UsageError("--pr is not a PR number; no change", code=2)
+    if not _HEAD.fullmatch(a.head or ""):
+        raise UsageError("--head is not a commit of 40 lowercase hex characters; no change", code=2)
+    if not _GATE_NAME.fullmatch(a.gate or ""):
+        raise UsageError("--gate is not a gate name (a-z, 0-9 and -); no change", code=2)
+    try:
+        inputs = json.loads(a.inputs)
+    except ValueError:
+        raise UsageError("--inputs is not JSON; no change", code=2) from None
+    if not isinstance(inputs, dict):
+        raise UsageError("--inputs is not a JSON object; no change", code=2)
+    if not (a.script_version or "").strip() or "\n" in a.script_version:
+        raise UsageError("--script-version is empty or has a new line; no change", code=2)
+    # 1 text for 1 value, so the key match does not depend on the order or the spaces of the JSON.
+    return pr, a.head, a.gate, json.dumps(inputs, sort_keys=True, separators=(",", ":")), a.script_version
+
+
+GATE_KEY_SQL = "pr = ? AND head = ? AND gate = ? AND inputs = ? AND script_version = ?"
+
+
+def cmd_gate_start(con, a):
+    key = gate_key(a)
+    caller = lease_caller()
+    con.execute("BEGIN IMMEDIATE")
+    try:
+        reason = lease_check_reason(con, a.at, caller)
+        if reason is not None:
+            raise UsageError(f"gate start: {reason}; no change", code=3)
+        generation = lease_row(con)["generation"]
+        con.execute(f"DELETE FROM gate_results WHERE {GATE_KEY_SQL}", key)
+        con.execute("INSERT INTO gate_results (pr, head, gate, inputs, script_version, result, detail, started_at, "
+                    "ended_at, holder, lease_generation) VALUES (?, ?, ?, ?, ?, 'started', '', ?, NULL, ?, ?)",
+                    (*key, a.at, holder_text(*caller), generation))
+        con.commit()
+    except BaseException:
+        if con.in_transaction:
+            con.rollback()
+        raise
+    print("started")
+
+
+def cmd_gate_end(con, a):
+    key = gate_key(a)
+    detail = a.detail or ""
+    if len(detail) > 300 or re.search(r"[\x00-\x1f\x7f]", detail):
+        raise UsageError("--detail is over 300 characters or holds a control character or a new line; no change",
+                         code=2)
+    if _SECRET.search(detail):
+        raise UsageError("--detail looks like it holds a secret; no change", code=2)
+    caller = lease_caller()
+    con.execute("BEGIN IMMEDIATE")
+    try:
+        row = con.execute(f"SELECT result, holder FROM gate_results WHERE {GATE_KEY_SQL}", key).fetchone()
+        if row is None:
+            raise UsageError("gate end: no started row for this key; no change", code=3)
+        if row["holder"] != holder_text(*caller):
+            raise UsageError("gate end: the row was started by another holder; no change", code=3)
+        if row["result"] != "started":
+            raise UsageError(f"gate end: the row already ended ({row['result']}); no change", code=3)
+        con.execute(f"UPDATE gate_results SET result = ?, detail = ?, ended_at = ? WHERE {GATE_KEY_SQL}",
+                    (a.result, detail, a.at, *key))
+        con.commit()
+    except BaseException:
+        if con.in_transaction:
+            con.rollback()
+        raise
+    print(a.result)
+
+
+def gate_state(con, row, at):
+    """The word of a row: pass, fail, uncertain (ended rows), running (a started row of the live holder and its
+    generation), unfinished (any other started row: never a pass), or none."""
+    if row is None:
+        return "none"
+    if row["result"] in GATE_RESULTS and row["ended_at"]:
+        return row["result"]
+    lease = lease_row(con)
+    if (row["result"] == "started" and lease is not None and lease_live(lease, at)
+            and row["holder"] == holder_text(lease["holder_pid"], lease["holder_start"])
+            and row["lease_generation"] == lease["generation"]
+            and process_alive(lease["holder_pid"], lease["holder_start"])):
+        return "running"
+    return "unfinished"
+
+
+def cmd_gate_get(con, a):
+    key = gate_key(a)
+    row = con.execute(f"SELECT * FROM gate_results WHERE {GATE_KEY_SQL}", key).fetchone()
+    word = gate_state(con, row, a.at)
+    if a.json:
+        out = {"state": word}
+        if row is not None:
+            out.update({k: row[k] for k in ("pr", "head", "gate", "inputs", "script_version", "result", "detail",
+                                              "started_at", "ended_at", "holder", "lease_generation")})
+        print(json.dumps(out, sort_keys=True))
+    else:
+        print(word)
+    # Exit 0 only for a valid pass: an ended pass of this exact key.
+    if word != "pass":
+        raise Quiet("", code=1)
 
 
 # --- snapshot ---
@@ -4935,7 +5271,37 @@ def build_parser():
                                      "to DATE), release:last|PR, or dates:FROM..TO (both in)")
     sp.set_defaults(lock_tries=1, locked="the store is locked by another writer; no snapshot written")
 
-    sp = leaf(top, "prune", cmd_prune, "remove heartbeats and messages older than N days")
+    ls = group("lease", "the merge lease of the merger (ADR-0038); the holder is the first claude process above the call")
+    sp = leaf(ls, "take", cmd_lease_take, "take the merge lease when it is free, expired, of a gone process, or "
+              "already of this process; exit 3 when another live process holds it")
+    sp.add_argument("--station", required=True, help="the session name, for a report only")
+    sp.add_argument("--ttl", default="60m", help="time of the merge lease: <n>s, <n>m or <n>h (default 60m)")
+    sp = leaf(ls, "renew", cmd_lease_renew, "set the expiry again; the holder only (exit 3 else)")
+    sp.add_argument("--ttl", default="60m")
+    leaf(ls, "check", cmd_lease_check, "exit 0 only when this process holds a live merge lease of its own generation")
+    leaf(ls, "release", cmd_lease_release, "end the merge lease now; the holder and its holders row stay")
+    sp = leaf(ls, "show", cmd_lease_show, "print the merge lease and each process that took it (a read command)")
+    sp.add_argument("--json", action="store_true")
+
+    gt = group("gate", "the gate results of the merger (ADR-0038)")
+    for name, func, text in (
+            ("start", cmd_gate_start, "write a started row; needs the merge lease (exit 3 else)"),
+            ("end", cmd_gate_end, "end a started row of this holder with its result; exit 3 for another holder"),
+            ("get", cmd_gate_get, "print pass, fail, uncertain, running, unfinished or none; exit 0 only for pass")):
+        sp = leaf(gt, name, func, text)
+        sp.add_argument("--pr", required=True)
+        sp.add_argument("--head", required=True, help="the head commit, 40 hex characters")
+        sp.add_argument("--gate", required=True)
+        sp.add_argument("--inputs", required=True, help="a JSON object of the other inputs (V, B_c, hash of F)")
+        sp.add_argument("--script-version", required=True, help="the sofa version and the SHA-256 of the gate script")
+        if name == "end":
+            sp.add_argument("--result", required=True, choices=GATE_RESULTS)
+            sp.add_argument("--detail", default="", help="1 line, at most 300 characters, with no secret")
+        if name == "get":
+            sp.add_argument("--json", action="store_true")
+
+    sp = leaf(top, "prune", cmd_prune, "remove heartbeats and messages older than N days, and gate results older "
+              "than 14 days")
     sp.add_argument("--days", required=True, type=int)
     return p
 
