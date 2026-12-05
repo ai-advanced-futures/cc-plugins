@@ -94,6 +94,10 @@ show the output.
 Never choose an ID, because `prd.py new` assigns it and a hand-chosen ID can
 collide.
 
+Before `prd.py new`, run `git fetch origin`. Before the push, run
+`prd.py check --base origin/main`, and fix each E12 with `prd.py renumber`
+("IDs" in `bundle-schema.md`).
+
 A phase that the user does not slice now is a milestone with no items. Write
 its page in this step, and give it no epics and no features. A later run of
 `/product:plan` fills it. No separate skill makes milestones.

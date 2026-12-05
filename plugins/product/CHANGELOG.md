@@ -1,5 +1,13 @@
 # Changelog
 
+## 6.12.22
+
+### Added
+- `prd.py new` also reads the pushed branches (`refs/remotes/origin/*`). It gives 1 more than the highest ID on each pushed branch too. Run `git fetch origin` before `new`. On a git error, `new` gives the work tree result, as before (STORY-356).
+- `prd.py check --base REF` finds a page that the branch adds with an ID that REF also holds, and a page with 1 ID on both sides of a stopped merge. Each gives error E12 with the fix. When git cannot read REF, the check prints `SKIP: E12` (STORY-356).
+- `prd.py renumber OLD [NEW] --actor WHO [--base REF]` gives a page that the branch added a new ID: it moves the file, changes the links and the title, runs the regen, and writes a log line. It refuses, exits 2 and writes nothing for a page of the merge base, during a merge, and for a NEW ID that is used (STORY-356).
+- The `learn` and `stories-identify` skills and the bundle schema name `git fetch origin` plus `prd.py check --base origin/main` before each push of a branch that adds a page (STORY-356).
+
 ## 6.12.20
 
 ### Fixed

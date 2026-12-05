@@ -91,6 +91,13 @@ path that it wrote. If the exit code is not 0, stop and show the output.
 Never choose an ID, because `prd.py new` assigns it and a hand-chosen ID can
 collide. The script also writes the frontmatter keys in the order of the schema.
 
+Before `prd.py new`, run `git fetch origin`, so that `new` sees the IDs of
+the pushed branches. Before each push of a branch that adds a page, run
+`git fetch origin`, then `prd.py check --base origin/main`. On error E12, run
+`prd.py renumber <ID> --actor <you>`. When a merge of the base stops on a
+page with 1 ID on both sides, run `git merge --abort`, then
+`prd.py renumber <ID> --actor <you>`, then the merge again.
+
 To edit a page, open the file and change the body or the typed fields. Keep
 the ID. The page type table of `bundle-schema.md` gives the typed field of
 each type: `kind` for a Need, a Scope page, a Risk, and an Experience page, `role` for a Metric,

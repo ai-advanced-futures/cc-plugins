@@ -86,7 +86,8 @@ If `uv` is not available, run `python3` with the same path.
 | `resolve` | Prints the path of an ID or an alias. |
 | `stage` | Prints early or mature for each capability. A capability is mature when a `done` or `released` work item traces to it, directly or through its parent chain. |
 | `regen` | Writes each generated block. `--check` writes nothing and names each stale file. |
-| `check` | Tests the OKF rules, the schema, and the graph rules. |
+| `check` | Tests the OKF rules, the schema, and the graph rules. `--base REF` also gives E12 for an added page whose ID REF holds. |
+| `renumber` | Gives a page that the branch added a new ID, after an E12 of `check --base`. |
 | `drift` | Compares each stored trace hash with the page that it names. `--write` adds each drifted target to `drifted`. `--show` prints the text of the last accept, from Git, and a diff to now. `--accept` clears one flag. |
 | `state` | Changes the state of one work item. It is the one write path for `state`. |
 | `migrate` | Turns the v3 files into the two bundles. `--scan` reports and writes nothing, `--dry-run` builds the tree and deletes it, and `--finish` stores the hashes after the skill step. |

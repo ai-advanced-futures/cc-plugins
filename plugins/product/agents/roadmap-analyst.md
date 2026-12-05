@@ -70,6 +70,10 @@ Write each page with `prd.py new`, because it assigns the ID and writes the
 frontmatter. The active skill owns the body template of each level; follow that
 skill.
 
+Before `prd.py new`, run `git fetch origin`. Before the push, run
+`prd.py check --base origin/main`, and fix each E12 with `prd.py renumber`
+("IDs" in `bundle-schema.md`).
+
 ## How you read the bundles
 
 1. Read the bundle-root `index.md`.

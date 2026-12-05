@@ -284,6 +284,10 @@ The relay result sets the Story state only.
 
 Work that the item does not cover becomes its own Task, in `backlog`:
 
+Before `prd.py new`, run `git fetch origin`. Before the push, run
+`prd.py check --base origin/main`, and fix each E12 with `prd.py renumber`
+("IDs" in `bundle-schema.md`).
+
 ```bash
 uv run ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py new Task \
   --title "Add the index on the day column" \

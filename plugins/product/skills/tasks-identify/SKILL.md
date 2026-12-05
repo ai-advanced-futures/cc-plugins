@@ -114,6 +114,10 @@ show the output.
 Never choose an ID, because `prd.py new` assigns it and a hand-chosen ID can
 collide. Give `--link parent=` the story that holds the task.
 
+Before `prd.py new`, run `git fetch origin`. Before the push, run
+`prd.py check --base origin/main`, and fix each E12 with `prd.py renumber`
+("IDs" in `bundle-schema.md`).
+
 Give `--link blocked_by=` one time for each task that must be done first, as in
 `--link blocked_by=/tasks/TASK-07.md`. Write a task that comes first before the
 task that it blocks, because the target page must exist.

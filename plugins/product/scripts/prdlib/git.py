@@ -57,8 +57,10 @@ REPO_ENV_KEYS = (
 )
 
 
-def run(root: Path, *arguments) -> subprocess.CompletedProcess | None:
-    """One git command in `root`. None when git is not on PATH."""
+def run(root: Path, *arguments,
+        stdin: str | None = None) -> subprocess.CompletedProcess | None:
+    """One git command in `root`, with `stdin` as its input. None when git
+    is not on PATH."""
     if arguments and arguments[0] in SIGNATURE_COMMANDS:
         arguments = (arguments[0], "--no-show-signature", *arguments[1:])
     elif arguments and arguments[0] == "status":
@@ -68,7 +70,7 @@ def run(root: Path, *arguments) -> subprocess.CompletedProcess | None:
     try:
         return subprocess.run(["git", *arguments], cwd=str(root),
                               capture_output=True, text=True,
-                              env=environment)
+                              env=environment, input=stdin)
     except OSError:
         return None
 

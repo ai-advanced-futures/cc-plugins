@@ -111,6 +111,10 @@ Epic traces one PRD page or more. Warning W2 reports an Epic with no trace. Ask
 the user which requirement drives an untraced epic, or whether the PRD is
 missing a page.
 
+Before `prd.py new`, run `git fetch origin`. Before the push, run
+`prd.py check --base origin/main`, and fix each E12 with `prd.py renumber`
+("IDs" in `bundle-schema.md`).
+
 `prd.py new` writes the hash of each trace, and `prd.py hash` gives the hash of
 a page.
 

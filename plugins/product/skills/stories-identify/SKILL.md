@@ -144,6 +144,13 @@ warning W9 from `prd.py check`. A change of the milestone of a feature does not
 change the milestone of its stories: give each story the new milestone with
 `prd.py set <STORY-ID> milestone=<path>`.
 
+Before `prd.py new`, run `git fetch origin`, so that `new` sees the IDs of
+the pushed branches. Before each push of a branch that adds a page, run
+`git fetch origin`, then `prd.py check --base origin/main`. On error E12, run
+`prd.py renumber <ID> --actor <you>`. When a merge of the base stops on a
+page with 1 ID on both sides, run `git merge --abort`, then
+`prd.py renumber <ID> --actor <you>`, then the merge again.
+
 A story stores a `traces` entry only when it narrows the traces of its parent,
 as in a story that satisfies one step of a journey while the feature traces the
 whole journey. Add the narrower target with

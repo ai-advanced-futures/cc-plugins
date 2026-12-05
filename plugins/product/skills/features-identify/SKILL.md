@@ -123,6 +123,10 @@ collide. Give `--link parent=` the epic that holds the feature. When the run
 divides a milestone and no epic holds the feature, give `--link milestone=`
 only.
 
+Before `prd.py new`, run `git fetch origin`. Before the push, run
+`prd.py check --base origin/main`, and fix each E12 with `prd.py renumber`
+("IDs" in `bundle-schema.md`).
+
 Give `--traces` one time for each PRD page that the feature satisfies, usually
 a Capability page. A Feature must have one trace or more. Warning W2 reports a
 Feature with no trace. A feature that traces to nothing is out of scope, or the

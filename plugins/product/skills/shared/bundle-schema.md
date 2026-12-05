@@ -48,6 +48,7 @@ Each directory has an `index.md`. A directory that holds closed work items also 
 - An ID is permanent. A removed page gets `status: deprecated`. The file stays.
 - `aliases` holds each old ID, as in `aliases: [CAP-3]`. `prd.py resolve` accepts an ID or an alias.
 - Never choose an ID yourself, because `prd.py new` assigns it and a hand-chosen ID can collide.
+- A branch that is not pushed can take the same ID. Before a push, run `git fetch origin`, then `prd.py check --base origin/main`. Fix E12 with `prd.py renumber <ID> --actor <you>`. In a stopped merge of the base, run `git merge --abort` first, then `renumber`, then the merge again.
 
 ## Page format
 

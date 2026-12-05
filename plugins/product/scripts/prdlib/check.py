@@ -370,7 +370,23 @@ WHOLE_GRAPH_RULES = {
 }
 
 
-def run(root: Path, bundles=BUNDLES) -> list[Issue]:
+def check_base(root: Path, ref: str) -> list[Issue]:
+    """E12 (STORY-356). A page that the branch adds has an ID that `ref`
+    holds, or a merge in progress stops on an add/add conflict of a page.
+    A git error gives a SKIP line, as E9 does: a rule that cannot run must
+    not look like a rule that passed."""
+    from . import idclash
+    if not git.is_repository(root):
+        return [Issue("", 0, SKIP, idclash.RULE, "not a git repository")]
+    try:
+        found = idclash.clashes(root, ref)
+    except idclash.GitFailure as error:
+        return [Issue("", 0, SKIP, idclash.RULE, str(error))]
+    return [Issue(name, line, ERROR, idclash.RULE, message)
+            for name, line, message in found]
+
+
+def run(root: Path, bundles=BUNDLES, base_ref: str | None = None) -> list[Issue]:
     """The E1 to E3 pass over each page, then the graph pass over them all.
 
     `check_graph` runs only over the two bundles together, because a `traces`
@@ -396,6 +412,8 @@ def run(root: Path, bundles=BUNDLES) -> list[Issue]:
         issues.extend(
             Issue("", 0, SKIP, name, "a partial scan reads one bundle only")
             for name in WHOLE_GRAPH_RULES)
+    if base_ref is not None:
+        issues.extend(check_base(root, base_ref))
     return issues
 
 

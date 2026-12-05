@@ -49,6 +49,7 @@ from prdlib import new_page  # noqa: E402
 from prdlib import page as page_mod  # noqa: E402
 from prdlib import readycmd  # noqa: E402
 from prdlib import regen as regen_mod  # noqa: E402
+from prdlib import renumber as renumber_mod  # noqa: E402
 from prdlib import registry  # noqa: E402
 from prdlib import runs as runs_mod  # noqa: E402
 from prdlib import stage as stage_mod  # noqa: E402
@@ -79,7 +80,7 @@ def needs_bundles(fn):
 @needs_bundles
 def cmd_check(args) -> int:
     bundles = tree.BUNDLES if args.bundle == "all" else (args.bundle,)
-    return check_mod.report(check_mod.run(args.root, bundles),
+    return check_mod.report(check_mod.run(args.root, bundles, args.base),
                             args.strict, args.format)
 
 
@@ -128,6 +129,20 @@ def cmd_new(args) -> int:
     # stdout holds the path only: each skill reads the path from it.
     for note in notes:
         print(f"note: {path.stem}: {note}", file=sys.stderr)
+    return 0
+
+
+@needs_bundles
+def cmd_renumber(args) -> int:
+    new, changed, left = renumber_mod.renumber(
+        args.root, args.old, args.new, args.base, args.actor)
+    print(f"{escape_controls(args.old)} -> {new}")
+    for path in changed:
+        print(_shown(path, args.root))
+    for where in left:
+        print(f"not changed: {escape_controls(where)} names "
+              f"{escape_controls(args.old)}. Change this text yourself.",
+              file=sys.stderr)
     return 0
 
 
@@ -371,6 +386,12 @@ def build_parser() -> argparse.ArgumentParser:
                               help="a warning is an error")
     check_parser.add_argument("--format", choices=["text", "json"],
                               default="text")
+    check_parser.add_argument(
+        "--base", metavar="REF",
+        help="rule E12: a page that the branch adds must not have an ID that "
+             "REF holds. Run `git fetch origin`, then "
+             "`check --base origin/main`, before each push of a branch that "
+             "adds a page.")
     hash_parser = _add(sub, "hash", run=cmd_hash,
                   help="print the body hash of a page")
     hash_parser.add_argument("ids", nargs="+")
@@ -384,7 +405,9 @@ def build_parser() -> argparse.ArgumentParser:
     _add(sub, "upgrade", run=cmd_upgrade,
          help="bring the bundles to the brain standard")
     new_parser = _add(sub, "new", run=cmd_new,
-                 help="write one page with the next ID")
+                 help="write one page with the next ID. The next ID comes "
+                      "from the work tree and from the branches that the "
+                      "last `git fetch` saw. Run `git fetch origin` first.")
     new_parser.add_argument("type", metavar="TYPE",
                             choices=sorted(registry.TYPES))
     new_parser.add_argument("--title", required=True)
@@ -403,6 +426,18 @@ def build_parser() -> argparse.ArgumentParser:
                             help="the work item this one came out of")
     new_parser.add_argument("--set", action="append", default=[],
                             metavar="FIELD=YAML")
+    renumber_parser = _add(
+        sub, "renumber", run=cmd_renumber,
+        help="give a page that the branch added a new ID, and change each "
+             "link and its title (rule E12)")
+    renumber_parser.add_argument("old", metavar="OLD")
+    renumber_parser.add_argument("new", metavar="NEW", nargs="?",
+                                 help="default: the next free ID of the type")
+    renumber_parser.add_argument("--base", default="origin/main",
+                                 metavar="REF",
+                                 help="a page that the merge base with REF "
+                                      "holds keeps its ID")
+    renumber_parser.add_argument("--actor", required=True)
     set_parser = _add(sub, "set", run=cmd_set,
                  help="change fields of a page")
     set_parser.add_argument("key")
