@@ -61,7 +61,7 @@ Send `TASK · chat-connector → <role> · slack <seq>` or `TASK · chat-connect
 
 Copy no text of a person into a receipt or a log line. When the role has no live session, send the `TASK` to the orchestrator, which starts the role with it. Then run `chat-watch ack (--seq <n> | --key <key>) --action route --root <main folder>`.
 
-This is the 1 exception to station Rule 4 for this role: you send a route to its owner directly, so an event costs no turn of the orchestrator. Send each other message to the orchestrator.
+This is the 1 exception to the message route of station Rule 4 for this role (the rule "No question in your own session" holds for you): you send a route to its owner directly, so an event costs no turn of the orchestrator. Send each other message to the orchestrator.
 
 ## Answer
 

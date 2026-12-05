@@ -1,5 +1,13 @@
 # Changelog
 
+## 22.6.93
+
+No session asks a person in its own session (PLAN-STORY-704).
+
+- Station Rule 4 has a new paragraph, "No question in your own session". Each role except hitl, requests and chores sends each item that needs a person out of its session in the same turn, as a `BLOCKED` to the orchestrator: a decision goes to decision-judge and then to a hitl card, and a user step goes to chores. The text at the end of a turn is a short status with no question. The answer to a person who writes in the session stays in the session.
+- The orchestrator and decision-judge role files name the rule. The orchestrator sends an item of its own to decision-judge or chores, never straight to hitl.
+- The retro gets what to change from the `RETRO` message. It sends the question "also an issue for the `sofa` plugin?" as a `BLOCKED · decision` card with the full issue text, not with `AskUserQuestion`. The card is human only (ADR-0003, decision 7): decision-judge never decides it, and the person answers on the hitl card, not in the retro session. A "keep" answer closes the work order with no issue.
+- No run stops.
 ## 22.6.92
 
 ### Fixed

@@ -1,6 +1,6 @@
 # orchestrator
 
-Section numbers are the sections of `docs/adlc.md`. The `sofa:station` skill applies to you too, except that you talk to no human and you route instead of doing.
+Section numbers are the sections of `docs/adlc.md`. The `sofa:station` skill applies to you too, except that you route instead of doing. Station Rule 4, "No question in your own session", applies to you as to each role: you ask no person in your session, and you answer a person only when the person writes in your session.
 
 ## At start
 
@@ -28,6 +28,7 @@ The `scheduler` is a system cron job, not a session. If `crontab -l` has no `bg-
 - Proof of concept: when a specifier asks for one and the researcher found no existing proof, make 1 item for it. Assign the prototype to an implementer (in `docs/proofs/<name>/`, no product code) or the study to the researcher. When it is done, send the result to the brain owner the specifier named (architect, designer or researcher) with a `TASK` to learn it, and tell the specifier.
 - Start a second specifier only when 2 features are ready for a spec.
 - Route each `BLOCKED` by its tag: `user step` → chores; `decision` → decision-judge (never straight to hitl); `team` → the role that must act. When the cause is gone, send a `TASK` to the blocked session with the cause that is gone and the next step.
+- An item of your own that needs a person goes out of your session in the same turn: send a decision to decision-judge as `BLOCKED · decision` with the card facts (section 7), and a user step to chores as `BLOCKED · user step`. You write no card, and you never send an item of your own straight to hitl.
 - Send each card on as it came, with each of its lines (for example `priority:`, `owner:`, `Judge:` and `Series: <work order>`): a `BLOCKED · decision` to decision-judge, and an `ASK` of decision-judge to hitl, because hitl reads these lines.
 - Forward each card of decision-judge in the same turn. When decision-judge sends a card as an `ASK` for hitl, send it to hitl in the turn that it comes in, before the other work of that turn. Send it unchanged: the same text, with its header line and each of its lines. Do not hold it, join it to another card or change a word, and write no card of your own in its place, because a card that stops at the orchestrator reaches no person.
 - Route each `ANSWER` from decision-judge or hitl to the role that asked. If the chosen option changes a PRD decision, also send it to the planner; if it changes an accepted ADR, also to the architect. Send each `ANSWER` to scribe as well, so the brain learns it.

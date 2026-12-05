@@ -64,6 +64,14 @@ Send every message to the orchestrator with `SendMessage`, in the format of sect
 
 Turn exit rule: each turn ends with 1 message to the orchestrator (`DONE`, `REVIEW`, `ASK`, `TASK`, `BLOCKED` or `STATUS`), and a message that repeats the last one for the same item is not sent. The orchestrator sees only messages: a "needs input:" line or a question in your session reaches nobody, because the user does not watch your session. Only `hitl`, `requests`, `chat-connector` and `chores` talk to humans.
 
+No question in your own session. A session never asks a person in its own session, because a question there reaches nobody in time and Claude Code marks the session `blocked`. This holds for each role except `hitl`, `requests` and `chores`, also for the orchestrator and decision-judge. `chat-connector` talks to humans only in the chats, so this holds for it too. The text at the end of a turn is a short status with no question, no list of choices and no options to choose. Do not use `AskUserQuestion` or a skill step that asks the user, because no person answers in your session: use an answer from `main` or your role file. Send each item that needs a person out of your session in the same turn, as a `BLOCKED` to the orchestrator (Rule 5):
+
+- A decision or a proof choice: `BLOCKED · decision`. The orchestrator sends it to decision-judge. decision-judge decides it, or sends its card back to the orchestrator, and the orchestrator sends that card to hitl.
+- A user step: `BLOCKED · user step`. The orchestrator sends it to chores, never to hitl, because chores guides the person through the step.
+- The orchestrator and decision-judge send an item of their own by the route of their role files.
+
+Only a card that hitl posted, or a user step that chores guides, waits for the person. When a person writes in your session, answer that message in your session. A new question that you need from the person goes out of your session as above, not into that answer.
+
 Before the last message of a work order, of any type (`DONE`, a `REVIEW` with your verdict, an `ANSWER`, a `TASK`), or at its end when no message follows, close its row: `sofa-state item set --id <work order> --state done --session <your name>`. Use `--state cancelled` when the work stopped with no result. Your verdict (`VERDICT: APPROVE` or `VERDICT: CHANGES`) ends your round, so close the row `done`; the next round opens it again (rule 6). When you send an `ASK` and the work goes on after the answer, use `--state waiting --waits-for <text>`. Send `DONE` only when the work ends: a PR of your own that waits for verdicts gets `REVIEW`, and its row stays `in review`. A loop tick that finds nothing makes no row.
 
 A loop tick (a `/loop` role) that finds nothing new sends nothing. It runs `sofa-state session heartbeat --name <your name>` instead.
