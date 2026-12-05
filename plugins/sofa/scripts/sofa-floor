@@ -800,6 +800,10 @@ def send_request(snap, folder, kind, form, now, extra=None):
 LIVE_ITEM_ID = re.compile(r"[A-Za-z0-9._:-]{1,64}")
 LIVE_VIEWER = re.compile(r"u_[A-Za-z0-9_-]{22}")
 LIVE_ITEMS_MAX = 50
+# The form of the page of the live artifact. 2: the page reads `floor_parts/<text_digest>-<n>`, and
+# `floor_parts/<n>` for a state with no text_digest (PLAN-STORY-784). A writer publishes the page again
+# when `floor.live.shell` is not this form.
+LIVE_SHELL_FORM = 2
 
 
 def item_form(kind, item):
@@ -2772,7 +2776,9 @@ def live_digest(m):
 
 def cmd_live_data(a):
     """`sofa-floor live-data --out DIR [--since DIGEST]` (spec 3.2): the floor of the live artifact, the fragment of
-    render_floor in the mode live-artifact, as part-<n>.json and state.json, for 1 ArtifactData batch (state last). It
+    render_floor in the mode live-artifact, as part-<n>.json, batches.json (the part numbers of each
+    ArtifactData batch, plan_batches) and state.json (its
+    text_digest names the parts, PLAN-STORY-784). It
     prints the digest; with --since equal to it, it writes nothing and exits 3. The digest is live_digest of the view
     model (PLAN-STORY-782): no clock value and no alert text changes it, so a floor whose work did not change gives the
     same digest, its key `refresh` changes each `limit` seconds, so the figures and the replay refresh at least each
@@ -2787,8 +2793,12 @@ def cmd_live_data(a):
         return 3
     parts = sofa_live.split_parts(fragment, LIVE_PART_BYTES)
     sofa_live.write_parts(a.out, parts, lambda n: f"part-{n}.json")
-    state = {"taken_at": snap.get("taken_at"), "digest": digest, "parts": len(parts), "run": m["run"],
-             "needs": len(m["needs"]), "chores": len(m.get("chores") or [])}
+    sizes = [os.path.getsize(os.path.join(a.out, f"part-{n}.json")) for n in range(len(parts))]
+    with open(os.path.join(a.out, "batches.json"), "w", encoding="utf-8") as f:
+        json.dump(sofa_live.plan_batches(sizes), f)
+    state = {"taken_at": snap.get("taken_at"), "digest": digest, "text_digest": sofa_live.digest16(fragment),
+             "parts": len(parts), "shell": LIVE_SHELL_FORM, "run": m["run"], "needs": len(m["needs"]),
+             "chores": len(m.get("chores") or [])}
     with open(os.path.join(a.out, "state.json"), "w", encoding="utf-8") as f:
         json.dump(state, f, sort_keys=True)
     return 0
@@ -2857,7 +2867,8 @@ __JOIN_PARTS__
   });
   start();
 })();
-""".replace("__JOIN_PARTS__", sofa_live.join_parts_js("floor_parts", "n", "floor"))
+""".replace("__JOIN_PARTS__", sofa_live.join_parts_js(
+    "floor_parts", "(s.text_digest ? s.text_digest + '-' : '') + n", "floor"))
 
 
 def live_shell():
@@ -2930,6 +2941,7 @@ def cmd_live_shell(a):
         return 2
     with open(a.out, "w", encoding="utf-8") as f:
         f.write(live_shell())
+    print(LIVE_SHELL_FORM)
     return 0
 
 

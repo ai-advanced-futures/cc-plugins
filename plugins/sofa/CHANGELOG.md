@@ -1,5 +1,13 @@
 # Changelog
 
+## 22.6.84
+
+The live floor writes a floor above 1 `ArtifactData` batch (PLAN-STORY-784, D-10237, D-10238, D-10239, D-10240, D-10278).
+
+- `/sofa:floor live artifact refresh` writes a floor above 1 `ArtifactData` batch: `live-data` also writes `batches.json`, the parts are `floor_parts/<text_digest>-<n>`, `floor/state` is last, and the write deletes the parts of other floors.
+- `live-shell --out` prints the form of the page, and the first refresh after the update publishes the page again at the same link.
+- **New stop:** when that publish stops (for example on the declaration check of PLAN-STORY-780), hitl writes no floor and tells the operator 1 time. The user runs `/sofa:floor live artifact` in a session that can publish the page. When the check of PLAN-STORY-780 fails after the publish, `floor.live.url` is empty and the page shows that it is not live: the next `/sofa:floor live artifact` gives a new link.
+
 ## 22.6.83
 
 `sofa-board serve` shows a Plan change in about 20 seconds (before, 30 to 70 seconds) (PLAN-STORY-900). The new data is published at once with the last forecast, and the new forecast follows in a second update, about 35 seconds later. A change of a title, an owner or a pull request no longer runs the forecast again. `serve` reads GitHub in its own thread, so a slow GitHub read does not hold a Plan change. The default `refresh.server_s` is now 10 seconds; set it in an existing `.claude/sofa-board.json` to get the shorter wait. No run stops.

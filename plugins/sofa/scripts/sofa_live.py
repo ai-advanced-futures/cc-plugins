@@ -3,7 +3,8 @@
 It names neither dashboard. It holds only what both need to send a page its data while the page is open:
 
 - the split of a document into parts that fit one document of the artifact database, and the digest of a document;
-- the files that a writer sends to the artifact database (`write_parts`);
+- the files that a writer sends to the artifact database (`write_parts`), and the batches that it sends
+  them in (`plan_batches`);
 - the server-sent events of a local live server (`sse_event`, `stream_events`);
 - the script of a live artifact page that joins the parts again (`join_parts_js`).
 
@@ -21,10 +22,32 @@ import time
 # The bytes of 1 part document as written (`{"n", "html"}` as JSON), not of its text: under 200,000 (criterion 87 of the
 # floor) and under 262,144, the limit of 1 document of the database of a page (PLAN-STORY-783).
 LIVE_PART_BYTES = 180 * 1024
+# 1 batch of the database of a page holds at most 50 writes and 1 MiB. A batch of parts holds at most 900 KiB of part
+# documents (5 parts of LIVE_PART_BYTES) and at most 49 parts, so the state document of a floor of 1 batch fits in the
+# same batch under both limits (PLAN-STORY-784).
+LIVE_BATCH_BYTES = 900 * 1024
+LIVE_BATCH_WRITES = 49
 
 # A comment line that keeps a server-sent-events connection open when no event is due, and how often it is sent.
 SSE_BEAT = b": beat\n\n"
 SSE_BEAT_EVERY = 15.0
+
+
+def plan_batches(sizes, max_bytes=LIVE_BATCH_BYTES, max_writes=LIVE_BATCH_WRITES):
+    """The numbers of the parts in batches, in order. SIZES are the bytes of each part document. A batch holds at
+    most MAX_WRITES parts and at most MAX_BYTES bytes. A part of more than MAX_BYTES raises ValueError."""
+    batches, batch, total = [], [], 0
+    for n, size in enumerate(sizes):
+        if size > max_bytes:
+            raise ValueError(f"part {n} has {size} bytes, more than {max_bytes}")
+        if batch and (total + size > max_bytes or len(batch) == max_writes):
+            batches.append(batch)
+            batch, total = [], 0
+        batch.append(n)
+        total += size
+    if batch:
+        batches.append(batch)
+    return batches
 
 
 def split_parts(text, limit):
@@ -109,7 +132,8 @@ def stream_events(handler, step, pause=0.5, beat_every=SSE_BEAT_EVERY):
 def join_parts_js(collection, id_expr="n", what="floor"):
     """The script lines of a live artifact page that read the parts of the document `s` (its state: `s.parts` is the
     number of parts) from the database `db` into the array `parts`, one document `COLLECTION/<id>` for each part. ID_EXPR
-    is the JavaScript expression of the id of part `n` (`n` for the floor; the Board names a part with its digest). A part
+    is the JavaScript expression of the id of part `n` (the Board and the floor name a part with the digest
+    of its text). A part
     that is not there says that WHAT is missing through `say` and returns, so a reader never shows half a document. The
     lines belong inside an `async function`, where `db`, `s` and `say` are defined."""
     return ("      var parts = [];\n"
