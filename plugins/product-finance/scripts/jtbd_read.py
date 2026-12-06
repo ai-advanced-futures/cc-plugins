@@ -48,11 +48,32 @@ class NoInput(Exception):
     """The read gives no input. The message is the reason, in plain words."""
 
 
-def find_jtbd_plugin():
+def project_options(root) -> list:
+    """The --project options of the probe for root (PLAN-STORY-832): the git top level of root, then the main
+    folder of its repository when that is another folder (a linked worktree), as projects_of of the knowledge
+    plugin gives them. Outside a git repository: root only."""
+    root = Path(root).resolve()
+    folders = [root]
+    try:
+        done = subprocess.run(["git", "-C", str(root), "rev-parse", "--path-format=absolute", "--show-toplevel",
+                               "--git-common-dir"], capture_output=True, text=True, timeout=10,
+                               start_new_session=True)
+    except (OSError, subprocess.SubprocessError):
+        done = None
+    lines = done.stdout.splitlines() if done is not None and done.returncode == 0 else []
+    if len(lines) == 2:
+        top, common = Path(lines[0]).resolve(), Path(lines[1])
+        folders = [top]
+        if common.name == ".git" and common.parent.resolve() != top:
+            folders.append(common.parent.resolve())
+    return [option for folder in folders for option in ("--project", str(folder))]
+
+
+def find_jtbd_plugin(root=None):
     """The root of the jtbd plugin, or None."""
     probe = PLUGIN_ROOT / "scripts" / "probe-plugin.sh"
     try:
-        done = subprocess.run(["bash", str(probe), JTBD_PLUGIN, SAVE_SCRIPT], capture_output=True, text=True)
+        done = subprocess.run(["bash", str(probe), JTBD_PLUGIN, SAVE_SCRIPT, *(project_options(root) if root is not None else [])], capture_output=True, text=True)
     except OSError:
         return None
     lines = done.stdout.strip().splitlines()
@@ -202,7 +223,7 @@ def build_parser():
 
 def read_and_write(args, project_root, out_dir, skips):
     """Return the last line, or raise NoInput. Write the file when there is input."""
-    jtbd_root = find_jtbd_plugin()
+    jtbd_root = find_jtbd_plugin(project_root)
     if jtbd_root is None:
         raise NoInput(INSTALL_LINE)
     pages = run_pages(jtbd_root, project_root)

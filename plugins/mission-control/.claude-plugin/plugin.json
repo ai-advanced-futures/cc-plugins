@@ -1,7 +1,7 @@
 {
   "name": "mission-control",
   "displayName": "mission-control",
-  "version": "3.33.2",
+  "version": "3.33.3",
   "description": "Runs a goal as a mission. Finds the plugins that fit, plans the work as DPOs (duration, pathway, outcome), runs each DPO through a checked lifecycle, and writes a summary. The mission ends when the goal is met, not when the steps are done.",
   "author": {
     "name": "ai-advanced-futures"

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.6
+
+### Fixed
+
+- The plugin finds the knowledge plugin that this project installed, before the newest folder of the plugin cache. Before, it took the newest cache folder (PLAN-STORY-832).
+
 ## 1.5.5
 
 ### Changed

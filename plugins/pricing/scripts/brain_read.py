@@ -69,6 +69,27 @@ class Failure(Exception):
         self.why = why
 
 
+def project_options(root) -> list:
+    """The --project options of the probe for root (PLAN-STORY-832): the git top level of root, then the main
+    folder of its repository when that is another folder (a linked worktree), as projects_of of the knowledge
+    plugin gives them. Outside a git repository: root only."""
+    root = Path(root).resolve()
+    folders = [root]
+    try:
+        done = subprocess.run(["git", "-C", str(root), "rev-parse", "--path-format=absolute", "--show-toplevel",
+                               "--git-common-dir"], capture_output=True, text=True, timeout=10,
+                               start_new_session=True)
+    except (OSError, subprocess.SubprocessError):
+        done = None
+    lines = done.stdout.splitlines() if done is not None and done.returncode == 0 else []
+    if len(lines) == 2:
+        top, common = Path(lines[0]).resolve(), Path(lines[1])
+        folders = [top]
+        if common.name == ".git" and common.parent.resolve() != top:
+            folders.append(common.parent.resolve())
+    return [option for folder in folders for option in ("--project", str(folder))]
+
+
 class Reader:
     """Calls the save script of one graph. `deadline` (seconds from the epoch) is optional."""
 
@@ -92,8 +113,9 @@ class Reader:
         env = dict(os.environ, CLAUDE_PROJECT_DIR=str(PLUGIN_ROOT))
         timeout = PROBE_TIMEOUT if self.deadline is None else max(1, min(PROBE_TIMEOUT, self.deadline - time.time()))
         try:
-            done = subprocess.run(["bash", str(probe), self.info["plugin"], self.info["script"]],
-                                  cwd=str(PLUGIN_ROOT), env=env, capture_output=True, text=True, timeout=timeout)
+            done = subprocess.run(["bash", str(probe), self.info["plugin"], self.info["script"], *project_options(self.root)],
+                                  cwd=str(PLUGIN_ROOT), env=env, capture_output=True, text=True, timeout=timeout,
+                                  start_new_session=True)
         except (OSError, subprocess.SubprocessError):
             done = None
         found = done.stdout.strip() if done is not None and done.returncode == 0 else ""
@@ -126,7 +148,8 @@ class Reader:
             if timeout <= 0:
                 raise Failure("failed", "Pricing cannot read the %s graph: the time limit passed." % self.graph)
         try:
-            done = subprocess.run(command, cwd=str(plugin_root), capture_output=True, text=True, timeout=timeout)
+            done = subprocess.run(command, cwd=str(plugin_root), capture_output=True, text=True, timeout=timeout,
+                                  start_new_session=True)
         except subprocess.TimeoutExpired:
             raise Failure("failed", "Pricing cannot read the %s graph: the time limit passed." % self.graph)
         except OSError as error:

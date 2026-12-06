@@ -61,10 +61,31 @@ def upstream_dir(case_dir) -> Path:
     return Path(case_dir) / UPSTREAM
 
 
-def probe(plugin: str, save_script: str):
+def project_options(root) -> list:
+    """The --project options of the probe for root (PLAN-STORY-832): the git top level of root, then the main
+    folder of its repository when that is another folder (a linked worktree), as projects_of of the knowledge
+    plugin gives them. Outside a git repository: root only."""
+    root = Path(root).resolve()
+    folders = [root]
+    try:
+        done = subprocess.run(["git", "-C", str(root), "rev-parse", "--path-format=absolute", "--show-toplevel",
+                               "--git-common-dir"], capture_output=True, text=True, timeout=10,
+                               start_new_session=True)
+    except (OSError, subprocess.SubprocessError):
+        done = None
+    lines = done.stdout.splitlines() if done is not None and done.returncode == 0 else []
+    if len(lines) == 2:
+        top, common = Path(lines[0]).resolve(), Path(lines[1])
+        folders = [top]
+        if common.name == ".git" and common.parent.resolve() != top:
+            folders.append(common.parent.resolve())
+    return [option for folder in folders for option in ("--project", str(folder))]
+
+
+def probe(plugin: str, save_script: str, root=None):
     """The root of the installed plugin that holds the save script, or None."""
     try:
-        done = subprocess.run(["bash", str(_PROBE), plugin, save_script], capture_output=True, text=True)
+        done = subprocess.run(["bash", str(_PROBE), plugin, save_script, *(project_options(root) if root is not None else [])], capture_output=True, text=True)
     except OSError:
         return None
     out = done.stdout.strip()
@@ -111,7 +132,7 @@ class _Graph:
     def read(self, *args: str):
         """The JSON that one read operation of the save script prints."""
         if self._script is None:
-            found = probe(self.plugin, self.save_script)
+            found = probe(self.plugin, self.save_script, self.root)
             if found is None:
                 raise self.miss(f"no installed {self.plugin} plugin holds {self.save_script}")
             self._script = Path(found) / self.save_script

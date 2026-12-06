@@ -4,6 +4,12 @@ All notable changes to the pricing plugin will be documented in this file.
 
 The first heading is the version in `.claude-plugin/plugin.json`. A test checks that they agree.
 
+## 1.13.13
+
+### Fixed
+
+- The plugin finds the jtbd-market-discovery and competitive-intelligence plugins that this project installed, before the newest folder of the plugin cache. Before, it took the newest cache folder (PLAN-STORY-832).
+
 ## 1.13.12
 
 ### Fixed

@@ -62,9 +62,31 @@ def rule_text(run_id, found) -> str:
     return f"Each screen uses only these design tokens and components, from the run {run_id} of the UX brain. " + " ".join(groups)
 
 
-def system_design_script() -> Path:
+def project_options(root) -> list:
+    """The --project options of the probe for root (PLAN-STORY-832): the git top level of root, then the main
+    folder of its repository when that is another folder (a linked worktree), as projects_of of the knowledge
+    plugin gives them. Outside a git repository: root only."""
+    root = Path(root).resolve()
+    folders = [root]
+    try:
+        done = subprocess.run(["git", "-C", str(root), "rev-parse", "--path-format=absolute", "--show-toplevel",
+                               "--git-common-dir"], capture_output=True, text=True, timeout=10,
+                               start_new_session=True)
+    except (OSError, subprocess.SubprocessError):
+        done = None
+    lines = done.stdout.splitlines() if done is not None and done.returncode == 0 else []
+    if len(lines) == 2:
+        top, common = Path(lines[0]).resolve(), Path(lines[1])
+        folders = [top]
+        if common.name == ".git" and common.parent.resolve() != top:
+            folders.append(common.parent.resolve())
+    return [option for folder in folders for option in ("--project", str(folder))]
+
+
+def system_design_script(root=None) -> Path:
     """The `system_design.py` of the system-design plugin, found with probe-plugin.sh."""
-    done = subprocess.run(["bash", str(PROBE), "system-design", "scripts/system_design.py"], capture_output=True, text=True)
+    done = subprocess.run(["bash", str(PROBE), "system-design", "scripts/system_design.py",
+                           *(project_options(root) if root is not None else [])], capture_output=True, text=True)
     if done.returncode != 0 or not done.stdout.strip():
         raise UsageError("Install the system-design plugin to add the design tokens to the system design: "
                          "claude plugin install system-design@cc-plugins")
@@ -89,7 +111,7 @@ def run(root, run_key, save) -> int:
         print(NO_TOKENS)
         return 0
     folder = graph_folder(root, "system-design", "system-design")
-    script = system_design_script()
+    script = system_design_script(root)
     pages = tagged_pages(folder)
     if len(pages) > 1:
         raise DataError(f"{len(pages)} Convention pages have the tag {TAG}: {', '.join(p.id for p in pages)}. Keep 1.")

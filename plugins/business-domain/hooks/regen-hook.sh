@@ -314,7 +314,17 @@ trap finish EXIT
 # Both checks run, also after an error of the first one, because the filter
 # decides from the findings of both.
 brain="$("${runner[@]}" --root "$root" check 2>&1)"; brain_rc=$?
-knowledge="$(bash "$plugin_root/scripts/probe-plugin.sh" knowledge scripts/knowledge.py)"
+# The project folders of the root, as projects_of of knowledge gives them (PLAN-STORY-832): the root, then the
+# main folder of a linked worktree. The probe then takes the install of this project before the cache.
+projects=(--project "$root")
+common="$(git -C "$root" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || common=""
+case "$common" in
+  */.git) main_folder="$(cd "${common%/.git}" 2>/dev/null && pwd -P)" || main_folder=""
+          if [ -n "$main_folder" ] && [ "$main_folder" != "$(cd "$root" && pwd -P)" ]; then
+            projects+=(--project "$main_folder")
+          fi ;;
+esac
+knowledge="$(bash "$plugin_root/scripts/probe-plugin.sh" knowledge scripts/knowledge.py "${projects[@]}")"
 if [ -z "$knowledge" ]; then
   general="SKIP: K-general (the knowledge plugin is not installed, so the general check did not run)"; general_rc=0
 else

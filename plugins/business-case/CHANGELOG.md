@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12.11
+
+### Fixed
+
+- The plugin finds the knowledge, jtbd-market-discovery and competitive-intelligence plugins that this project installed, before the newest folder of the plugin cache. Before, it took the newest cache folder (PLAN-STORY-832).
+
 ## 0.12.10
 
 ### Changed

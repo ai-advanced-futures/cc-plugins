@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.33.3
+
+### Fixed
+
+- The brain hook passes the project folders to the probe as `--project` options, so it finds the plugin version that this project installed (PLAN-STORY-832).
+
 ## 3.33.2
 
 - The `ask` skill allows only its own read commands: `git rev-parse --show-toplevel`, and `uv run --quiet` of `scripts/brain_read.py` and `scripts/mission_graph.py`. Before, it allowed each `uv run --quiet` command. The commands and the answers do not change (STORY-152, D-10929).

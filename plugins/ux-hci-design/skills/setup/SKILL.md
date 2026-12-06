@@ -12,7 +12,7 @@ Run `git rev-parse --show-toplevel` on its own. Its output is `<git root>`. When
 
 ## Step 0: the knowledge plugin
 
-Find the knowledge plugin with `bash ${CLAUDE_PLUGIN_ROOT}/scripts/probe-plugin.sh knowledge scripts/knowledge.py`. Its output is `<knowledge root>`. Read `<knowledge root>/.claude-plugin/plugin.json`. When the probe exits 1, or the `version` is lower than 1.6.0, stop with: "ux-hci-design:setup needs the knowledge plugin 1.6.0 or later. Install it: claude plugin install knowledge@cc-plugins." Version 1.5.x gives a `K-manifest` error for this graph.
+First, run `git rev-parse --path-format=absolute --show-toplevel --git-common-dir` on its own: line 1 is `<git root>`, line 2 is `<common dir>`. When `<common dir>` ends in `/.git` and its parent folder is not `<git root>`, that parent folder is `<main folder>`. Write each path itself in the command. When there is no `<main folder>`, leave out `--project <main folder>`. When `git rev-parse` fails, run the probe with no `--project` (PLAN-STORY-832). Find the knowledge plugin with `bash ${CLAUDE_PLUGIN_ROOT}/scripts/probe-plugin.sh knowledge scripts/knowledge.py --project "<git root>" --project "<main folder>"`. Its output is `<knowledge root>`. Read `<knowledge root>/.claude-plugin/plugin.json`. When the probe exits 1, or the `version` is lower than 1.6.0, stop with: "ux-hci-design:setup needs the knowledge plugin 1.6.0 or later. Install it: claude plugin install knowledge@cc-plugins." Version 1.5.x gives a `K-manifest` error for this graph.
 
 ## Step 1: the question
 

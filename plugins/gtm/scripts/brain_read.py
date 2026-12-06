@@ -80,9 +80,30 @@ def _python() -> list[str]:
     return ["python3"]
 
 
-def _probe(plugin: str, script: str) -> Path | None:
+def project_options(root) -> list:
+    """The --project options of the probe for root (PLAN-STORY-832): the git top level of root, then the main
+    folder of its repository when that is another folder (a linked worktree), as projects_of of the knowledge
+    plugin gives them. Outside a git repository: root only."""
+    root = Path(root).resolve()
+    folders = [root]
     try:
-        result = subprocess.run(["bash", str(PROBE), plugin, f"scripts/{script}"],
+        done = subprocess.run(["git", "-C", str(root), "rev-parse", "--path-format=absolute", "--show-toplevel",
+                               "--git-common-dir"], capture_output=True, text=True, timeout=10,
+                               start_new_session=True)
+    except (OSError, subprocess.SubprocessError):
+        done = None
+    lines = done.stdout.splitlines() if done is not None and done.returncode == 0 else []
+    if len(lines) == 2:
+        top, common = Path(lines[0]).resolve(), Path(lines[1])
+        folders = [top]
+        if common.name == ".git" and common.parent.resolve() != top:
+            folders.append(common.parent.resolve())
+    return [option for folder in folders for option in ("--project", str(folder))]
+
+
+def _probe(plugin: str, script: str, root=None) -> Path | None:
+    try:
+        result = subprocess.run(["bash", str(PROBE), plugin, f"scripts/{script}", *(project_options(root) if root is not None else [])],
                                 capture_output=True, text=True)
     except OSError:
         return None
@@ -115,7 +136,7 @@ class _Graph:
             self.folder.unlink()  # remove the link itself: rmtree and mkdir would go through it
         shutil.rmtree(self.folder, ignore_errors=True)
         self.folder.mkdir(parents=True, exist_ok=True)
-        self.plugin_root = _probe(self.plugin, self.script)
+        self.plugin_root = _probe(self.plugin, self.script, self.root)
         if self.plugin_root is None:
             raise self.no_graph(f"gtm found no {self.plugin} plugin that saves a graph.")
 

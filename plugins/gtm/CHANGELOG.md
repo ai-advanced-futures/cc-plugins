@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.12.13
+
+### Fixed
+
+- The plugin finds the graph plugins that this project installed, before the newest folder of the plugin cache. Before, it took the newest cache folder (PLAN-STORY-832).
+
 ## 1.12.12
 
 ### Fixed

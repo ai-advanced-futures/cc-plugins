@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.16.8
+
+### Fixed
+
+- The plugin finds the jtbd-market-discovery plugin that this project installed, before the newest folder of the plugin cache. Before, it took the newest cache folder (PLAN-STORY-832).
+
 ## 0.16.7
 
 ### Fixed

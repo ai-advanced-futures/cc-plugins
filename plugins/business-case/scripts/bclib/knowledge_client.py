@@ -11,6 +11,27 @@ from bclib import DataError
 PROBE = Path(__file__).resolve().parents[1] / "probe-plugin.sh"
 
 
+def project_options(root) -> list:
+    """The --project options of the probe for root (PLAN-STORY-832): the git top level of root, then the main
+    folder of its repository when that is another folder (a linked worktree), as projects_of of the knowledge
+    plugin gives them. Outside a git repository: root only."""
+    root = Path(root).resolve()
+    folders = [root]
+    try:
+        done = subprocess.run(["git", "-C", str(root), "rev-parse", "--path-format=absolute", "--show-toplevel",
+                               "--git-common-dir"], capture_output=True, text=True, timeout=10,
+                               start_new_session=True)
+    except (OSError, subprocess.SubprocessError):
+        done = None
+    lines = done.stdout.splitlines() if done is not None and done.returncode == 0 else []
+    if len(lines) == 2:
+        top, common = Path(lines[0]).resolve(), Path(lines[1])
+        folders = [top]
+        if common.name == ".git" and common.parent.resolve() != top:
+            folders.append(common.parent.resolve())
+    return [option for folder in folders for option in ("--project", str(folder))]
+
+
 class Knowledge:
     def __init__(self, root, script):
         self.root = Path(root)
@@ -18,7 +39,7 @@ class Knowledge:
 
     @classmethod
     def find(cls, root):
-        result = subprocess.run(["bash", str(PROBE), "knowledge", "scripts/knowledge.py"], capture_output=True, text=True)
+        result = subprocess.run(["bash", str(PROBE), "knowledge", "scripts/knowledge.py", *project_options(root)], capture_output=True, text=True)
         out = result.stdout.strip()
         return cls(root, Path(out) / "scripts" / "knowledge.py") if result.returncode == 0 and out else None
 
