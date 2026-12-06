@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.16.7
+
+### Fixed
+
+- Each script that an agent or a skill of the plugin runs has a rule: `cost_coverage_core.py`, `rule_of_40.py` and `unit_economics.py` are in the new list `script_routes` of `caller-grants.json`, and in the new README section "Grants for a script that an agent or a skill runs". A caller that starts an agent or a skill outside the `build` command of business-case and gives these rules no longer gets a refused script call. `grants`, the list of `build`, does not change. A new test checks that each script on a `tools:` or `allowed-tools:` line has a rule, that `script_routes` has no rule of `grants`, and that the README block is the same list (STORY-304).
+
 ## 0.16.6
 
 ### Changed

@@ -172,6 +172,21 @@ Read(/<answers path>)
 ```
 <!-- caller-grants:end -->
 
+### Grants for a script that an agent or a skill runs
+
+A caller that starts an agent or a skill of this plugin outside the `build` command of business-case gives these rules too. They are for the scripts that the agents and the skills run and that no route of `build` calls. `caller-grants.json` holds the same list as `script_routes`.
+
+<!-- script-routes:start -->
+```
+Bash(uv run <plugin root>/scripts/cost_coverage_core.py*)
+Bash(uv run "<plugin root>/scripts/cost_coverage_core.py*)
+Bash(uv run <plugin root>/scripts/rule_of_40.py*)
+Bash(uv run "<plugin root>/scripts/rule_of_40.py*)
+Bash(uv run <plugin root>/scripts/unit_economics.py*)
+Bash(uv run "<plugin root>/scripts/unit_economics.py*)
+```
+<!-- script-routes:end -->
+
 ## Integration
 
 ### With the jtbd-market-discovery plugin

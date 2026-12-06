@@ -15,5 +15,13 @@
     "Edit(/.product-finance/**)",
     "Read(/<plugin root>/**)",
     "Read(/<answers path>)"
+  ],
+  "script_routes": [
+    "Bash(uv run <plugin root>/scripts/cost_coverage_core.py*)",
+    "Bash(uv run \"<plugin root>/scripts/cost_coverage_core.py*)",
+    "Bash(uv run <plugin root>/scripts/rule_of_40.py*)",
+    "Bash(uv run \"<plugin root>/scripts/rule_of_40.py*)",
+    "Bash(uv run <plugin root>/scripts/unit_economics.py*)",
+    "Bash(uv run \"<plugin root>/scripts/unit_economics.py*)"
   ]
 }

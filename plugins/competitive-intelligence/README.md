@@ -224,6 +224,17 @@ mcp__<research server>
 
 `business-case` does not give these grants. In a session with a person, Claude Code asks for each call.
 
+### Grants for a script that an agent or a skill runs
+
+A caller that starts an agent or a skill of this plugin outside the `build` command of business-case gives these rules too. They are for the scripts that the agents and the skills run and that no route of `build` calls. `caller-grants.json` holds the same list as `script_routes`.
+
+<!-- script-routes:start -->
+```
+Bash(uv run <plugin root>/scripts/vendor_archetype_emitter.py*)
+Bash(uv run "<plugin root>/scripts/vendor_archetype_emitter.py*)
+```
+<!-- script-routes:end -->
+
 ## Configuration
 
 The plugin needs no setting, no environment variable, and no MCP server. You configure each run through the questions.

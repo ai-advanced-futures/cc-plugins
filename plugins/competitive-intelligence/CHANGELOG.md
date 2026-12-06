@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.12.14
+
+### Fixed
+
+- `vendor_archetype_emitter.py`, which `vendor-archetype-classify` runs, has a rule in the new list `script_routes` of `caller-grants.json`, and in the new README section "Grants for a script that an agent or a skill runs". A caller that starts the skill outside the `build` command of business-case and gives these rules no longer gets a refused script call. `grants`, the list of `build`, does not change. A new test checks that each script on a `tools:` or `allowed-tools:` line has a rule, that `script_routes` has no rule of `grants`, and that the README block is the same list (STORY-304).
+
 ## 1.12.13
 
 ### Fixed
