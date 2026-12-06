@@ -1840,7 +1840,8 @@ def story_metrics(con, story):
         "hitl_questions": closed_asks + ask_inter,
         "autonomous_decisions": one("SELECT COUNT(*) FROM decisions WHERE story = ? "
                                     "AND decided_by != 'hitl' AND vetoed_at IS NULL", story),
-        "review_defects": one("SELECT COUNT(*) FROM interactions WHERE story = ? AND kind = 'defect'" + NOT_VOIDED, story),
+        "review_defects": one("SELECT COUNT(*) FROM interactions WHERE story = ? AND kind = 'defect'" + NOT_VOIDED, story)
+                          + pr_rows(con, "interactions", "kind = 'defect'" + NOT_VOIDED, build_prs(con, story)),
         "trips": one("SELECT COUNT(*) FROM trips WHERE item = ? OR substr(item, 1, length(?)) = ?",
                      story, prefix, prefix),
         "picked_up_at": picked,
@@ -1907,6 +1908,37 @@ def side_orders(con, story):
                 word = row["id"][len(head):]
                 orders.append((row, "review" if word.startswith(_REVIEW_WORDS) else "after"))
     return sides
+
+
+def build_prs(con, story):
+    """The build PRs of STORY: the `pr` values of its build work orders (PLAN-STORY-772, D-10750)."""
+    return sorted({row["pr"] for orders in side_orders(con, story).values() for row, phase in orders
+                   if phase == "build" and row["pr"]})
+
+
+def pr_rows(con, table, where, prs):
+    """The count of the rows of TABLE that match WHERE and whose `story` is exactly `PR-<n>` for a PR of PRS. The roles
+    file rows under the PR too (D-10749, D-10750). The match is exact, so `PR-41` never matches `PR-410`."""
+    if not prs:
+        return 0
+    names = [f"PR-{pr}" for pr in prs]
+    return con.execute(f"SELECT COUNT(*) FROM {table} WHERE story IN ({', '.join('?' for _ in names)}) AND " + where,
+                       names).fetchone()[0]
+
+
+def close_times(con, ids):
+    """The close time of each work order of IDS: the `at` of its last `item_history` row that goes to a state of
+    CLOSED_STATES from a state that is not closed, or from no state (D-10746). A change from 1 closed state to another
+    is no close. A work order with no such row is not in the result."""
+    out = {}
+    if not ids:
+        return out
+    marks = ", ".join("?" for _ in ids)
+    for row in con.execute(f"SELECT item, old_state, new_state, at FROM item_history WHERE item IN ({marks})", ids):
+        if row["new_state"] in CLOSED_STATES and row["old_state"] not in CLOSED_STATES and row["at"]:
+            if row["at"] > out.get(row["item"], ""):
+                out[row["item"]] = row["at"]
+    return out
 
 
 def audit_orders(con, prs):
@@ -2083,7 +2115,11 @@ def story_sides(con, story, models):
         work = [row for row, phase in orders if phase != "after"]
         started = min((row["picked_up_at"] for row in work if row["picked_up_at"]), default=None)
         open_work = [row["id"] for row in work if row["state"] not in CLOSED_STATES]
-        ended = None if open_work else max((row["updated_at"] for row in work if row["updated_at"]), default=None)
+        # The end is the last close in item_history, not the last write: a same-state `item set` after the close
+        # moves `updated_at` and not the end (D-10746). A row that closed before item_history keeps `updated_at`.
+        closed_at = close_times(con, [row["id"] for row in work])
+        ends = [closed_at.get(row["id"]) or row["updated_at"] for row in work]
+        ended = None if open_work else max((end for end in ends if end), default=None)
         for call in calls:
             order, unsure = resolved[call["message_id"]]
             if order is None and call["item"]:
@@ -2135,6 +2171,8 @@ def story_sides(con, story, models):
         defects = con.execute("SELECT COUNT(*) FROM interactions WHERE story = ? AND kind = 'defect' AND "
                               + ("by_whom = 'developer'" if mode == "developer" else "by_whom != 'developer'")
                               + NOT_VOIDED, (story,)).fetchone()[0]
+        defects += pr_rows(con, "interactions", "kind = 'defect'" + NOT_VOIDED, prs)
+        # 1 entry for each PR and role, keyed `PR-<n>.<role>` (D-10748): 2 PRs of 1 side keep both results.
         audit = {}
         for pr in prs:
             head = f"audit.PR-{pr}."
@@ -2142,7 +2180,7 @@ def story_sides(con, story, models):
                                           (head, head)):
                 m = _AUDIT_VALUE.fullmatch(value or "")
                 if m:
-                    audit[key[len(head):]] = {"blocking": int(m.group(1)), "non_blocking": int(m.group(2))}
+                    audit[key[len("audit."):]] = {"blocking": int(m.group(1)), "non_blocking": int(m.group(2))}
         for part in phases.values():
             part["usd"] = round(part["usd"], 4)
         silent = sorted(item for item, count in by_order.items() if count == 0 and item in spanned)
@@ -2182,9 +2220,12 @@ def story_sides(con, story, models):
 
 
 def hitl_wait_hours(con, story):
-    """The hours that the closed asks of STORY were open: the time that the story waited for a person."""
+    """The hours that the closed asks of STORY, and of each build PR of STORY (`PR-<n>`, D-10750), were open: the time
+    that the story waited for a person."""
     total = 0.0
-    for row in con.execute("SELECT opened_at, closed_at FROM asks WHERE story = ? AND closed_at IS NOT NULL", (story,)):
+    names = [story] + [f"PR-{pr}" for pr in build_prs(con, story)]
+    marks = ", ".join("?" for _ in names)
+    for row in con.execute(f"SELECT opened_at, closed_at FROM asks WHERE story IN ({marks}) AND closed_at IS NOT NULL", names):
         if row["opened_at"] and row["closed_at"]:
             total += (parse_iso(row["closed_at"]) - parse_iso(row["opened_at"])).total_seconds() / 3600
     return round(total, 2)
@@ -2232,8 +2273,8 @@ def cmd_metrics(con, a):
             print(f"  usd {model}: {usd}")
         for name in SIDE_PHASES:
             print(f"  phase {name}: calls {side['phases'][name]['calls']}, usd {side['phases'][name]['usd']}")
-        for role, result in side["audit"].items():
-            print(f"  audit {role}: {result['blocking']} blocking, {result['non_blocking']} non-blocking")
+        for key, result in side["audit"].items():
+            print(f"  audit {key.replace('.', ' ', 1)}: {result['blocking']} blocking, {result['non_blocking']} non-blocking")
         if side["orders_without_calls"]:
             print(f"  orders_without_calls: {' '.join(side['orders_without_calls'])}")
         if side["missing_child_logs"]:

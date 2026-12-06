@@ -1,5 +1,12 @@
 # Changelog
 
+## 22.6.113
+
+### Fixed
+
+- `sofa-state metrics --sides`: the end of a side (`ended_at`) is now the last close of its work orders in `item_history`, not the largest `updated_at`. A later row in the same closed state, or a change from 1 closed state to another (for example `done` to `superseded`), no longer moves `ended_at`, `hours`, `hours_to_approval`, `held_hours` or `calls_after_end`. A closed work order with no history row keeps its `updated_at` (PLAN-STORY-771).
+- `sofa-state metrics --sides`: the `audit` of a side keeps 1 result for each PR and role. **The JSON key changes** from `<role>` to `PR-<n>.<role>`, and the text line from `  audit <role>: ...` to `  audit PR-<n> <role>: ...`. A reader of the old key must change. The `defects` of a side, `review_defects` and `hitl_wait_hours` also count the `defect` rows and the asks filed under each build PR of the story (`PR-<n>`, exact match, voided rows left out). This also changes `review_defects` of plain `metrics` (PLAN-STORY-772). No run stops.
+
 ## 22.6.111
 
 The people lines of the floor configuration (`prices.people`) get a strict check and the source of each rate (floor config PR 1, gaps G1, G2, G4, G5 and G6, 2026-12-05).
