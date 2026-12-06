@@ -1300,10 +1300,41 @@ def cmd_floor_init(con, a):
 
 
 def cmd_floor_check(con, a):
-    """`floor check`: check the floor configuration with the strict reader of the snapshot (exit 1 and its message)."""
+    """`floor check`: check the floor configuration with the strict reader of the snapshot, then each price and each
+    person of the rule set `prices` (exit 1 and its message). The snapshot keeps its scrub: it drops a bad price or
+    person and counts it in `nulled`, so 1 bad line does not stop the floor."""
     path, name = floor_config_path(a)
-    read_floor_config(path, name)
+    sets = read_floor_config(path, name)
+    check_prices(sets["prices"], f"the floor configuration ({name})")
     print(f"ok: {name}")
+
+
+def check_prices(prices, where):
+    """Refuse the first bad value of the rule set `prices` with UsageError (exit 1). The message names the key and the
+    rule, and counts an item of a list or a table from 1; it holds no value and no key of the file (STORY-488)."""
+    if "checked_at" in prices and not _is_date(prices["checked_at"]):
+        raise UsageError(f"{where}: prices.checked_at is not a date in the form YYYY-MM-DD")
+    if "weekly_hours" in prices and not (type(prices["weekly_hours"]) is int and 1 <= prices["weekly_hours"] <= 80):
+        raise UsageError(f"{where}: prices.weekly_hours is not a whole number from 1 to 80")
+    if "models" in prices:
+        models = prices["models"]
+        if not isinstance(models, dict):
+            raise UsageError(f"{where}: prices.models is not a JSON object")
+        table = PriceTable()
+        for i, (model, entry) in enumerate(models.items(), 1):
+            if table.keep(model, entry) is None:
+                raise UsageError(f"{where}: prices.models item {i} is not a price line: a model id, and keys "
+                                 f"{', '.join(table.FIELDS)} (numbers from 0 to 10000; optional: "
+                                 f"{', '.join(table.OPTIONAL)})")
+    if "people" in prices:
+        people = prices["people"]
+        if not isinstance(people, list):
+            raise UsageError(f"{where}: prices.people is not a list")
+        form = PeopleList()
+        for i, entry in enumerate(people, 1):
+            rule = form.problem(entry)
+            if rule is not None:
+                raise UsageError(f"{where}: prices.people item {i}" + (" " if rule.startswith("is ") else ": ") + rule)
 
 
 def cmd_loop_actions(con, a):
@@ -2721,17 +2752,73 @@ class PriceTable:
 
 class PeopleList:
     """The form of `prices.people` (STORY-454, DECISION-13): a list of FTE line items of the factory, each with `role`
-    (a text of 1 to 80 characters), `count` (1 to 50), `share` (0 to 100, in %) and `hourly_rate` (USD, 0 to 1000)."""
+    (a text of 1 to 80 characters), `count` (1 to 50), `share` (0 to 100, in %, with at most 1 decimal) and
+    `hourly_rate` (USD, 0 to 1000). The optional keys give the source of the rate: `basis` (contract, salary or
+    loaded), `as_of` (the date of the rate), `rate_low` and `rate_high` (the range of the rate, USD, 0 to 1000, low <=
+    rate <= high), `source` (an https URL with no user, query or fragment) and `weekly_hours` (1 to 80: the hours of
+    this line, in place of `prices.weekly_hours`). Scrubber.value keeps each good entry and counts each other entry;
+    `floor check` refuses the file at the first bad entry, with the rule (`problem`)."""
+    REQUIRED = ("role", "count", "share", "hourly_rate")
+    OPTIONAL = ("basis", "as_of", "rate_low", "rate_high", "source", "weekly_hours")
+    BASES = ("contract", "salary", "loaded")
+    SHAPE = (f"keys {', '.join(REQUIRED)} (optional: {', '.join(OPTIONAL)})")
+    RULES = {"role": "role is not 1 to 80 characters of letters, digits, space and ():,.- that start with a letter",
+             "count": "count is not a whole number from 1 to 50",
+             "share": "share is not a number from 0 to 100 with at most 1 decimal",
+             "hourly_rate": "hourly_rate is not a number from 0 to 1000",
+             "basis": f"basis is not 1 of {', '.join(BASES)}",
+             "as_of": "as_of is not a date in the form YYYY-MM-DD",
+             "rate_low": "rate_low is not a number from 0 to 1000",
+             "rate_high": "rate_high is not a number from 0 to 1000",
+             "source": "source is not an https URL of at most 300 characters with no user, query or fragment",
+             "weekly_hours": "weekly_hours is not a whole number from 1 to 80",
+             "range": "the rates are not in the order rate_low <= hourly_rate <= rate_high"}
+
+    def problem(self, entry):
+        """The rule that ENTRY breaks, as words of the script (no value or key of the file, STORY-488), or None."""
+        if not isinstance(entry, dict) or not set(self.REQUIRED) <= set(entry) <= set(self.REQUIRED + self.OPTIONAL):
+            return f"is not a person line: {self.SHAPE}"
+        checks = {"role": isinstance(entry["role"], str) and _PEOPLE_ROLE.fullmatch(entry["role"]),
+                  "count": type(entry["count"]) is int and 1 <= entry["count"] <= 50,
+                  "share": entry["share"] in Between(0, 100) and round(entry["share"], 1) == entry["share"],
+                  "hourly_rate": entry["hourly_rate"] in Between(0, 1000)}
+        for key, form in (("rate_low", Between(0, 1000)), ("rate_high", Between(0, 1000))):
+            if key in entry:
+                checks[key] = entry[key] in form
+        if "basis" in entry:
+            checks["basis"] = isinstance(entry["basis"], str) and entry["basis"] in self.BASES
+        if "as_of" in entry:
+            checks["as_of"] = _is_date(entry["as_of"])
+        if "source" in entry:
+            checks["source"] = (isinstance(entry["source"], str) and len(entry["source"]) <= 300
+                                and _PEOPLE_SOURCE.fullmatch(entry["source"]) is not None)
+        if "weekly_hours" in entry:
+            checks["weekly_hours"] = type(entry["weekly_hours"]) is int and 1 <= entry["weekly_hours"] <= 80
+        for key, ok in checks.items():
+            if not ok:
+                return self.RULES[key]
+        if not entry.get("rate_low", entry["hourly_rate"]) <= entry["hourly_rate"] <= entry.get("rate_high", entry["hourly_rate"]):
+            return self.RULES["range"]
+        return None
 
     def keep(self, entry):
-        if not isinstance(entry, dict) or set(entry) != {"role", "count", "share", "hourly_rate"}:
-            return None
-        ok = (isinstance(entry["role"], str) and _PEOPLE_ROLE.fullmatch(entry["role"])
-              and type(entry["count"]) is int and 1 <= entry["count"] <= 50
-              and type(entry["share"]) is int and 0 <= entry["share"] <= 100 and entry["hourly_rate"] in Between(0, 1000))
-        return dict(entry) if ok else None
+        return None if self.problem(entry) is not None else dict(entry)
 
 
+def _is_date(value):
+    """True for a real date in the form YYYY-MM-DD."""
+    if not (isinstance(value, str) and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value)):
+        return False
+    try:
+        datetime.strptime(value, "%Y-%m-%d")
+    except ValueError:
+        return False
+    return True
+
+
+# The source of a rate: https, a host and a path only. No user part, no query and no fragment, so no token or other
+# free text of a URL goes into the snapshot.
+_PEOPLE_SOURCE = re.compile(r"https://[A-Za-z0-9](?:[A-Za-z0-9.-]{0,252}[A-Za-z0-9])?(?::[0-9]{1,5})?(?:/[A-Za-z0-9._~%!$&'()*+,;=:-]*)*")
 _PEOPLE_ROLE = re.compile(r"[A-Za-z][A-Za-z0-9 ():,.-]{0,79}")
 RULE_FIELDS["prices"]["checked_at"] = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 RULE_FIELDS["prices"]["models"] = PriceTable()
@@ -2983,7 +3070,12 @@ COST_ESTIMATE = "estimate at API list prices, not the bill"
 WEEKLY_HOURS_DEFAULT = 40
 COST_PERIOD_FIELDS = ["period", "tokens", "tokens_usd", "unpriced_calls", "people_usd", "total_usd", "streams",
                       "changes_landed", "usd_per_change", "normal_low", "normal_high", "normal"]
-PEOPLE_FIELDS = ["role", "count", "share", "hourly_rate", "week_usd"]
+# The input keys of a person line (PeopleList) and the 2 figures that the snapshot adds to each line: `week_usd` (count x
+# share x hours x rate) and `year_rate_usd` (the rate x hours x 52: the cost of 1 person of the line for a year at a
+# full share).
+PEOPLE_INPUT = ["role", "count", "share", "hourly_rate", "basis", "as_of", "rate_low", "rate_high", "source",
+                "weekly_hours"]
+PEOPLE_FIELDS = [*PEOPLE_INPUT, "week_usd", "year_rate_usd"]
 COST_NAMES = {"cost", "estimate", "state", "checked_at", "weekly_hours", "unpriced_models", "periods", "people",
               "features", "milestones", "feature", "milestone", "usd", "stream", *COST_PERIOD_FIELDS, *PEOPLE_FIELDS}
 NOT_MEASURED = "not measured"
@@ -3095,7 +3187,7 @@ SNAPSHOT_LAYOUT = frozenset({
     *(("cost", "periods", k) for k in COST_PERIOD_FIELDS), ("cost", "periods", "streams", "stream"),
     ("cost", "periods", "streams", "usd"), *(("cost", "people", k) for k in PEOPLE_FIELDS),
     ("cost", "features", "feature"), ("cost", "features", "usd"), ("cost", "milestones", "milestone"),
-    ("cost", "milestones", "usd"), *(("rules", "prices", "people", k) for k in ("role", "count", "share", "hourly_rate")),
+    ("cost", "milestones", "usd"), *(("rules", "prices", "people", k) for k in PEOPLE_INPUT),
     ("value",), *(("value", k) for k in ("supply_red_d", "supply_watch_d", "measured", "cards")),
     *(("value", "cards", k) for k in VALUE_CARD), *(("value", "cards", "periods", k) for k in VALUE_PERIOD),
     *(("value", "cards", "periods", "scopes", sc) for sc in ("line", "roadmap")),
@@ -3876,7 +3968,14 @@ def cost_section(con, scrub, at, rules, roadmap, landed, windows=None):
     end = parse_iso(at)
     stamp = lambda t: t.strftime("%Y-%m-%dT%H:%M:%SZ")  # noqa: E731
     order = ["product", "quality", "operations"]
-    week_usd = sum(x["count"] * x["share"] / 100 * week_hours * x["hourly_rate"] for x in people)
+    # Each line has its own hours when it gives weekly_hours (PR 1 of the floor config), else the hours of the file.
+    lines = []
+    for x in people:
+        hours = x.get("weekly_hours") or week_hours
+        lines.append({**x, "week_usd": round(x["count"] * x["share"] / 100 * hours * x["hourly_rate"], 2),
+                      "year_rate_usd": round(x["hourly_rate"] * hours * 52, 2)})
+    week_usd = sum(x["count"] * x["share"] / 100 * (x.get("weekly_hours") or week_hours) * x["hourly_rate"]
+                   for x in people)
     window = normal_days(rules)
     periods = []
     for name, start, stop, days, _ in windows or period_windows(at):
@@ -3922,8 +4021,7 @@ def cost_section(con, scrub, at, rules, roadmap, landed, windows=None):
         "estimate": COST_ESTIMATE, "state": USAGE_STATES[0] if calls else USAGE_STATES[1],
         "checked_at": prices.get("checked_at"), "weekly_hours": week_hours,
         "unpriced_models": sorted(m for m in unpriced_models if m), "periods": periods,
-        "people": [{**x, "week_usd": round(x["count"] * x["share"] / 100 * week_hours * x["hourly_rate"], 2)}
-                   for x in people],
+        "people": lines,
         "features": None if roadmap is None else
         [{"feature": k, "usd": round(v, 2)} for k, v in sorted(groups["features"].items(), key=by_id)],
         "milestones": None if roadmap is None else

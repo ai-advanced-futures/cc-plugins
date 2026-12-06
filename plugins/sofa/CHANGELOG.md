@@ -1,5 +1,16 @@
 # Changelog
 
+## 22.6.111
+
+The people lines of the floor configuration (`prices.people`) get a strict check and the source of each rate (floor config PR 1, gaps G1, G2, G4, G5 and G6, 2026-12-05).
+
+- `sofa-state floor check` now checks the rule set `prices`: `checked_at`, `weekly_hours`, each line of `models` and each line of `people`. It refuses the first bad value with exit 1, and names the key, the item (counted from 1) and the rule, with no value of the file. Before, a bad person line passed the check and the snapshot dropped it with no message. The snapshot keeps its scrub: it drops a bad line and counts it in `nulled`.
+- A person line has the optional keys `basis` (`contract`, `salary` or `loaded`), `as_of`, `rate_low`, `rate_high`, `source` (an https URL with no user, query or fragment) and `weekly_hours` (the hours of this line, in place of `prices.weekly_hours`). The snapshot keeps them.
+- `share` takes at most 1 decimal (for example 2.5). The share field of the cost card has the step 0.1.
+- Each line of the snapshot key `cost.people` adds `year_rate_usd` (rate x hours x 52), and `week_usd` uses the hours of the line. The cost card shows the rate with its basis, range and date, and the year rate.
+- The form of the live page goes from 3 to 4, so the next floor write publishes the page again 1 time with the new page script (`data-hours`).
+- Setup step 5.7, item 5, asks for each value of a person line and runs `floor check`. `scripts/reference.md` gives the form of each key of `prices`.
+
 ## 22.6.110
 
 ### Changed

@@ -808,7 +808,8 @@ LIVE_ITEMS_MAX = 50
 # `floor_parts/<n>` for a state with no text_digest (PLAN-STORY-784). A writer publishes the page again
 # when `floor.live.shell` is not this form.
 # 3: the page shows the row of an old snapshot by itself (PLAN-STORY-785).
-LIVE_SHELL_FORM = 3
+# 4: the page script prices a person row with its own `data-hours` (floor config PR 1, G5).
+LIVE_SHELL_FORM = 4
 
 
 def item_form(kind, item):
@@ -1652,7 +1653,8 @@ document.addEventListener('input', function (ev) {
   var week = 0;
   card.querySelectorAll('[data-person]').forEach(function (r) {
     var share = Math.max(0, Math.min(100, parseFloat(r.querySelector('input').value) || 0));
-    var cost = parseFloat(r.getAttribute('data-count')) * share / 100 * hours * parseFloat(r.getAttribute('data-rate'));
+    var own = parseFloat(r.getAttribute('data-hours')) || hours;
+    var cost = parseFloat(r.getAttribute('data-count')) * share / 100 * own * parseFloat(r.getAttribute('data-rate'));
     r.querySelector('.week').textContent = '$' + cost.toFixed(2); week += cost;
   });
   card.querySelectorAll('[data-period]').forEach(function (d) {
@@ -2351,6 +2353,23 @@ def render_value(card, kpis=None, first="week"):
     return "".join(parts)
 
 
+def rate_words(x):
+    """The rate of a person line with its source (PR 1 of the floor config): the hourly rate, the hours of the line when
+    it gives them, the basis, the range and the date, for example `$92.98/h, contract, range $80.00 to $110.00, as of
+    2026-12-05`."""
+    words = [usd(x["hourly_rate"]) + "/h"]
+    if x.get("weekly_hours"):
+        words.append(f'{x["weekly_hours"]} h a week')
+    if x.get("basis"):
+        words.append(x["basis"])
+    if x.get("rate_low") is not None or x.get("rate_high") is not None:
+        low, high = x.get("rate_low", x["hourly_rate"]), x.get("rate_high", x["hourly_rate"])
+        words.append(f"range {usd(low)} to {usd(high)}")
+    if x.get("as_of"):
+        words.append(f'as of {x["as_of"]}')
+    return ", ".join(words)
+
+
 def render_cost(cost, kpis=None, first="week"):
     """The cost card (STORY-454) in the form of the prototype: for each period (this week first), the factory total in
     large figures as tokens + people, the spend for each landed change, the tokens and the facts; the people of the
@@ -2382,13 +2401,18 @@ def render_cost(cost, kpis=None, first="week"):
                      + ranges_html(period_rows(kpis, "cost", period)) + '</div>')
     if cost.get("people"):
         parts.append('<details><summary>The people of the factory (FTE share)</summary><table class="kpis"><thead><tr>'
-                     '<th>Role</th><th>Count</th><th>Share %</th><th>Per week</th></tr></thead><tbody>')
+                     '<th>Role</th><th>Count</th><th>Share %</th><th>Rate</th><th>Per week</th><th>Per year</th>'
+                     '</tr></thead><tbody>')
         for i, x in enumerate(cost["people"]):
-            parts.append(f'<tr data-person="{i}" data-rate="{e(x["hourly_rate"])}" data-count="{e(x["count"])}">'
+            hours = f' data-hours="{e(x["weekly_hours"])}"' if x.get("weekly_hours") else ''
+            year = usd(x["year_rate_usd"]) if x.get("year_rate_usd") is not None else "-"
+            parts.append(f'<tr data-person="{i}" data-rate="{e(x["hourly_rate"])}" data-count="{e(x["count"])}"{hours}>'
                          f'<td>{e(x["role"])}</td><td>{e(x["count"])}</td><td><input type="number" min="0" max="100" '
-                         f'step="5" value="{e(x["share"])}" aria-label="FTE share of {e(x["role"])} in %"></td>'
-                         f'<td class="week">{e(usd(x["week_usd"]))}</td></tr>')
-        parts.append(f'</tbody></table><p class="muted">{e(cost.get("weekly_hours"))} hours a week. The factory sessions '
+                         f'step="0.1" value="{e(x["share"])}" aria-label="FTE share of {e(x["role"])} in %"></td>'
+                         f'<td>{e(rate_words(x))}</td><td class="week">{e(usd(x["week_usd"]))}</td>'
+                         f'<td>{e(year)}</td></tr>')
+        parts.append(f'</tbody></table><p class="muted">{e(cost.get("weekly_hours"))} hours a week, unless a row gives '
+                     'its own hours. Per year is the rate of 1 person for 52 weeks at a full share. The factory sessions '
                      'are not people. A change here is a setting of this page and is not saved.</p></details>')
     parts.append('</section>')
     return "".join(parts)

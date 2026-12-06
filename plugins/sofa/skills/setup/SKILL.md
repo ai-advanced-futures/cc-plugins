@@ -197,7 +197,15 @@ When the file exists and `sofa:readiness` shows `floor-config` as `wrong` becaus
 2. Run the same command with `--write`. It writes the file only when no file exists; for a file that exists, it says to edit the file.
 3. Line name: propose the name of the repository in the label form: lower case, each character that is not a letter, a digit or `-` changed to `-`, a `-` at the start removed, at most 32 characters. Ask the user for the name of the line. The name must be in the form `[a-z0-9][a-z0-9-]{0,31}`: 1 to 32 lower case letters, digits and `-`, and the first is a letter or a digit. Run `<skill folder>/scripts/sofa-state kv set line.label <name>`. When it exits 2, show its line and the step asks again. The floor shows this name in place of `line-` and 6 hex digits of the store id. The name is a value of the state store of this machine, not of the file.
 4. Prices: run `<skill folder>/scripts/sofa-prices fetch --write`, and show the date and the count of models.
-5. People: ask for the people who answer hitl (a role, a count, an FTE share and an hourly rate of each), and write them in `prices.people`; with no answer, leave the list empty, and the cost card counts no people.
+5. People: ask for the people who answer hitl, and write 1 line of `prices.people` for each. Ask for each value of a line:
+   - `role`: 1 to 80 characters of letters, digits, space and `():,.-` that start with a letter.
+   - `count`: 1 to 50 people.
+   - `basis` of the rate (`contract`, `salary` or `loaded`), with the optional `source` (an https URL of a public source, not an internal page or the page of a person, because the floor data is published), `rate_low` and `rate_high` (the range), and `as_of` (the date of the rate).
+   - `hourly_rate`: USD, 0 to 1000.
+   - `share`: the FTE share in %, 0 to 100 with at most 1 decimal. The user sets it from what each person does for the factory.
+   - `weekly_hours` (optional): the hours of this line, 1 to 80, in place of `prices.weekly_hours` (default 40).
+
+   With no answer, leave the list empty, and the cost card counts no people. Then run `<skill folder>/scripts/sofa-state floor check`. The floor check refuses a bad line and names the item and the rule; fix the line and run it again. The snapshot does not stop on a bad line: it drops the line and counts it in `nulled`.
 6. Leave `health` and `policies` out unless the user asks: each rule then has its default (`<skill folder>/scripts/reference.md`, "Floor rule defaults", gives each one).
 7. Keep the file in git. In the main folder, run `git check-ignore -q .claude/sofa-floor.json`. When it exits 1, git keeps the file: go to sub-step 8. When it exits 0, run `git check-ignore -v .claude/sofa-floor.json`. The source of the rule is the text before the first `:`. It decides where the lines go:
    - `.gitignore` (the file of the main folder): the lines go in `.gitignore`.
