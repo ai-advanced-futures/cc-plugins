@@ -82,6 +82,11 @@ still link to the page. The general check reports that link as a warning.
 ## Step 5: both checks
 
 Call the `knowledge:checking` skill with each graph that changed.
+Give each graph by its name in `.claude/knowledge.json`, which is the
+`<graph>` of the page ID `<graph>:/<path>` (for example `knowledge`), not by
+the folder name of its bundle. A
+`SKIP: brain-check (the graph '<graph>' is not in the registry)` line means a
+wrong graph name: give the name again from `.claude/knowledge.json`.
 Never report success while it returns `CHECKS: FAILED`, because a failed
 check means that a page or a link is now broken. Each `remove` already
 writes the page ID to `retired_ids` and a Forget entry to `log.md`. No new

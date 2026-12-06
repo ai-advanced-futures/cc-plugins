@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.2.26
+
+### Fixed
+
+- `knowledge:learn` and `knowledge:forget` give the registry name of each changed graph to the checks, and say what a `not in the registry` line means (PLAN-STORY-908).
+
 ## 2.2.23
 
 ### Fixed
