@@ -8,7 +8,7 @@ Needs `uv` ([install it](https://docs.astral.sh/uv/)). The agents and the skills
 
 Planning reads the brains of the project (the graphs in `.claude/knowledge.json`, read through the `knowledge` plugin). Examples are the `adr` graph of `architecture` and the graph of `knowledge`. The planner searches the brains for each topic of the goal and names, in a DPO's `context`, each page whose decision or constraint the DPO must respect. It reads at most 5 of the pages it finds. `scripts/brain_read.py` does each search and writes nothing. It runs `kq.py` of the `knowledge` plugin.
 
-The plan auditor and the devil's advocate also check against the accepted ADRs. The `knowledge` plugin cannot list those ADRs yet, so this check finds nothing today. `/mission-control:pre-flight` shows the `brains` item: `ok`, `missing` or `wrong`, with its cause. It never blocks. A DPO does not read the brains while it runs.
+The plan auditor and the devil's advocate also check against the accepted ADRs. They run `brain_read.py constraints`, which calls `adr.py pages` of the `architecture` plugin (1.4.0 or later) and gives the id, title, description, register summary and file of each accepted ADR. With no `adr` graph, no `architecture` plugin, or an `architecture` plugin with no `pages` query (cause `unavailable`), the answer says so, and both agents go on. `/mission-control:pre-flight` shows the `brains` item: `ok`, `missing` or `wrong`, with its cause. It never blocks. A DPO does not read the brains while it runs.
 
 `/mission-control:ask` answers a question from the `mission` graph. Its ranked search runs `scripts/brain_read.py`. When the `knowledge` plugin is not there, the ranked search gives one `SKIP:` line, and the exact read queries of `mission_graph.py` still answer.
 

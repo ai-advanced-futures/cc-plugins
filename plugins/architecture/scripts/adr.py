@@ -779,6 +779,41 @@ def cmd_map(args) -> int:
     return 0
 
 
+def register_summaries(c) -> dict:
+    """{file name: hand summary} of the register bullets. A bullet with no summary is left out."""
+    if not c.register.is_file():
+        return {}
+    sections = adr_index.parse_register(c.register.read_text("utf-8"))
+    return {bullet.filename: bullet.summary for section in sections for bullet in section.bullets
+            if bullet.summary and bullet.summary != adr_index.MISSING_SUMMARY}
+
+
+def cmd_pages(args) -> int:
+    """Print the ADR pages of the graph as JSON. Read only: it writes no file."""
+    c = corpus(args.root)
+    if not c.dir.is_dir():
+        raise DataError(f"{rel(args.root, c.dir)} does not exist. Run /architecture:setup first.")
+    summaries = register_summaries(c)
+    pages = []
+    for record in sorted(adr_lib.relationship_corpus(c).values(), key=lambda item: item.relative_path):
+        name = rel(args.root, record.path)
+        if record.frontmatter_error:
+            raise DataError(f"{name}: {record.frontmatter_error}")
+        page_type = record.meta.get("type")
+        if page_type is not None and page_type != "adr":
+            continue
+        lifecycle = record.status if record.status in adr_lib.LIFECYCLES else None
+        if args.lifecycle is not None and lifecycle != args.lifecycle:
+            continue
+        pages.append({"id": f"{GRAPH}:/{record.relative_path}", "title": record.title, "lifecycle": lifecycle,
+                      "status": record.okf_status, "date": record.date, "area": record.area, "file": name,
+                      "description": record.meta.get("description") or adr_lib.description_draft(record.body),
+                      "summary": summaries.get(record.filename)})
+    result = {"version": 1, "graph": GRAPH, "lifecycle": args.lifecycle, "total": len(pages), "pages": pages}
+    print(json.dumps(result, ensure_ascii=False))
+    return 0
+
+
 def cmd_required_areas(args) -> int:
     c, path, raw = configured_corpus(args.root)
     if not c.dir.is_dir():
@@ -922,6 +957,9 @@ def build_parser() -> argparse.ArgumentParser:
         p.set_defaults(run=run)
     p = sub.add_parser("map")
     p.set_defaults(run=cmd_map)
+    p = sub.add_parser("pages")
+    p.add_argument("--lifecycle", choices=list(adr_lib.LIFECYCLES))
+    p.set_defaults(run=cmd_pages)
     p = sub.add_parser("required-areas")
     selection = p.add_mutually_exclusive_group(required=True)
     selection.add_argument("--set", nargs="+", choices=adr_lib.MAP_AREAS)

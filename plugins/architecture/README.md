@@ -223,7 +223,7 @@ their ordering, and inline comments.
 
 `scripts/adr.py` is the one script that writes a change to the corpus: `init`, `upgrade`, `new`,
 `set`, `link`, `unlink`, `remove`, `resolve`, `regen`, `check`, and `log`.
-`map` reads coverage without writing files; `required-areas` saves an explicit required-area selection. It imports `adr_lib.py`,
+`map` reads coverage and `pages` lists the ADR pages, without writing files; `required-areas` saves an explicit required-area selection. It imports `adr_lib.py`,
 `adr_index.py`, `adr_lint.py`, and `adr_migrate.py` from `templates/verbatim/scripts`, so it runs
 the same code as the CI copy and the hook below. `upgrade` brings an old corpus to the brain
 standard: it moves `status` to `lifecycle`, adds a `generated` stamp to each ADR that has none,
@@ -285,6 +285,7 @@ the plugin and target repository folders:
 
 ```bash
 $ uv run PLUGIN_ROOT/scripts/adr.py --root REPO map
+$ uv run PLUGIN_ROOT/scripts/adr.py --root REPO pages --lifecycle accepted
 $ uv run PLUGIN_ROOT/scripts/adr.py --root REPO required-areas --set quality data
 $ uv run PLUGIN_ROOT/scripts/adr.py --root REPO required-areas --none
 $ uv run PLUGIN_ROOT/scripts/adr.py --root REPO required-areas --clear
@@ -293,6 +294,14 @@ $ uv run PLUGIN_ROOT/scripts/adr.py --root REPO required-areas --clear
 `map` returns JSON with `version`, `required_areas`, `ready`, `areas`, and `unmapped`.
 `ready` means only that the selected required-area rule is met. It is false before selection
 and true for an explicit empty selection. Each area lists the accepted ADRs that cover it.
+
+`pages` returns JSON with `version`, `graph`, `lifecycle`, `total`, and `pages`. Each page has
+`id` (`adr:/<path in the ADR folder>`), `title`, `lifecycle`, `status`, `date`, `area`, `file` (the
+path from the repository root), `description`, and `summary`. `description` is the `description`
+field, or the first sentence of the decision when the ADR has none. `summary` is the hand summary
+of the register row, or null. The archive is listed too. `--lifecycle` keeps only the pages with
+that lifecycle, for example `accepted`. Other plugins call `pages`, so they never read the ADR
+files to find the decisions that bind a change.
 
 Use `new --map-area AREA` for a confirmed new mapping, or `set ADR_FILE map_area=AREA`
 for an existing frontmatter ADR. `map_area=null` clears a mapping. These writes refuse a

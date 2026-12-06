@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.0
+
+### Added
+
+- `adr.py pages` lists the ADR pages of the graph as JSON on stdout, and writes no file. Each page has `id` (`adr:/<path>`), `title`, `lifecycle`, `status`, `date`, `area`, `file`, `description` and `summary`. `description` is the `description` field, or the first sentence of the decision. `summary` is the hand summary of the register row, or null. The archive is listed too. `--lifecycle accepted` keeps only the accepted ADRs. A page with broken frontmatter, or a missing ADR folder, gives 1 `ERROR:` line and exit 1. Mission-control calls `pages --lifecycle accepted` to find the decisions that bind a plan, so it never reads the ADR files itself. `pages` is a read command of the brain hook (`READ_COMMANDS`), so a Bash call of it runs no `regen` and no check.
+
 ## 1.3.21
 
 ### Changed

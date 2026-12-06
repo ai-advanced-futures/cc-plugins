@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.33.0
+
+- `brain_read.py constraints` answers. It runs `adr.py pages --lifecycle accepted` of the `architecture` plugin (1.4.0 or later), which it finds with `probe-plugin.sh`, and gives the `id`, `title`, `lifecycle`, `description`, `summary` and `file` of each accepted ADR. It still reads no page file: `file` is the path that `adr.py` gives, made absolute, and null when it is not under the root. The causes stay honest: `no-registry` and `no-graph` when the project has no `adr` graph, `no-plugin` when the `architecture` plugin is not installed, `unavailable` when its `adr.py` has no `pages` query, `no-match` when the graph holds no accepted ADR, and `failed` with the message of `adr.py` for an error. It prints at most 60 ADRs, with `total` as the true count and `capped` true when it dropped some, and at most 300 characters of each title, description and summary (a cut text ends with `...`), because the answer goes into the context of an agent.
+- The plan auditor (check 9) and the devil's advocate (step 4) judge each accepted ADR from its `title`, `description` and `summary`, and read its `file` only when those do not settle it. For a cut list, the auditor appends one `warnings` line, and the devil's advocate checks only the listed ADRs. The schema version stays 3.32.0: the prompts change, and no field read at dispatch changes.
+
 ## 3.32.0
 
 - Mission-control has a graph of its own, `mission` (default folder `docs/missions`, ADR-069). Its page types are Run, Mission, Dpo, Decision, Lesson and Outcome. `scripts/mission_graph.py` is its save script and its only writer. It also answers the read queries `pages`, `results` and `view`.

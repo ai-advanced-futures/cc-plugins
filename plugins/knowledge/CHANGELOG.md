@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.2.35
+
+### Changed
+
+- Row 14 of the Brain Studio page: `brain_read.py constraints` of `mission-control` lists the accepted ADRs through `adr.py pages` of `architecture`. The `mission-control` row of the plugin table names version 3.33.0.
+
 ## 2.2.34
 
 ### Added

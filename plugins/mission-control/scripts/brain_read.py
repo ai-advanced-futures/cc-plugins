@@ -17,8 +17,12 @@ folder that the registry gives its graph (None for a graph with no local folder,
 that is not under --root). The script
 builds the path from the id and the registry; it does not open the page.
 
-  constraints   the accepted ADRs. Not available yet: `kq.py find` prints no `lifecycle` field, so
-                it cannot tell an accepted ADR from a draft. It prints `found` false, cause `unavailable`.
+  constraints   the accepted ADRs of the `adr` graph: for each, its id, title, description, register
+                summary and file. It runs `adr.py pages --lifecycle accepted` of the architecture
+                plugin. An architecture plugin older than 1.4.0 has no `pages` query: the answer is
+                `found` false, cause `unavailable`. It prints at most 60 pages (`total` is the true
+                count, `capped` is true when pages were dropped) and at most 300 characters of each
+                title, description and summary; a cut text ends with `...`.
 
 Each operation prints 1 JSON object with `graph` and `found`. When `found` is false it has `cause`
 (`no-registry`, `no-graph`, `no-plugin`, `no-match`, `capped`, `unavailable`, `no-bash`, `no-python`, `failed`) and `why`: the `why` is
@@ -27,10 +31,11 @@ lists the first hits of the whole project. When it lists 8 or more and none is i
 matches, and the answer says so. A `found` answer has `capped` true when the list may be cut. Exit 0 whenever the object printed. Exit 2 for wrong arguments.
 
 The script reads no page file. It reads `.claude/knowledge.json` (the registry), and it calls
-`kq.py` of the knowledge plugin, which it finds with `probe-plugin.sh`. It turns the page cache of
-`kq.py` off, so a read leaves no file behind. Standard library only.
+`kq.py` of the knowledge plugin, or `adr.py` of the architecture plugin for `constraints`. It finds
+each plugin with `probe-plugin.sh`. It turns the page cache of `kq.py` off, so a read leaves no
+file behind. Standard library only.
 
-The scripts of the knowledge plugin run with `MISSION_CONTROL_GRAPH_PYTHON` when it is set, else
+The scripts of the knowledge and architecture plugins run with `MISSION_CONTROL_GRAPH_PYTHON` when it is set, else
 `uv run --quiet --no-project`, else `python3`. Hooks of this plugin use `MISSION_CONTROL_PYTHON` to
 run the scripts of this plugin: that is a different variable for a different plugin.
 """
@@ -49,13 +54,20 @@ sys.dont_write_bytecode = True
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 PROBE = PLUGIN_ROOT / "scripts" / "probe-plugin.sh"
 PYTHON_VAR = "MISSION_CONTROL_GRAPH_PYTHON"
-CALL_TIMEOUT = 60  # seconds for one call of kq.py
-PROBE_TIMEOUT = 30  # seconds for the search of the knowledge plugin
+CALL_TIMEOUT = 60  # seconds for one call of kq.py or adr.py
+PROBE_TIMEOUT = 30  # seconds for the search of the knowledge or the architecture plugin
 STATUS_TIMEOUT = 7  # seconds for all calls of `status`
 DEFAULT_LIMIT = 8
 KQ_PAGES = 8  # the pages that `kq.py find` always prints in full
+CONSTRAINTS_LIMIT = 60  # the most accepted ADRs that `constraints` prints
+TEXT_LIMIT = 300  # the most characters of a title, description or summary that `constraints` prints
 KNOWLEDGE = "knowledge"
 KQ = "scripts/kq.py"
+ARCHITECTURE = "architecture"
+ADR = "scripts/adr.py"
+ADR_GRAPH = "adr"
+# The text of argparse when adr.py has no such command: an architecture plugin before 1.4.0.
+_NO_PAGES = re.compile(r"invalid choice: '?pages'?")
 _ID = re.compile(r"\A([a-z0-9][a-z0-9-]*):(/(?!\.{1,2}/)[A-Za-z0-9._-]+(?:/(?!\.{1,2}/)[A-Za-z0-9._-]+)*\.md)\Z")
 _ROW = re.compile(r"^== ([a-z0-9][a-z0-9-]*:/\S+\.md) \| ([^|]*?) \| (.*)$")
 
@@ -73,11 +85,11 @@ def not_found(graph, failure):
     return {"graph": graph, "found": False, "cause": failure.cause, "why": failure.why}
 
 
-def first_line(text):
+def first_line(text, script="kq.py"):
     for line in (text or "").splitlines():
         if line.strip():
             return line.strip().rstrip(".")[:200]
-    return "kq.py gave no message"
+    return "%s gave no message" % script
 
 
 def registered(root):
@@ -105,9 +117,14 @@ def with_files(root, folders, pages):
     for page in pages:
         graph, rel = page["id"].split(":/", 1)
         folder = folders.get(graph)
-        path = os.path.normpath(os.path.join(top, folder, rel)) if folder is not None else None
-        page["file"] = path if path is not None and os.path.commonpath([top, path]) == top else None
+        page["file"] = in_root(top, os.path.join(folder, rel)) if folder is not None else None
     return pages
+
+
+def in_root(top, path):
+    """The absolute form of `path` (from `top`), or None when it is not under `top`."""
+    path = os.path.normpath(os.path.join(top, path))
+    return path if os.path.commonpath([top, path]) == top else None
 
 
 def interpreter(variable, script):
@@ -125,13 +142,19 @@ def interpreter(variable, script):
     raise Failure("no-python", "Mission-control cannot run %s: uv and python3 are not on PATH. Install uv." % script)
 
 
+INSTALL = {KNOWLEDGE: "The knowledge plugin is not installed, so a mission cannot read the brains of the project. "
+                      "To install it, run: claude plugin install knowledge@cc-plugins",
+           ARCHITECTURE: "The architecture plugin is not installed, so a mission cannot list the accepted ADRs. "
+                         "To install it, run: claude plugin install architecture@cc-plugins"}
+
+
 class Reader:
-    """Calls kq.py. `deadline` (seconds from the epoch) is optional."""
+    """Calls kq.py, or adr.py of the architecture plugin. `deadline` (seconds from the epoch) is optional."""
 
     def __init__(self, root, deadline=None):
         self.root = root
         self.deadline = deadline
-        self.plugin_root = None
+        self.plugin_roots = {}
 
     def left(self, limit):
         """The seconds to give to the next call: `limit`, cut by the deadline."""
@@ -139,21 +162,21 @@ class Reader:
             return limit
         return min(limit, self.deadline - time.time())
 
-    def find_plugin(self):
-        if self.plugin_root is not None:
-            return self.plugin_root
+    def find_plugin(self, name=KNOWLEDGE, probe=KQ):
+        if name in self.plugin_roots:
+            return self.plugin_roots[name]
         # cwd is this plugin: the probe runs python3 -c, which imports from the current folder,
         # and the project can hold a planted json.py. CLAUDE_PROJECT_DIR is this plugin folder,
         # not the project, so a folder of the project is never a candidate.
         env = dict(os.environ, CLAUDE_PROJECT_DIR=str(PLUGIN_ROOT))
         if shutil.which("bash") is None:
-            raise Failure("no-bash", "Mission-control cannot find the knowledge plugin: bash is not on PATH. "
-                          "Install bash.")
+            raise Failure("no-bash", "Mission-control cannot find the %s plugin: bash is not on PATH. "
+                          "Install bash." % name)
         timeout = self.left(PROBE_TIMEOUT)
         if timeout <= 0:
             raise Failure("failed", "Mission-control cannot read the brains: the time limit passed.")
         try:
-            done = subprocess.run(["bash", str(PROBE), KNOWLEDGE, KQ], cwd=str(PLUGIN_ROOT), env=env,
+            done = subprocess.run(["bash", str(PROBE), name, probe], cwd=str(PLUGIN_ROOT), env=env,
                                   capture_output=True, text=True, timeout=timeout)
         except subprocess.TimeoutExpired:
             raise Failure("failed", "Mission-control cannot read the brains: the time limit passed.")
@@ -161,34 +184,54 @@ class Reader:
             done = None
         found = done.stdout.strip() if done is not None and done.returncode == 0 else ""
         if not found:
-            raise Failure("no-plugin", "The knowledge plugin is not installed, so a mission cannot read the "
-                          "brains of the project. To install it, run: claude plugin install knowledge@cc-plugins")
-        self.plugin_root = Path(found)
-        return self.plugin_root
+            raise Failure("no-plugin", INSTALL[name])
+        self.plugin_roots[name] = Path(found)
+        return self.plugin_roots[name]
 
-    def interpreter(self):
-        return interpreter(PYTHON_VAR, "kq.py")
+    def interpreter(self, script="kq.py"):
+        return interpreter(PYTHON_VAR, script)
 
-    def kq(self, *args):
-        """Run `kq.py --root <root> <args>`. Return its stdout."""
-        plugin_root = self.find_plugin()
-        command = self.interpreter() + [str(plugin_root / KQ), "--root", str(self.root)] + list(args)
+    def call(self, name, probe, args, env):
+        """Run `<probe> --root <root> <args>` of the plugin `name`. Return the finished process."""
+        plugin_root = self.find_plugin(name, probe)
+        script = probe.rsplit("/", 1)[-1]
+        command = self.interpreter(script) + [str(plugin_root / probe), "--root", str(self.root)] + list(args)
         timeout = self.left(CALL_TIMEOUT)
         if timeout <= 0:
             raise Failure("failed", "Mission-control cannot read the brains: the time limit passed.")
-        # KQ_CACHE=off: kq.py then writes no cache file, so a read leaves nothing behind.
-        env = dict(os.environ, KQ_CACHE="off")
         try:
-            done = subprocess.run(command, cwd=str(plugin_root), env=env, capture_output=True, text=True,
-                                  timeout=timeout)
+            return subprocess.run(command, cwd=str(plugin_root), env=dict(os.environ, **env), capture_output=True,
+                                  text=True, timeout=timeout)
         except subprocess.TimeoutExpired:
             raise Failure("failed", "Mission-control cannot read the brains: the time limit passed.")
         except OSError as error:
-            raise Failure("failed", "Mission-control cannot run kq.py: %s." % error)
+            raise Failure("failed", "Mission-control cannot run %s: %s." % (script, error))
+
+    def kq(self, *args):
+        """Run `kq.py --root <root> <args>`. Return its stdout."""
+        # KQ_CACHE=off: kq.py then writes no cache file, so a read leaves nothing behind.
+        done = self.call(KNOWLEDGE, KQ, args, {"KQ_CACHE": "off"})
         if done.returncode != 0:
             raise Failure("failed", "Mission-control cannot read the brains: %s."
                           % first_line(done.stderr or done.stdout))
         return done.stdout
+
+    def adr_pages(self):
+        """The accepted ADR pages that `adr.py pages --lifecycle accepted` prints."""
+        done = self.call(ARCHITECTURE, ADR, ["pages", "--lifecycle", "accepted"], {"PYTHONDONTWRITEBYTECODE": "1"})
+        if done.returncode == 2 and _NO_PAGES.search(done.stderr):
+            raise Failure("unavailable", "The architecture plugin is too old: its adr.py has no `pages` query, so "
+                          "a mission cannot list the accepted ADRs. Update the architecture plugin to 1.4.0 or later.")
+        if done.returncode != 0:
+            raise Failure("failed", "Mission-control cannot list the accepted ADRs: %s."
+                          % first_line(re.sub(r"^ERROR: ", "", done.stderr or done.stdout), "adr.py"))
+        try:
+            pages = json.loads(done.stdout)["pages"]
+            if not all(isinstance(page, dict) and isinstance(page.get("id"), str) for page in pages):
+                raise ValueError
+        except (ValueError, TypeError, KeyError):
+            raise Failure("failed", "Mission-control cannot list the accepted ADRs: adr.py pages gave no page list.")
+        return pages
 
 
 def rows(text):
@@ -246,10 +289,32 @@ def op_find(root, args):
         return not_found(args.graph, failure), 0
 
 
-def op_constraints(_root, _args):
-    return {"graph": "adr", "found": False, "cause": "unavailable",
-            "why": "The knowledge plugin's query does not say whether an ADR is accepted yet, so the "
-                   "constraints of the project cannot be listed."}, 0
+def cut(text):
+    """A text of at most TEXT_LIMIT characters. A longer text keeps its start and ends with `...`."""
+    if not isinstance(text, str) or len(text) <= TEXT_LIMIT:
+        return text
+    return text[:TEXT_LIMIT - 3] + "..."
+
+
+def op_constraints(root, _args):
+    try:
+        check_graph(root, ADR_GRAPH)
+        top = os.path.normpath(str(root))
+        pages = []
+        for page in Reader(root).adr_pages():
+            keep = {"id": page["id"], "lifecycle": page.get("lifecycle")}
+            keep.update({key: cut(page.get(key)) for key in ("title", "description", "summary")})
+            # `file` of adr.py is a path from the root. A path that leaves the root becomes None.
+            keep["file"] = in_root(top, page["file"]) if isinstance(page.get("file"), str) else None
+            pages.append(keep)
+        if not pages:
+            raise Failure("no-match", "The adr graph holds no accepted ADR.")
+        # The list goes into the context of an agent: keep the first CONSTRAINTS_LIMIT pages, and
+        # say the true count and whether pages were dropped, as `find` does.
+        return {"graph": ADR_GRAPH, "found": True, "total": len(pages), "capped": len(pages) > CONSTRAINTS_LIMIT,
+                "pages": pages[:CONSTRAINTS_LIMIT]}, 0
+    except Failure as failure:
+        return not_found(ADR_GRAPH, failure), 0
 
 
 def op_near(root, args):

@@ -84,7 +84,7 @@ entries:
 (Preserve any pre-existing entries at the top of `entries:` before appending the new one.)
 Advisory only — no rigor escalation.
 
-9. **Accepted ADRs** — Run `uv run --quiet "${CLAUDE_PLUGIN_ROOT}/scripts/brain_read.py" constraints --root <git root>` once per audit, where the git root is the folder that holds `mission_dir`. When `found` is `true`, for each DPO that breaks an accepted ADR that `constraints` lists, append to `warnings` one line that names the DPO and the ADR by its `id` and title, because an accepted ADR is a decision the project already made. When `found` is `false`, for any cause, go on with the audit and write nothing about it, because a missing list is not a defect of the plan.
+9. **Accepted ADRs** — Run `uv run --quiet "${CLAUDE_PLUGIN_ROOT}/scripts/brain_read.py" constraints --root <git root>` once per audit, where the git root is the folder that holds `mission_dir`. When `found` is `true`, for each DPO that breaks an accepted ADR that `constraints` lists, append to `warnings` one line that names the DPO and the ADR by its `id` and title, because an accepted ADR is a decision the project already made. Judge each ADR from its `title`, `description` and `summary`. Read its `file` only when they do not settle it, and only the first 80 lines, because the decision of an ADR comes first. When `capped` is `true`, also append one line to `warnings` that says only the first 60 of `total` accepted ADRs were checked, because the reader drops the rest. When `found` is `false`, for any cause, go on with the audit and write nothing about it, because a missing list is not a defect of the plan.
 Advisory only — no rigor escalation.
 
 ## Escalation Process

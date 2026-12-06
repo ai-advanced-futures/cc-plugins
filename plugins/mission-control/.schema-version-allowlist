@@ -45,3 +45,14 @@ plugins/mission-control/agents/dpo-lifecycle-agent.md
 # mission-control, not `release.json` `gate_capabilities`. Docs only: one clause
 # in a prose paragraph; no change to plan derivation or to a field read at dispatch.
 plugins/mission-control/agents/planner.md
+
+# 3.33.0 — agents/plan-auditor.md (check 9) and agents/devils-advocate-agent.md
+# (Workflow step 4) gain one sentence each: judge an accepted ADR from the `title`,
+# `description` and `summary` that `brain_read.py constraints` now gives, and read its
+# `file` only when those do not settle it. Prompt text only: the `constraints` run, the
+# `warnings` field and the `severity: important` finding do not change, and no field
+# read at dispatch changes. The schema version stays 3.32.0.
+# Each also gains one sentence for a cut list (`capped: true`): the auditor appends
+# one `warnings` line, the devil's advocate checks only the listed ADRs. Same reason.
+plugins/mission-control/agents/plan-auditor.md
+plugins/mission-control/agents/devils-advocate-agent.md
