@@ -116,3 +116,11 @@ material, and the Apache License does not replace them.
     The source and changes are in skills/last30days/NOTICE.
     The MIT license is in skills/last30days/LICENSE. The bundled bird-search
     license remains in skills/last30days/scripts/lib/vendor/bird-search/LICENSE.
+
+22. mission-control, by Luis F. Amadeo, MIT License.
+    The mission-control plugin ports it, with changes.
+    The MIT notice is in plugins/mission-control/NOTICE.
+
+23. tech-contracts, by Luis F. Amadeo, MIT License.
+    The tech-contracts plugin ports it, with changes.
+    The MIT notice is in plugins/tech-contracts/NOTICE.

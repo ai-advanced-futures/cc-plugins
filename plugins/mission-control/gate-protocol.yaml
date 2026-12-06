@@ -1,0 +1,391 @@
+# gate-protocol.yaml
+# Mission-Control DPO Quality Gate Protocol
+# Baked into enriched plan at write time — never referenced at runtime.
+version: "1.0.0"
+
+# ─────────────────────────────────────────────────────────────
+# NATIVE CAPABILITIES — mission-control agents
+# ─────────────────────────────────────────────────────────────
+native_capabilities:
+  sim-agent:
+    agent: agents/sim-agent.md
+    quality: high
+  eval-agent:
+    agent: agents/eval-agent.md
+    quality: high
+  shadow-agent:
+    agent: agents/shadow-agent.md
+    quality: high
+  # Lifecycle stage Tier 4 fallbacks (ADR-021) — use existing agents under aliased keys
+  brainstorm-agent:
+    agent: agents/brainstorm-agent.md
+    quality: medium
+  brainstorm-agent-design:
+    agent: agents/brainstorm-agent.md
+    quality: medium
+  planner-spec:
+    agent: agents/planner.md
+    quality: medium
+  planner-plan:
+    agent: agents/planner.md
+    quality: medium
+  eval-agent-validate:
+    agent: agents/eval-agent.md
+    quality: medium
+  sim-agent-devils-advocate:
+    agent: agents/sim-agent.md
+    quality: medium
+  dpo-dispatcher-deliver:
+    agent: agents/dpo-dispatcher.md
+    quality: medium
+  synthesizer-agent-feedback:
+    agent: agents/synthesizer-agent.md
+    quality: high
+
+# ─────────────────────────────────────────────────────────────
+# DPO TYPES — 12 primary types
+# ─────────────────────────────────────────────────────────────
+dpo_types:
+
+  implementation:
+    pre_gates:
+      - capability: simulate
+        required_rigor: standard
+        on_failure: skip
+    post_gates:
+      - capability: testing
+        required_rigor: minimal
+        on_failure: block_dpo
+      - capability: code-review
+        required_rigor: minimal
+        on_failure: retry_once
+      - capability: simplify
+        required_rigor: standard
+        on_failure: skip
+      - capability: security-scan
+        required_rigor: high
+        on_failure: block_dpo
+
+  refactor:
+    pre_gates:
+      - capability: simulate
+        required_rigor: standard
+        on_failure: skip
+    post_gates:
+      - capability: testing
+        required_rigor: minimal
+        on_failure: block_dpo
+      - capability: code-review
+        required_rigor: minimal
+        on_failure: retry_once
+      - capability: simplify
+        required_rigor: minimal
+        on_failure: skip
+
+  documentation:
+    pre_gates: []
+    post_gates:
+      - capability: persona-check
+        required_rigor: standard
+        on_failure: skip
+      - capability: adr-enforcement
+        required_rigor: standard
+        on_failure: skip
+      - capability: changelog-update
+        required_rigor: standard
+        on_failure: skip
+
+  deployment:
+    pre_gates:
+      - capability: simulate
+        required_rigor: minimal
+        on_failure: block_dpo
+      - capability: shadow-execution
+        required_rigor: high
+        on_failure: block_dpo
+    post_gates:
+      - capability: smoke-test
+        required_rigor: minimal
+        on_failure: block_dpo
+      - capability: deployment-validation
+        required_rigor: minimal
+        on_failure: block_dpo
+
+  testing:
+    pre_gates: []
+    post_gates:
+      - capability: coverage-check
+        required_rigor: minimal
+        on_failure: skip
+      - capability: eval
+        required_rigor: standard
+        on_failure: skip
+
+  review:
+    pre_gates: []
+    post_gates:
+      - capability: source-validation
+        required_rigor: standard
+        on_failure: skip
+      - capability: eval
+        required_rigor: minimal
+        on_failure: skip
+
+  analysis:
+    pre_gates: []
+    post_gates:
+      - capability: source-triangulation
+        required_rigor: standard
+        on_failure: skip
+      - capability: confidence-scoring
+        required_rigor: minimal
+        on_failure: skip
+      - capability: eval
+        required_rigor: minimal
+        on_failure: skip
+
+  strategy:
+    pre_gates:
+      - capability: brainstorming
+        required_rigor: standard
+        on_failure: block_dpo
+    post_gates:
+      - capability: thinktank-debate
+        required_rigor: standard
+        on_failure: skip
+      - capability: value-ip-stress-test
+        required_rigor: high
+        on_failure: skip
+      - capability: eval
+        required_rigor: minimal
+        on_failure: skip
+
+  coordination:
+    pre_gates:
+      - capability: precondition-check
+        required_rigor: minimal
+        on_failure: block_dpo
+    post_gates: []
+
+  simulation:
+    pre_gates: []
+    post_gates:
+      - capability: eval
+        required_rigor: minimal
+        on_failure: skip
+
+  design:
+    pre_gates:
+      - capability: brainstorming
+        required_rigor: high
+        on_failure: block_dpo
+    post_gates: []
+
+  architecture:
+    pre_gates:
+      - capability: security-scan
+        required_rigor: standard
+        on_failure: block_dpo
+      - capability: brainstorming
+        required_rigor: high
+        on_failure: block_dpo
+    post_gates: []
+
+# ─────────────────────────────────────────────────────────────
+# MODIFIERS — append gates to any primary type
+# ─────────────────────────────────────────────────────────────
+modifiers:
+
+  +ux:
+    append_post_gates:
+      - capability: ux-review
+        required_rigor: standard
+        on_failure: skip
+      - capability: ai-hci-audit
+        required_rigor: high
+        on_failure: skip
+
+  +financial:
+    append_post_gates:
+      - capability: financial-validation
+        required_rigor: standard
+        on_failure: skip
+
+  +market:
+    append_post_gates:
+      - capability: market-intelligence-triangulation
+        required_rigor: standard
+        on_failure: skip
+
+  +partnership:
+    append_post_gates:
+      - capability: ecosystem-health-check
+        required_rigor: standard
+        on_failure: skip
+
+  +legal:
+    append_post_gates:
+      - capability: compliance-review
+        required_rigor: minimal
+        on_failure: block_mission
+
+  +product-design:
+    append_post_gates:
+      - capability: jtbd-alignment-check
+        required_rigor: standard
+        on_failure: skip
+
+  +ai-hci:
+    append_post_gates:
+      - capability: ai-hci-audit
+        required_rigor: standard
+        on_failure: skip
+
+# ─────────────────────────────────────────────────────────────
+# KNOWN PLUGINS — Tier 2 capability registry
+# No plugin changes required — maintained here as plugins are released.
+# A name is a plugin of this marketplace, or a plugin that a person installs from
+# another marketplace (superpowers, pr-review-toolkit, firework, prd, coderabbit).
+# tests/unit/test_dispatch_contract.py holds each name to one of the two (ADR-067).
+# ─────────────────────────────────────────────────────────────
+known_plugins:
+
+  superpowers:
+    capabilities:
+      code-review: { skill: "superpowers:code-reviewer", quality: high }
+      security-scan: { skill: "superpowers:code-reviewer", quality: medium }
+      brainstorming: { skill: "superpowers:brainstorm", quality: high }
+      brainstorm: { skill: "superpowers:brainstorm-agent", quality: high }
+      plan: { skill: "superpowers:writing-plans", quality: high }
+      spec: { skill: "superpowers:write-spec", quality: high }
+
+  pr-review-toolkit:
+    capabilities:
+      code-review: { skill: "pr-review-toolkit:code-reviewer", quality: high }
+      simplify: { skill: "pr-review-toolkit:code-simplifier", quality: high }
+      security-scan: { skill: "pr-review-toolkit:silent-failure-hunter", quality: high }
+      testing: { skill: "pr-review-toolkit:pr-test-analyzer", quality: high }
+
+  firework:
+    capabilities:
+      code-review: { skill: "firework:qa-reviewer", quality: high, covers_intra_dpo: true }
+      simulate: { skill: "firework:simulator", quality: high }
+      simplify: { skill: "firework:qa-reviewer", quality: high }
+      testing: { skill: "firework:tester", quality: high }
+      validate: { skill: "firework:tester", quality: high }
+
+  thinktank:
+    capabilities:
+      thinktank-debate: { skill: "thinktank:debate-coordinator", quality: high }
+      devils-advocate: { skill: "thinktank:debate-coordinator", quality: high }
+
+  value-ip:
+    capabilities:
+      value-ip-stress-test: { skill: "value-ip:debate-coordinator", quality: high }
+
+  ux-hci-design:
+    capabilities:
+      ux-review: { skill: "ux-hci-design:usability-reviewer", quality: high }
+      ai-hci-audit: { skill: "ux-hci-design:ai-hci-reviewer", quality: high }
+      design: { skill: "ux-hci-design:ux-concept-designer", quality: high }
+
+  product-finance:
+    capabilities:
+      financial-validation: { skill: "product-finance:roi-calculator", quality: high }
+
+  competitive-intelligence:
+    capabilities:
+      market-intelligence-triangulation: { skill: "competitive-intelligence:discover", quality: high }
+
+  strategic-partnerships:
+    capabilities:
+      ecosystem-health-check: { skill: "strategic-partnerships:assess-agent", quality: high }
+
+  tech-contracts:
+    capabilities:
+      compliance-review: { skill: "tech-contracts:review-agent", quality: high }
+
+  architecture-assess:
+    capabilities:
+      security-scan: { skill: "architecture-assess:software-architecture-assessor", quality: high }
+      adr-enforcement: { skill: "architecture-assess:orchestrator", quality: medium }
+      design: { skill: "architecture-assess:software-architecture-assessor", quality: high }
+
+  mission-control:
+    capabilities:
+      precondition-check: { skill: "mission-control:plan-auditor", quality: high }
+
+  jtbd-market-discovery:
+    capabilities:
+      jtbd-alignment-check: { skill: "jtbd-market-discovery:discover", quality: high }
+
+  prd:
+    capabilities:
+      design: { skill: "prd:prd-analyst", quality: high }
+      spec: { skill: "prd:prd-analyst", quality: high }
+
+  coderabbit:
+    capabilities:
+      validate: { skill: "coderabbit:code-reviewer", quality: high }
+
+# ─────────────────────────────────────────────────────────────
+# STANDARD DPO INJECTIONS
+# Injected by planner before user review. Labeled source: standard_injection.
+# ─────────────────────────────────────────────────────────────
+standard_dpo_injections:
+  - name: "DX Audit"
+    dpo_type: review
+    trigger: "implementation or refactor DPOs present in plan"
+    description: "Audit developer experience — setup friction, missing docs, onboarding gaps"
+    source: standard_injection
+
+  - name: "Deployment Handoff"
+    dpo_type: deployment
+    trigger: "any deployment or infrastructure DPO in plan"
+    description: "Document deployment steps, rollback procedure, and verification checklist"
+    source: standard_injection
+
+  - name: "Summary + ADRs + Release Notes"
+    dpo_type: documentation
+    trigger: "always — last DPO in every plan"
+    description: "Synthesize mission outcomes, capture architectural decisions, generate release notes including quality gate skips"
+    source: standard_injection
+
+# ─────────────────────────────────────────────────────────────
+# LIFECYCLE STAGES — ADR-021
+# Capability token → known marketplace providers + native Tier 4 fallback
+# Used by plan stage to build execution_strategy.json
+# ─────────────────────────────────────────────────────────────
+lifecycle_stages:
+  brainstorm:
+    native_fallback: agents/brainstorm-agent.md
+    native_key: brainstorm-agent
+  design:
+    native_fallback: agents/brainstorm-agent.md
+    native_key: brainstorm-agent-design
+  spec:
+    native_fallback: agents/planner.md
+    native_key: planner-spec
+  plan:
+    native_fallback: agents/planner.md
+    native_key: planner-plan
+  simulate:
+    native_fallback: agents/sim-agent.md
+    native_key: sim-agent
+  execute:
+    # dpo-worker, as lifecycle_router plans it: it has the Task and Skill tools that a plugin run needs.
+    # dpo-dispatcher has only Read, so it cannot dispatch a plugin (ADR-067 decision 10).
+    native_fallback: agents/dpo-worker.md
+    native_key: dpo-dispatcher-deliver
+  validate:
+    native_fallback: agents/eval-agent.md
+    native_key: eval-agent-validate
+  devils-advocate:
+    native_fallback: agents/sim-agent.md
+    native_key: sim-agent-devils-advocate
+  deliver:
+    native_fallback: agents/dpo-dispatcher.md
+    native_key: dpo-dispatcher-deliver
+  feedback:
+    native_fallback: agents/synthesizer-agent.md
+    native_key: synthesizer-agent-feedback

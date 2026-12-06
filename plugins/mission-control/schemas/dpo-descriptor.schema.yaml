@@ -1,0 +1,390 @@
+# schemas/dpo-descriptor.schema.yaml
+# DPO descriptor schema — used by planner.md to validate each DPO before writing dpo-plan.json
+# See ADR-014 (dispatcher), ADR-016 (specificity injection)
+# v3.24.0 — synthesis-discipline-related optional fields added (ADR-046):
+#   - synthesis_class (nullable string enum: grounded|trivial|null — I-6)
+#   - sources (object with use/extend overrides on mission sources.yaml)
+#   - proposed_placements (array — planner-written entries OVERWRITE discoverer-written
+#     entries per I-5; consumer code replaces the whole list, does NOT merge by pattern)
+#   - outputs (array of absolute file paths — I-17 honor-system gate enforces non-empty
+#     + absolute + is_file + exists-on-disk at end of execute stage)
+type: object
+properties:
+  pathway:
+    type: string
+    description: "Execution pathway label (e.g., market-discovery, beachhead, icp)"
+  outcome:
+    type: string
+    description: "What this DPO must deliver"
+  context:
+    type: string
+    description: "Additional context for the executing plugin"
+  required_plugins:
+    type: array
+    items:
+      type: string
+    description: "Plugin names to dispatch for this DPO (empty = inline skill fallback)"
+  dpo_index:
+    type: integer
+    description: "1-based DPO position in the mission plan"
+  specificity_injected:
+    type: boolean
+    description: >
+      True when lib/specificity_injector detected market discovery signals
+      and injected the SPECIFICITY_BLOCK into this DPO's context (ADR-016).
+      Absent or false when no injection occurred.
+    required: false
+  duration_hours:
+    type: ["number", "null"]
+    description: "Soft time estimate in hours (advisory only — not a hard cap). Used by dpo-dispatcher to annotate parallel execution recommendations."
+    minimum: 0
+  dpo_type:
+    type: string
+    enum:
+      # ADR-020 12-type taxonomy
+      - research
+      - design
+      - architecture
+      - strategy
+      - build
+      # Router-input extensions (derivation rules reference these)
+      - engineering
+      - development
+      - implementation
+      - delivery
+      - deploy
+      - legal
+      - compliance
+      - regulatory
+      - analysis
+      - synthesis
+      - cataloging
+      - ddd
+      - modeling
+    description: >
+      DPO type — drives lifecycle_mode derivation in lib/lifecycle_router.py.
+      See ADR-026 for the mapping from dpo_type to default mode.
+  spec_quality:
+    type: string
+    enum: [low, medium, high]
+    default: medium
+    description: "Planner's self-assessment of spec completeness. Low → full mode."
+  risk_score:
+    type: number
+    minimum: 0
+    maximum: 1
+    default: 0.5
+    description: "0–1 risk estimate. >=0.7 → full mode regardless of dpo_type."
+  lifecycle_mode:
+    type: string
+    enum: [direct, direct_with_discipline, abbreviated, full]
+    description: >
+      Planner override of router-derived mode. Omit to accept derivation.
+      Plan-auditor (YOLO) may ratchet up; never downgrades.
+  stages:
+    type: object
+    description: "Explicit MUST/SHOULD/SKIP stage contract. Overrides resolve_stages() default."
+    properties:
+      must:
+        type: array
+        items: { type: string }
+      should:
+        type: array
+        items: { type: string }
+      skip:
+        type: array
+        items: { type: string }
+      rationale:
+        type: object
+        additionalProperties: { type: string }
+    additionalProperties: false
+  required_inputs:
+    type: array
+    items:
+      type: object
+      properties:
+        path_or_ref:
+          type: string
+          description: "Filesystem path or reference token (e.g. 'ADR-021', URL)"
+        purpose:
+          type: string
+          description: "Why this input must be consumed before the gated stage"
+        read_type:
+          type: string
+          enum: [full, summary, reference]
+          description: "Evidence threshold — full/summary require Read-call or content-proof; reference requires literal match"
+      required: [path_or_ref, purpose, read_type]
+    description: >
+      Inputs the DPO-worker MUST consume before the first input-consuming MUST
+      stage (§5.13 gate-placement table). The input-coverage verifier blocks
+      that stage if any entry lacks read-evidence. Gate placement per mode:
+        direct / direct_with_discipline → before `execute`
+        abbreviated / full             → before `spec`
+  schema_version:
+    type: string
+    description: "Present on v3.13+ descriptors. Absent = legacy (v3.12) semantics."
+  slug:
+    type: string
+    pattern: "^[a-z0-9]+(-[a-z0-9]+)*$"
+    maxLength: 30
+    description: |
+      Optional kebab-case slug for human-readable DPO folder name.
+      Combined with dpo number: dpo-N-slug/.
+      If omitted, canonical dpo-N/ is used.
+      Auto-derived from DPO objective by planner-side derive_slug_from_objective().
+      User overrides by editing discovery-*.yaml and re-running /mission-control:discover.
+  plugin_skills_to_invoke:
+    type: array
+    description: >
+      Ordered list of plugin skills the DPO-worker SHOULD invoke at the specified
+      stage/moment (spec §5.14, F2). The dispatcher uses this to pre-validate that
+      required skills are installed and to annotate the execution trace.
+    items:
+      type: object
+      properties:
+        skill:
+          type: string
+          description: "Fully-qualified skill name, e.g. 'superpowers:brainstorm'"
+        priority:
+          type: integer
+          enum: [1, 2, 3, 4, 5]
+          default: 3
+          description: >
+            Invocation priority — 1 = critical (blocks if unavailable),
+            2 = high, 3 = specialized (default), 4 = optional, 5 = experimental.
+        stage:
+          type: string
+          description: "Lifecycle stage at which to invoke the skill (e.g. 'spec', 'execute', 'verify')"
+        moment:
+          type: string
+          enum: [pre_stage, during_stage, post_stage, on_gate, on_retry]
+          description: "When within the stage the skill fires"
+        trigger:
+          type: string
+          description: "Human-readable condition that triggers invocation (optional)"
+        expected_output:
+          type: string
+          description: "What the skill is expected to produce (optional, aids verification)"
+        rationale:
+          type: string
+          description: "Why this skill is needed for this DPO"
+      required: [skill, stage, moment, rationale]
+      additionalProperties: false
+  model_tier:
+    type: string
+    enum: [haiku, sonnet, opus]
+    description: "Per-DPO model tier (F4). Derived by lifecycle_router.derive_model_tier."
+  plugin_skills_to_skip:
+    type: array
+    description: >
+      Skills that the DPO-worker must NOT invoke, even if they would normally fire
+      via gate resolution. A skill that appears here takes precedence over
+      plugin_skills_to_invoke; the validator enforces mutual exclusion.
+    items:
+      type: object
+      properties:
+        skill:
+          type: string
+          description: "Fully-qualified skill name to suppress"
+        rationale:
+          type: string
+          description: "Why this skill must be skipped for this DPO"
+      required: [skill, rationale]
+      additionalProperties: false
+  agents:
+    type: object
+    description: >
+      Three-tier agent assignment block carried forward from discovery YAML
+      (ADR-038). Planner derives plugin_skills_to_invoke from this block.
+    properties:
+      primary:
+        type: array
+        description: "Required executor agents (priority: 2, moment: during_stage)"
+        items:
+          type: object
+          properties:
+            ref:
+              type: string
+              description: "Agent ref in plugin-name:agent-name format"
+            plugin:
+              type: string
+            type:
+              type: string
+              enum: [agent, skill]
+            rationale:
+              type: string
+          required: [ref, plugin, type, rationale]
+      sequential:
+        type: array
+        description: "Augmenting agents run after primary (priority: 3, moment: post_stage)"
+        items:
+          type: object
+          properties:
+            ref: { type: string }
+            plugin: { type: string }
+            type: { type: string, enum: [agent, skill] }
+            rationale: { type: string }
+          required: [ref, plugin, type, rationale]
+      conditional:
+        type: array
+        description: "Trigger-based agents (priority: 3, moment: during_stage)"
+        items:
+          type: object
+          properties:
+            ref: { type: string }
+            plugin: { type: string }
+            type: { type: string, enum: [agent, skill] }
+            condition: { type: string }
+            rationale: { type: string }
+          required: [ref, plugin, type, condition, rationale]
+    additionalProperties: false
+  plugins_involved:
+    type: array
+    items: { type: string }
+    description: "Summary list of all plugin names in the agents: block (ADR-038)"
+  agent_count:
+    type: integer
+    minimum: 0
+    description: "Total number of agent entries across all three tiers"
+  plugin_count:
+    type: integer
+    minimum: 0
+    description: "Number of distinct plugins in plugins_involved"
+  primary_fallback:
+    type: string
+    description: >
+      Fallback when agents.primary[] is empty — typically
+      'direct execution (Claude)'. Planner emits no plugin_skills_to_invoke
+      primary entries when this is set and primary tier is empty.
+
+  # ─── v3.24.0 synthesis-discipline fields (ADR-046, ADR-048) ─────────────
+  synthesis_class:
+    # I-6: nullable — absent / null = "not yet classified"; the 5-signal
+    # classifier in lib/synthesis_producing.py sets this lazily.
+    type: ["string", "null"]
+    enum: [grounded, trivial, null]
+    description: >
+      v3.24.0 synthesis classification. "grounded" forces synthesis-discipline
+      eligibility; "trivial" forces it OFF; null/absent defers to the 5-signal
+      classifier (lib/synthesis_producing.py) at lifecycle-runner time.
+  sources:
+    type: object
+    description: >
+      v3.24.0 per-DPO override on the mission sources.yaml registry.
+      `use` filters to specific categories; `extend` appends additional paths.
+      Resolved lazily at synthesis-discipline dispatch time by lib/mission_sources.py.
+      With no `use`, a DPO gets primary, reference and generated; it gets the
+      brain page ids of `brains` only when `use` names it.
+    properties:
+      use:
+        type: array
+        items: {type: string, enum: [primary, reference, generated, brains]}
+      extend:
+        type: array
+        items: {type: string}
+    additionalProperties: false
+  proposed_placements:
+    # I-5: planner-written entries OVERWRITE discoverer-written entries
+    # (planner runs after discoverer; planner has full plan context).
+    # Consumer code: replace the whole list, do NOT merge by pattern.
+    type: array
+    description: >
+      v3.24.0 proposed canonical placements for this DPO's outputs.
+      Used by synthesis-discipline-stage-agent's sub-step 3 (canonical promotion).
+      Discoverer writes initial heuristic guesses; planner OVERWRITES with the
+      authoritative list. Do NOT merge by pattern.
+    items:
+      type: object
+      required: [pattern, target]
+      properties:
+        pattern: {type: string}
+        target: {type: string}
+  outputs:
+    # I-17 (Task 13c gate): required-non-empty after execute. Lists every FILE
+    # (not directory — I-3) the DPO produced or substantively modified. Paths
+    # must be ABSOLUTE (start with '/' — I-4) and may point anywhere (DPO
+    # folder, project paths). Validated by I-17 honor-system
+    # gate at end of execute stage, NOT by schema. Field is optional pre-execute
+    # (planner seeds an empty list); gate enforces non-empty + absolute +
+    # is_file + exists-on-disk at execute exit regardless of which stage is
+    # next (synthesis-discipline, validate, or any other).
+    # See ADR-048.
+    type: array
+    items:
+      type: string
+      description: >
+        Absolute file path (must start with /) to a file produced or
+        substantively modified by this DPO. Directories are rejected —
+        enumerate leaf files individually.
+    default: []
+  outputs_allowlist:
+    # v3.25.0 (ADR-050): per-DPO optional glob list of paths that are recorded
+    # by the I-17 write-tracker but should NOT be treated as undeclared writes.
+    # Patterns are matched using pathlib.PurePosixPath.match() semantics —
+    # path-aware glob: `*.tmp` matches NOTHING (no `/`); use `**/*.tmp` for
+    # "any depth". Relative entries resolve against dpo_dir before matching.
+    type: array
+    items:
+      type: string
+      description: >
+        Glob pattern (pathlib.PurePosixPath.match()). Patterns without `/`
+        match nothing; use `**/*.suffix` for "any depth" suffix matching.
+    default: []
+
+  # ─── v3.29.0 workflow stage delegation (ADR-062) ────────────────────────
+  stage_execution:
+    type: object
+    description: >
+      Per-stage execution overrides. Absent means normal dispatch. See
+      design spec section 9.1 and ADR-062.
+    properties:
+      stage:
+        type: string
+        enum: [execute]
+        description: "Lifecycle stage whose interior fan-out is delegated"
+      strategy:
+        type: string
+        enum: [normal, workflow]
+      workflow:
+        type: object
+        properties:
+          fan_out_over:
+            type: string
+            description: >
+              Absolute path to the work-list artifact. JSON array of item
+              records. Each record needs an id, and may carry a path to the
+              resource the leaf reads.
+          pattern:
+            type: string
+            enum: [sweep, verify, judge-panel]
+          leaf:
+            type: object
+            properties:
+              prompt_template:
+                type: string
+                minLength: 1
+                description: "Always required. The task the leaf performs."
+            required: [prompt_template]
+            additionalProperties: false
+          max_items:
+            type: integer
+            minimum: 1
+            maximum: 40
+          model:
+            type: string
+            enum: [haiku, sonnet, opus]
+          effort:
+            type: string
+            enum: [low, medium, high, xhigh, max]
+          result_schema:
+            type: object
+            description: "JSON Schema the leaf must satisfy"
+        required: [fan_out_over, pattern, leaf, max_items, result_schema]
+        additionalProperties: false
+    required: [stage, strategy]
+    if:
+      properties:
+        strategy: { const: workflow }
+    then:
+      required: [workflow]
+    additionalProperties: false

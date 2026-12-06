@@ -1,0 +1,44 @@
+# plugins/mission-control/schemas/mission-config.schema.yaml
+# NEW base schema for .mission-NNN/mission-config.yaml (v3.25.0).
+#
+# Today's field (auto_synthesis_discipline) is
+# ad-hoc parsed by lib/lifecycle_runner.py::_read_mission_config_flag.
+# This schema codifies them AND adds the new validation_gates block.
+#
+# v3.25.1 will additively extend validation_gates with a `gated_paths` sub-block
+# (additionalProperties: true on the outer validation_gates field reserves room).
+#
+# See ADR-051 for the validation_gates design rationale.
+
+$schema: "http://json-schema.org/draft-07/schema#"
+type: object
+description: >
+  Per-mission configuration consumed by mission-control's lifecycle_runner.
+  Lives at .mission-NNN/mission-config.yaml. All fields are optional with
+  documented defaults; an absent file behaves as an empty config.
+properties:
+  auto_synthesis_discipline:
+    type: boolean
+    description: "Opt-in to the v3.24.0 synthesis-discipline lifecycle stage."
+  # Registered gate names (v3.25.1): i17_outputs_declaration, direct_dispatch_back_stop
+  # additionalProperties: true — unknown keys are silently skipped with INFO log
+  # (forward-compat for v3.25.2+ gates).
+  validation_gates:
+    type: object
+    description: >
+      v3.25.0 per-gate strength override. Keys are gate names (e.g.,
+      i17_outputs_declaration); values are ValidationGateStrength enum strings.
+      Unknown keys are silent-skipped at load time (forward-compat for v3.25.1+ gates).
+      v3.25.1 will additively add `gated_paths` sub-block via additionalProperties.
+      Registered gate names (v3.25.1):
+        - i17_outputs_declaration       (default: block-always)
+        - direct_dispatch_back_stop     (default: warn-interactive-block-yolo)
+    additionalProperties:
+      type: string
+      enum:
+        - block-always
+        - block-interactive
+        - warn-interactive-block-yolo
+        - warn-always
+        - "off"
+additionalProperties: true

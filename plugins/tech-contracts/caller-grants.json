@@ -1,0 +1,24 @@
+{
+  "schema": "plugin-caller-grants/1",
+  "plugin": "tech-contracts",
+  "grants": [
+    "Bash(uv run --quiet \"<plugin root>/scripts/tc_cli.py*)",
+    "Edit(/.tech-contracts/**)",
+    "Edit(/.tech-contracts-tmp/**)",
+    "Read(/<plugin root>/**)"
+  ],
+  "skill_routes": [
+    "Skill(tech-contracts:audit)",
+    "Skill(tech-contracts:audit *)",
+    "Skill(tech-contracts:draft)",
+    "Skill(tech-contracts:draft *)",
+    "Skill(tech-contracts:negotiate)",
+    "Skill(tech-contracts:negotiate *)",
+    "Skill(tech-contracts:review)",
+    "Skill(tech-contracts:review *)",
+    "Skill(tech-contracts:setup-playbook)",
+    "Skill(tech-contracts:setup-playbook *)",
+    "Skill(tech-contracts:triage-nda)",
+    "Skill(tech-contracts:triage-nda *)"
+  ]
+}

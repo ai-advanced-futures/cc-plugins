@@ -1,0 +1,40 @@
+# schemas/execution-strategy.schema.yaml
+# Written by plan stage, read by execute stage and dpo-lifecycle-agent.
+# Path: .mission-NNN/dpo-N/stages/plan/execution_strategy.json
+type: object
+required: [mode, yolo_safe, streams]
+properties:
+  mode:
+    type: string
+    enum: [parallel, sequential, team]
+  yolo_safe:
+    type: boolean
+    description: "If true and mode is yolo, simulate checkpoint is suppressed"
+  deliver_plugin:
+    type: string
+    description: "plugin:agent to use for the deliver stage (defaults to mission-control:dpo-dispatcher)"
+  streams:
+    type: array
+    minItems: 1
+    items:
+      type: object
+      required: [stream_id, plugin, depends_on, declared_output_paths]
+      properties:
+        stream_id:
+          type: string
+        plugin:
+          type: string
+          description: "plugin:agent or plugin:skill reference"
+        depends_on:
+          type: array
+          items:
+            type: string
+          description: "stream_ids that must complete before this stream starts"
+        declared_output_paths:
+          type: array
+          items:
+            type: string
+          description: "Paths where this stream's artifacts will be written"
+  checkpoint_after_simulate:
+    type: boolean
+    description: "Set to false by lifecycle-agent in YOLO+yolo_safe mode"

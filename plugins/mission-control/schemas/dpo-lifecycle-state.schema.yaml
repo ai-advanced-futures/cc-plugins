@@ -1,0 +1,251 @@
+# schemas/dpo-lifecycle-state.schema.yaml
+# Working state for dpo-lifecycle-agent — written/read by lifecycle_runner.py
+# Path: .mission-NNN/dpo-N/dpo-lifecycle-state.json
+# See ADR-021, ADR-023, and spec §5.7 (Defense 3).
+# Version-gated required fields per C1: pre-3.13 files exempt from signature fields.
+# v3.24.0 — synthesis-discipline stage added after execute
+# (ADR-046). New top-level fields: auto_synthesis_discipline_enabled (default false),
+# synthesis_discipline_dispatch_count (kill-switch counter, default 0).
+type: object
+# Base required fields present in all versions (legacy + v3.13+).
+# Version-specific additional required fields are enforced by oneOf branches below.
+# NOTE: outer_loop_iterations and pathway_context_history are required at the
+# top level (not per-branch) to preserve integration test
+# tests/integration/test_outcome_gating.py::test_lifecycle_state_outer_loop_fields_are_required.
+# Both fields are universally present in v3.12+ state files (introduced in v3.11.0,
+# written by lifecycle_runner.init_state). No back-compat regression.
+required: [outer_loop_iterations, pathway_context_history]
+properties:
+  # --- v3.13+ signature / runner fields ---
+  schema_version:
+    type: string
+  runner_version:
+    type: string
+  runner_pid_at_init:
+    type: integer
+  init_timestamp:
+    type: string
+    format: date-time
+  transitions:
+    type: array
+    items:
+      $ref: "#/definitions/transition"
+  integrity_marker:
+    type: string
+    pattern: "^[0-9a-f]{64}$"  # sha256 hex digest
+
+  # --- Core v3.12 / legacy fields (preserved) ---
+  dpo_index:
+    type: integer
+    description: "1-based DPO index within the mission"
+  mission_dir:
+    type: string
+    description: "Absolute path to the active .mission-NNN/ directory"
+  dpo_descriptor_path:
+    type: string
+    description: "Absolute path to dpo-descriptor.json"
+  capability_map_path:
+    type: [string, "null"]
+    description: "Absolute path to capability-map.yaml (null if not yet discovered)"
+  discovery_yaml_path:
+    type: [string, "null"]
+    description: "Absolute path to discovery-{timestamp}.yaml"
+  current_stage:
+    type: [string, "null"]
+    # v3.24.0: added synthesis-discipline after execute (ADR-046)
+    enum: [brainstorm, design, spec, plan, simulate, execute, "synthesis-discipline",
+           validate, "devils-advocate", deliver, feedback, null]
+  auto_synthesis_discipline_enabled:
+    type: boolean
+    default: false
+    description: |
+      v3.24.0 per-mission dual-gate opt-in. Gate 1 = schema_version >= 3.24.0;
+      Gate 2 = this flag. Both must be true for synthesis-discipline to schedule.
+      Locked at init-state
+      from {mission_dir}/mission-config.yaml::auto_synthesis_discipline.
+  synthesis_discipline_dispatch_count:
+    type: integer
+    minimum: 0
+    default: 0
+    description: |
+      v3.24.0 mission-wide kill-switch counter (I-4). Incremented BEFORE each
+      grounded-synthesis Task dispatch by synthesis-discipline-stage-agent.
+      Compared against mission_config.yaml's synthesis_discipline_max_total_dispatches
+      (default 20 — DEFAULT_SYNTHESIS_DISCIPLINE_MAX_TOTAL in lifecycle_runner.py).
+      At/above cap → SKIP with reason "kill-switch".
+  synthesis_discipline_decision:
+    type: [string, "null"]
+    enum: [PROCEED, LOOP_BACK, SKIP, MISSING, null]
+    description: |
+      v3.24.0 stage-signal decision mirror (per spec §5.3-bis), populated by
+      synthesis-discipline-stage-agent. Consumed by confidence_scorer.from_stage_signals
+      to drive outer-loop routing (PROCEED falls through; LOOP_BACK → GAP_FILL;
+      MISSING → ABORT).
+  synthesis_discipline_findings:
+    type: object
+    description: |
+      v3.24.0 free-form findings dict from the stage agent (iteration, sub_step,
+      cap_reached markers, still_missing facts, still_unplaced artifacts). Surfaced
+      in OuterLoopResult.synthesis_discipline_info.
+  completed_stages:
+    type: array
+    items:
+      type: string
+  loop_counts:
+    type: object
+    description: "Per-stage retry count (how many times stage was re-entered via loop-back)"
+    additionalProperties:
+      type: integer
+  loop_back_history:
+    type: array
+    items:
+      type: object
+      required: [from, to, reason, iteration]
+      properties:
+        from: { type: string }
+        to: { type: string }
+        reason: { type: string }
+        iteration: { type: integer }
+  stage_artifact_paths:
+    type: object
+    description: "Path to primary artifact written by each stage (null if not yet run)"
+    additionalProperties:
+      type: [string, "null"]
+  stage_signal_paths:
+    type: object
+    description: "Path to stage-signal.json written by each stage"
+    additionalProperties:
+      type: [string, "null"]
+  checkpoints_answered:
+    type: array
+    items:
+      type: object
+      required: [checkpoint, answered_by, decision]
+      properties:
+        checkpoint: { type: string }
+        answered_by:
+          type: string
+          enum: [human, decision-agent]
+        decision:
+          type: string
+          enum: [PROCEED, PARTIAL, REJECT]
+        rationale: { type: string }
+        timestamp: { type: string }
+  interrupted:
+    type: boolean
+  created_at:
+    type: string
+    description: "ISO 8601 UTC timestamp"
+  updated_at:
+    type: string
+    description: "ISO 8601 UTC timestamp"
+  outer_loop_attempt:
+    type: integer
+    description: "0-based counter tracking how many times entire DPO has been re-executed via outer loop"
+  dpo_level_outcome_achieved:
+    type: [boolean, "null"]
+    description: "True if DPO-level outcome was fully achieved. Null until validate stage completes. Set by eval-agent."
+  outer_loop_iterations:
+    type: integer
+    description: "How many outer loop iterations have been executed (0 = first pass not yet complete)"
+    minimum: 0
+    default: 0
+  duration_elapsed_hours:
+    type: [number, "null"]
+    description: "Wall-clock hours elapsed since DPO started. Null until first iteration completes."
+  pathway_context_history:
+    type: array
+    description: "One entry per outer loop iteration — records what pathway/strategy was used and why"
+    items:
+      type: object
+      required: [outer_loop_iteration, pathway, retry_strategy, outcome_gaps, failure_summary]
+      properties:
+        outer_loop_iteration:
+          type: integer
+        pathway:
+          type: string
+        retry_strategy:
+          type: [string, "null"]
+        outcome_gaps:
+          type: [array, "null"]
+          items:
+            type: string
+        failure_summary:
+          type: string
+          description: "Derived from outcome_gaps only — not from eval_memo.md"
+  risk_policy:
+    type: object
+    required: [run_simulate, run_shadow, generate_dod, run_devils_advocate]
+    properties:
+      run_simulate: {type: boolean}
+      run_shadow: {type: boolean}
+      generate_dod: {type: boolean}
+      run_devils_advocate: {type: boolean}
+  skipped_stages:
+    type: array
+    default: []
+    items:
+      type: object
+      required: [stage, rationale, skipped_at]
+      properties:
+        stage: {type: string}
+        rationale: {type: string}
+        skipped_at: {type: string, format: date-time}
+  migrated_from_legacy:
+    type: boolean
+    default: false
+  escalation_record:
+    type: [object, "null"]
+    description: "Written when outer loop cap is exhausted. Null until escalation occurs."
+    properties:
+      reason:
+        type: string
+      outer_loop_iterations_exhausted:
+        type: integer
+      final_outcome_gaps:
+        type: array
+        items:
+          type: string
+      escalated_at:
+        type: string
+        description: "ISO 8601 UTC timestamp"
+  # Legacy field names from plan template (aliases kept for backward compat)
+  stage_pointer:
+    type: string
+  gate_results:
+    type: object
+
+definitions:
+  transition:
+    type: object
+    required: [from, to, at, seq]
+    properties:
+      from: { type: string }
+      to: { type: string }
+      at: { type: string, format: date-time }
+      seq: { type: integer, minimum: 1 }
+
+oneOf:
+  # v3.13+ branch: all signature fields required.
+  - properties:
+      schema_version:
+        pattern: "^3\\.1[3-9]\\."
+    required:
+      - schema_version
+      - runner_version
+      - runner_pid_at_init
+      - init_timestamp
+      - transitions
+      - integrity_marker
+  # Legacy branch: either no schema_version key at all OR schema_version matches ^3\.12\.
+  - oneOf:
+      - not:
+          required: [schema_version]
+      - properties:
+          schema_version:
+            pattern: "^3\\.12\\."
+        required: [schema_version]    # makes alternatives mutually exclusive
+    required: [dpo_index, mission_dir, dpo_descriptor_path, current_stage, completed_stages,
+               loop_counts, loop_back_history, stage_artifact_paths,
+               stage_signal_paths, checkpoints_answered, interrupted,
+               created_at, updated_at, outer_loop_iterations, pathway_context_history]

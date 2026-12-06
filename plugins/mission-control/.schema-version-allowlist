@@ -1,0 +1,47 @@
+# Schema-version enforcement allowlist.
+# Paths listed here may be modified WITHOUT bumping CURRENT_SCHEMA_VERSION.
+# One path per line. Add a comment on the line above each entry explaining why
+# the change doesn't affect dispatch behavior (e.g., docstring-only fix).
+
+# v3.23.1 P1 audit fix — ruff I001 import-sort-only reformat applied by
+# `ruff --fix`. No logic, type, or runtime-behavior change; the import order
+# in lifecycle_runner.py is a style-only correction that does not affect
+# any dispatch, routing, or schema-validation path.
+plugins/mission-control/lib/lifecycle_runner.py
+
+# v3.24.1 ADR-049 — docs-only: Step 3d prose changed to reference the corrected
+# `tests/fixtures/grounded-synthesis-handoff-v0.3.0.json` shape and to cite
+# ADR-049's bilateral-lockstep enforcement. The agent's behavior is UNCHANGED:
+# - Same dispatch site (grounded-synthesis:grounded-synthesis-orchestrator)
+# - Same handoff read path (<DPO_DIR>/synthesis-discipline/iter-<ITERATION>/handoff.json)
+# - Same downstream routing call (decide_synthesis_discipline_route(GROUNDING_HANDOFF, ...))
+# Pure reference fix; no impact on dispatch ABI, lifecycle-state schema, or
+# any other consumer.
+plugins/mission-control/agents/synthesis-discipline-stage-agent.md
+
+# v3.25.0 — agents/planner.md gains documentation of the `validation_gates` config
+# block under §"Mission-config conventions". Pure docs addition. No change to
+# plan-derivation logic or any field consumed at dispatch time. Per CLAUDE.md
+# "Editing dispatch-sensitive paths".
+plugins/mission-control/agents/planner.md
+
+# v3.25.0 — agents/dpo-lifecycle-agent.md acknowledges gate-strength routing in
+# §"Stage transition behavior". Pure docs addition. No change to lifecycle-runner
+# dispatch semantics.
+plugins/mission-control/agents/dpo-lifecycle-agent.md
+
+# v3.25.1 — agents/planner.md gains documentation of the direct_dispatch_back_stop
+# gate under § "Mission-config conventions". Pure docs addition. No change to
+# plan-derivation logic or any field consumed at dispatch time.
+plugins/mission-control/agents/planner.md
+
+# v3.25.1 — agents/dpo-lifecycle-agent.md acknowledges the case-(a)/(b)/(c)
+# discriminator behavior in § "Stage transition behavior" with cross-reference
+# to ADR-053. Pure docs addition. No change to lifecycle-runner dispatch semantics.
+plugins/mission-control/agents/dpo-lifecycle-agent.md
+
+# 3.31.1 (port, ADR-067) — agents/planner.md, §"Subagent-aware augmentation":
+# the source of the discovery `agents:` block is now named as the plugin map of
+# mission-control, not `release.json` `gate_capabilities`. Docs only: one clause
+# in a prose paragraph; no change to plan derivation or to a field read at dispatch.
+plugins/mission-control/agents/planner.md

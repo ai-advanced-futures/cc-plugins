@@ -1,0 +1,26 @@
+# Schema for mission-snapshot.json — written between waves for resume/handoff
+schema_version: "1.0"
+
+description: >
+  Compact state snapshot (~500 tokens) written by the parent orchestrator
+  after each wave completes. Enables idempotent restart from any wave boundary.
+
+required_fields:
+  - plan_id
+  - mission_goal
+  - wave_number
+  - completed_dpos
+  - pending_dpos
+  - active_dpos
+  - last_wave_summary
+  - created_at
+
+field_types:
+  plan_id: string
+  mission_goal: string
+  wave_number: integer
+  completed_dpos: array of integers
+  pending_dpos: array of integers
+  active_dpos: array of integers
+  last_wave_summary: "string (max 200 chars)"
+  created_at: "ISO 8601 datetime string"

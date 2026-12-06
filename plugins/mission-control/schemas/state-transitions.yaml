@@ -1,0 +1,48 @@
+# State transition rules for mission-control state machine
+# Used by validation hooks and referenced by agent prompts
+schema_version: "1.0"
+
+mission_states:
+  # Uppercase states matching mission-state.schema.yaml and discovery_state_machine.py
+  valid_values: [INITIATED, DISCOVERING, DISCOVERED, READY, EXECUTING, CHECKPOINT, REASSESSING, COMPLETED, CANCELLED, FAILED]
+  transitions:
+    INITIATED: [DISCOVERING, CANCELLED]
+    DISCOVERING: [DISCOVERED, FAILED, CANCELLED]
+    DISCOVERED: [READY, REASSESSING, CANCELLED]
+    READY: [EXECUTING, REASSESSING, CANCELLED]
+    EXECUTING: [CHECKPOINT, COMPLETED, FAILED, CANCELLED]
+    CHECKPOINT: [REASSESSING, EXECUTING, COMPLETED, CANCELLED]
+    REASSESSING: [READY, DISCOVERING, FAILED, CANCELLED]
+    COMPLETED: []
+    CANCELLED: []
+    FAILED: [REASSESSING, CANCELLED]
+  terminal: [COMPLETED, CANCELLED]  # FAILED can still transition → REASSESSING
+
+dpo_states:
+  valid_values: [pending, in_progress, completed, failed]
+  transitions:
+    pending: [in_progress]
+    in_progress: [completed, failed]
+    completed: []
+    failed: [pending]  # retry allowed
+  terminal: [completed]
+
+step_states:
+  valid_values: [pending, in_progress, completed, failed]
+  transitions:
+    pending: [in_progress]
+    in_progress: [completed, failed]
+    completed: []
+    failed: [pending]  # retry allowed
+  terminal: [completed]
+
+# Mapping between execution-state status values and mission_states.
+# execution-state.yaml tracks orchestrator activity (fine-grained),
+# while mission_states tracks the mission lifecycle (coarse-grained).
+execution_to_mission_mapping:
+  pending: INITIATED
+  executing_dpo: EXECUTING
+  paused_checkpoint: CHECKPOINT
+  awaiting_checkpoint_review: CHECKPOINT
+  completed: COMPLETED
+  aborted: CANCELLED

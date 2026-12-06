@@ -1,0 +1,30 @@
+clause_id: ap-p12-light-outcome-quality-001
+pattern_id: P12-Light
+title: Outcome-Based Pricing with Quality SLA
+redline_or_baseline: |
+  ## Outcome-Based Pricing with Quality Floor
+
+  Vendor shall receive an Outcome Fee of $[A] per Qualifying Outcome.
+  A "Qualifying Outcome" is an AI Agent interaction that meets the Quality
+  Standards in Schedule A and has been verified by the Audit Procedure
+  in Schedule B.
+
+  Quality Floor: Outcomes below the Quality Threshold are not billed.
+  Sustained quality misses trigger the remedies set forth below.
+graduated_remedy_schedule:
+  - miss_band_pct_low: 0
+    miss_band_pct_high: 5
+    remedy_type: credit
+    remedy_value: 15
+    notes: Minor quality miss — 15 percent fee credit ([0%, 5%) band)
+  - miss_band_pct_low: 5
+    miss_band_pct_high: 101
+    remedy_type: both
+    remedy_value: 40
+    notes: Sustained quality miss — 40 percent credit plus termination right ([5%, 100%] band)
+jurisdiction_notes: |
+  US: Sub-$1M ACV; standard SaaS MSA governing law applies. Quality verification
+  records must be retained for audit purposes per applicable data retention laws.
+  EU: GDPR Art. 28 processor obligations apply if quality metrics involve
+  processing personal data. SCCs required for cross-border data transfer.
+  UK: UK GDPR and DPA 2018 apply; IDTA required for cross-border transfers.

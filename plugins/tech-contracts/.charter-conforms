@@ -1,0 +1,7 @@
+# Schemas tech-contracts actually produces or consumes per Charter §8
+# Format: <schema-name>: <role>  (role in {produces, consumes})
+# Sub-spec 2 scope: clause-package producer only.
+# agentic-pricing-diagnosis and pattern-selection are NOT listed because
+# this sub-spec does not validate or emit those schemas at any test surface.
+# Add pattern-selection: consumes when the runtime skill lands (sub-spec 8 / v2.2.1).
+clause-package: produces

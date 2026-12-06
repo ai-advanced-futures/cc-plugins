@@ -1,0 +1,637 @@
+# Schema for execution-state.yaml validation
+# Used by PostToolUse hook to validate state writes
+schema_version: "1.0"
+
+required_fields:
+  - plan_id
+  - status
+  - started_at
+  - last_updated
+  - current_dpo
+  - mission
+  - progress
+
+field_types:
+  plan_id: string
+  status: enum
+  started_at: string
+  last_updated: string
+  current_dpo: integer
+  current_step: string
+  schema_version: string
+  # ADR-062 (workflow stage delegation) — optional session opt-in flag. A
+  # mission without it behaves exactly as today.
+  workflow_delegation_opt_in: boolean
+
+status_values:
+  - pending
+  - executing_dpo
+  - paused_checkpoint
+  - awaiting_checkpoint_review
+  - completed
+  - aborted
+
+mission_required:
+  - goal
+  - started_at
+  - ledger_version
+
+progress_required:
+  - dpos_completed
+  - dpos_total
+  - steps_completed
+  - steps_total
+
+# Checkpoint answer tracking (see commands/execute.md)
+checkpoint_answers_schema:
+  type: array
+  description: "User responses at each DPO checkpoint, persisted per README spec"
+  items:
+    type: object
+    required:
+      - dpo_id
+      - answer
+      - timestamp
+    properties:
+      dpo_id:
+        type: integer
+        description: "DPO ID at which the checkpoint was presented"
+      answer:
+        type: string
+        enum: ["continue", "revise", "pivot", "abort"]
+        description: "User's selected option"
+      notes:
+        type: string
+        description: "Optional user notes at checkpoint"
+      timestamp:
+        type: string
+        format: iso8601
+        description: "When the checkpoint was answered"
+
+# Phase 2: Plugin selection tracking
+plugin_selections_schema:
+  type: array
+  description: "Track which plugins were selected for each step"
+  items:
+    type: object
+    required:
+      - step_id
+      - selected_plugin
+      - selection_reason
+      - invocation_strategy
+    properties:
+      step_id:
+        type: string
+        description: "DPO step ID (e.g., '2.3')"
+      selected_plugin:
+        type: string
+        description: "Name of plugin selected"
+      selection_reason:
+        type: string
+        enum: ["planner_recommendation", "highest_relevance", "fallback_from_failed", "user_override"]
+        description: "Why this plugin was selected"
+      relevance_score:
+        type: integer
+        minimum: 0
+        maximum: 100
+        description: "Relevance score from Phase 1"
+      planner_recommendation:
+        type: string
+        description: "Plugin planner originally recommended (may differ from selected)"
+      fallback_plugins:
+        type: array
+        items:
+          type: string
+        description: "Alternative plugins available"
+      invocation_strategy:
+        type: string
+        enum: ["skill", "agent"]
+        description: "How plugin was invoked"
+
+# Phase 2: Agent task tracking
+agent_tasks_schema:
+  type: array
+  description: "Track agent work for teams foundation"
+  items:
+    type: object
+    required:
+      - agent_id
+      - agent_type
+      - assigned_step
+      - status
+    properties:
+      agent_id:
+        type: string
+        description: "Task ID from Task() tool"
+      agent_type:
+        type: string
+        description: "Agent subtype (e.g., 'code-reviewer')"
+      plugin_name:
+        type: string
+        description: "Plugin providing the agent"
+      assigned_step:
+        type: string
+        description: "DPO step ID"
+      status:
+        type: string
+        enum: ["working", "completed", "failed"]
+        description: "Current agent status"
+      started_at:
+        type: string
+        format: iso8601
+        description: "When agent started work"
+      completed_at:
+        type: string
+        format: iso8601
+        description: "When agent completed (if done)"
+      outcome:
+        type: string
+        description: "Outcome description"
+
+# Phase 2: Plugin failure tracking
+plugin_failures_schema:
+  type: array
+  description: "Track plugin failures and recovery actions"
+  items:
+    type: object
+    required:
+      - step_id
+      - failed_plugin
+      - action_taken
+    properties:
+      step_id:
+        type: string
+        description: "DPO step where failure occurred"
+      timestamp:
+        type: string
+        format: iso8601
+      failed_plugin:
+        type: string
+        description: "Plugin that failed"
+      error_message:
+        type: string
+        description: "Error description"
+      fallback_used:
+        type: string
+        description: "Plugin used as fallback (if any)"
+      control_mode:
+        type: string
+        enum: ["yolo", "control", "milestone"]
+        description: "Control mode at time of failure"
+      action_taken:
+        type: string
+        enum: ["auto_fallback", "user_retry", "user_fallback", "skip", "abort", "ask_user", "auto_fallback_notify_checkpoint", "no_fallbacks_ask_user"]
+        description: "Action taken to handle failure"
+
+# Phase 3: Agent Team Schema
+agent_team_schema:
+  type: object
+  description: "Agent team configuration for parallel execution"
+  required:
+    - team_name
+    - enabled
+    - lead_agent
+  properties:
+    team_name:
+      type: string
+      description: "Name of the agent team"
+    enabled:
+      type: boolean
+      description: "Whether agent teams are enabled"
+    max_concurrent_agents:
+      type: integer
+      minimum: 1
+      maximum: 10
+      default: 5
+      description: "Maximum number of concurrent agents"
+    lead_agent:
+      type: object
+      required:
+        - name
+        - status
+      properties:
+        name:
+          type: string
+          description: "Name of the agent"
+        agent_id:
+          type: ["string", "null"]
+          description: "Agent ID from Task() spawn (null for lead)"
+        model:
+          type: string
+          enum: ["sonnet", "opus", "haiku"]
+          default: "sonnet"
+          description: "Claude model being used"
+        role:
+          type: string
+          description: "Agent's role description"
+        status:
+          type: string
+          enum: ["idle", "working", "blocked", "coordinating", "completed"]
+          description: "Current agent status"
+        current_dpo:
+          type: ["integer", "null"]
+          description: "DPO currently being worked on"
+        completed_dpos:
+          type: array
+          items:
+            type: integer
+          default: []
+          description: "List of completed DPO IDs"
+    teammates:
+      type: array
+      items:
+        type: object
+        required:
+          - name
+          - status
+        properties:
+          name:
+            type: string
+            description: "Name of the agent"
+          agent_id:
+            type: ["string", "null"]
+            description: "Agent ID from Task() spawn"
+          model:
+            type: string
+            enum: ["sonnet", "opus", "haiku"]
+            default: "sonnet"
+            description: "Claude model being used"
+          role:
+            type: string
+            description: "Agent's role description"
+          status:
+            type: string
+            enum: ["idle", "working", "blocked", "coordinating", "completed"]
+            description: "Current agent status"
+          current_dpo:
+            type: ["integer", "null"]
+            description: "DPO currently being worked on"
+          completed_dpos:
+            type: array
+            items:
+              type: integer
+            default: []
+            description: "List of completed DPO IDs"
+      description: "List of specialist agents on the team"
+
+# Phase 3: DPO Dependencies Schema
+dpo_schema:
+  type: object
+  description: "Duration-Pathway-Outcome milestone structure"
+  required:
+    - id
+    - pathway
+    - outcome
+    - duration_estimate
+  properties:
+    id:
+      type: integer
+      description: "Unique DPO identifier"
+    pathway:
+      type: string
+      description: "Description of approach/method"
+    outcome:
+      type: string
+      description: "Measurable success criteria"
+    duration_estimate:
+      type: string
+      description: "Estimated time to complete"
+    status:
+      type: string
+      enum: ["pending", "in_progress", "completed", "failed"]
+      default: "pending"
+      description: "Current DPO status"
+    dependencies:
+      type: array
+      items:
+        type: integer
+      default: []
+      description: "List of DPO IDs this step depends on"
+    can_parallelize:
+      type: boolean
+      default: false
+      description: "Whether this DPO can run in parallel with others"
+    assigned_to:
+      type: ["string", "null"]
+      description: "Agent assigned to this DPO"
+    assigned_plugin:
+      type: ["string", "null"]
+      description: "Plugin assigned to this DPO (legacy single-plugin field)"
+    source:
+      type: string
+      enum: [plan, remediation]
+      default: plan
+    # Phase 4: Nested mission support
+    nested_mission_id:
+      type: string
+      optional: true
+      description: "ID of child mission if delegated"
+    delegation_strategy:
+      type: string
+      enum: ["direct_plugin", "child_mission"]
+      optional: true
+      description: "How DPO work is delegated"
+    complexity_metrics:
+      type: object
+      optional: true
+      description: "Complexity assessment for delegation decisions"
+      properties:
+        files_modified:
+          type: integer
+          description: "Number of files to be modified"
+        layers_affected:
+          type: object
+          description: "Which architectural layers are impacted"
+          properties:
+            ui:
+              type: boolean
+              default: false
+            api:
+              type: boolean
+              default: false
+            db:
+              type: boolean
+              default: false
+            infrastructure:
+              type: boolean
+              default: false
+            config:
+              type: boolean
+              default: false
+        architectural_decisions:
+          type: integer
+          description: "Number of architectural decisions required"
+        discovery_required:
+          type: boolean
+          description: "Whether discovery/exploration is needed"
+        cross_cutting:
+          type: boolean
+          description: "Whether work affects multiple subsystems"
+
+# Phase 3: Dependency Graph Schema
+dependency_graph_schema:
+  type: object
+  description: "Directed acyclic graph of DPO dependencies"
+  properties:
+    nodes:
+      type: array
+      items:
+        type: integer
+      description: "List of DPO IDs (nodes)"
+    edges:
+      type: array
+      items:
+        type: object
+        properties:
+          from:
+            type: integer
+            description: "Source DPO ID"
+          to:
+            type: integer
+            description: "Target DPO ID"
+      description: "List of dependency edges"
+    independent_sets:
+      type: array
+      items:
+        type: array
+        items:
+          type: integer
+      description: "Waves of DPOs that can execute in parallel"
+
+# Phase 3: Parallel Execution State Schema
+parallel_execution_schema:
+  type: object
+  description: "State tracking for parallel execution"
+  properties:
+    enabled:
+      type: boolean
+      description: "Whether parallel execution is active"
+    execution_mode:
+      type: string
+      enum: ["sequential", "parallel"]
+      description: "Current execution mode"
+    current_wave:
+      type: integer
+      description: "Current wave number being executed"
+    active_agents:
+      type: integer
+      description: "Number of currently active agents"
+    queued_dpos:
+      type: array
+      items:
+        type: integer
+      description: "DPO IDs queued for execution"
+
+# Phase 4: Domain Recognition Schema
+domain_schema:
+  type: string
+  description: "Mission domain type"
+  enum: ["sdlc", "product_launch"]
+  optional: true
+
+domain_confidence_schema:
+  type: integer
+  description: "Confidence score for domain detection (0-100)"
+  minimum: 0
+  maximum: 100
+  optional: true
+
+domain_detection_method_schema:
+  type: string
+  description: "Method used to detect the domain"
+  enum: ["keyword_match", "llm_classification", "user_override", "default_fallback"]
+  optional: true
+
+# Phase 4: Extended Verification Methods Schema
+verification_method_schema:
+  type: string
+  description: "DPO outcome verification method"
+  enum: ["automated_test", "manual_review", "metrics_based", "manual", "hybrid"]
+  optional: true
+
+verification_extensions_schema:
+  type: object
+  description: "Extended verification fields for Phase 4"
+  optional: true
+  properties:
+    metrics_source:
+      type: string
+      optional: true
+      description: "Source system for metrics (e.g., analytics, monitoring)"
+    metrics_criteria:
+      type: array
+      optional: true
+      description: "Metrics thresholds to check"
+      items:
+        type: object
+        properties:
+          metric:
+            type: string
+            description: "Metric name"
+          threshold:
+            type: ["number", "string"]
+            description: "Threshold value or condition"
+    metrics_results:
+      type: object
+      optional: true
+      description: "Actual metrics values obtained"
+    manual_question:
+      type: string
+      optional: true
+      description: "Question to ask user for manual verification"
+    manual_guidance:
+      type: string
+      optional: true
+      description: "Guidance for user on how to verify"
+    user_confirmation:
+      type: boolean
+      optional: true
+      description: "User's confirmation result"
+    verification_quality:
+      type: string
+      enum: ["automated", "manual", "hybrid"]
+      optional: true
+      description: "Quality/type of verification performed"
+    fallback_applied:
+      type: boolean
+      optional: true
+      description: "Whether fallback verification was used"
+
+# Phase 4: Product Checkpoint Types Schema
+checkpoint_type_schema:
+  type: string
+  description: "Type of checkpoint for product launch"
+  enum: ["standard", "pivot_decision", "launch_readiness"]
+  optional: true
+
+pivot_decision_schema:
+  type: object
+  description: "Pivot decision checkpoint data"
+  optional: true
+  properties:
+    pivot_context:
+      type: object
+      optional: true
+      description: "Context for pivot decision"
+      properties:
+        target_outcome:
+          type: string
+          description: "Originally intended outcome"
+        actual_outcome:
+          type: string
+          description: "Actual outcome achieved"
+        learnings:
+          type: array
+          items:
+            type: string
+          description: "Key learnings from experiment/iteration"
+    pivot_decision:
+      type: string
+      enum: ["continue", "pivot", "persevere", "abort"]
+      optional: true
+      description: "Decision on how to proceed"
+    pivot_reasoning:
+      type: string
+      optional: true
+      description: "Rationale for the pivot decision"
+
+launch_readiness_schema:
+  type: object
+  description: "Launch readiness checkpoint data"
+  optional: true
+  properties:
+    readiness_checklist:
+      type: array
+      optional: true
+      description: "Checklist of launch readiness items"
+      items:
+        type: object
+        properties:
+          category:
+            type: string
+            description: "Category of check (e.g., legal, technical, marketing)"
+          check_name:
+            type: string
+            description: "Name of the check"
+          passed:
+            type: boolean
+            description: "Whether this check passed"
+          verification_method:
+            type: string
+            description: "How this was verified"
+    launch_decision:
+      type: string
+      enum: ["launch_now", "delay_launch", "extend_beta"]
+      optional: true
+      description: "Decision on launch timing"
+    blocking_issues:
+      type: array
+      items:
+        type: string
+      optional: true
+      description: "Issues preventing launch if any"
+
+# Adaptive DPO: per-DPO lifecycle_mode overrides from user, auditor, or planner (I6)
+dpo_overrides_schema:
+  type: array
+  description: "Per-DPO lifecycle_mode/stages overrides from user, auditor, or planner."
+  items:
+    type: object
+    required: [dpo_index, mode, source, at]
+    properties:
+      dpo_index:
+        type: integer
+        minimum: 1
+      mode:
+        type: string
+        enum: [direct, direct_with_discipline, abbreviated, full]
+      stages:
+        type: object
+        properties:
+          must: { type: array, items: { type: string } }
+          should: { type: array, items: { type: string } }
+          skip: { type: array, items: { type: string } }
+      source:
+        type: string
+        enum: [user, auditor, planner]
+      at:
+        type: string
+        format: date-time
+      weakens_contract:
+        type: boolean
+        default: false
+        description: "True when a user override downgrades from a ratcheted mode (I-2 exception)."
+
+# Quality gate log — written by orchestrator for every gate skip, block, retry, fallback
+quality_log:
+  description: "Per-gate action record for transparency and release notes"
+  type: array
+  items:
+    type: object
+    required:
+      - dpo_id
+      - gate_name
+      - action
+      - reason
+      - timestamp
+    properties:
+      dpo_id:
+        type: string
+        description: "DPO identifier (e.g., dpo_3)"
+      gate_name:
+        type: string
+        description: "Capability token (e.g., code-review)"
+      action:
+        type: string
+        enum: [skipped, blocked, retried, fallback_used]
+      reason:
+        type: string
+        enum:
+          - covered_intra_dpo
+          - capability_unavailable
+          - on_failure_skip
+          - covers_intra_dpo_unverified
+          - enrichment_failed
+      timestamp:
+        type: string
+        format: iso8601

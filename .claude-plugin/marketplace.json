@@ -252,6 +252,22 @@
         "brain-studio",
         "brain-writer"
       ]
+    },
+    {
+      "name": "mission-control",
+      "description": "Runs a goal as a mission. Finds the plugins that fit, plans the work as DPOs (duration, pathway, outcome), runs each DPO through a checked lifecycle, and writes a summary. Use start, discover, plan, execute, and resume.",
+      "source": "./plugins/mission-control",
+      "strict": false,
+      "tags": [
+        "brain-studio",
+        "brain-writer"
+      ]
+    },
+    {
+      "name": "tech-contracts",
+      "description": "Reviews, drafts, negotiates and audits technology contracts (SaaS, PaaS, licensed, AI-first, consulting) with compliance checks built into every workflow. Use review, draft, negotiate, audit, triage-nda, and setup-playbook.",
+      "source": "./plugins/tech-contracts",
+      "strict": false
     }
   ]
 }

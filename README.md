@@ -48,6 +48,8 @@ claude plugin install <name>@cc-plugins
 | `architecture-assess` | Assess an existing software architecture, design a new one, review one decision, check agentic delivery readiness, and classify the cost of a new agentic feature. Saves each decision through the architecture plugin and each design page through the system-design plugin. |
 | `business-case` | Coach a thin business case into one a funder can trust. Check it against a rubric, fill each gap, plan evidence runs of other plugins, work out the numbers from the figures you confirm, and have an independent review check the case. Use build. |
 | `value-ip` | Find the true differentiating value and IP claims in an artifact (a plan, a PRD, code, an analysis, or M&A due diligence). Four framework agents (Helmer 7 Powers, Blue Ocean ERRC, Christensen disruption, Moore core and context) analyze it, debate, and give a scorecard and a devil's advocate report. Use analyze, challenge, and guard. |
+| `mission-control` | Runs a goal as a mission. Finds the plugins that fit, plans the work as DPOs (duration, pathway, outcome), runs each DPO through a checked lifecycle, and writes a summary. Use start, discover, plan, execute, and resume. |
+| `tech-contracts` | Reviews, drafts, negotiates and audits technology contracts (SaaS, PaaS, licensed, AI-first, consulting) with compliance checks built into every workflow. Use review, draft, negotiate, audit, triage-nda, and setup-playbook. |
 
 The Brain Studio is the set of plugins that people use to build and shape the brains of a project. The tag `brain-studio` in `.claude-plugin/marketplace.json` marks its members. See [the Brain Studio page](plugins/knowledge/docs/brain-studio.md).
 

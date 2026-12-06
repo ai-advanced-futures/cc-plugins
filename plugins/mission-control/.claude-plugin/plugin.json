@@ -1,0 +1,23 @@
+{
+  "name": "mission-control",
+  "displayName": "mission-control",
+  "version": "3.32.0",
+  "description": "Runs a goal as a mission. Finds the plugins that fit, plans the work as DPOs (duration, pathway, outcome), runs each DPO through a checked lifecycle, and writes a summary. The mission ends when the goal is met, not when the steps are done.",
+  "author": {
+    "name": "ai-advanced-futures"
+  },
+  "dependencies": ["knowledge"],
+  "license": "MIT",
+  "homepage": "https://github.com/ai-advanced-futures/cc-plugins",
+  "repository": "https://github.com/ai-advanced-futures/cc-plugins",
+  "keywords": [
+    "orchestration",
+    "mission-control",
+    "goal-achievement",
+    "dpo",
+    "adaptive",
+    "long-running",
+    "plugin-discovery",
+    "coordination"
+  ]
+}

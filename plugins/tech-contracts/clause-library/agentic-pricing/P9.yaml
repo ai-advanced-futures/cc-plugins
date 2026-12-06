@@ -1,0 +1,33 @@
+clause_id: ap-p9-budget-hard-stop-001
+pattern_id: P9
+title: Budget Hard Stop and Spending Cap
+redline_or_baseline: |
+  ## Budget Hard Stop
+
+  Customer may designate a maximum monthly spending cap (the "Hard Stop
+  Amount") for all variable meter usage. Upon reaching the Hard Stop Amount
+  in any calendar month, Vendor shall immediately suspend meter-based
+  billing for the remainder of that month. Seat-based fees continue
+  uninterrupted.
+
+  Billing Violation: If Vendor bills Customer above the Hard Stop Amount
+  in any calendar month, Customer may, at its sole discretion, offset
+  the excess against the following month's invoice or exercise the
+  termination right set forth below.
+graduated_remedy_schedule:
+  # Single band: any billing above the Hard Stop Amount entitles termination.
+  # remedy_value: null — termination right is the sole remedy; no monetary credit.
+  # This band exercises the null-arm path required by Gate 1 Test 6.
+  - miss_band_pct_low: 0
+    miss_band_pct_high: 101
+    remedy_type: termination_right
+    remedy_value: null
+    notes: Any billing above the Hard Stop Amount entitles Customer to terminate for cause; no monetary credit — termination right is the sole remedy
+jurisdiction_notes: |
+  US: FTC Act Section 5 unfair billing practices enforcement risk if Hard Stop
+  is systematically exceeded. Class action exposure in California under CLRA
+  if vendor is deemed a consumer-facing service.
+  EU: GDPR Art. 83 fines are separate from contractual remedies; this clause
+  does not limit data-protection authority enforcement actions.
+  UK: Consumer Contracts Regulations 2013 disclosure requirements apply;
+  ensure billing-cap mechanism is disclosed at point of sale.

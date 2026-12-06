@@ -1,0 +1,35 @@
+# Schema for {mission_dir}/workflow-staging/dpo-<N>/<stage>.json
+#
+# ADR-062 (workflow stage delegation), spec section 9.2. One decision per DPO
+# per stage. Created by lib/workflow_staging.record_decision before the call
+# bills, then completed in place by finalize_decision — the result or the
+# oversized verdict, and later consumed_at. Never
+# inside a DPO directory and never in dpo-lifecycle-state.json.
+type: object
+required: [schema_version, strategy, recorded_at]
+additionalProperties: false
+properties:
+  schema_version:
+    type: string
+    description: "CURRENT_SCHEMA_VERSION at the time this decision was recorded"
+  strategy:
+    type: string
+    enum: [workflow, declined, disqualified]
+  reason:
+    type: string
+    description: "Present when strategy is disqualified; one of DISQUALIFICATION_REASONS"
+  spent:
+    type: boolean
+    default: false
+    description: "True once a run has actually billed for this stage — dropped, never re-evaluated"
+  result:
+    type: ["object", "null"]
+    description: "Present when strategy is workflow. NULL is a real state, not an absent one: step 6 stages the record before the Workflow call bills, so a crash before step 9 leaves `result: null` — the run billed and produced nothing, and dpo-worker Step 0b takes the normal path on it."
+  consumed_at:
+    type: ["string", "null"]
+    format: date-time
+    description: "ISO-8601 timestamp dpo-worker consumed this decision, or null if unconsumed"
+  recorded_at:
+    type: string
+    format: date-time
+    description: "ISO-8601 timestamp this decision was written"

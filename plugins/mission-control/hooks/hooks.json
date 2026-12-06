@@ -1,0 +1,69 @@
+{
+  "description": "Mission Control hooks for session awareness, state validation, mission continuity, and activation detection",
+  "hooks": {
+    "UserPromptSubmit": [
+      {"hooks": [{"type": "command", "command": "[ \"${CC_PLUGINS_MISSION_CONTROL_MISSION_DETECT_ENABLED:-1}\" = 0 ] || ${CLAUDE_PLUGIN_ROOT}/hooks-handlers/mission-detect.sh", "timeout": 5, "statusMessage": "Checking for mission patterns..."}]}
+    ],
+    "SessionStart": [
+      {"matcher": "startup|resume|clear|compact", "hooks": [{"type": "command", "command": "[ \"${CC_PLUGINS_MISSION_CONTROL_SESSION_START_ENABLED:-1}\" = 0 ] || ${CLAUDE_PLUGIN_ROOT}/hooks-handlers/session-start.sh", "timeout": 30, "statusMessage": "Checking for active missions..."}]},
+      {"matcher": "startup|resume", "hooks": [{"type": "command", "command": "[ \"${CC_PLUGINS_MISSION_CONTROL_I17_SESSION_START_MARKER_ENABLED:-1}\" = 0 ] || ${CLAUDE_PLUGIN_ROOT}/hooks-handlers/i17-session-start-marker.sh", "timeout": 5, "statusMessage": "Registering v3.25.0 hook marker..."}]}
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Task",
+        "hooks": [
+          {"type": "command", "command": "[ \"${CC_PLUGINS_MISSION_CONTROL_WRITE_HEARTBEAT_ENABLED:-1}\" = 0 ] || ${CLAUDE_PLUGIN_ROOT}/hooks-handlers/write-heartbeat.sh", "timeout": 5, "statusMessage": "Recording heartbeat..."},
+          {"type": "command", "command": "[ \"${CC_PLUGINS_MISSION_CONTROL_PRETOOL_BACK_STOP_ENABLED:-1}\" = 0 ] || ${CLAUDE_PLUGIN_ROOT}/hooks-handlers/pretool-back-stop.sh", "timeout": 5, "statusMessage": "Checking direct-dispatch back-stop..."}
+        ]
+      },
+      {
+        "matcher": "Write|Edit|MultiEdit|Bash",
+        "hooks": [{"type": "command", "command": "[ \"${CC_PLUGINS_MISSION_CONTROL_ENFORCE_LIFECYCLE_STATE_ENABLED:-1}\" = 0 ] || ${CLAUDE_PLUGIN_ROOT}/hooks-handlers/enforce-lifecycle-state.sh", "timeout": 10, "statusMessage": "Verifying lifecycle state..."}]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Write",
+        "hooks": [
+          {"type": "command", "command": "[ \"${CC_PLUGINS_MISSION_CONTROL_WRITE_CHECKPOINT_ENABLED:-1}\" = 0 ] || ${CLAUDE_PLUGIN_ROOT}/hooks-handlers/write-checkpoint.sh", "timeout": 10, "statusMessage": "Validating state..."},
+          {"type": "command", "command": "[ \"${CC_PLUGINS_MISSION_CONTROL_ENFORCE_LIFECYCLE_STATE_ENABLED:-1}\" = 0 ] || ${CLAUDE_PLUGIN_ROOT}/hooks-handlers/enforce-lifecycle-state.sh", "timeout": 10, "statusMessage": "Verifying legacy state..."},
+          {"type": "command", "command": "[ \"${CC_PLUGINS_MISSION_CONTROL_I17_WRITE_TRACKER_ENABLED:-1}\" = 0 ] || ${CLAUDE_PLUGIN_ROOT}/hooks-handlers/i17-write-tracker.sh", "timeout": 5, "statusMessage": "Recording write for I-17 tracker..."}
+        ]
+      },
+      {
+        "matcher": "Edit",
+        "hooks": [
+          {"type": "command", "command": "[ \"${CC_PLUGINS_MISSION_CONTROL_I17_WRITE_TRACKER_ENABLED:-1}\" = 0 ] || ${CLAUDE_PLUGIN_ROOT}/hooks-handlers/i17-write-tracker.sh", "timeout": 5, "statusMessage": "Recording edit for I-17 tracker..."}
+        ]
+      },
+      {
+        "matcher": "MultiEdit",
+        "hooks": [
+          {"type": "command", "command": "[ \"${CC_PLUGINS_MISSION_CONTROL_I17_WRITE_TRACKER_ENABLED:-1}\" = 0 ] || ${CLAUDE_PLUGIN_ROOT}/hooks-handlers/i17-write-tracker.sh", "timeout": 5, "statusMessage": "Recording multi-edit for I-17 tracker..."}
+        ]
+      },
+      {
+        "matcher": "Write|Edit|Bash",
+        "hooks": [
+          {"type": "command", "command": "[ \"${CC_PLUGINS_MISSION_CONTROL_BRAIN_HOOK_ENABLED:-1}\" = 0 ] || \"${CLAUDE_PLUGIN_ROOT}/hooks/brain-hook.sh\""}
+        ]
+      }
+    ],
+    "PreCompact": [
+      {
+        "hooks": [{
+          "type": "command",
+          "command": "[ \"${CC_PLUGINS_MISSION_CONTROL_PRE_COMPACT_ENABLED:-1}\" = 0 ] || ${CLAUDE_PLUGIN_ROOT}/hooks-handlers/pre-compact.sh",
+          "timeout": 10,
+          "statusMessage": "Saving mission state before compaction..."
+        }]
+      }
+    ],
+    "SubagentStop": [
+      {"hooks": [{"type": "command", "command": "[ \"${CC_PLUGINS_MISSION_CONTROL_REQUIRE_COMPLETION_ARTIFACT_ENABLED:-1}\" = 0 ] || ${CLAUDE_PLUGIN_ROOT}/hooks-handlers/require-completion-artifact.sh", "timeout": 5, "statusMessage": "Checking the stage artifact..."}]}
+    ],
+    "Stop": [
+      {"hooks": [{"type": "command", "command": "[ \"${CC_PLUGINS_MISSION_CONTROL_STOP_HANDLER_ENABLED:-1}\" = 0 ] || ${CLAUDE_PLUGIN_ROOT}/hooks-handlers/stop-handler.sh", "timeout": 10, "statusMessage": "Verifying mission completion..."}]}
+    ]
+  }
+}

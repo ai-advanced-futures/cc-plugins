@@ -1,0 +1,10 @@
+# Test dependencies of the mission-control suite. CI installs this file and nothing else.
+# Each package is one that a file in tests/, lib/ or scripts/ imports and the standard library lacks,
+# or the pinned generator of the brain schema: scripts/gen-schema.sh reads the linkml pins from
+# this file, and tests/unit/test_schema_fresh.py runs it (ADR-069).
+pytest>=8
+pyyaml
+jsonschema>=4.17.0
+ruamel.yaml>=0.17
+linkml==1.11.1
+linkml-runtime==1.11.1

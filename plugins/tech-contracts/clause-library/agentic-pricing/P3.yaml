@@ -1,0 +1,40 @@
+clause_id: ap-p3-per-resolution-001
+pattern_id: P3
+title: Per-Resolution Pricing with Quality SLA
+redline_or_baseline: |
+  ## Per-Resolution Service Level Agreement
+
+  Customer shall pay Vendor a Per-Resolution Fee of $[X.XX] for each
+  Resolved Issue. A "Resolved Issue" is defined as a service interaction
+  where the AI Agent has produced an outcome meeting the Quality Standards
+  set forth in Schedule A and verified by the Verification Procedure
+  defined in Schedule B.
+
+  Quality Standards: [enumerated benchmarks per archetype]
+  Verification Procedure: [audit cadence + sampling methodology]
+  Dispute Resolution: [escalation tree + arbitration scope]
+graduated_remedy_schedule:
+  # Half-open intervals [low, high). Contiguous & non-overlapping:
+  # band[i].miss_band_pct_high == band[i+1].miss_band_pct_low.
+  # Terminal band high uses sentinel 101 (clearly out of range).
+  - miss_band_pct_low: 0
+    miss_band_pct_high: 2
+    remedy_type: credit
+    remedy_value: 10
+    notes: Standard service credit for minor SLA misses ([0%, 2%) band)
+  - miss_band_pct_low: 2
+    miss_band_pct_high: 5
+    remedy_type: credit
+    remedy_value: 25
+    notes: Mid-tier remedy band ([2%, 5%) band)
+  - miss_band_pct_low: 5
+    miss_band_pct_high: 101
+    remedy_type: both
+    remedy_value: 50
+    notes: Severe miss — 50 percent credit plus termination right ([5%, 100%] band, sentinel 101 high)
+jurisdiction_notes: |
+  US (default): CCPA/CPRA processor obligations. State-of-the-art technical
+  and organizational measures clause required for ACV >= $100K.
+  EU: GDPR Art. 28(3) processor obligations. SCCs (2021/914) required for
+  cross-border data transfer.
+  UK: UK GDPR + DPA 2018; IDTA required for cross-border transfers.

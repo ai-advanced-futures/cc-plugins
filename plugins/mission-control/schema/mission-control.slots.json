@@ -1,0 +1,152 @@
+{
+  "statuses": [
+    "draft",
+    "stable",
+    "deprecated"
+  ],
+  "types": {
+    "Run": {
+      "prefix": "RUN",
+      "directory": "runs",
+      "key_order": [
+        "type",
+        "title",
+        "description",
+        "status",
+        "tags",
+        "run_id",
+        "mission",
+        "started_at",
+        "finished_at",
+        "plugin_version",
+        "aliases",
+        "generated",
+        "verified",
+        "protected"
+      ]
+    },
+    "Mission": {
+      "prefix": "MISSION",
+      "directory": "missions",
+      "key_order": [
+        "type",
+        "title",
+        "description",
+        "status",
+        "tags",
+        "mission_id",
+        "goal",
+        "why",
+        "criterion",
+        "outcome",
+        "aliases",
+        "generated",
+        "verified",
+        "protected"
+      ]
+    },
+    "Dpo": {
+      "prefix": "DPO",
+      "directory": "dpos",
+      "key_order": [
+        "type",
+        "title",
+        "description",
+        "status",
+        "tags",
+        "dpo_index",
+        "mission",
+        "run",
+        "duration",
+        "pathway",
+        "outcome",
+        "verified_outcome",
+        "plugins",
+        "outputs",
+        "aliases",
+        "generated",
+        "verified",
+        "protected"
+      ]
+    },
+    "Decision": {
+      "prefix": "DECISION",
+      "directory": "decisions",
+      "key_order": [
+        "type",
+        "title",
+        "description",
+        "status",
+        "tags",
+        "why",
+        "dpo",
+        "run",
+        "aliases",
+        "generated",
+        "verified",
+        "protected"
+      ]
+    },
+    "Lesson": {
+      "prefix": "LESSON",
+      "directory": "lessons",
+      "key_order": [
+        "type",
+        "title",
+        "description",
+        "status",
+        "tags",
+        "lesson_source",
+        "dpo",
+        "run",
+        "aliases",
+        "generated",
+        "verified",
+        "protected"
+      ]
+    },
+    "Outcome": {
+      "prefix": "OUTCOME",
+      "directory": "outcomes",
+      "key_order": [
+        "type",
+        "title",
+        "description",
+        "status",
+        "tags",
+        "mission",
+        "criterion",
+        "met",
+        "dpo",
+        "run",
+        "aliases",
+        "generated",
+        "verified",
+        "protected"
+      ]
+    }
+  },
+  "edges": {
+    "mission": {
+      "targets": [
+        "Mission"
+      ],
+      "multivalued": false,
+      "inverse_label": "holds"
+    },
+    "run": {
+      "targets": [
+        "Run"
+      ],
+      "multivalued": true,
+      "inverse_label": "wrote"
+    },
+    "dpo": {
+      "targets": [
+        "Dpo"
+      ],
+      "multivalued": false,
+      "inverse_label": "gave"
+    }
+  }
+}

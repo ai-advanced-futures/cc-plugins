@@ -1,0 +1,101 @@
+# JSON Schema for .mission-NNN/brain-proposals.json (ADR-068).
+# The queue of changes that mission-control proposes to the brains of a
+# project at the end of a mission. A person decides each one. A run with no
+# person present writes no page of a graph: each change waits in this file.
+# A run with a person present also writes this file, and saves the pages of
+# the `mission` graph at once, as drafts (ADR-069).
+#
+# Rules that this schema cannot state. lib/brain_proposals.py does them, in the
+# one function that reads this file (ADR-068):
+#   - each "id" is unique in one file (JSON Schema cannot compare one field
+#     across the items of a list). The function refuses a file with a repeated id;
+#   - each "evidence" path exists on disk. The function marks a proposal whose
+#     file is gone.
+
+$schema: "http://json-schema.org/draft-07/schema#"
+title: Brain proposals queue
+type: object
+additionalProperties: false
+required: [schema_version, mission_id, proposals]
+properties:
+  schema_version:
+    const: 1
+  mission_id:
+    type: string
+    minLength: 1
+  proposals:
+    type: array
+    items:
+      type: object
+      additionalProperties: false
+      required: [id, graph, action, type, title, description,
+                 source_dpo, evidence, status, decided_by]
+      properties:
+        id:
+          type: string
+          minLength: 1
+          description: "Unique in the file. lib/brain_proposals.py enforces it."
+        graph:
+          type: string
+          minLength: 1
+          description: "Name of the brain that would change, for example architecture."
+        action:
+          type: string
+          enum: [new, set, link]
+        type:
+          type: string
+          minLength: 1
+          description: "Page type in that brain, for example ADR."
+        title:
+          type: string
+          minLength: 1
+        description:
+          type: string
+          minLength: 1
+          maxLength: 300
+          # A pattern with ^ and $ lets a trailing newline through in Python,
+          # so the rule is "no line break anywhere".
+          not:
+            pattern: "[\\r\\n]"
+          description: "One line, at most 300 characters."
+        source_dpo:
+          # null only for a page of the `mission` graph that no single DPO gives,
+          # such as the Mission page and the Run page (ADR-068, decision 6).
+          type: [integer, "null"]
+          minimum: 1
+        evidence:
+          type: array
+          items:
+            type: string
+            # POSIX (/...) or Windows (C:\... or C:/...).
+            pattern: "^(/|[A-Za-z]:[\\\\/])"
+          description: "Absolute paths of the files that support the proposal."
+        status:
+          type: string
+          enum: [pending, accepted, rejected]
+        decided_by:
+          type: [string, "null"]
+      allOf:
+        # A pending proposal has no decider. A decided one has a name.
+        - if:
+            properties:
+              status:
+                const: pending
+          then:
+            properties:
+              decided_by:
+                type: "null"
+          else:
+            properties:
+              decided_by:
+                type: string
+                minLength: 1
+        # Each graph but `mission` gets proposals from DPO outputs, so each has a DPO.
+        - if:
+            properties:
+              graph:
+                const: mission
+          else:
+            properties:
+              source_dpo:
+                type: integer

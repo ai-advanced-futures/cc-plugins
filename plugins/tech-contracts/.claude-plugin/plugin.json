@@ -1,0 +1,27 @@
+{
+  "name": "tech-contracts",
+  "version": "2.2.0",
+  "description": "Multi-agent technology contract intelligence: review, draft, negotiate, and audit SaaS, PaaS, Licensed, AI-first, and Consulting contracts with compliance (GDPR, CCPA, EU AI Act, NIST AI RMF, ISO 42001, SOC 2, HIPAA) built into every workflow.",
+  "author": {
+    "name": "ai-advanced-futures"
+  },
+  "license": "MIT",
+  "keywords": [
+    "technology-contracts",
+    "saas-agreements",
+    "contract-review",
+    "contract-drafting",
+    "gdpr",
+    "ccpa",
+    "eu-ai-act",
+    "compliance",
+    "ip-ownership",
+    "sla-slo",
+    "consulting-contracts",
+    "negotiation",
+    "nda",
+    "playbook"
+  ],
+  "homepage": "https://github.com/ai-advanced-futures/cc-plugins",
+  "repository": "https://github.com/ai-advanced-futures/cc-plugins"
+}

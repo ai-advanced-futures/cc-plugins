@@ -1,0 +1,462 @@
+# Discovery Schema for Goal Orchestrator Plugin
+# This schema defines what information to extract from each plugin
+
+plugin_discovery:
+  metadata:
+    name: string                    # Plugin name (from plugin.json)
+    version: string                 # Version (from plugin.json)
+    description: string             # One-line description
+    keywords: array<string>         # Search tags
+
+  capabilities:
+    domain: array<string>           # e.g., ["testing", "refactoring", "architecture"]
+    methodologies: array<string>    # e.g., ["TDD", "DDD", "pair-programming"]
+    tasks: array<string>            # e.g., ["code-review", "test-generation", "planning"]
+
+  orchestration:
+    control_modes:
+      full_control: boolean         # Requires review at every step
+      milestone_review: boolean     # Reviews at checkpoints
+      yolo_mode: boolean           # Can run autonomously to completion
+
+    execution_patterns:
+      sequential_single: boolean    # One agent, one task at a time
+      sequential_multi: boolean     # Orchestrator → Agent1 → Agent2 → Agent3
+      parallel_same_context: boolean # Multiple agents in same conversation
+      parallel_worktrees: boolean   # Multiple agents in isolated git branches
+      parallel_background: boolean  # Multiple agents in separate sessions
+      continuous_loop: boolean      # Background agent running until goal met
+
+    state_management:
+      stateless: boolean            # No persistent state
+      stateful_session: boolean     # State in conversation context
+      stateful_filesystem: boolean  # State in filesystem (.plugin/)
+      state_location: string        # e.g., ".firework/", ".iterate/"
+
+    parallelization:
+      supports_parallel: boolean    # Can run multiple agents at once
+      max_parallel_agents: integer  # Max concurrent agents (null = unlimited)
+      worktree_aware: boolean      # Can work in git worktrees
+      background_capable: boolean   # Can run in background tasks
+
+  permissions:
+    required_tools:
+      read: boolean
+      write: boolean
+      edit: boolean
+      bash: boolean
+      git: boolean
+      network: boolean
+
+    permission_mode: string         # "acceptEdits", "bypassPermissions", "default"
+    requires_user_approval: boolean # Does it need explicit user approval steps
+
+  integration:
+    can_be_composed: boolean        # Can be invoked by other plugins
+    invokes_other_plugins: boolean  # Does it call other plugins
+    commands: array<command>        # Available slash commands
+    agents: array<agent>            # Available agents
+    skills: array<skill>            # Available skills
+
+  cost_profile:
+    model_preference: string        # "haiku", "sonnet", "opus", "mixed"
+    typical_token_usage: string     # "low" (<50K), "medium" (50K-200K), "high" (>200K)
+    execution_speed: string         # "fast" (<5min), "medium" (5-30min), "slow" (>30min)
+
+  gate_capabilities:
+    type: object
+    description: >
+      Lifecycle stage capability tokens resolved for this plugin (ADR-021).
+      Keys are lifecycle stage names; values are capability descriptors.
+      Populated by capability_resolver.py when lifecycle_stages section is
+      present in gate-protocol.yaml.
+    additionalProperties:
+      type: object
+      properties:
+        primary:
+          type: object
+          description: "Best-tier provider for this stage capability"
+        fallback:
+          type: object
+          description: "Next-best provider"
+        resolution_tier:
+          type: integer
+          description: "1=plugin release.json, 2=known_plugins, 3=LLM-inferred, 4=native"
+
+# Example: Firework Plugin Discovery
+firework_example:
+  metadata:
+    name: "firework"
+    version: "1.0.0"
+    description: "Test-driven feature development with autonomous orchestration"
+    keywords: ["tdd", "testing", "orchestration", "autonomous"]
+
+  capabilities:
+    domain: ["feature-development", "testing", "quality-assurance"]
+    methodologies: ["TDD", "test-first-development"]
+    tasks: ["test-generation", "implementation", "regression-testing", "code-review"]
+
+  orchestration:
+    control_modes:
+      full_control: false
+      milestone_review: true        # Pauses after each feature
+      yolo_mode: true              # Can run full feature autonomously
+
+    execution_patterns:
+      sequential_single: false
+      sequential_multi: true        # Orchestrator dispatches agents sequentially
+      parallel_same_context: true   # 4 QA reviewers run in parallel
+      parallel_worktrees: false
+      parallel_background: false
+      continuous_loop: false
+
+    state_management:
+      stateless: false
+      stateful_session: false
+      stateful_filesystem: true
+      state_location: ".firework/"
+
+    parallelization:
+      supports_parallel: true
+      max_parallel_agents: 4        # QA review phase
+      worktree_aware: false
+      background_capable: false
+
+  permissions:
+    required_tools:
+      read: true
+      write: true
+      edit: true
+      bash: true                    # Needs to run tests
+      git: false
+      network: false
+
+    permission_mode: "acceptEdits"
+    requires_user_approval: true    # Milestone reviews
+
+  integration:
+    can_be_composed: true
+    invokes_other_plugins: true     # Can invoke skills
+    commands:
+      - name: "/firework:design"
+        agent: "designer"
+        mode: "interactive"
+      - name: "/firework:run"
+        agent: "orchestrator"
+        mode: "autonomous"
+    agents:
+      - name: "orchestrator"
+        model: "sonnet"
+        role: "coordination"
+      - name: "developer"
+        model: "sonnet"
+        role: "implementation"
+      - name: "qa-reviewer"
+        model: "sonnet"
+        role: "quality-review"
+    skills:
+      - name: "firework:expert-engineering"
+        purpose: "unstuck-work"
+
+  cost_profile:
+    model_preference: "sonnet"
+    typical_token_usage: "high"     # 200K+ for full feature
+    execution_speed: "medium"       # 10-30 minutes per feature
+
+# Example: Superpowers Plugin Discovery
+superpowers_example:
+  metadata:
+    name: "superpowers"
+    version: "1.0.0"
+    description: "Comprehensive development methodologies and workflows"
+    keywords: ["methodology", "tdd", "debugging", "code-review", "planning"]
+
+  capabilities:
+    domain: ["planning", "design", "debugging", "testing", "code-review"]
+    methodologies: ["TDD", "systematic-debugging", "brainstorming", "subagent-driven"]
+    tasks: ["planning", "brainstorming", "code-review", "debugging", "test-generation"]
+
+  orchestration:
+    control_modes:
+      full_control: true            # Socratic method, asks questions
+      milestone_review: true        # Can do batch plan execution
+      yolo_mode: false             # Not designed for full autonomy
+
+    execution_patterns:
+      sequential_single: true       # Typically one agent at a time
+      sequential_multi: true        # Can dispatch subagents
+      parallel_same_context: true   # Subagent-driven development
+      parallel_worktrees: true      # Integrates with git:worktree
+      parallel_background: false
+      continuous_loop: false
+
+    state_management:
+      stateless: false
+      stateful_session: true        # Uses conversation context
+      stateful_filesystem: true     # Some skills use TODO files
+      state_location: "various"     # TodoWrite, .plan files
+
+    parallelization:
+      supports_parallel: true
+      max_parallel_agents: null     # Can spawn multiple subagents
+      worktree_aware: true         # Has using-git-worktrees skill
+      background_capable: false
+
+  permissions:
+    required_tools:
+      read: true
+      write: true
+      edit: true
+      bash: true
+      git: true                     # Git worktree integration
+      network: false
+
+    permission_mode: "default"
+    requires_user_approval: true    # Socratic method, user involvement
+
+  integration:
+    can_be_composed: true
+    invokes_other_plugins: true
+    commands:
+      - name: "/superpowers:brainstorm"
+        agent: "brainstorm-agent"
+        mode: "interactive"
+      - name: "/superpowers:write-plan"
+        agent: "plan-writer"
+        mode: "interactive"
+      - name: "/superpowers:execute-plan"
+        agent: "plan-executor"
+        mode: "batch"
+    agents:
+      - name: "brainstorm-agent"
+        model: "sonnet"
+        role: "design"
+      - name: "plan-executor"
+        model: "sonnet"
+        role: "execution"
+      - name: "code-reviewer"
+        model: "sonnet"
+        role: "quality"
+    skills:
+      - name: "superpowers:brainstorming"
+        purpose: "design"
+      - name: "superpowers:test-driven-development"
+        purpose: "methodology"
+      - name: "superpowers:subagent-driven-development"
+        purpose: "orchestration"
+
+  cost_profile:
+    model_preference: "sonnet"
+    typical_token_usage: "medium"
+    execution_speed: "medium"
+
+# Example: Ralph Loop Plugin Discovery
+ralph_loop_example:
+  metadata:
+    name: "ralph-loop"
+    version: "1.0.0"
+    description: "Continuous autonomous goal achievement loop"
+    keywords: ["autonomous", "loop", "background", "continuous"]
+
+  capabilities:
+    domain: ["autonomous-execution", "goal-achievement"]
+    methodologies: ["continuous-iteration", "goal-oriented"]
+    tasks: ["autonomous-execution", "goal-monitoring"]
+
+  orchestration:
+    control_modes:
+      full_control: false
+      milestone_review: false
+      yolo_mode: true              # Pure YOLO - runs until goal met
+
+    execution_patterns:
+      sequential_single: false
+      sequential_multi: false
+      parallel_same_context: false
+      parallel_worktrees: false
+      parallel_background: true     # Runs in background
+      continuous_loop: true         # Core feature
+
+    state_management:
+      stateless: false
+      stateful_session: false
+      stateful_filesystem: true
+      state_location: ".ralph/"
+
+    parallelization:
+      supports_parallel: false
+      max_parallel_agents: 1        # Single background agent
+      worktree_aware: false
+      background_capable: true      # Core feature
+
+  permissions:
+    required_tools:
+      read: true
+      write: true
+      edit: true
+      bash: true
+      git: true
+      network: false
+
+    permission_mode: "bypassPermissions"  # Needs full autonomy
+    requires_user_approval: false         # Runs autonomously
+
+  integration:
+    can_be_composed: true
+    invokes_other_plugins: true
+    commands:
+      - name: "/ralph-loop:ralph-loop"
+        agent: "ralph"
+        mode: "autonomous-background"
+      - name: "/ralph-loop:cancel-ralph"
+        agent: null
+        mode: "control"
+    agents:
+      - name: "ralph"
+        model: "sonnet"
+        role: "autonomous-executor"
+    skills: []
+
+  cost_profile:
+    model_preference: "sonnet"
+    typical_token_usage: "very-high"  # Can run for hours
+    execution_speed: "slow"           # Runs until goal achieved
+
+# Example: Git Worktree Plugin Discovery
+git_worktree_example:
+  metadata:
+    name: "git"
+    version: "1.0.0"
+    description: "Git worktree operations for parallel development"
+    keywords: ["git", "worktree", "parallel", "isolation"]
+
+  capabilities:
+    domain: ["version-control", "parallel-development"]
+    methodologies: ["isolated-development", "parallel-branches"]
+    tasks: ["worktree-creation", "branch-management", "isolation"]
+
+  orchestration:
+    control_modes:
+      full_control: true
+      milestone_review: false
+      yolo_mode: false
+
+    execution_patterns:
+      sequential_single: true
+      sequential_multi: false
+      parallel_same_context: false
+      parallel_worktrees: true      # Core feature - enables worktrees
+      parallel_background: false
+      continuous_loop: false
+
+    state_management:
+      stateless: true
+      stateful_session: false
+      stateful_filesystem: false
+
+    parallelization:
+      supports_parallel: false      # Utility plugin
+      max_parallel_agents: null
+      worktree_aware: true         # Core feature
+      background_capable: false
+
+  permissions:
+    required_tools:
+      read: true
+      write: false
+      edit: false
+      bash: true                    # Git commands
+      git: true
+      network: false
+
+    permission_mode: "default"
+    requires_user_approval: true
+
+  integration:
+    can_be_composed: true
+    invokes_other_plugins: false
+    commands:
+      - name: "/git:worktree:create"
+        agent: "git-worktree"
+        mode: "utility"
+      - name: "/git:worktree:list"
+        agent: "git-worktree"
+        mode: "utility"
+    agents:
+      - name: "git-worktree"
+        model: "haiku"              # Fast for utility operations
+        role: "utility"
+    skills: []
+
+  cost_profile:
+    model_preference: "haiku"
+    typical_token_usage: "low"
+    execution_speed: "fast"
+
+# Example: Plan Executor Plugin Discovery
+plan_executor_example:
+  metadata:
+    name: "plan-execution"
+    version: "1.0.0"
+    description: "Execute plans with subagent-driven development"
+    keywords: ["planning", "execution", "subagents", "parallel"]
+
+  capabilities:
+    domain: ["plan-execution", "task-management", "quality-gates"]
+    methodologies: ["subagent-driven-development", "plan-based"]
+    tasks: ["plan-execution", "task-coordination", "code-review"]
+
+  orchestration:
+    control_modes:
+      full_control: false
+      milestone_review: true        # Review after each batch
+      yolo_mode: true              # Can run full plan
+
+    execution_patterns:
+      sequential_single: false
+      sequential_multi: true        # Sequential tasks with review gates
+      parallel_same_context: true   # Can spawn parallel teammates
+      parallel_worktrees: true      # Integrates with worktrees
+      parallel_background: false
+      continuous_loop: false
+
+    state_management:
+      stateless: false
+      stateful_session: true        # Task list in session
+      stateful_filesystem: false
+
+    parallelization:
+      supports_parallel: true
+      max_parallel_agents: null     # Can spawn multiple teammates
+      worktree_aware: true
+      background_capable: false
+
+  permissions:
+    required_tools:
+      read: true
+      write: true
+      edit: true
+      bash: true
+      git: true
+      network: false
+
+    permission_mode: "acceptEdits"
+    requires_user_approval: true    # Batch approvals
+
+  integration:
+    can_be_composed: true
+    invokes_other_plugins: true     # Can invoke code-reviewer
+    commands:
+      - name: "/plan-execution:execute-plan"
+        agent: "plan-executor"
+        mode: "batch"
+    agents:
+      - name: "plan-executor"
+        model: "sonnet"
+        role: "coordination"
+    skills: []
+
+  cost_profile:
+    model_preference: "sonnet"
+    typical_token_usage: "high"
+    execution_speed: "medium"

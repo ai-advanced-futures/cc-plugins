@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.2.34
+
+### Added
+
+- `mission-control` is a brain. `BRAINS` of `scripts/knowledgelib/probe.py` holds the pair `mission-control` with `scripts/mission_graph.py`, so the general check accepts the manifest of the `mission` graph. The Brain Studio page lists the plugin.
+
+### Changed
+
+- The Brain Studio page has 2 journey rows for `mission-control`. It reads the `architecture` and `knowledge` graphs. Its proposals reach those graphs only when a person says yes.
+
 ## 2.2.33
 
 ### Added

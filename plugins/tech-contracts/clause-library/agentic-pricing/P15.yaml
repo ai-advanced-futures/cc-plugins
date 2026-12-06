@@ -1,0 +1,37 @@
+clause_id: ap-p15-passthrough-cost-trigger-001
+pattern_id: P15
+title: AI Infrastructure Cost Pass-Through Rider
+redline_or_baseline: |
+  ## AI Infrastructure Cost Pass-Through Rider
+
+  In the event that Vendor's documented AI infrastructure costs (including
+  GPU compute, foundation model API fees, and data storage directly
+  attributable to Customer workloads) increase by more than [Threshold]%
+  in any rolling twelve-month period, Vendor may pass through the excess
+  cost increase to Customer upon ninety (90) days written notice and
+  provision of documented cost evidence.
+
+  Cost Pass-Through Cap: Pass-through increases are capped at [Cap]% of
+  the then-current Total Contract Value per twelve-month period. Increases
+  above the cap require Customer written consent or trigger the remedies
+  below.
+graduated_remedy_schedule:
+  - miss_band_pct_low: 0
+    miss_band_pct_high: 15
+    remedy_type: credit
+    remedy_value: 5
+    notes: Minor cap excess — 5 percent credit on the pass-through overage ([0%, 15%) band)
+  - miss_band_pct_low: 15
+    miss_band_pct_high: 101
+    remedy_type: both
+    remedy_value: 15
+    notes: Major cap excess — 15 percent credit plus termination right ([15%, 100%] band)
+jurisdiction_notes: |
+  US: Force majeure and commercial impracticability doctrines may apply if
+  AI infrastructure costs spike due to supply chain disruption; confirm
+  cost-documentation standard with outside counsel.
+  EU: Price adjustment clauses in B2B contracts are generally enforceable
+  but must meet transparency requirements; GDPR cost data must not include
+  personal data in cost documentation.
+  UK: Frustrated contracts doctrine applies in extreme cost-spike scenarios;
+  hardship clauses should reference specific documented cost indices.

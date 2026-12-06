@@ -1,0 +1,57 @@
+# schemas/stage-signal.schema.yaml
+# Written by each stage agent after completing work.
+# Path: .mission-NNN/dpo-N/stages/{stage}/stage-signal.json
+type: object
+required: [stage, decision, artifacts_written]
+properties:
+  stage:
+    type: string
+    enum: [brainstorm, design, spec, plan, simulate, execute,
+           validate, "devils-advocate", deliver, feedback]
+  decision:
+    type: string
+    enum: [PROCEED, LOOP_BACK, PARTIAL, REJECT, SKIP]
+  target_stage:
+    type: string
+    description: "Required when decision is LOOP_BACK — the stage to return to"
+  reason:
+    type: string
+    description: "Required when decision is LOOP_BACK or REJECT"
+  severity:
+    type: string
+    enum: [blocking, advisory]
+    description: "Used with LOOP_BACK to indicate urgency"
+  artifacts_written:
+    type: array
+    items:
+      type: string
+    description: "Absolute paths of all files written by this stage"
+  outcome_achieved:
+    type: [boolean, "null"]
+    description: "True if DPO outcome was fully achieved. Null for non-validate stages."
+  retry_strategy:
+    type: [string, "null"]
+    enum: [gap_fill, full_replan, null]
+    description: "Set by eval-agent when outcome_achieved is false. gap_fill=PARTIAL result (re-enter at execute), full_replan=FAIL result (re-enter at plan). Null when outcome_achieved is true or not applicable."
+  outcome_gaps:
+    type: [array, "null"]
+    items:
+      type: string
+    description: "List of outcome criteria not yet met. Set by eval-agent when outcome_achieved is false. Null otherwise."
+  stage_confidence:
+    type: number
+    minimum: 0
+    maximum: 1
+  overall_pass:
+    type: boolean
+    description: |
+      Validate stage only. True if the DoD was satisfied and no critical
+      criteria failed. Consumed by confidence_scorer to gate ABORT decisions.
+  critical_failures:
+    type: array
+    items:
+      type: string
+    default: []
+    description: |
+      Validate stage only. List of DoD criterion IDs that were tagged
+      severity=critical and failed. Empty when overall_pass is true.

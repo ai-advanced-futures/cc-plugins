@@ -1,0 +1,41 @@
+clause_id: ap-p12-outcome-quality-gainshare-001
+pattern_id: P12
+title: Outcome-Based Pricing with Quality SLA and Gainshare
+redline_or_baseline: |
+  ## Outcome-Based Pricing with Gainshare
+
+  Vendor shall receive a Base Outcome Fee of $[A] per Qualifying Outcome
+  plus a Gainshare Payment equal to [G]% of Verified Value Created above
+  the Baseline, as determined by the Measurement Protocol in Schedule D.
+
+  Quality Floor: No Qualifying Outcome shall be counted where the AI
+  Agent's accuracy score falls below the Quality Threshold set forth in
+  Schedule A. Outcomes below the Quality Threshold shall not be billed
+  and shall count against the SLA miss rate for remedy calculation.
+
+  Gainshare Cap: Total Gainshare Payments in any twelve-month period shall
+  not exceed [Cap Amount].
+graduated_remedy_schedule:
+  - miss_band_pct_low: 0
+    miss_band_pct_high: 5
+    remedy_type: credit
+    remedy_value: 15
+    notes: Minor quality miss — 15 percent fee credit for the affected period ([0%, 5%) band)
+  - miss_band_pct_low: 5
+    miss_band_pct_high: 15
+    remedy_type: credit
+    remedy_value: 35
+    notes: Moderate quality miss — 35 percent credit; gainshare suspended for the period ([5%, 15%) band)
+  - miss_band_pct_low: 15
+    miss_band_pct_high: 101
+    remedy_type: both
+    remedy_value: 60
+    notes: Severe quality miss — 60 percent credit plus termination right ([15%, 100%] band)
+jurisdiction_notes: |
+  US: Gainshare arrangements may create contractor-vs-employee classification
+  risk if Vendor bears significant financial risk; structure as fee-for-service
+  with incentive component. Delaware law governs measurement disputes.
+  EU: Revenue-sharing tied to customer outcomes may trigger financial services
+  regulation in certain jurisdictions; legal review required for ACV > EUR 1M.
+  UK: FCA guidance on outcome-based payments in financial services; confirm
+  applicability for FinTech or InsurTech use cases.

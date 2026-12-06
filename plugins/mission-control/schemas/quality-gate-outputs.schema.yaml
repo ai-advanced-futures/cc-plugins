@@ -1,0 +1,31 @@
+schema_version: "1.0"
+
+failure_analysis:
+  description: "sim-agent output (Layer 2)"
+  required: [dpo_id, risk_score, simulation_confidence, proceed_recommendation]
+  properties:
+    dpo_id: {type: integer}
+    risk_score: {type: float, minimum: 0.0, maximum: 1.0}
+    failure_modes: {type: array}
+    simulation_confidence: {type: float, minimum: 0.0, maximum: 1.0}
+    proceed_recommendation: {type: boolean}
+
+test_results:
+  description: "shadow-agent output (Layer 3)"
+  required: [dpo_id, shadow_confidence]
+  properties:
+    dpo_id: {type: integer}
+    tests_run: {type: integer}
+    tests_passed: {type: integer}
+    coverage_estimate: {type: float, minimum: 0.0, maximum: 1.0}
+    critical_failures: {type: array, items: {type: string}}
+    shadow_confidence: {type: float, minimum: 0.0, maximum: 1.0}
+
+dod_eval:
+  description: "eval-agent output (Layer 5b)"
+  required: [dpo_id, overall_pass, confidence]
+  properties:
+    dpo_id: {type: integer}
+    criteria_results: {type: array}
+    overall_pass: {type: boolean}
+    confidence: {type: float, minimum: 0.0, maximum: 1.0}

@@ -47,6 +47,7 @@ A member is one of two types.
 | `business-case` | 0.12.0 | Owners, strategy leads | The case: Case, Part, Evidence, Figure, Finding, Review, Decision, Verdict. |
 | `ux-hci-design` | 1.9.0 | UX designers | UX: Persona, Journey, MentalModel, Concept, Screen, StateRule, InteractionRule, Evaluation, EvalFinding. |
 | `value-ip` | 1.4.0 | Strategy leads, owners | Value and IP: Run, Differentiator, Verdict, Gap. |
+| `mission-control` | 3.32.0 | Project leads | Missions: Run, Mission, Dpo, Decision, Lesson, Outcome. |
 
 ### Feeders
 
@@ -98,6 +99,8 @@ Each hand-off has one status.
 | 11 | `architecture-assess` | `architecture`, `system-design` | `partial` | The skills ask the person, then call `architecture:learn` for an ADR. For a design, `scripts/design_to_graph.py` runs `system_design.py`. |
 | 12 | `product` | `plan` | `code` | `plugins/plan/scripts/planlib/sources.py` reads the PRD bundle and records source hashes. `plan:generate` makes the work items. |
 | 13 | The brains and `plan` | `sofa` | `code` | `plugins/sofa/scripts/readiness.py` checks the registry. See the next section. |
+| 14 | `architecture`, `knowledge` | `mission-control` | `partial` | The planner runs `plugins/mission-control/scripts/brain_read.py find`, which searches the graphs through `kq.py` of `knowledge`. The planner names each page that a DPO must respect in the `context` of that DPO. The check against accepted ADRs finds nothing yet: `brain_read.py constraints` answers `unavailable`. |
+| 15 | `mission-control` | `architecture`, `knowledge` | `partial` | At the end of a mission, `lib/brain_proposals.py` writes proposals into `.mission-NNN/brain-proposals.json`. No code writes them into these graphs. Later, a person decides each one with `/mission-control:learn --queue`. A yes calls `architecture:learn` or `knowledge:learn`, which writes the page. |
 
 Step 0 is the person with a market question. Steps with no row, such as
 `strategic-partnerships`, `data-strategy`, `aiml`, and `grounded-synthesis`,

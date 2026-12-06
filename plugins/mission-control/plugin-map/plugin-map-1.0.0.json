@@ -1,0 +1,251 @@
+{
+  "schema": "mission-control-plugin-map/1",
+  "version": "1.0.0",
+  "plugins": {
+    "architecture-assess": {
+      "min_version": "1.0.6",
+      "commands": {
+        "architecture-assess:software-architecture-assessor": {
+          "route": "architecture-assess:software-architecture-assessor",
+          "coach_runs": true,
+          "reads_from": [],
+          "kinds": []
+        },
+        "architecture-assess:orchestrator": {
+          "route": "architecture-assess:orchestrator",
+          "coach_runs": true,
+          "reads_from": [],
+          "kinds": []
+        }
+      }
+    },
+    "competitive-intelligence": {
+      "min_version": "1.12.4",
+      "graph": {
+        "name": "competitive-intelligence",
+        "save_script": "scripts/ci_graph.py"
+      },
+      "commands": {
+        "competitive-intelligence:discover": {
+          "route": "competitive-intelligence:discover",
+          "coach_runs": true,
+          "reads_from": [],
+          "kinds": [
+            "competitor",
+            "alternative",
+            "timing_reason",
+            "differentiator",
+            "risk"
+          ]
+        },
+        "competitive-intelligence:analyze": {
+          "route": "competitive-intelligence:analyze",
+          "coach_runs": true,
+          "reads_from": [],
+          "kinds": [
+            "differentiator",
+            "risk"
+          ]
+        }
+      }
+    },
+    "gtm": {
+      "min_version": "1.12.9",
+      "commands": {
+        "gtm:marketing:launch": {
+          "route": "gtm:marketing-launch-runner",
+          "coach_runs": true,
+          "reads_from": [],
+          "kinds": [
+            "channel",
+            "growth_motion"
+          ]
+        },
+        "gtm:marketing:brand": {
+          "route": "gtm:marketing-brand-runner",
+          "coach_runs": true,
+          "reads_from": [],
+          "kinds": [
+            "message",
+            "proof_point"
+          ]
+        },
+        "gtm:marketing:funnel": {
+          "route": "gtm:marketing-funnel-runner",
+          "coach_runs": true,
+          "reads_from": [],
+          "kinds": [
+            "channel"
+          ]
+        }
+      }
+    },
+    "jtbd-market-discovery": {
+      "min_version": "1.12.3",
+      "graph": {
+        "name": "jtbd",
+        "save_script": "scripts/jtbd_graph.py"
+      },
+      "commands": {
+        "jtbd-market-discovery:discover": {
+          "route": "jtbd-market-discovery:discover",
+          "coach_runs": true,
+          "reads_from": [],
+          "kinds": [
+            "job",
+            "job_step",
+            "opportunity_score",
+            "customer_value",
+            "customer_segment",
+            "willingness_to_pay"
+          ]
+        },
+        "jtbd-market-discovery:wtp-check": {
+          "route": "jtbd-market-discovery:wtp-check",
+          "coach_runs": true,
+          "reads_from": [
+            "jtbd-market-discovery:discover"
+          ],
+          "kinds": [
+            "willingness_to_pay",
+            "customer_value"
+          ]
+        }
+      }
+    },
+    "product-finance": {
+      "min_version": "0.16.2",
+      "commands": {
+        "product-finance:discover": {
+          "route": "product-finance:discover-runner",
+          "coach_runs": true,
+          "reads_from": [
+            "jtbd-market-discovery:discover"
+          ],
+          "kinds": [
+            "market_size",
+            "unit_economics",
+            "customer_segment"
+          ]
+        },
+        "product-finance:feature-roi": {
+          "route": "product-finance:feature-roi-runner",
+          "coach_runs": true,
+          "reads_from": [],
+          "kinds": [
+            "build_cost",
+            "operating_cost",
+            "feature_roi"
+          ]
+        },
+        "product-finance:unit-economics": {
+          "route": "product-finance:unit-economics-runner",
+          "coach_runs": true,
+          "reads_from": [],
+          "kinds": [
+            "unit_economics"
+          ]
+        },
+        "product-finance:ai-economics": {
+          "route": "product-finance:ai-economics-runner",
+          "coach_runs": true,
+          "reads_from": [],
+          "kinds": [
+            "ai_run_cost",
+            "operating_cost"
+          ]
+        },
+        "product-finance:cost-coverage": {
+          "route": "product-finance:cost-coverage-runner",
+          "coach_runs": false,
+          "reads_from": [],
+          "kinds": [
+            "cost_coverage"
+          ]
+        },
+        "product-finance:roi-calculator": {
+          "route": "product-finance:roi-calculator",
+          "coach_runs": true,
+          "reads_from": [],
+          "kinds": []
+        }
+      }
+    },
+    "strategic-partnerships": {
+      "min_version": "2.2.2",
+      "commands": {
+        "strategic-partnerships:assess-agent": {
+          "route": "strategic-partnerships:assess-agent",
+          "coach_runs": true,
+          "reads_from": [],
+          "kinds": []
+        }
+      }
+    },
+    "tech-contracts": {
+      "min_version": "2.2.0",
+      "commands": {
+        "tech-contracts:review-agent": {
+          "route": "tech-contracts:review-agent",
+          "coach_runs": true,
+          "reads_from": [],
+          "kinds": []
+        }
+      }
+    },
+    "thinktank": {
+      "min_version": "1.1.3",
+      "commands": {
+        "thinktank:debate-coordinator": {
+          "route": "thinktank:debate-coordinator",
+          "coach_runs": true,
+          "reads_from": [],
+          "kinds": []
+        }
+      }
+    },
+    "ux-hci-design": {
+      "min_version": "1.10.3",
+      "commands": {
+        "ux-hci-design:usability-reviewer": {
+          "route": "ux-hci-design:usability-reviewer",
+          "coach_runs": true,
+          "reads_from": [],
+          "kinds": []
+        },
+        "ux-hci-design:ai-hci-reviewer": {
+          "route": "ux-hci-design:ai-hci-reviewer",
+          "coach_runs": true,
+          "reads_from": [],
+          "kinds": []
+        },
+        "ux-hci-design:ux-concept-designer": {
+          "route": "ux-hci-design:ux-concept-designer",
+          "coach_runs": true,
+          "reads_from": [],
+          "kinds": []
+        }
+      }
+    },
+    "value-ip": {
+      "min_version": "1.5.3",
+      "commands": {
+        "value-ip:analyze": {
+          "route": "value-ip:analyze-runner",
+          "coach_runs": false,
+          "reads_from": [],
+          "kinds": [
+            "differentiator",
+            "right_to_win"
+          ]
+        },
+        "value-ip:debate-coordinator": {
+          "route": "value-ip:debate-coordinator",
+          "coach_runs": true,
+          "reads_from": [],
+          "kinds": []
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,40 @@
+# Schema for CHECKPOINT.yaml validation
+# Compact backup state - subset of execution-state.yaml
+schema_version: "1.0"
+
+required_fields:
+  - plan_id
+  - mission_id
+  - status
+  - current_dpo
+  - current_step
+  - dpos_completed
+  - dpos_total
+  - last_updated
+  - mission_goal
+
+field_types:
+  plan_id: string
+  mission_id: string
+  status: enum
+  current_dpo: integer
+  current_step: string
+  dpos_completed: integer
+  dpos_total: integer
+  last_updated: string
+  mission_goal: string
+
+# Checkpoint status values mirror execution-state status values
+status_values:
+  - pending
+  - executing_dpo
+  - paused_checkpoint
+  - awaiting_checkpoint_review
+  - completed
+  - aborted
+
+# Checkpoint decision values
+decision_values:
+  - PROCEED
+  - PARTIAL
+  - REJECT

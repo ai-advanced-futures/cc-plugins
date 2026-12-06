@@ -1,0 +1,159 @@
+# The page types of the mission brain (ADR-069). The bundle is at docs/missions by default.
+#
+# Two generated files come from this one:
+#   schema/mission-control.schema.json   the JSON Schema of each page type
+#   schema/mission-control.slots.json    the types and the edges
+# Run scripts/gen-schema.sh after a change, and commit both outputs.
+#
+# This folder, schema/, holds the brain schema. The folder schemas/ holds the
+# schemas of the plan, state and queue files of a mission. They are different files.
+#
+# Annotations, read by scripts/gen_slots.py:
+#   class  id_prefix      the ID prefix of the page type
+#   class  directory      the folder of the page type
+#   slot   targets        the page types that a link can point to
+#   slot   inverse_label  the label of the derived line in the LINKS block
+id: https://ai-advanced-futures.github.io/cc-plugins/mission-control
+name: mission_control
+title: The mission graph
+description: >-
+  The frontmatter of each page type of the mission graph. A finished mission saves
+  its run, its work items (DPOs), its decisions, its lessons and its outcomes here.
+  Only scripts/mission_graph.py writes the graph.
+default_range: string
+default_prefix: mc
+prefixes:
+  linkml: https://w3id.org/linkml/
+  mc: https://ai-advanced-futures.github.io/cc-plugins/mission-control/
+imports:
+  - linkml:types
+  - ../../knowledge/schema/base
+
+types:
+  RunLink:
+    typeof: string
+    pattern: '^/runs/RUN-\d{2,}\.md$'
+  MissionLink:
+    typeof: string
+    pattern: '^/missions/MISSION-\d{2,}\.md$'
+  DpoLink:
+    typeof: string
+    pattern: '^/dpos/DPO-\d{2,}\.md$'
+
+enums:
+  LessonSource:
+    permissible_values:
+      remediation:
+        description: A remediation of the remediation register.
+      routing_telemetry:
+        description: A finding of the routing telemetry.
+
+classes:
+  Run:
+    description: "One execution of a mission, saved when it finishes."
+    annotations: {id_prefix: RUN, directory: runs}
+    slots: [type, title, description, status, tags, run_id, mission, started_at, finished_at, plugin_version, aliases, generated, verified, protected]
+    slot_usage:
+      type: {equals_string: Run}
+      run_id: {required: true}
+      finished_at: {required: true}
+      mission: {required: true}
+  Mission:
+    description: "One mission: its goal, why it runs, its success criterion, and its outcome."
+    annotations: {id_prefix: MISSION, directory: missions}
+    slots: [type, title, description, status, tags, mission_id, goal, why, criterion, outcome, aliases, generated, verified, protected]
+    slot_usage:
+      type: {equals_string: Mission}
+      mission_id: {required: true}
+      goal: {required: true}
+  Dpo:
+    description: "One work item (DPO) of a mission. A rerun changes the page, and each run that executes the DPO is in its `run` list."
+    annotations: {id_prefix: DPO, directory: dpos}
+    slots: [type, title, description, status, tags, dpo_index, mission, run, duration, pathway, outcome, verified_outcome, plugins, outputs, aliases, generated, verified, protected]
+    slot_usage:
+      type: {equals_string: Dpo}
+      dpo_index: {required: true}
+      mission: {required: true}
+      run: {required: true}
+  Decision:
+    description: "One decision that a run made, with its reason."
+    annotations: {id_prefix: DECISION, directory: decisions}
+    slots: [type, title, description, status, tags, why, dpo, run, aliases, generated, verified, protected]
+    slot_usage:
+      type: {equals_string: Decision}
+      run: {required: true}
+  Lesson:
+    description: "One lesson of a run, from a remediation or from the routing telemetry."
+    annotations: {id_prefix: LESSON, directory: lessons}
+    slots: [type, title, description, status, tags, lesson_source, dpo, run, aliases, generated, verified, protected]
+    slot_usage:
+      type: {equals_string: Lesson}
+      lesson_source: {required: true}
+      run: {required: true}
+  Outcome:
+    description: "One result of a run, measured against the success criterion of its mission."
+    annotations: {id_prefix: OUTCOME, directory: outcomes}
+    slots: [type, title, description, status, tags, mission, criterion, met, dpo, run, aliases, generated, verified, protected]
+    slot_usage:
+      type: {equals_string: Outcome}
+      mission: {required: true}
+      run: {required: true}
+
+slots:
+  criterion:
+    description: The success criterion of the mission.
+  dpo:
+    description: The DPO that the page comes from.
+    range: DpoLink
+    annotations: {targets: "Dpo", inverse_label: gave}
+  dpo_index:
+    description: The 1-based position of the DPO in the plan of the mission.
+    range: integer
+  duration:
+    description: The time estimate of the DPO in hours (duration_hours of the plan).
+    range: float
+  finished_at:
+    description: The time the run finished.
+  goal:
+    description: The goal of the mission, in the words of the person.
+  lesson_source:
+    description: Where the lesson comes from.
+    range: LessonSource
+  met:
+    description: True when the result meets the criterion.
+    range: boolean
+  mission:
+    description: The mission of the page.
+    range: MissionLink
+    annotations: {targets: "Mission", inverse_label: holds}
+  mission_id:
+    description: >-
+      The text of the `mission-id` file of the mission folder: the folder name and the UTC time
+      to the second, as mission-NNN-YYYYMMDDTHHMMSSZ. The first save writes the file when it is
+      missing. The id is the same in each rerun, and a new mission in a reused folder name gets a
+      new one. The save code finds a Mission page by it.
+  outcome:
+    description: What the mission or the DPO must deliver.
+  outputs:
+    description: The output files of the DPO, relative to the project root.
+    multivalued: true
+  pathway:
+    description: The pathway label of the DPO in the plan.
+  plugin_version:
+    description: The mission-control version that ran the mission.
+  plugins:
+    description: The plugins that the DPO dispatched.
+    multivalued: true
+  run:
+    description: The runs that wrote the page.
+    range: RunLink
+    multivalued: true
+    annotations: {targets: "Run", inverse_label: wrote}
+  run_id:
+    description: The ID of the run in the mission folder.
+  started_at:
+    description: The time the run started.
+  verified_outcome:
+    description: What a person confirmed that the DPO delivered.
+  why:
+    description: The reason for the mission or for the decision.

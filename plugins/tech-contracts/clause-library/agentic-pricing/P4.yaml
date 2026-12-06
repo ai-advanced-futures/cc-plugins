@@ -1,0 +1,35 @@
+clause_id: ap-p4-hybrid-seat-meter-001
+pattern_id: P4
+title: Hybrid Seat and Usage Meter Agreement
+redline_or_baseline: |
+  ## Hybrid Seat and Usage Meter Terms
+
+  Customer shall pay a fixed Seat Fee of $[Y] per seat per month (the
+  "Seat Component") plus a Variable Meter Fee of $[Z] per Unit of Usage
+  (the "Meter Component"). "Unit of Usage" is defined in Schedule C.
+
+  Meter Rate Adjustment: Vendor may adjust the Meter Component unit rate
+  by no more than [X]% per rolling twelve-month period with sixty (60)
+  days written notice. Adjustments beyond this cap require Customer consent.
+
+  Billing Cap: In any calendar month, the combined Seat Component and
+  Meter Component shall not exceed [Budget Cap Amount] without Customer
+  authorization.
+graduated_remedy_schedule:
+  - miss_band_pct_low: 0
+    miss_band_pct_high: 5
+    remedy_type: credit
+    remedy_value: 10
+    notes: Service credit for minor meter-rate adjustment cap violations ([0%, 5%) band)
+  - miss_band_pct_low: 5
+    miss_band_pct_high: 101
+    remedy_type: both
+    remedy_value: 20
+    notes: Major rate-cap violation — 20 percent credit plus termination right ([5%, 100%] band)
+jurisdiction_notes: |
+  US: UCC Art. 2 service/goods hybrid characterization applies to metered
+  AI services; usage data retention requirements vary by state.
+  EU: GDPR data minimization principle constrains telemetry for usage metering;
+  processor agreement required if usage data contains personal data.
+  UK: Consumer Rights Act 2015 transparency requirements apply to rate
+  adjustment notices even in B2B contracts under GBP 10k.

@@ -29,6 +29,7 @@ BRAINS = {
     "competitive-intelligence": "scripts/ci_graph.py",
     "jtbd-market-discovery": "scripts/jtbd_graph.py",
     "knowledge": "scripts/knowledge_graph.py",
+    "mission-control": "scripts/mission_graph.py",
     "product": "scripts/prd.py",
     "system-design": "scripts/system_design.py",
     "ux-hci-design": "scripts/ux_graph.py",

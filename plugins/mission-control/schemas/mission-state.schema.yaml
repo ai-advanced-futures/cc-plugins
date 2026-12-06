@@ -1,0 +1,115 @@
+# Mission State Schema
+# Defines the structure for mission state data used throughout mission lifecycle
+
+mission_state:
+  mission_id: string
+  state: enum[INITIATED, DISCOVERING, DISCOVERED, READY, EXECUTING, CHECKPOINT, REASSESSING, COMPLETED, CANCELLED, FAILED]
+  goal: string
+  created_at: datetime  # ISO 8601 format
+  updated_at: datetime  # ISO 8601 format
+  complexity_score: integer  # 0-100
+  triggered_by: string  # manual, auto, hook
+
+  # Discovery results from Phase 1
+  discovery:
+    timestamp: datetime
+    plugins_scanned: integer
+    plugins_recommended: integer
+    categorization:
+      brainstorming: array[string]
+      execution: array[string]
+      quality: array[string]
+      analysis: array[string]
+    available_plugins: array[object]
+    installed_plugins: array[object]
+    marketplace_urls: array[string]
+
+  # User preferences collected during discovery
+  user_preferences:
+    control_mode: enum[full_control, milestone_review, yolo_mode]
+    methodology: string  # DPO, Agile, TDD, etc.
+    optimization: enum[speed, cost, balanced, quality]
+    teammate_mode: enum[auto, in-process, tmux]
+    permissions_applied: boolean
+    permission_backup_path: string  # optional
+
+  # Agent team configuration (if using agent teams)
+  agent_team:
+    team_name: string
+    lead_agent:
+      name: string
+      agent_id: string  # optional
+      model: enum[sonnet, opus, haiku]
+      role: string  # optional
+      status: enum[idle, working, blocked, completed]
+      current_dpo: integer  # optional
+      completed_dpos: array[integer]
+    teammates: array[agent_teammate]
+
+  # DPO milestones
+  dpos: array[dpo]
+
+  # Reassessment events
+  reassessments: array[reassessment]
+
+  # Cost and resource tracking
+  cost_tracking:
+    estimated_tokens: integer
+    estimated_cost_usd: float
+    actual_tokens: integer
+    actual_cost_usd: float
+    start_time: datetime
+    end_time: datetime  # optional
+
+  # Permissions and safety guardrails
+  permissions:
+    bash_execution: enum[prompt, acceptEdits, bypassPermissions]
+    file_edits: enum[prompt, acceptEdits, bypassPermissions]
+    file_writes: enum[prompt, acceptEdits, bypassPermissions]
+    backup_created: boolean
+    backup_path: string  # optional
+
+# DPO (Duration-Pathway-Outcome) milestone
+dpo:
+  id: integer
+  pathway: string  # Description of approach/method
+  outcome: string  # Measurable success criteria
+  duration_estimate: string  # e.g. "30 minutes", "2 hours"
+  assigned_to: string  # optional - agent name/ID
+  assigned_plugin: string  # optional - plugin name
+  status: enum[pending, in_progress, completed, failed]
+  started_at: datetime  # optional - ISO 8601
+  completed_at: datetime  # optional - ISO 8601
+  actual_duration_minutes: integer  # optional
+  actual_tokens: integer  # optional
+  actual_cost_usd: float  # optional
+  deliverable: string  # optional - path or description
+
+# Agent team member
+agent_teammate:
+  name: string
+  agent_id: string  # optional
+  model: enum[sonnet, opus, haiku]
+  role: string  # optional - e.g. "Testing Specialist"
+  status: enum[idle, working, blocked, completed]
+  current_dpo: integer  # optional - DPO ID
+  completed_dpos: array[integer]
+
+# Reassessment event
+reassessment:
+  id: integer
+  timestamp: datetime  # ISO 8601
+  trigger: enum[dpo_checkpoint, plugin_failure, preference_change, new_plugin]
+  dpo_completed: integer  # optional - DPO ID just completed
+  dpo_next: integer  # optional - next DPO ID to execute
+  analysis:
+    capabilities_needed: array[string]
+    capability_gaps: array[string]
+    risks_identified: array[string]
+  recommendation:
+    strategy: string
+    plugins_to_add: array[string]
+    plugins_to_remove: array[string]
+    changes_required: array[string]
+  user_decision: string  # optional - user's choice
+  applied_at: datetime  # optional - when recommendation was applied

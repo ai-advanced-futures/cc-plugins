@@ -1,0 +1,9 @@
+# Schemas mission-control produces or consumes per Charter §8 (sub-spec 8, terminal producer/consumer)
+agentic-pricing-transition-phase-status: produces
+agentic-pricing-diagnosis: consumes
+pattern-selection: consumes
+clause-package: consumes
+cost-coverage-readout: consumes
+sales-comp-precondition-gate: consumes
+vendor-archetype-classification: consumes
+p15-trigger-event: consumes
