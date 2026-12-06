@@ -20,7 +20,7 @@ from pathlib import Path
 
 from . import PlanError
 from . import model
-from .beads import MOVE_JOURNAL, Beads, BeadsError
+from .beads import MOVE_JOURNAL, Beads, BeadsError, has_marker, write_marker
 from .proc import DATA_REF, CommandTimeout, atomic_json, capture, dolt_url, git_environment, scrub, scrub_url
 
 UNSHARE = ("this workspace is from Plan shared mode, which Plan 0.3.0 removed; "
@@ -579,6 +579,30 @@ def _embedded_metadata(data: dict) -> dict:
     """The embedded form of a server `metadata.json`: the inverse of the switch of `server move` (PLAN-STORY-856)."""
     kept = {key: data[key] for key in ("database", "backend", "dolt_database", "project_id") if key in data}
     return {**kept, "dolt_mode": "embedded"}
+
+
+def _embedded_metadata_bytes(data: dict) -> bytes:
+    """`_embedded_metadata` in the format of `bd init`: its key order, an indent of 2, and a newline (D-10439)."""
+    value = _embedded_metadata(data)
+    ordered = {key: value[key] for key in ("database", "backend", "dolt_mode", "dolt_database", "project_id")
+               if key in value}
+    return (json.dumps(ordered, indent=2) + "\n").encode("utf-8")
+
+
+def _write_bytes(path: Path, data: bytes) -> None:
+    """Replace a file with these bytes in 1 rename."""
+    if path.is_symlink():
+        raise PlanError("a Plan state file cannot be a symbolic link")
+    descriptor, temporary = tempfile.mkstemp(prefix=".plan-state-", dir=path.parent)
+    try:
+        with os.fdopen(descriptor, "wb") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.chmod(temporary, 0o644)
+        os.replace(temporary, path)
+    finally:
+        Path(temporary).unlink(missing_ok=True)
 
 
 def _restore_rollback(beads_dir: Path, journal: dict) -> None:
@@ -1390,6 +1414,44 @@ class Workspace:
         except (PlanError, BeadsError, OSError, ValueError) as exc:
             self.backup_result = {"pushed": False, "remote": block["remote"], "error": one_line(exc), **self._stale()}
 
+    def _marker_change(self) -> None:
+        """Change a store that Plan 0.17.16 or earlier moved to the server marker, in 1 step under the store lock
+        (PLAN-STORY-903, D-10439). The order (a) marker, (b) embedded metadata.json, (c) no metadata.embedded.json keeps
+        the form `server` at each step for a read with no lock."""
+        beads = self.beads_dir
+        journal = beads / MOVE_JOURNAL
+        if journal.exists() or journal.is_symlink() or not (beads / "dolt").is_dir():
+            return
+        metadata = beads / "metadata.json"
+        saved = beads / "metadata.embedded.json"
+        try:
+            data = json.loads(metadata.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        if not isinstance(data, dict):
+            return
+        if data.get("dolt_mode") != "server":
+            # A change that stopped after step (b): complete step (c).
+            if has_marker(beads) and (saved.exists() or saved.is_symlink()):
+                saved.unlink()
+                self.store_form_change = "marker"
+            return
+        socket = data.get("dolt_server_socket")
+        if not isinstance(socket, str) or not os.path.isabs(socket):
+            return
+        if not has_marker(beads):
+            write_marker(beads / "dolt", Path(socket))
+        content = None
+        if saved.is_file() and not saved.is_symlink():
+            try:
+                if json.loads(saved.read_text(encoding="utf-8")) == _embedded_metadata(data):
+                    content = saved.read_bytes()
+            except (OSError, ValueError):
+                content = None
+        _write_bytes(metadata, content if content is not None else _embedded_metadata_bytes(data))
+        saved.unlink(missing_ok=True)
+        self.store_form_change = "marker"
+
     def hold_command(self) -> str:
         """The command words of the holder record (D-9978)."""
         for prefix in ("github-", "server-"):
@@ -1416,6 +1478,7 @@ class Workspace:
         with store_lock(self.beads_dir, command=self.hold_command(), actor=self.named_actor,
                         limit=self.hold_limit()) as descriptor:
             if not moving:
+                self._marker_change()
                 # Each start runs in plan.lock, so only 1 start runs at a time (PLAN-STORY-855, row 4).
                 # The move starts and
                 # stops its own servers.
@@ -1508,7 +1571,8 @@ class Workspace:
 
     def server_status(self) -> dict:
         """No lock, no store read, no start."""
-        return {"workspace_id": self.id, "form": self.backend.form, **self.backend.server_status()}
+        return {"workspace_id": self.id, "form": self.backend.form, "marker": has_marker(self.beads_dir),
+                **self.backend.server_status()}
 
     def lock_waits(self, hours: int) -> dict:
         """The report of the lock waits (D-10138): no lock, no Beads call, no start. It writes nothing."""
@@ -1691,14 +1755,12 @@ class Workspace:
             if empty.is_dir() and not any(empty.iterdir()):
                 empty.rmdir()
             os.rename(stage_data, stage_beads / "dolt")
-            metadata = json.loads((stage_beads / "metadata.json").read_text(encoding="utf-8"))
-            metadata["dolt_server_socket"] = str(beads / dolt_server.SOCKET)
-            # 7: the switch.
+            # The server form goes in the ignored data folder; the tracked metadata.json does not change (D-10440).
+            write_marker(stage_beads / "dolt", beads / dolt_server.SOCKET)
+            # 7: the switch: the rename of the data with its marker.
             atomic_json(beads / MOVE_JOURNAL, {"phase": "switch"})
             try:
-                _copy_file(beads / "metadata.json", beads / "metadata.embedded.json")
                 os.rename(stage_beads / "dolt", beads / "dolt")
-                atomic_json(beads / "metadata.json", metadata)
                 self.server_started = self.backend.ensure_server()
                 again = self._view(self.backend, timeout)
                 differences = self._differences(before, again)

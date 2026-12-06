@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.17.21
+
+### Fixed
+
+- `server move` saves the server form in `.beads/dolt/plan-store.json`, a file that git ignores. The tracked `.beads/metadata.json` stays in the embedded form, so `git status` stays clean and a fresh clone restores. A store that an earlier Plan moved changes at the next write. Plan stops when `dolt/` is there with no marker, so it never opens the old embedded data (PLAN-STORY-903).
+- What you change: nothing for a normal store. When a command stops with `no server marker plan-store.json`, write `.beads/dolt/plan-store.json` (mode 0600) with the 3 keys that the error gives, and run the command again. Do not move `dolt/` away. After the change of a moved store, do not go back to Plan 0.17.16 or earlier.
+
 ## 0.17.20
 
 The PRD source reads the entry files of `log/` (STORY-109).

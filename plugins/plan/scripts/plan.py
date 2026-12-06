@@ -16,7 +16,7 @@ import yaml
 
 from planlib import PlanError, model
 from planlib.proc import scrub
-from planlib.beads import BeadsError
+from planlib.beads import BeadsError, has_marker
 from planlib.migration import apply as import_snapshot, preview
 from planlib.service import Service
 from planlib.sources import PRD, _json_value, snapshot
@@ -29,7 +29,7 @@ def parser():
     root.add_argument("--bd", default=os.environ.get("PLAN_BD", "bd"), help="Beads executable")
     root.add_argument("--actor", default=os.environ.get("PLAN_ACTOR"), help="human:<name> or agent:<id>")
     root.add_argument("--json", action="store_true", help="emit compact JSON (all output is structured)")
-    root.add_argument("--version", action="version", version="plan 0.17.20")
+    root.add_argument("--version", action="version", version="plan 0.17.21")
     commands = root.add_subparsers(dest="command", required=True)
 
     def command(name, help_text, mutation=False):
@@ -248,7 +248,7 @@ def execute(args):
             control = workspace.control()
         started = workspace.server_started or {}
         form = workspace.backend.form
-        store = {"form": form, "server": None}
+        store = {"form": form, "marker": has_marker(workspace.beads_dir), "server": None}
         if form == "server":
             store["server"] = {"state": "running", "started_now": bool(started.get("started_now")),
                                "port": started.get("port"), "bind": started.get("bind")}
@@ -372,6 +372,9 @@ def main(argv=None):
             warning = ("backup push skipped; the write is saved: " + error[len(SKIP_PREFIX):] if error.startswith(SKIP_PREFIX)
                        else "backup push failed; the write is saved: " + error)
             print(json.dumps({"warning": warning}, ensure_ascii=True), file=sys.stderr)
+    changed = getattr(getattr(args, "plan_workspace", None), "store_form_change", None)
+    if changed is not None and isinstance(result, dict):
+        result = {**result, "store_form_change": changed}
     committed = getattr(getattr(args, "plan_workspace", None), "commit_result", None)
     if committed is not None and committed.get("error") and isinstance(result, dict):
         # The writes are durable in the working set. A failed commit changes neither the result nor the exit code.

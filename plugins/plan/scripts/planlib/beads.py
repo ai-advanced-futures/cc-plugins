@@ -13,10 +13,52 @@ import subprocess
 import tempfile
 
 from . import server as dolt_server
-from .proc import scrub, capture, git_environment
+from .proc import atomic_json, scrub, capture, git_environment
 
 MOVE_JOURNAL = "plan-move.json"
 JOURNAL_ERROR = "a store move stopped before its end; run server move again to roll it back"
+# The local server marker, in the ignored data folder (PLAN-STORY-903, D-10437). It gives the server form, so the tracked
+# metadata.json stays in the embedded form.
+MARKER = "plan-store.json"
+MARKER_KEYS = {"schema_version", "dolt_mode", "dolt_server_socket"}
+MARKER_ERROR = "the server marker plan-store.json is not valid"
+NO_MARKER_ERROR = ("the Beads directory has server data in dolt/ but no server marker plan-store.json; Plan does not open "
+                   "the old embedded data. To keep the server store, write .beads/dolt/plan-store.json (mode 0600) with "
+                   '{{"schema_version": 1, "dolt_mode": "server", "dolt_server_socket": "{socket}"}} and run the command '
+                   "again")
+
+
+def marker_path(beads_dir: Path) -> Path:
+    return Path(beads_dir) / "dolt" / MARKER
+
+
+def has_marker(beads_dir: Path) -> bool:
+    path = marker_path(beads_dir)
+    return path.exists() or path.is_symlink()
+
+
+def read_marker(beads_dir: Path) -> dict | None:
+    """The server marker of a Beads directory, or None when it is not there. A link or a bad value raises (row 2)."""
+    path = marker_path(beads_dir)
+    if path.is_symlink():
+        raise BeadsError(MARKER_ERROR + ": it is a symbolic link")
+    if not path.exists():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise BeadsError(MARKER_ERROR) from exc
+    if (not isinstance(data, dict) or not set(data) <= MARKER_KEYS or type(data.get("schema_version")) is not int
+            or data["schema_version"] != 1 or data.get("dolt_mode") != "server"):
+        raise BeadsError(MARKER_ERROR)
+    return data
+
+
+def write_marker(data_dir: Path, socket: Path) -> None:
+    """Write the server marker into a data folder, mode 0600 (D-10437)."""
+    atomic_json(Path(data_dir) / MARKER, {"schema_version": 1, "dolt_mode": "server",
+                                          "dolt_server_socket": str(socket)})
+    os.chmod(Path(data_dir) / MARKER, 0o600)
 
 
 class BeadsError(RuntimeError):
@@ -42,6 +84,8 @@ class Beads:
         self.dolt = dolt_server.dolt_binary()
         # The data folder of the server, which holds the password file (PLAN-STORY-869). The move sets the stage folder.
         self.server_data = self.beads_dir / "dolt"
+        # validate_local(allow_move_journal=True) lets the rollback of a move see dolt/ with no marker (D-10438).
+        self._journal_allowed = False
 
     def _readonly(self) -> tuple[str, ...]:
         return ("--readonly",) if self.read_only else ()
@@ -69,7 +113,7 @@ class Beads:
                     "BEADS_DB": "", "BD_DB": "", "BEADS_DOLT_SERVER_DATABASE": "",
                     "BEADS_DOLT_SERVER_MODE": "0", "BEADS_DOLT_SHARED_SERVER": "0",
                     "BD_DOLT_SHARED_SERVER": "false", "NO_COLOR": "1"})
-        data = self._read_metadata()
+        data = self._server_metadata()
         if data.get("dolt_mode") == "server":
             env.update({"BEADS_DOLT_SERVER_MODE": "1", "BEADS_DOLT_SERVER_SOCKET": str(self.socket_path()),
                         "BEADS_DOLT_SERVER_DATABASE": str(data.get("dolt_database") or ""),
@@ -89,13 +133,32 @@ class Beads:
             return {}
         return data if isinstance(data, dict) else {}
 
+    def _read_marker(self) -> dict | None:
+        return read_marker(self.beads_dir)
+
+    def _server_metadata(self) -> dict:
+        """metadata.json, with dolt_mode and dolt_server_socket from the marker when it is there (D-10437)."""
+        data = self._read_metadata()
+        marker = self._read_marker()
+        if marker is not None:
+            data = {key: value for key, value in data.items() if key != "dolt_server_socket"}
+            data["dolt_mode"] = "server"
+            if "dolt_server_socket" in marker:
+                data["dolt_server_socket"] = marker["dolt_server_socket"]
+        return data
+
+    def write_marker(self, data_dir: Path, socket: Path) -> None:
+        write_marker(data_dir, socket)
+
     @property
     def form(self) -> str:
-        """The store form from metadata.json, never from the caller environment."""
+        """The store form from the marker or metadata.json, never from the caller environment (D-10438)."""
+        if has_marker(self.beads_dir):
+            return "server"
         return "server" if self._read_metadata().get("dolt_mode") == "server" else "embedded"
 
     def socket_path(self) -> Path:
-        saved = self._read_metadata().get("dolt_server_socket")
+        saved = self._server_metadata().get("dolt_server_socket")
         return Path(saved) if isinstance(saved, str) and saved else self.beads_dir / dolt_server.SOCKET
 
     def server_environment(self) -> dict[str, str]:
@@ -118,6 +181,9 @@ class Beads:
             data = json.loads(metadata.read_text(encoding="utf-8"))
         except (OSError, ValueError) as exc:
             raise BeadsError("Cannot read local Beads metadata; initialize the selected store with bd 1.3.4") from exc
+        marker = self._read_marker()
+        if marker is not None and isinstance(data, dict):
+            data = {**data, "dolt_mode": "server", "dolt_server_socket": marker.get("dolt_server_socket")}
         if (not isinstance(data, dict) or data.get("backend") != "dolt"
                 or data.get("dolt_mode") not in ("embedded", "server")):
             raise BeadsError("Plan supports only a local embedded or local server Dolt store; "
@@ -138,12 +204,18 @@ class Beads:
         for name in ("embeddeddolt", "dolt"):
             if not (self.beads_dir / name).resolve().is_relative_to(self.beads_dir):
                 raise BeadsError("Beads data directory must stay inside the selected store")
+        old = self.beads_dir / "dolt"
+        if data["dolt_mode"] == "embedded" and (old.exists() or old.is_symlink()):
+            journal = self.beads_dir / MOVE_JOURNAL
+            if not (self._journal_allowed and (journal.exists() or journal.is_symlink())):
+                raise BeadsError(NO_MARKER_ERROR.format(socket=self.beads_dir / dolt_server.SOCKET))
 
     def validate_local(self, allow_move_journal: bool = False) -> None:
         """Check the layout and pinned tools before the caller creates a lock. It starts nothing."""
         journal = self.beads_dir / MOVE_JOURNAL
         if not allow_move_journal and (journal.exists() or journal.is_symlink()):
             raise BeadsError(JOURNAL_ERROR)
+        self._journal_allowed = allow_move_journal
         self._check_layout()
         try:
             result = subprocess.run([self.binary, "--version"], capture_output=True, text=True,

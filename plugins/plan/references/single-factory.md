@@ -99,9 +99,13 @@ Use a server store only on a machine where only the user account of the operator
 3. Run `server move --timeout 1800`. For a large store, also give the outer limit of your wrapper, for example `SOFA_PLAN_TIMEOUT=7200`.
 4. Run `list` and `check`, then start the team.
 
-The move makes a backup of the embedded store in `plan-move/` of the Beads directory, restores it into a staging server store, and compares each record, the saved remotes, the HEAD commit, and `git status` of the source root. Only then does it switch: it moves the data to `dolt/`, writes the server `metadata.json`, and keeps the old one as `metadata.embedded.json`. When the profile has a backup remote, the move then pushes. A failed push does not undo the move: run `backup` again.
+The move makes a backup of the embedded store in `plan-move/` of the Beads directory, restores it into a staging server store, and compares each record, the saved remotes, the HEAD commit, and `git status` of the source root. Only then does it switch: it writes the server marker `plan-store.json` into the data, and moves the data to `dolt/`. It does not change the tracked `.beads/metadata.json`. When the profile has a backup remote, the move then pushes. A failed push does not undo the move: run `backup` again.
 
-The move never changes `embeddeddolt/`. After 1 week of good work, delete `embeddeddolt/`, `metadata.embedded.json` and `plan-move/`. Plan does not delete them. The move needs about 3 times the store size on the disk.
+The move never changes `embeddeddolt/`. After 1 week of good work, delete `embeddeddolt/` and `plan-move/`. Plan does not delete them. The move needs about 3 times the store size on the disk.
+
+When a command stops with `no server marker plan-store.json`, write `.beads/dolt/plan-store.json` (mode 0600) with the 3 keys that the error gives, and run the command again. Do not move `dolt/` away: the embedded store then gives the data of the time before the move.
+
+A store that Plan 0.17.16 or earlier moved changes to the marker at the next write. Do not go back to Plan 0.17.16 or earlier after that change: an older Plan reads the embedded form from `metadata.json` and opens the old `embeddeddolt/` data.
 
 If a move stops before its end, each command stops with `a store move stopped before its end`. Run `server move` again: it rolls the store back to the embedded form. Then run `server move` one more time.
 
