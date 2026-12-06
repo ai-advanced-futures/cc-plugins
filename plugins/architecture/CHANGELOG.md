@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.21
+
+### Changed
+
+- `architecture:amending-adrs` now rewrites the register summary of an amended ADR. When an amendment changes the title, the decision or the `description` of an ADR, the step "Close every amend" rewrites the summary of its bullet in `docs/adr/README.md`, as step 3 of `architecture:indexing-adrs` says, and runs `regen` again (STORY-495). `adr_index.py` keeps a hand summary, so before this step the bullet kept the old summary.
+
 ## 1.3.18
 
 ### Changed

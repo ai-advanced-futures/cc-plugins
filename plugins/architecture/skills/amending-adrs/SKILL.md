@@ -89,6 +89,8 @@ uv run ${CLAUDE_PLUGIN_ROOT}/scripts/adr.py --root "$(git rev-parse --show-tople
 uv run ${CLAUDE_PLUGIN_ROOT}/scripts/adr.py --root "$(git rev-parse --show-toplevel)" check
 ```
 
+When the amendment changes the title, the decision or the `description` of an ADR, rewrite the summary of its bullet in the register, as step 3 of `architecture:indexing-adrs` says. The summary is the text after the last ` — ` of the bullet. Write 1 line that says what the ADR decides now. Do not change the label, the link, the status or another bullet, because `regen` writes them and keeps only the summary. Run `regen` again: the new summary must stay.
+
 `adr.py` follows `gate.mode` in `.claude/adr.json`: `plugin` runs the plugin scripts, `plugin+repo` runs the vendored copy in `scripts/adr/`, and `repo` writes only the navigation files and runs no lint.
 
 The amend is done only when the lint exits 0. When it exits non-zero, report the amend as
