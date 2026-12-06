@@ -1,5 +1,13 @@
 # Changelog
 
+## 22.6.108
+
+### Added
+
+- `sofa-github git commit|push|fetch|pull|merge|ls-remote` runs the real git as the App (STORY-384). A session with no App env (for example a resumed session) commits and pushes as `<slug>[bot]` with this 1 command. The command drops the inherited git env (each `GIT_CONFIG_*` value, the helpers, the ssh and proxy programs and the person identity) and sets the same git values as `settings`, so the token comes only from `sofa-github credential get`.
+- The command refuses (exit 2) an option before the subcommand, each other subcommand, `GIT_DIR` or `GIT_WORK_TREE` in the env, and the options that change the program or the identity: `push --receive-pack` and `--exec`, `--upload-pack` of `fetch`, `pull` and `ls-remote`, `ls-remote --exec` and `-u`, `commit --author` and `--no-reset-author`, `pull --rebase` and `-r`, and a `merge` or `pull` strategy that is not built into git. It also refuses a prefix of each refused long option, and a refused letter in a group of short options. To run one of these forms, use plain git in a session that has the App env.
+- `commit --amend`, `-C` and `-c` through the command get `--reset-author`, and `pull` gets `--no-rebase`, so no commit keeps an older author.
+
 ## 22.6.96
 
 ### Changed

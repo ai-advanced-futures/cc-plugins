@@ -344,19 +344,14 @@ def cmd_check(args):
     return 0
 
 
-def cmd_settings(args):
-    store = Store(args.db)
-    require_values(store)
+def git_env(store):
+    """The git values of a team session: no prompt, the credential helper of the App (after an empty entry that
+    removes each other helper of github.com), https in place of ssh for github.com, and the App as the commit
+    identity. cmd_settings and cmd_git both use it, so the 2 commands cannot drift."""
     who = login(store)
     email = f"{store.bot_user_id()}+{who}@users.noreply.github.com"
     helper = "!'" + str(SCRIPTS / "sofa-github").replace("'", "'\\''") + "' credential"
-    # A shim folder that the session inherited (after an upgrade of sofa, an older copy) would start the other
-    # copy of sofa-github, and the 2 copies would start each other. So only this shim folder stays on PATH.
-    inherited = [f for f in os.environ.get("PATH", "").split(os.pathsep) if f and not is_shim_dir(f)]
-    path = os.pathsep.join([str(SHIM_DIR)] + inherited)
-    env = {
-        "PATH": path,
-        "SOFA_GITHUB_APP": "1",
+    return {
         "GIT_TERMINAL_PROMPT": "0",
         "GIT_CONFIG_COUNT": "4",
         "GIT_CONFIG_KEY_0": "credential.https://github.com.helper",
@@ -372,6 +367,16 @@ def cmd_settings(args):
         "GIT_COMMITTER_NAME": who,
         "GIT_COMMITTER_EMAIL": email,
     }
+
+
+def cmd_settings(args):
+    store = Store(args.db)
+    require_values(store)
+    # A shim folder that the session inherited (after an upgrade of sofa, an older copy) would start the other
+    # copy of sofa-github, and the 2 copies would start each other. So only this shim folder stays on PATH.
+    inherited = [f for f in os.environ.get("PATH", "").split(os.pathsep) if f and not is_shim_dir(f)]
+    path = os.pathsep.join([str(SHIM_DIR)] + inherited)
+    env = {"PATH": path, "SOFA_GITHUB_APP": "1", **git_env(store)}
     # Fail closed (RCA 2026-11-11): when the shell snapshot of Claude Code fails under load, each Bash command
     # runs as a login shell that puts the real gh before the shim, and a plain gh acts as the person. An empty
     # config folder gives the real gh no login, so a plain gh stops ("gh auth login"). `sofa-github gh` sets
@@ -522,6 +527,120 @@ def cmd_gh(argv, db):
         raise Fail("gh could not start", 2)
 
 
+GIT_SUBCOMMANDS = ("commit", "push", "fetch", "pull", "merge", "ls-remote")
+# The inherited git env that could give git another helper, program, config or identity. Each GIT_CONFIG_* value goes too.
+GIT_DROPPED_ENV = ("GIT_CONFIG_PARAMETERS", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM",
+                   "GIT_ASKPASS", "SSH_ASKPASS", "GIT_SSH", "GIT_SSH_COMMAND", "GIT_EXEC_PATH", "GIT_PROXY_COMMAND",
+                   "GIT_TRACE_REDACT", "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL")
+# The long options that change the program or the identity of the command. git also takes a prefix of each.
+# ls-remote --exec is a hidden name of --upload-pack (git ls-remote --git-completion-helper-all).
+GIT_REFUSED_LONG = {"commit": ("--author", "--no-reset-author"), "push": ("--receive-pack", "--exec"), "fetch": ("--upload-pack",),
+                    "pull": ("--upload-pack", "--rebase"), "merge": (), "ls-remote": ("--upload-pack", "--exec")}
+GIT_REFUSED_SHORT = {"pull": "r", "ls-remote": "u"}
+# The short options that take a value, from `git <sub> -h` (git 2.54): in a group, the rest of the argument is the
+# value. The letters with an optional value (commit -S -u, pull -S -j, merge -S) take only a stuck value, so the
+# rest of the argument is also their value.
+GIT_VALUE_LETTERS = {"commit": "FmcCtUSu", "push": "o", "fetch": "jo", "pull": "sXoSj", "merge": "sXmFS",
+                     "ls-remote": "ou"}
+GIT_STRATEGIES = ("ort", "recursive", "resolve", "octopus", "ours", "subtree")
+GIT_REUSE_LONG = ("--amend", "--reuse-message", "--reedit-message")
+
+
+def long_prefix(name, full):
+    """True when the long option `name` (the text before any =) is `full` or a prefix that git can read as `full`."""
+    return len(name) >= 3 and full.startswith(name)
+
+
+def git_refused(argv):
+    """The refusal text for a sofa-github git call, else None."""
+    for var in ("GIT_DIR", "GIT_WORK_TREE"):
+        if var in os.environ:
+            return (f"sofa-github git does not run with {var} in the env, because it points git at another "
+                    f"repository, so a team session does not run it: unset {var}")
+    if not argv or argv[0].startswith("-"):
+        return ("sofa-github git takes the subcommand first: no git option (-c, -C, --git-dir, --exec-path) comes "
+                "before it, so a team session does not run that form")
+    sub = argv[0]
+    if sub not in GIT_SUBCOMMANDS:
+        return f"sofa-github git runs only {', '.join(GIT_SUBCOMMANDS)}, so a team session does not run git {sub} with it"
+    args = argv[1:]
+    for i, arg in enumerate(args):
+        if arg == "--":
+            break
+        if arg.startswith("--"):
+            name, eq, value = arg.partition("=")
+            for full in GIT_REFUSED_LONG[sub]:
+                if long_prefix(name, full):
+                    return (f"git {sub} {name} changes the program or the identity of the command, so a team "
+                            "session does not run it")
+            if sub in ("merge", "pull") and long_prefix(name, "--strategy"):
+                strategy = value if eq else (args[i + 1] if i + 1 < len(args) else "")
+                if strategy not in GIT_STRATEGIES:
+                    return (f"git {sub} {name} {strategy} runs the program git-merge-{strategy}, not a strategy of git "
+                            f"({', '.join(GIT_STRATEGIES)}), so a team session does not run it")
+            continue
+        if not arg.startswith("-") or len(arg) < 2:
+            continue
+        # A group of short options: read the letters from left to right, and stop at the first letter that takes a
+        # value, because the rest of the argument is that value.
+        for j, letter in enumerate(arg[1:], start=1):
+            if letter in GIT_REFUSED_SHORT.get(sub, ""):
+                return (f"git {sub} -{letter} changes the program or the identity of the command, so a team "
+                        "session does not run it")
+            if letter in GIT_VALUE_LETTERS[sub]:
+                if letter == "s" and sub in ("merge", "pull"):
+                    strategy = arg[j + 1:] or (args[i + 1] if i + 1 < len(args) else "")
+                    if strategy not in GIT_STRATEGIES:
+                        return (f"git {sub} -s {strategy} runs the program git-merge-{strategy}, not a strategy of "
+                                f"git ({', '.join(GIT_STRATEGIES)}), so a team session does not run it")
+                break
+    return None
+
+
+def reuses_author(args):
+    """True when `git commit` with these arguments keeps the author of an older commit (--amend, -C, -c,
+    --reuse-message, --reedit-message) and has no --reset-author."""
+    reuse = False
+    for arg in args:
+        if arg == "--":
+            break
+        if arg.startswith("--"):
+            name = arg.split("=", 1)[0]
+            if long_prefix(name, "--reset-author") and not any(long_prefix(name, f) for f in GIT_REUSE_LONG):
+                return False
+            if any(long_prefix(name, f) for f in GIT_REUSE_LONG):
+                reuse = True
+        elif arg.startswith("-") and len(arg) >= 2:
+            for letter in arg[1:]:
+                if letter in "Cc":
+                    reuse = True
+                if letter in GIT_VALUE_LETTERS["commit"]:
+                    break
+    return reuse
+
+
+def cmd_git(argv, db):
+    reason = git_refused(argv)
+    if reason:
+        raise Fail(reason, 2)
+    store = Store(db)
+    require_values(store)
+    sub, args = argv[0], argv[1:]
+    if sub == "commit" and reuses_author(args):
+        args = ["--reset-author"] + args
+    elif sub == "pull":
+        args = ["--no-rebase"] + args
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_CONFIG_") and k not in GIT_DROPPED_ENV}
+    env.update(git_env(store))
+    if db:
+        env["SOFA_STATE_DB"] = os.path.abspath(db)
+    real = os.environ.get("SOFA_GITHUB_GIT") or "git"
+    try:
+        os.execvpe(real, [real, sub] + args, env)
+    except OSError:
+        raise Fail("git could not start", 2)
+
+
 def read_attributes():
     attrs = {}
     for line in sys.stdin.read().splitlines():
@@ -554,6 +673,8 @@ def main(argv):
         db, rest = rest[1], rest[2:]
     if rest and rest[0] == "gh":
         return cmd_gh(rest[1:], db)
+    if rest and rest[0] == "git":
+        return cmd_git(rest[1:], db)
     parser = argparse.ArgumentParser(prog="sofa-github", description="The GitHub App identity of a sofa team.")
     sub = parser.add_subparsers(dest="command", required=True)
     for name in ("check", "settings", "credential"):
@@ -566,6 +687,8 @@ def main(argv):
         else:
             p.add_argument("action", choices=["get", "store", "erase"])
     sub.add_parser("gh", help="run the real gh with the App token (all arguments after gh go to gh)")
+    sub.add_parser("git", help="run the real git commit, push, fetch, pull, merge or ls-remote as the App "
+                               "(all arguments after git go to git)")
     args = parser.parse_args(rest)
     return {"check": cmd_check, "settings": cmd_settings, "credential": cmd_credential}[args.command](args)
 
