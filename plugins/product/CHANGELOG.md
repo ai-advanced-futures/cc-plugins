@@ -1,5 +1,12 @@
 # Changelog
 
+## 6.12.34
+
+### Fixed
+
+- `prd.py github plan` now tells when an update sends no title or body. This occurs when a relationship of the page names an issue that the same run creates, for example a new parent. The reason of the update is now "`<ID>` has no issue yet, so this update sends no title or body, and the page keeps no pushed_hash", also with `--keep`. Before, with `--keep` on a bound page, the plan said that the bundle text goes, and the apply sent no text.
+- An adopted page (`github pull --adopt`) whose parent is new in the same run becomes a bound page after the apply: the apply sends no text and removes `pushed_hash`. The next `pull` gives a `BOUND:` line for it. Run the sync again after the parent has its issue, with `github apply --keep <ID>`, to send the bundle text (STORY-40).
+
 ## 6.12.33
 
 ### Fixed

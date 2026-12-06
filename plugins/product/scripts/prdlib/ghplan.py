@@ -361,6 +361,15 @@ def _edit_conflict(page_id, issue, live, payload) -> str:
             f"the page.")
 
 
+def _no_payload_reason(page_id, unresolved_text) -> str:
+    """The reason of an update with no payload (STORY-40, decision 2)."""
+    return (f"{escape_controls(unresolved_text)} has no issue yet, so this "
+            "update sends no title or body, and the page keeps no "
+            "pushed_hash. Run the sync again after this run. A page whose "
+            "issue has no OKF marker then needs "
+            f"`github apply --keep {escape_controls(page_id)}`.")
+
+
 def _update_change(page_id, frontmatter, body, issue, label, criteria, refs,
                    snapshot, mode, conflicts, force=False):
     """The update of one pushed page, or None when nothing changed. `force`
@@ -378,6 +387,7 @@ def _update_change(page_id, frontmatter, body, issue, label, criteria, refs,
         reason = "the pushed values changed"
     except ghmodel.Unresolved as unresolved:
         payload, new_hash = None, None
+        unresolved_text = str(unresolved)
         reason = f"{unresolved} has no issue yet"
     stored = (frontmatter.get("github") or {}).get("pushed_hash")
     # Only `--keep` sends the bundle text over a bound page: an edit of the
@@ -403,6 +413,10 @@ def _update_change(page_id, frontmatter, body, issue, label, criteria, refs,
             return None
         reason = ("the user keeps the bundle values over the edit in "
                   "GitHub")
+    if payload is None:
+        # STORY-40: the apply sends no title or body, and `_write_back`
+        # removes the hash. A reason of `--keep` would say the opposite.
+        reason = _no_payload_reason(page_id, unresolved_text)
     labels = ghmodel.labels_of(frontmatter, label)
     # `gh issue edit` adds a label and never drops one. A tag that the page
     # lost, or a `drifted` that a person accepted, would leave its label on
