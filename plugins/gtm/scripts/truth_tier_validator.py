@@ -100,9 +100,35 @@ class AuditReport:
 STATED_SOURCE = re.compile(r"^(brief\.md:\d+(-\d+)?|person:\S.*|learned_knowledge\.\S+)$")
 
 
+# An outcome of a capability (STORY-324): the source of `outcome_of` is a stated source or a product capability.
+OUTCOME_SOURCE = re.compile(r"^product\.capabilities\[\d+\]$")
+# An outcome adds no number. QUANTIFIED_CLAIM_PATTERN finds only N%, Nx and N times, so it is not enough.
+OUTCOME_NUMBER_PATTERN = re.compile(r"\d")
+
+
 class TruthTierValidator:
+    def _outcome_refusal(self, claim: dict[str, Any]) -> str:
+        """The reason that `outcome_of` of the claim is not valid, or "" when it is valid (STORY-324)."""
+        link = claim["outcome_of"]
+        if not isinstance(link, dict) or not isinstance(link.get("capability"), str):
+            return "Outcome link is not an object with a capability"
+        source = str(link.get("source") or "").strip()
+        if not (STATED_SOURCE.match(source) or OUTCOME_SOURCE.match(source)):
+            return "Outcome with no source"
+        text = str(claim.get("text") or "")
+        if OUTCOME_NUMBER_PATTERN.search(text) or self._is_superlative(text):
+            return "Outcome adds a number or a superlative"
+        return ""
+
     def classify(self, claim: dict[str, Any]) -> TierResult:
         evidence = claim.get("evidence")
+
+        if claim.get("outcome_of") is not None:  # the checks of the outcome link come first (STORY-324)
+            refusal = self._outcome_refusal(claim)
+            if refusal:
+                return TierResult(tier=TruthTier.SPECULATION, blocked=True, reason=refusal)
+            if evidence is None:
+                return TierResult(tier=TruthTier.SHIPPED, reason="outcome")
 
         if evidence is None:
             return TierResult(tier=TruthTier.SPECULATION, blocked=True, reason="No evidence provided")
@@ -191,6 +217,9 @@ def score_audit(data: Any) -> dict[str, Any]:
         evidence = claim.get("evidence")
         if evidence is not None and not isinstance(evidence, dict):
             raise ValueError(f"claims[{number}].evidence must be an object or null")
+        outcome_of = claim.get("outcome_of")
+        if outcome_of is not None and not isinstance(outcome_of, dict):
+            raise ValueError(f"claims[{number}].outcome_of must be an object or null")
     report = TruthTierValidator().audit(data["claims"])
     by_tier = {f"tier_{tier.value}": 0 for tier in TruthTier if tier is not TruthTier.SPECULATION}
     by_tier["tier_5_blocked"] = 0

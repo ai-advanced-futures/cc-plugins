@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.12.12
+
+### Fixed
+
+- The integrity agent links an outcome claim to the capability that it comes from, with the new field `outcome_of` (`capability`, `source`). An outcome of a Tier 1 capability now gets Tier 1, not Tier 5 (PLAN-STORY-324).
+- New stop: `truth_tier_validator.py` gives Tier 5 to a claim whose `outcome_of` has a source of another form, or whose text has a digit or a superlative. To keep such a claim, give it its own evidence, and remove the number or the superlative from the outcome.
+
 ## 1.12.11
 
 ### Changed

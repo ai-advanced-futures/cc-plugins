@@ -48,6 +48,7 @@ An audit with 0 claims has no integrity score: `truth_tier_validator.py` exits 3
 - Language issues (superlatives, missing attribution) — these are advisory; they appear in `issues[]`
   but do NOT reduce the integrity score
 - Tier 2, 3, 4 claims that were successfully reworded — they count as passing
+- An outcome claim with a valid `outcome_of` (the capability that it comes from) counts as Tier 1 (STORY-324)
 
 ## Relationship to Truth Tier System
 

@@ -19,7 +19,16 @@
           "tier": {"type": "integer", "minimum": 1, "maximum": 5},
           "blocked": {"type": "boolean"},
           "language_issues": {"type": "array", "items": {"type": "string"}},
-          "suggested_fix": {"type": "string"}
+          "suggested_fix": {"type": "string"},
+          "outcome_of": {
+            "type": "object",
+            "description": "The capability that this outcome claim comes from (STORY-324)",
+            "required": ["capability", "source"],
+            "properties": {
+              "capability": {"type": "string"},
+              "source": {"type": "string"}
+            }
+          }
         }
       }
     }

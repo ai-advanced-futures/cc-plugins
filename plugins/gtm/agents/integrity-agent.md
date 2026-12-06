@@ -101,6 +101,17 @@ Read exact paths from `get_draft_paths(target_agent)`. A glob pattern can match 
    - Check if brief.md, an answer of the person, or learned_knowledge states the claim as live now
    - Check if claim is a roadmap item with assigned dev + budget
    - Check if claim is directional intent only
+   - Check if the claim is an outcome of a capability that this step finds for another claim, or that brief.md, an
+     answer of the person, learned_knowledge or product.capabilities[] states as live now. Then write `outcome_of`,
+     and give the claim the evidence of that capability (Step B).
+     An outcome tells only what the capability does for the customer. Write no `outcome_of` when the outcome adds a
+     number, a superlative, a comparative, or a detail of another capability or of no capability (a time, a scope, a
+     channel), or when it says more than its capability. Such an outcome keeps Tier 5. A time that the source of
+     the capability states is not an added detail: for "bank feeds each night", "The work is done when the team
+     arrives in the morning" is an outcome. For example, for the brief
+     capabilities "bank feeds each night" and "invoice matching", these outcomes keep Tier 5:
+     "Acme Ledger does the overnight bookkeeping work." (more than the capability), "It matches invoices to payments
+     each night." (the brief gives no time for the matching) and "Nightly matching".
    - If no evidence found: Tier 5
 
    Step B — Assign tier:
@@ -162,6 +173,21 @@ Read exact paths from `get_draft_paths(target_agent)`. A glob pattern can match 
    Each flag: suggest non-disparaging, substantiated alternative language
 
 8. RECORD EACH CLAIM FOR THE SCORE:
+   - First, check each claim with no evidence again. Do this check in your reply, before you write the audit file.
+     a. In your reply, write the list of the live capabilities and the stated facts of step 3, each with its source
+        (for example `brief.md:4`).
+     b. In your reply, write a table with 1 row for each claim that has no evidence. Count these claims first, and
+        write the count above the table. The columns are: the claim, the nearest capability or stated fact of the
+        list, and the result. The result is 1 of these: `stated` (the source states the claim as live now: give the
+        claim the stated evidence of that source), `link` (the claim tells only what that capability does for the
+        customer, also in other words: write `outcome_of` and give the claim the evidence of that capability, step 3,
+        Step A), or the reason for no link (the added number, superlative, comparative, time, scope, channel, or other
+        capability).
+     c. Write the audit file only when the table has as many rows as the count. A claim with no row is not checked.
+     For
+     example, for the brief capabilities "takes card payments", "sends each bill to an approver" and "reads receipts
+     from photos", these are outcomes: "The payment lands in the ledger.", "Approvals are not chased by email." and
+     "Expenses enter the ledger without manual typing.".
    - Do not compute the integrity score. A score counted by hand is not a score, because only
      `${CLAUDE_PLUGIN_ROOT}/scripts/truth_tier_validator.py` (`TruthTierValidator.audit()`) applies the formula of
      `${CLAUDE_PLUGIN_ROOT}/definitions/integrity-score.md` and the floor and target of
@@ -175,6 +201,9 @@ Read exact paths from `get_draft_paths(target_agent)`. A glob pattern can match 
        Tier 3: {"type": "roadmap", "budget": "<the budget>", "exec_sponsor": "<the sponsor>", "source": "<where the evidence is>"}
        Tier 4: {"type": "vision", "source": "<where the evidence is>"}
        Tier 5: null
+     For an outcome of a capability (step 3, Step A), also write
+       "outcome_of": {"capability": "<the text of the capability>", "source": "brief.md:<line>" or "person:<question>" or "learned_knowledge.<key>" or "product.capabilities[<n>]"}
+     The script gives Tier 5 to an outcome with a source of another form, or with a digit or a superlative in its text.
      The script reads only these evidence values. It counts a claim with another type as Tier 5.
    - When step 2 finds no claim, write `"claims": []`. Do not add a claim to get a score. An audit with 0 claims
      has no integrity score: `truth_tier_validator.py` exits 3 with the gap `no_claims`, and the run stops with no
@@ -193,6 +222,13 @@ Read exact paths from `get_draft_paths(target_agent)`. A glob pattern can match 
            "text": "...",
            "tier": 1,
            "evidence": { "type": "released", "source": "..." }
+         },
+         {
+           "artifact": "...",
+           "text": "Nobody types receipt totals in by hand.",
+           "tier": 1,
+           "evidence": { "type": "stated", "source": "brief.md:4" },
+           "outcome_of": { "capability": "Receipts from photos", "source": "brief.md:4" }
          }
        ],
        "superlatives_flagged": N,
