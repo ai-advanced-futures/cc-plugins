@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.16.6
+
+### Changed
+
+- `instrumentation-planner` is a forked skill (`skills/instrumentation-planner/SKILL.md`), not an agent. The command `instrumentation` starts it with the `Skill` tool. The helper has its own `Read` rules for the 3 skill pages that it reads, so a headless run no longer stops on them (STORY-334).
+- The helper finds files with `git ls-files` and 2 `git grep` commands, not with Glob and Grep. Its `allowed-tools` grants only these 3 commands as Bash rules (issue 4004). The tracking-call search uses `-F`, because `-E` stops on `track(` with exit 128. In a project that is not a git project, the plan reads only the root package files and writes a gap line (STORY-334).
+
 ## 0.16.5
 
 ### Fixed

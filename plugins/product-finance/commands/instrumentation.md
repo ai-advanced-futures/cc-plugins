@@ -1,6 +1,6 @@
 ---
 description: Generate comprehensive instrumentation plan for financial tracking with codebase analysis, event schemas, and implementation guidance
-allowed-tools: Edit(/.product-finance/**), Read(/${CLAUDE_PLUGIN_ROOT}/templates/event-schemas/ai_usage_events.json), Read(/${CLAUDE_PLUGIN_ROOT}/templates/event-schemas/subscription_events.json), Read(/${CLAUDE_PLUGIN_ROOT}/templates/instrumentation-plan.json)
+allowed-tools: Edit(/.product-finance/**), Skill(product-finance:instrumentation-planner), Read(/${CLAUDE_PLUGIN_ROOT}/templates/event-schemas/ai_usage_events.json), Read(/${CLAUDE_PLUGIN_ROOT}/templates/event-schemas/subscription_events.json), Read(/${CLAUDE_PLUGIN_ROOT}/templates/instrumentation-plan.json)
 ---
 
 # Product Finance Instrumentation Command
@@ -1113,16 +1113,16 @@ See `.product-finance/instrumentation/instrumentation-plan.md` for the detailed 
 }
 ```
 
-## Agent Dispatch
+## The helper
 
-Dispatch the `product-finance:instrumentation-planner` agent (Sonnet) with the `Agent` tool.
+Start `product-finance:instrumentation-planner` with the `Skill` tool, with the dispatch fields as args. Wait for its reply.
 
 **Process:**
-1. Agent analyzes codebase to detect framework, database, and existing tracking
-2. Agent identifies gaps in financial metrics coverage
-3. Agent uses skills: gap-analysis, event-schema-generation, migration-planning
-4. Agent generates implementation plan with phased rollout
-5. Agent creates code templates and migration scripts
+1. The helper analyzes the codebase to detect the framework, the database, and the existing tracking
+2. The helper identifies gaps in financial metrics coverage
+3. The helper uses skills: gap-analysis, event-schema-generation, migration-planning
+4. The helper generates an implementation plan with a phased rollout
+5. The helper creates code templates and migration scripts
 
 **Skills Used:**
 - `codebase-analysis` - Detect framework, database, subscription patterns, AI integrations
