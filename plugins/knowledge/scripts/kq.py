@@ -294,7 +294,7 @@ def cached_pages(root):
     tmp = None
     try:
         fd, tmp = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=path.parent)
-        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as stream:
             json.dump({"mark": mark, "pages": [[getattr(p, k) for k in FIELDS] for p in pages.values()]}, stream)
         os.replace(tmp, path)
     except OSError:

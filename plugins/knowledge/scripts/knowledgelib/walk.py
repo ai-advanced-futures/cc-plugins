@@ -5,7 +5,7 @@ import json
 import sys
 from pathlib import Path
 
-from knowledgelib import UsageError, navigate, registry
+from knowledgelib import UsageError, navigate, okf, registry
 
 
 def _load(path) -> dict:
@@ -16,7 +16,7 @@ def _load(path) -> dict:
 
 
 def _save(path, state) -> None:
-    Path(path).write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
+    okf.write_text(path, json.dumps(state, indent=2) + "\n", note=False)
 
 
 def start(path, question, nodes) -> None:

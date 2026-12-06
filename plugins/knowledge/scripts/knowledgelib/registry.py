@@ -6,7 +6,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from knowledgelib import UsageError, rootpath
+from knowledgelib import UsageError, okf, rootpath
 
 REGISTRY = Path(".claude") / "knowledge.json"
 NAME_RE = re.compile(r"^[a-z][a-z0-9-]*$")
@@ -94,8 +94,7 @@ def add(root, name, path, repo=None) -> bool:
         return False
     data["graphs"][name] = entry
     file = registry_file(root)
-    file.parent.mkdir(parents=True, exist_ok=True)
-    file.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    okf.write_text(file, json.dumps(data, indent=2) + "\n", note=False)
     return True
 
 

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from knowledgelib import changes
+from knowledgelib import okf
 
 HEADER = "# Log"
 
@@ -25,5 +25,4 @@ def append(path, line, day) -> None:
         lines.insert(at, line)
     else:
         lines[1:1] = ["", heading, line]
-    path.write_text("\n".join(lines).rstrip("\n") + "\n", encoding="utf-8")
-    changes.note(path)
+    okf.write_text(path, "\n".join(lines).rstrip("\n") + "\n")

@@ -7,7 +7,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from knowledgelib import DataError, UsageError, graph_regen, logbook, manifest, okf, registry
-from knowledgelib import changes as change_list
 from knowledgelib.graph import GRAPH, MANIFEST_BODY, TYPES, manifest_fields, stamp
 
 ACTOR = "process:knowledge-upgrade"
@@ -70,8 +69,7 @@ def upgrade(root, directory=None) -> list[str]:
             changes.append(f"updated {file.relative_to(root).as_posix()}")
     log = bundle / "log.md"
     if not log.is_file():
-        log.write_text(logbook.HEADER + "\n", encoding="utf-8")
-        change_list.note(log)
+        okf.write_text(log, logbook.HEADER + "\n")
         changes.append("added log.md")
     changes += [f"regenerated {p.relative_to(root).as_posix()}" for p in graph_regen.write(root, bundle)]
     data = manifest.read(bundle)

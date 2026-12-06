@@ -7,7 +7,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from knowledgelib import DataError, UsageError, cite_check, links, manifest, okf, probe, registry
+from knowledgelib import DataError, UsageError, cite_check, line_ends, links, manifest, okf, probe, registry
 from knowledgelib.issues import ERROR, SKIP, WARN, Issue, report
 from knowledgelib.okf import shown
 
@@ -16,7 +16,7 @@ RULES = {
     "K-dir-index": "ERROR", "K-log": "ERROR", "K-links-tsv": "ERROR", "K-okf": "ERROR",
     "K-fields": "ERROR", "K-provenance": "ERROR", "K-id": "ERROR", "K-links-block": "ERROR",
     "K-fresh": "ERROR, SKIP", "K-link": "ERROR, SKIP", "K-remote-link": "WARN, SKIP",
-    "K-unknown-graph": "WARN", "K-size": "WARN", "K-cite": "WARN",
+    "K-unknown-graph": "WARN", "K-size": "WARN", "K-cite": "WARN", "K-eol": "WARN",
 }
 ACTOR_RE = re.compile(r"^(human:[A-Za-z0-9._-]+|process:[A-Za-z0-9._-]+|[A-Za-z0-9._-]+/[A-Za-z0-9._-]+)$")
 TIME_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$")
@@ -153,6 +153,10 @@ def check_bundle(root, bundle) -> list[Issue]:
     if issues:
         return issues
     issues += check_structure(root, bundle)
+    crlf = line_ends.crlf_files(bundle)
+    if crlf:
+        issues.append(Issue(WARN, "K-eol", f"{len(crlf)} files have CRLF line ends. Run knowledge.py eol, "
+                            "then commit the files that git shows as changed.", shown(root, bundle)))
     for file in okf.bundle_pages(bundle):
         issues += check_page(root, bundle, data, file)
     return issues

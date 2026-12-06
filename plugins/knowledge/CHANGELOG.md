@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.2.37
+
+- The general check and `regen --check` read a file with CRLF line ends the same as a file with LF line ends, so a Windows checkout passes `K-links-tsv` and the `K-fresh` of knowledge. Each write of the save code gives LF, also `log.md`, and a write on a CRLF page gives no mixed line ends. The writes of `log.md`, the registry, the walk state, the remote stamp and the change list retry a short file lock. (STORY-182)
+- The new rule `K-eol` (WARN) says when a bundle has `.md` or `.tsv` files with CRLF line ends. The new command `knowledge.py eol` rewrites these files to LF and adds `eol=lf` lines for the local bundles to `.gitattributes`. `eol --check` changes nothing and exits 1 when `eol` would change something. Setup runs `eol` before the checks. (STORY-182)
+
 ## 2.2.36
 
 ### Fixed

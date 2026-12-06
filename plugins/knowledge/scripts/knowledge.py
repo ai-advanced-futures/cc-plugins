@@ -29,11 +29,11 @@ except ImportError:
     sys.exit(2)
 
 from knowledgelib import DataError, FileError, UsageError  # noqa: E402
-from knowledgelib import (forget, general_check, links, navigate, registry, remote,  # noqa: E402
+from knowledgelib import (forget, general_check, line_ends, links, navigate, registry, remote,  # noqa: E402
                           remote_write, rootpath, walk)
 
 REGISTERS = [registry.register, remote.register, links.register, navigate.register, walk.register,
-             general_check.register, forget.register, remote_write.register]
+             general_check.register, forget.register, remote_write.register, line_ends.register]
 
 
 def build_parser() -> argparse.ArgumentParser:

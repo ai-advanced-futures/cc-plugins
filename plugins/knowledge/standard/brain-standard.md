@@ -226,6 +226,7 @@ it reports the problem and the reason (section 10).
 | `K-remote-link` | WARN, SKIP | A link into a remote graph resolves. SKIP when the hook finds no cache. |
 | `K-unknown-graph` | WARN | A `<graph>:/<path>` link names a graph that is in the registry. |
 | `K-size` | WARN | A page has fewer lines and fewer words than the `size_limit` of the manifest, else fewer than 100 lines and fewer than 600 words. |
+| `K-eol` | WARN | No `.md` or `.tsv` file of the bundle has CRLF line ends. The fix is `knowledge.py eol`, then a commit of the files that git shows as changed. |
 | `K-cite` | WARN | In a folder of `cite_folders`, each line citation has a commit in its sentence, and each PR or issue state has a date or a commit in its sentence. |
 
 - Each linter has one output contract: one line for each finding,

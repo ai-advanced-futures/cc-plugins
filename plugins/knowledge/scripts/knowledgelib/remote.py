@@ -8,7 +8,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from knowledgelib import DataError, UsageError, registry
+from knowledgelib import DataError, UsageError, okf, registry
 
 REFRESH_SECONDS = 900
 STAMP = "knowledge-fetched"
@@ -59,7 +59,7 @@ def ensure_cache(repo: str, refresh: bool = False) -> Path:
         git("reset", "--hard", "--quiet", "FETCH_HEAD", cwd=clone)
     else:
         return clone
-    (clone / ".git" / STAMP).write_text(str(int(time.time())), encoding="utf-8")
+    okf.write_text(clone / ".git" / STAMP, str(int(time.time())), note=False)
     return clone
 
 

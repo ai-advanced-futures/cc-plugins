@@ -79,16 +79,19 @@ def _retry(path, verb, action):
 
 
 def read_text(path) -> str:
+    """The text of path, with each CRLF line end changed to LF (STORY-182)."""
+
     def read():
         with open(path, encoding="utf-8", newline="") as handle:
-            return handle.read()
+            return handle.read().replace("\r\n", "\n")
 
     return _retry(path, "reading", read)
 
 
-def write_text(path, text) -> None:
+def write_text(path, text, note=True) -> None:
     """Write text to a temporary file in the same folder, then put it at path with os.replace, so a write
-    that fails leaves the old file. A symbolic link keeps its place: the write goes to its target."""
+    that fails leaves the old file. A symbolic link keeps its place: the write goes to its target.
+    note=False keeps the path out of the change list, for a file that is not a graph file."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     target = path.resolve() if path.is_symlink() else path
@@ -109,7 +112,18 @@ def write_text(path, text) -> None:
                     pass
 
     _retry(path, "writing", write)
-    changes.note(path)
+    if note:
+        changes.note(path)
+
+
+def append_text(path, text) -> None:
+    """Add text at the end of path with LF line ends, and retry a short lock. No change list note."""
+
+    def append():
+        with open(path, "a", encoding="utf-8", newline="\n") as handle:
+            handle.write(text)
+
+    _retry(path, "writing", append)
 
 
 def normalise(value):

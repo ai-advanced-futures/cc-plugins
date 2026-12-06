@@ -92,10 +92,16 @@ sed -e "s|{{CONTAINER}}|<container>|g" "${CLAUDE_PLUGIN_ROOT}/templates/claude-m
 
 ## Step 6: both checks and the receipt
 
+Run `uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py" --root "<git root>" eol`
+for each case (new, migrated, upgraded). It rewrites each CRLF file of the local
+bundles to LF and adds `eol=lf` lines to `.gitattributes`. Keep its lines for the
+receipt.
+
 Call the `knowledge:checking` skill with the graph `knowledge`. Setup is done
 only when it returns `CHECKS: PASSED`. Then report:
 
     knowledge setup complete: <bundle>
     case: new | migrated | upgraded
     CLAUDE.md router: written <path> | unchanged <path> | skipped (declined) | FAILED exit <n>
+    line ends: <each line of eol, or "none">
     checks: <each ERROR, WARN, and SKIP line, or "none">

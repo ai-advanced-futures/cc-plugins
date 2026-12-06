@@ -16,6 +16,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from knowledgelib import FileError
+
 NAME = "knowledge-changed"
 SWITCH = "KNOWLEDGE_NO_CHANGE_LIST"
 
@@ -42,10 +44,10 @@ def flush(root) -> None:
                 lines.append(path.parent.resolve().joinpath(path.name).relative_to(top).as_posix())
             except ValueError:
                 continue
-        with open(git_dir / NAME, "a", encoding="utf-8") as handle:
-            if lines:
-                handle.write("\n".join(lines) + "\n")
+        from knowledgelib import okf  # here, because okf imports this module
+
+        okf.append_text(git_dir / NAME, "".join(line + "\n" for line in lines))
     except subprocess.CalledProcessError:
         return  # not a git repository: no list and no error
-    except (OSError, IndexError) as error:
+    except (OSError, IndexError, FileError) as error:
         print(f"WARN: the change list was not written ({error}). The hook checks every page.", file=sys.stderr)

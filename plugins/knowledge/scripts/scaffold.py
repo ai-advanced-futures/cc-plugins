@@ -94,9 +94,9 @@ def main() -> int:
     for rel in RENDERED_FILES:
         dst = target / container / rel
         dst.parent.mkdir(parents=True, exist_ok=True)
-        dst.write_text(render((RENDERED / rel).read_text("utf-8"), tokens), encoding="utf-8")
+        dst.write_text(render((RENDERED / rel).read_text("utf-8"), tokens), encoding="utf-8", newline="\n")
     (target / container / "raw").mkdir(parents=True, exist_ok=True)
-    (target / container / "raw" / ".gitkeep").write_text("", encoding="utf-8")
+    (target / container / "raw" / ".gitkeep").write_text("", encoding="utf-8", newline="\n")
     try:
         graph_ops.init(target, container + "bundle", actor=args.agent_actor)
     except UsageError as error:
@@ -111,7 +111,7 @@ def main() -> int:
         print(f"ERROR: CLAUDE.md: {error}", file=sys.stderr)
         return 1
     if after != before:
-        claude_md.write_text(after, encoding="utf-8")
+        claude_md.write_text(after, encoding="utf-8", newline="\n")
     missing = [rel for rel in full if not (target / rel).exists()]
     leftover = [rel for rel in full + ["CLAUDE.md"] if (target / rel).is_file() and "{{" in (target / rel).read_text("utf-8")]
     if missing or leftover:
