@@ -8,7 +8,7 @@ description: >-
   returns to the default branch and pulls). Destructive
   — hard-stops on uncommitted work, unpushed commits, or an in-progress merge/rebase. If the PR is
   still open, drive it to green first with a PR-driving skill (e.g. relay:refining-prs).
-allowed-tools: AskUserQuestion(*), Bash(*), Read(*), ExitWorktree(*)
+allowed-tools: AskUserQuestion(*), Read(*), ExitWorktree(*), Bash(git rev-parse *), Bash(git remote set-head *), Bash(git symbolic-ref *), Bash(git branch *), Bash(git worktree *), Bash(git status *), Bash(git config --get *), Bash(git fetch *), Bash(git ls-remote *), Bash(git checkout *), Bash(git pull *), Bash(pwd), Bash("${CLAUDE_SKILL_DIR}/scripts/branch-landed.sh" *), Bash("${CLAUDE_SKILL_DIR}/scripts/head-on-remote.sh" *)
 ---
 
 # wrapup — tear down a finished work session
@@ -100,15 +100,18 @@ Each gate must pass. When one fails, list what failed and stop.
 
 - **Working tree clean:** `git status --porcelain` is empty. An uncommitted or untracked change
   fails the gate.
-- **No operation in progress:** check for `MERGE_HEAD`, `rebase-merge`, `rebase-apply`,
-  `CHERRY_PICK_HEAD`, or `REVERT_HEAD` in the worktree's git dir. Read the directory printed by
-  `git rev-parse --path-format=absolute --git-dir` in step 1. Inside a worktree `.git` is a file,
-  not a directory, so `<worktree>/.git/MERGE_HEAD` finds nothing even during a merge. Any of them
-  fails the gate. `git status --porcelain` does not catch this: a conflict resolved in favour of
-  HEAD leaves the tree identical to HEAD, so porcelain prints nothing while the merge is still
-  open. The removal of the worktree then discards the resolution with no warning and no way back.
+- **No operation in progress:** run `git status` (the long form, not `--porcelain`). A line that
+  says a merge, a rebase, a cherry-pick or a revert is in progress fails the gate, also "All
+  conflicts fixed but you are still merging". Then run `git rev-parse -q --verify <ref>` for each of
+  `MERGE_HEAD`, `CHERRY_PICK_HEAD`, `REVERT_HEAD` and `REBASE_HEAD`. Each ref that exists fails the
+  gate. Use only these git commands: the git dir of a worktree is outside the worktree, so a read of
+  a file there needs a permission that this skill does not have. `git status --porcelain` does not
+  catch this: a conflict resolved in favour of HEAD leaves the tree identical to HEAD, so porcelain
+  prints nothing while the merge is still open. The removal of the worktree then discards the
+  resolution with no warning and no way back.
 - **Nothing unpushed:** run `git rev-parse --abbrev-ref @{u}`.
-  - **It succeeds:** `git log @{u}..HEAD --oneline` must be empty. A listed commit fails the gate.
+  - **It succeeds:** run `git status --porcelain=v2 --branch`. Its line `# branch.ab +<ahead> -<behind>`
+    must show `+0`. Any other number of commits ahead fails the gate.
   - **It errors:** the error alone does not say why, and the two causes need opposite answers. Run
     `git config --get branch.<branch>.merge`, with the branch name from step 1.
     - **Empty output:** the branch never had an upstream. The work exists only locally, so the gate
@@ -119,7 +122,7 @@ Each gate must pass. When one fails, list what failed and stop.
       script of the skill by its absolute path, with no `bash` prefix and no variable:
 
       ```
-      ${CLAUDE_SKILL_DIR}/scripts/head-on-remote.sh origin <branch>
+      "${CLAUDE_SKILL_DIR}/scripts/head-on-remote.sh" origin <branch>
       ```
 
       It reads the pull request heads (GitHub) and the merge request heads (GitLab) of the
@@ -156,7 +159,7 @@ Then run the equivalence check. The script lives in this skill, not in the user'
 it by this absolute path, with no `bash` prefix and no variable:
 
 ```
-${CLAUDE_SKILL_DIR}/scripts/branch-landed.sh origin/<default-branch> <branch>
+"${CLAUDE_SKILL_DIR}/scripts/branch-landed.sh" origin/<default-branch> <branch>
 ```
 
 If the path does not exist, say so and stop: without the script there is no check, and a missing
@@ -175,9 +178,8 @@ merge changes no file, the work landed.
 - **Exit 2, INCONCLUSIVE.** A git call failed, or the two histories have no merge base. Treat it as
   exit 1, because no answer is not a negative answer.
 
-If step 2's unpushed gate could not run, exit 1 and exit 2 stop the skill here, and you do not ask.
-Without a remote ref, a commit made after the last push exists nowhere else, and the question would
-lead the user to delete it.
+Step 3 runs only after the unpushed gate of step 2 passed: with an upstream, or with exit 0 of
+`head-on-remote.sh`. So each commit of the branch is on the remote before you ask.
 
 Two properties of the check go into your report:
 - CONTAINED proves the work landed. NOT-CONTAINED does not prove it did not land. A branch that
@@ -185,7 +187,7 @@ Two properties of the check go into your report:
   when more than 100 later commits change the files of the branch. A git older than 2.38 cannot run
   the file check and gives exit 2. That is why exit 1 asks and does not refuse.
 - The file check can read CONTAINED for a local commit after the last push. Step 2 stops that
-  commit, because it is not on the remote: with an upstream, `@{u}..HEAD` is not empty; with the
+  commit, because it is not on the remote: with an upstream, the ahead count is not `+0`; with the
   remote branch gone, `head-on-remote.sh` does not give exit 0.
 - A branch that was squash-merged and then reverted reads CONTAINED. The changes did land, and the
   revert is a later act. Step 2 already proved every commit is on the remote, so nothing is lost.
