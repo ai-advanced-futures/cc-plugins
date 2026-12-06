@@ -2,7 +2,7 @@
 name: financial-analyst
 description: Analyzes financial health metrics and generates board-level reports
 model: sonnet
-tools: Read, Write, Grep, Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/result_name.py *), Bash(git rev-parse --show-toplevel)
+tools: Read, Write, Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/result_name.py *), Bash(git rev-parse --show-toplevel)
 ---
 
 # Financial Analyst Agent
@@ -500,6 +500,8 @@ Full report: .product-finance/reports/health-check-2024-Q4.md
 - Supports both ad-hoc and scheduled health checks
 - Integrates with unit-economics command for deeper dives
 
+In a health check, run no command. The health check grants no command to this agent, and the command `health-check` writes the result file. Run `result_name.py` and `git rev-parse` only in a run of `product-finance:unit-economics`.
+
 ## Result file
 
 Follow this section only in a run of `product-finance:unit-economics`: a person's run of `/product-finance:unit-economics`, whose command's `## Every run` step 2 sends the run here, or a run of `agents/unit-economics-runner.md`. Dispatched or followed by the command, this agent writes no result file in its own steps: the command's `## Every run` step 2 writes it.
@@ -545,7 +547,7 @@ A defaults run of `product-finance:unit-economics`, then the same run with `data
 {
   "schema": "plugin-result/1",
   "plugin": "product-finance",
-  "plugin_version": "0.16.4",
+  "plugin_version": "0.16.5",
   "command": "product-finance:unit-economics",
   "run": {
     "started_at": "2026-11-01T11:00:00Z",
@@ -597,7 +599,7 @@ A defaults run of `product-finance:unit-economics`, then the same run with `data
 {
   "schema": "plugin-result/1",
   "plugin": "product-finance",
-  "plugin_version": "0.16.4",
+  "plugin_version": "0.16.5",
   "command": "product-finance:unit-economics",
   "run": {
     "started_at": "2026-11-01T11:00:00Z",

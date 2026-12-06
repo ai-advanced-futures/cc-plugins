@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.16.5
+
+### Fixed
+
+- `financial-analyst` runs no command in a health check: the health check grants it no command, and the command `health-check` writes the result file. The `tools:` line of the agent no longer names `Grep`, because Claude Code has no `Grep` tool (STORY-396).
+
 ## 0.16.4
 
 - **change:** `rule_of_40.py` reads the setup assumptions file with the shared `read_json_input`, which takes a new keyword `label`. The 2 error lines of the file do not change. The 3 values of `target_source` are the enum `TargetSource`; the JSON output keeps the same text (STORY-397).
