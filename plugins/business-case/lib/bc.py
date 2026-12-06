@@ -632,8 +632,9 @@ def cmd_team_brief(a) -> int:
         lines.append(f"{nnn:03d} {brief.reply_kind} {brief.agent_type} {', '.join(brief.items)}".rstrip())
     lines = lines or ["no open team briefs"]
     cards = team_record.latest_cards(case)
-    lines += [f"held {key}: {cards[key]['question']}" for key in team_record.held_cards(case)]
-    lines += [f"last ask {key}: {cards[key]['question']}" for key in team_record.last_ask_cards(case)]
+    lines += [f"held {key}: {team_record.one_line(cards[key]['question'])}" for key in team_record.held_cards(case)]
+    lines += [f"last ask {key}: {team_record.one_line(cards[key]['question'])}"
+              for key in team_record.last_ask_cards(case)]
     print("\n".join(lines))
     return 0
 
@@ -692,20 +693,11 @@ def _team_answers(a) -> int:
     case = Path(a.case).resolve()
     lines = [str(case / team_files.cards_relpath(call.nnn)), str(case / team_files.answers_relpath(call.nnn))]
     cards = team_record.latest_cards(a.case)
-    open_lines = []
-    for key in [k for k, c in cards.items() if c.get("answer") is None]:
-        waits = team_record.reading_card_of(cards, key)
-        why = team_record.again_because(cards[key])
-        if waits is not None:
-            open_lines.append(f"waits {key}: {waits}")
-        elif why is not None:
-            open_lines.append(f"again {key}: {why}")
-        elif not cards[key].get("passed"):
-            open_lines.append(f"open {key}")
+    open_lines = [ln for ln in (team_record.card_line(cards, key) for key in cards) if ln is not None]
     if open_lines and not any(c.get("passed") for c in cards.values()):
         lines.append(f"say: {team_record.NOTE_LINE}")  # no card of the case is asked yet: the person needs the note rule
     lines += open_lines
-    lines += [f"read {key}: {cards[key]['answer']['label']}" for key in call.read]
+    lines += [f"read {key}: {team_record.one_line(cards[key]['answer']['label'])}" for key in call.read]
     lines += team_runs.render(team_runs.blocks_for_call(a.case, m, call))
     print("\n".join(lines))
     return 0

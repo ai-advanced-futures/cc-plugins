@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.12.9
+
+### Fixed
+
+- `bc.py team-answers` prints each typed text and each `why` on 1 line: a line break or other control character prints as a space, on the `again`, `read`, `held` and `last ask` lines (STORY-374, issue #1577). Before, a typed text with line breaks printed lines that looked like `open`, `read` or a `plugin-run` block. 1 function, `team_record.card_line`, now gives the `waits`, `again` and `open` lines. The records keep the text as typed.
+- A typed answer longer than 2000 characters is kept as its first 2000 characters and the mark ` [cut: <n> more characters]`.
+- New stop: `team-answers` refuses a `why` longer than 2000 characters and writes nothing: `REFUSED: the why of card <keys> is longer than 2000 characters; give the reason in 1 short sentence`. What you change: give the `why` in 1 short sentence, and run `team-answers` again.
+
 ## 0.12.6
 
 ### Fixed

@@ -77,6 +77,7 @@ import json
 import os
 import re
 import tempfile
+import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -111,6 +112,10 @@ GAP_QUESTION = "Nothing has come in yet for {item}. Go on without it, or wait fo
 CONFLICT_QUESTION = ("Your answers on the cards headed {headers} give different values for the same setting "
                      "({name} of {command}). The run can use only one. Which value should it use?")
 CONFLICT_OPTION = 'On the card "{header}", the answer "{label}" gave this value. This option gives the run that value.'
+TEXT_LIMIT = 2000  # characters of 1 typed text, 1 why
+CUT_MARK = " [cut: {n} more characters]"
+_LINE_BREAKERS = frozenset({"Cc", "Zl", "Zp"})  # control characters, line and paragraph separators
+
 NOTE_LINE = "To add a note to an option, type the option's label, then a comma, then your note."
 NOT_GIVEN = object()  # `record_call` got no `asked`: a direct call that holds answers only keeps its form
 
@@ -179,6 +184,31 @@ def reading_card_of(cards: dict, key: str):
     """The key of the open reading card that asks about card `key`, or None."""
     return next((k for k, c in cards.items() if c.get("made_by") == "reading" and c.get("answer") is None
                  and c.get("subject", {}).get("card") == key), None)
+
+
+def one_line(text: str) -> str:
+    """`text` with each control character and each line or paragraph separator changed to a space."""
+    return "".join(" " if unicodedata.category(c) in _LINE_BREAKERS else c for c in text)
+
+
+def cut(text: str) -> str:
+    """`text`, or its first TEXT_LIMIT characters and CUT_MARK when it is longer."""
+    return text if len(text) <= TEXT_LIMIT else text[:TEXT_LIMIT] + CUT_MARK.format(n=len(text) - TEXT_LIMIT)
+
+
+def card_line(cards: dict, key: str) -> str | None:
+    """The team-answers line of the open card `key`: `waits`, `again` or `open`, on 1 line; None for a card
+    with an answer, and for a plan card the person skipped (it waits for the cap)."""
+    card = cards[key]
+    if card.get("answer") is not None:
+        return None
+    waits = reading_card_of(cards, key)
+    if waits is not None:
+        return f"waits {key}: {waits}"
+    why = again_because(card)
+    if why is not None:
+        return f"again {key}: {one_line(cut(why))}"
+    return None if card.get("passed") else f"open {key}"
 
 
 def again_because(card) -> str | None:
@@ -263,11 +293,6 @@ def latest_answers(case_dir) -> dict:
     if not isinstance(doc, dict):
         raise TeamRefused(f"{rel} is not an answers file")
     return doc
-
-
-def open_cards(case_dir) -> list:
-    """The keys of the cards with no answer, in record order."""
-    return [key for key, card in latest_cards(case_dir).items() if card.get("answer") is None]
 
 
 def free_text(case_dir, item) -> list:
@@ -443,6 +468,11 @@ def record_call(case_dir, m, answers: list, asked=NOT_GIVEN) -> Call:
     (in `answers` or in `asked`) or an answer to a plan card while a plan brief is open."""
     case = Path(case_dir).resolve()
     answers = _with_skips(_check_answers_list(answers), asked)
+    long_why = [e["key"] for e in answers if len(e.get("why", "")) > TEXT_LIMIT]
+    if long_why:
+        raise TeamRefused(f"the why of card {', '.join(long_why)} is longer than {TEXT_LIMIT} characters; "
+                          "give the reason in 1 short sentence")
+    answers = [{**e, "answer": cut(e["answer"])} for e in answers]
     record = _latest_record(case)
     cards = {k: dict(v) for k, v in record.get("cards", {}).items()}
     merged_before = list(record.get("merged", []))
