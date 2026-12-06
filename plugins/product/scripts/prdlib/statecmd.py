@@ -12,6 +12,7 @@ from pathlib import Path
 
 from . import DataError, UsageError, approval
 from .ids import resolve
+from .links import posix
 from .lock import write_lock
 from .logbook import append_entry, state_line
 from .page import load_page, write_page
@@ -165,7 +166,7 @@ def apply_change(root: Path, identifier: str, wanted: str, actor: str,
     bundle_root = bundle_dir(root, "roadmap")
     append_entry(
         bundle_root / "log.md",
-        state_line(path.stem, str(path.relative_to(bundle_root)),
+        state_line(path.stem, posix(path.relative_to(bundle_root)),
                    old, wanted, actor, now, approved_by),
         now)
     return wanted

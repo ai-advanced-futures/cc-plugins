@@ -1,10 +1,16 @@
 # Changelog
 
+## 6.12.30
+
+### Fixed
+- On Windows, `prd.py` writes `/` in each path that it puts into a bundle file (index lines, `LINKS` targets, relationship targets and `log.md` lines). Before, it wrote `\`, so the links broke and a check on another OS found the files stale. Run `prd.py regen` after the update to correct the index and `LINKS` lines of a bundle that a Windows run wrote (STORY-353, public issue 16).
+
 ## 6.12.23
 
 ### Fixed
 - `prd.py github plan` and `prd.py github pull` do not report a `CONFLICT:` line for a Status that the login of this sync set. The sync reads the actor of the last Status change of each card. When that actor is the sync login, `plan` pushes the bundle state and `pull` writes no page. Both print 1 `NOTE:` line, also in the json form (key `notes`) (STORY-106).
 - `prd.py github plan` and `prd.py github apply` print a `NOTE:` line when roadmap pages hold changes that are not committed. Commit `docs/product/roadmap/` and bring it to the default branch, or the next sync from another folder reads its own writes as changes (STORY-106).
+
 ## 6.12.22
 
 ### Added

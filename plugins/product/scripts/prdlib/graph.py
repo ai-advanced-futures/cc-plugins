@@ -162,7 +162,8 @@ def relative_target(path: Path, bundle_root: Path) -> str:
     decoder. A caller that spells the form itself drops out of step the day
     a directory of `registry._SPECS` is renamed.
     """
-    return "/" + str(path.relative_to(bundle_root))
+    from .links import posix  # links imports graph, so a top import is a cycle
+    return "/" + posix(path.relative_to(bundle_root))
 
 
 def own_target(root: Path, path: Path) -> str:

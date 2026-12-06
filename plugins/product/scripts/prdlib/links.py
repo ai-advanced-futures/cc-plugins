@@ -7,7 +7,7 @@ A body link is relative to its own file, because GitHub and an editor do not
 resolve a link that starts with `/` from the bundle root.
 """
 import os
-from pathlib import Path
+from pathlib import Path, PurePath
 
 from .graph import FIELD_TARGETS, MAPPING_FIELDS, entries_of, target_path
 
@@ -31,8 +31,19 @@ def forward_label(field: str) -> str:
     return field.replace("_", " ")
 
 
+def posix(path: PurePath | str) -> str:
+    """`path` with `/` as the separator, on each OS (STORY-353).
+
+    A `str` (the result of `os.path.relpath`) gets the separator of the
+    `os.path` that made it changed, because `PurePath(<str>)` on POSIX keeps
+    each `\\`."""
+    if isinstance(path, PurePath):
+        return path.as_posix()
+    return path.replace(os.path.sep, "/")
+
+
 def relative_link(source: Path, target: Path) -> str:
-    return os.path.relpath(target, source.parent)
+    return posix(os.path.relpath(target, source.parent))
 
 
 def priority_suffix(field: str, item) -> str:

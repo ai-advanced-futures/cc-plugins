@@ -10,6 +10,7 @@ from pathlib import Path
 
 from . import DataError, UsageError
 from .ids import resolve
+from .links import posix
 from .lock import write_lock
 from .logbook import append_entry, entry_line, timestamp
 from .page import load_page, write_page
@@ -50,7 +51,7 @@ def _log(root: Path, page, text: str, actor: str, now: datetime) -> None:
     append_entry(
         bundle_root / "log.md",
         entry_line("Claim", page.path.stem,
-                   str(page.path.relative_to(bundle_root)), text, actor, now),
+                   posix(page.path.relative_to(bundle_root)), text, actor, now),
         now)
 
 

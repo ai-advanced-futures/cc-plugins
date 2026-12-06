@@ -12,6 +12,7 @@ from pathlib import Path
 
 from . import UsageError, ghmodel, ghplan, ghsnapshot
 from .ids import resolve
+from .links import posix
 from .lock import held, refresh as refresh_lock, write_lock
 from .logbook import append_entries, entry_line
 from .page import load_page, write_page
@@ -618,6 +619,6 @@ def _store_synced(root, page_id, key, value, run):
 def _log(root, pushed, now):
     bundle = bundle_dir(root, "roadmap")
     append_entries(bundle / "log.md", [
-        entry_line("Sync", page_id, str(path.relative_to(bundle)),
+        entry_line("Sync", page_id, posix(path.relative_to(bundle)),
                    "pushed to GitHub", "process:github", now)
         for page_id, path in sorted(pushed.items())], now)

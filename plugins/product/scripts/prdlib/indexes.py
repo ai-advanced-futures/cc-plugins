@@ -8,6 +8,7 @@ short.
 from pathlib import Path
 
 from .registry import CLOSED_STATES, DIRECTORY_ORDER, WORK_ITEMS
+from .links import posix
 
 OKF_VERSION = "0.2"
 NO_MILESTONE = "No milestone"
@@ -160,7 +161,7 @@ def root_index(bundle: str, bundle_root: Path, pages: dict,
     else:
         for path in sorted(p for p in pages
                            if pages[p][1].get("type") == "Project"):
-            lines.append(f"* [Project]({path.relative_to(bundle_root)}) - "
+            lines.append(f"* [Project]({posix(path.relative_to(bundle_root))}) - "
                          f"{pages[path][1].get('description', '')}")
     for name in DIRECTORY_ORDER[bundle]:
         # The directory path is built one time, not one time for each page.

@@ -14,7 +14,7 @@ from . import linkstsv
 from . import status as status_mod
 from .indexes import by_parent, closed_index, directory_index, \
     root_index
-from .links import END as LINKS_END, START as LINKS_START, block_for, \
+from .links import END as LINKS_END, START as LINKS_START, block_for, posix, \
     incoming_index, replace_block
 from .lock import write_lock
 from .logbook import append_entries, state_line
@@ -329,7 +329,7 @@ def write_locked(root: Path) -> list[Path]:
         bundle, _frontmatter, _body = pages[path]
         base = bundle_dir(root, bundle)
         by_bundle.setdefault(base, []).append(
-            state_line(path.stem, str(path.relative_to(base)),
+            state_line(path.stem, posix(path.relative_to(base)),
                        before[path], wanted, REGEN_ACTOR, now))
     for base, lines in by_bundle.items():
         append_entries(base / "log.md", lines, now)

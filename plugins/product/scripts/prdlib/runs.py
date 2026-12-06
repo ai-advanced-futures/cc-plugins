@@ -11,6 +11,7 @@ from .checks import NOT_CHECKED, head_commit, results_for
 from .ghmodel import page_id_of
 from .graph import own_target
 from .ids import new_run_id, resolve
+from .links import posix
 from .lock import write_lock
 from .logbook import append_entry, entry_line, timestamp
 from .page import Page, write_page
@@ -119,7 +120,7 @@ def run_checks(root: Path, identifier: str, actor: str,
         append_entry(
             bundle_root / "log.md",
             entry_line("Run", page_id,
-                       str(path.relative_to(bundle_root)),
+                       posix(path.relative_to(bundle_root)),
                        f"{outcome}, {len(results)} criteria", actor, ended),
             ended)
     # regen takes the same lock, so it runs after this one is given back.
