@@ -1,5 +1,11 @@
 # Changelog
 
+## 22.6.129
+
+### Fixed
+
+- `merge-gate-ci-wait` ends each call within 60 s and prints `uncertain: … start ci-wait again` while `ci-required` is pending, and refuses an H that is not the HEAD of the work folder (PLAN-STORY-920). Before, a pending CI moved the helper call to the background after 120 s, and the merger got no `ci-wait` line. The merger starts `ci-wait` again in a later pass for up to 30 minutes.
+
 ## 22.6.128
 
 ### Fixed

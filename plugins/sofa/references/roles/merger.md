@@ -43,6 +43,11 @@ Use this section only when the `docs/adlc/roles/merger.md` of the repository nam
   3. Start the helper with the Skill tool: `sofa:merge-gate-check` with the arguments `<n> <H> <V> <B_c> <hash of F or -> <main folder> <work folder> <minutes> <gates>`. Start the helpers of 1 loop pass in 1 message. You can start a new helper while an older helper runs in the background (PLAN-STORY-898).
   4. When the helper returns, run `sofa-state lease renew`, then `sofa-state gate end` for each JSON line, and remove the worktree.
   A `fail` result goes to the orchestrator as a `BLOCKED · team`. A new H, a closed PR or a `CHANGES` verdict makes the key different, so the old result is not used.
+  A `ci-wait` result `uncertain` whose detail ends with `start ci-wait again` is pending, not a failure (PLAN-STORY-920). Then:
+  1. Do not remove the worktree in step 4. At the first pending result for the PR and H, run `sofa-state item set --id <work order> --state waiting --waits-for "ci-wait pending since <UTC time>" --session <your name>`.
+  2. In a later loop pass, at least 60 s after the last helper ended, run `sofa-state lease check` and `sofa-state gate start` for `ci-wait`, and start the helper with only the gate `ci-wait`.
+  3. When the result is `pass`, remove the worktree. When 30 minutes passed since the time in `--waits-for` and the result is still pending, remove the worktree and send `BLOCKED · team` with the last detail line.
+  Each other `uncertain` result follows spec PLAN-STORY-894 decision 4. Give each helper a worktree at its own H: `ci-wait` refuses a work folder at another commit.
 - **Final validation.** Take the first PR whose helper results are all `pass` for its current key. Run these steps in this order:
   1. `sofa-state lease renew`. Stop when the merge lease is not of this process.
   2. Read H from the PR branch. It must be the H of the results.

@@ -22,8 +22,8 @@ For each gate, in the order of the list:
    - `merge-only`, `version-line`, `rebuild`: `<main folder>/scripts/merge-gates/<gate> <work folder> <V> <H> <B_c>`
    - `fix-only`: `<main folder>/scripts/merge-gates/fix-only <work folder> <V> <H> <B_c> <hash of F> <work folder>.findings`
    - `file-class`: `<main folder>/scripts/merge-gates/file-class <work folder> <H> <B_c>`
-   - `ci-wait`: `${CLAUDE_PLUGIN_ROOT}/scripts/merge-gate-ci-wait <work folder> <H> <minutes>`
-3. Exit 0 gives `pass`, exit 1 gives `fail`. Each other exit, a refused call, or a call with no end gives `uncertain`.
+   - `ci-wait`: `${CLAUDE_PLUGIN_ROOT}/scripts/merge-gate-ci-wait <work folder> <H> <minutes>`. The second argument is H, not B_c. The script refuses a commit that is not the HEAD of the work folder.
+3. Exit 0 gives `pass`, exit 1 gives `fail`. Each other exit, a refused call, or a call with no end gives `uncertain`. For `ci-wait`, give the last line of the output as `detail`, also for `uncertain`.
 
 Return only 1 JSON line for each gate, and no other text:
 
