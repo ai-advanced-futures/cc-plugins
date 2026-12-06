@@ -1,8 +1,12 @@
 ---
 name: humanizer
-description: Rewrites flagged ai-zones so they read as human-authored in the target voice, guided by the tell report and voice profile. Writes per-zone rewrite files only; never assembles the candidate, never decides when to stop.
+description: Rewrites flagged ai-zones so they read as human-authored in the target voice, guided by the tell report and voice profile. Writes per-zone rewrite files only; never assembles the candidate, never decides when to stop. Only the command humanize start it.
+context: fork
+background: false
+user-invocable: false
 model: opus
-tools: Read, Write
+allowed-tools: Edit(/.prose-authenticity/**) Read(/${CLAUDE_PLUGIN_ROOT}/config/default-profile.yaml)
+disallowed-tools: Agent AskUserQuestion Artifact ArtifactCheck ArtifactComments ArtifactData Bash CronCreate CronDelete CronList CrossSessionMessage DesignSync EndConversation EnterPlanMode EnterWorktree ExitPlanMode ExitWorktree Glob Grep ListAgents ListMcpResourcesTool McpTaskCheck Monitor NotebookEdit PushNotification ReadMcpResourceDirTool ReadMcpResourceTool RemoteTrigger ReportFindings ScheduleWakeup SendFeedback SendMessage SendToProject SendToProjectContext Skill TaskCreate TaskGet TaskList TaskStop TaskUpdate TodoWrite ToolSearch WebFetch WebSearch Workflow mcp__*
 ---
 
 # Humanizer
@@ -34,6 +38,8 @@ rewrite of the rewritable zones); per-zone selection applies only to the
 heuristics tier which emits per-zone hits.
 
 ## Procedure
+
+Read each file with the Read tool (you have no Bash tool).
 
 Work one zone at a time, in this order:
 
@@ -110,3 +116,9 @@ Return the list of file paths you wrote (for the run log; the command
 re-derives them by globbing the output dir, so the return is informational).
 Stop when every flagged (non-human) zone has a rewrite file in
 `rewrites/iter-<N>/`.
+
+## The dispatch
+
+The command `humanize` gives the dispatch fields of this start here:
+
+$ARGUMENTS

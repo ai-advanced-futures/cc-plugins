@@ -1,7 +1,7 @@
 ---
 description: Auto-loop a document through detect → rewrite → fact-check → re-verify until it passes AI detectors, preserving meaning and human-authored zones
 argument-hint: "<file-or-text> [--profile <name>] [--tier heuristics|hf|api|all] [--genre expository|literary|verbatim] [--in-place]"
-allowed-tools: Bash(uv run ${CLAUDE_PLUGIN_ROOT}/lib/zone_parser.py *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/lib/extract_prose.py *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/lib/profile_store.py *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/lib/fact_gate.py *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/lib/loop_controller.py *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/lib/question_gate.py *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/lib/run_detectors.py *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/lib/fault_delta.py *), Bash(uv run --with torch==2.15.0 --with transformers==5.22.2 ${CLAUDE_PLUGIN_ROOT}/lib/run_detectors.py *)
+allowed-tools: Bash(uv run ${CLAUDE_PLUGIN_ROOT}/lib/zone_parser.py *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/lib/extract_prose.py *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/lib/profile_store.py *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/lib/fact_gate.py *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/lib/loop_controller.py *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/lib/question_gate.py *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/lib/run_detectors.py *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/lib/fault_delta.py *), Bash(uv run --with torch==2.15.0 --with transformers==5.22.2 ${CLAUDE_PLUGIN_ROOT}/lib/run_detectors.py *), Skill(prose-authenticity:extraction-agent), Skill(prose-authenticity:question-adjudicator), Skill(prose-authenticity:humanizer), Skill(prose-authenticity:detection-analyst)
 ---
 
 Run the full humanize loop on the file path or pasted text in `$ARGUMENTS`. You are the
@@ -22,9 +22,14 @@ Rules for the whole run:
   backtick, and the shell runs it if it is not quoted.
 - Run each command on its own. Use no variable, no `$(...)`, no pipe and no `&&` or `;` chain, and
   write each path in full. The shell cannot check such a command before it runs, and refuses it.
-- Start sub-agents with the `Agent` tool and the full type name, such as
-  `prose-authenticity:humanizer`. Only you start sub-agents.
-- A failed dispatch is one that returns an error or returns without its output file. A script that
+- Start each helper of this plugin with the `Skill` tool, with its full name
+  `prose-authenticity:<helper>`, and wait for its reply. A helper is a forked skill of this plugin
+  (`context: fork`, `background: false`): it runs as a subagent, and this turn waits for it. Do not
+  start a helper of this plugin with an `Agent` call, because an `Agent` call goes to the background
+  in an interactive session, and the next step is then refused. Only you start helpers.
+- Start `grounded-synthesis:grounded-synthesis-orchestrator` with an `Agent` call, as step 5 and the
+  `RUN_FACT_CHECK` action of step 7 say, because it starts its own agents.
+- A failed dispatch is one that returns an error (also a `Skill` call that returns an error) or returns without its output file. A script that
   exits 3 writes no file. Record each failure as a degradation. Do not run a scripted step on a
   missing file. If the failure stops the loop, use the `GIVE_UP` branch: write the best
   candidate (the original if none) and flag it. A flagged give-up is better than a silent wrong
@@ -45,7 +50,7 @@ Steps:
    Code file (.py, .js, .ts):
    `uv run ${CLAUDE_PLUGIN_ROOT}/lib/extract_prose.py '<input>' --out '<run_id>/zones.json'`.
    Both print one line (`zones=<n>`, or the ambiguity count for code). If the ambiguity count is
-   not 0, start `prose-authenticity:extraction-agent` with `run_in_background: false` in the `Agent` call (wait for the reply, as in step 5) and with the ambiguity list (zone id, text,
+   not 0, start `prose-authenticity:extraction-agent` with the `Skill` tool, and wait for the reply. Give these fields in `args`, 1 line `key: value` for each: the ambiguity list (zone id, text,
    source file path). After it writes `<run_id>/zone-mapping-decisions.json`, run
    `extract_prose.py` again with `--decisions '<run_id>/zone-mapping-decisions.json' --out '<run_id>/zones.json'`.
 4. **Resolve profile.**
@@ -74,7 +79,7 @@ Steps:
      For a code file add `--decisions '<run_id>/zone-mapping-decisions.json'`. It writes
      `<run_id>/candidates.json` and prints the candidate count on its last line. Then
      `... record-scan --candidate-count '<n>'`.
-   - `ADJUDICATE_GATE`: start `prose-authenticity:question-adjudicator` with `run_in_background: false` in the `Agent` call (wait for the reply, as in step 5) and with the path
+   - `ADJUDICATE_GATE`: start `prose-authenticity:question-adjudicator` with the `Skill` tool, and wait for the reply. Give these fields in `args`, 1 line `key: value` for each: `candidates_path`, the path
      `<run_id>/candidates.json`. It writes `<run_id>/adjudication.json`. Then
      `... record-adjudication`. Run `record-adjudication` when the dispatch fails too: it records
      that the step ran, and without it the loop stays in phase `scanned` for ever. On a failure no
@@ -101,9 +106,9 @@ Steps:
      `record-scores` rejects it and the loop stops.
    - `DISPATCH_REWRITE`: for each flagged zone, find the latest rewrite path by file listing
      (`<run_id>/rewrites/iter-*/zone-<id>.md`). On iteration 1 there is none: pass `null`, and the
-     humanizer uses the zone text from `zones.json`. Start `prose-authenticity:humanizer` with `run_in_background: false`
-     in the `Agent` call (wait for the reply, as in step 5, because `record-rewrite` and the reassembly come after it)
-     and with: the `zones.json` path, the latest path of each zone, the `scores-iter-<N>.json` path, the
+     humanizer uses the zone text from `zones.json`. Start `prose-authenticity:humanizer` with the `Skill` tool, and wait for the reply,
+     because `record-rewrite` and the reassembly come after it.
+     Give these fields in `args`, 1 line `key: value` for each: the `zones.json` path, the latest path of each zone, the `scores-iter-<N>.json` path, the
      profile path, the missing-facts list from the loop state, output dir `<run_id>/rewrites/iter-<N>/`,
      and the fact-baseline file `<run_id>/facts/gap-report.md` (a file, because the humanizer has no tool that lists a folder). When the strictest
      tier is hf or api (no per-zone breakdown), flag all ai and mixed zones. Only the heuristics tier
@@ -133,8 +138,8 @@ Steps:
      `uv run ${CLAUDE_PLUGIN_ROOT}/lib/fault_delta.py --original '<original>' --candidate '<accepted-output>' --out '<run_id>/fault-delta.json'`.
      Exit 0 and exit 2 both write the file (2 means the rewrite introduced faults). Exit 3 writes
      no file: record a degradation and pass no delta path.
-   - Start `prose-authenticity:detection-analyst` with `run_in_background: false` in the `Agent` call (wait for
-     the reply, as in step 5) and with: `mode` = `humanize-final`,
+   - Start `prose-authenticity:detection-analyst` with the `Skill` tool, and wait for
+     the reply. Give these fields in `args`, 1 line `key: value` for each: `mode` = `humanize-final`,
      `doc` (the original), the accepted-output path, the fault-delta path, the profile name,
      `scores_path` (the last `scores-iter-<N>.json`), the list of all `scores-iter-<N>.json` paths in
      order, the `loop-state.json` path (and `give_up_reason` after a give-up), and `degradations`. It

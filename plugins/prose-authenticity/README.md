@@ -84,15 +84,15 @@ degradation. A degradation is never silent.
 - **Fact check.** The humanize loop uses the `grounded-synthesis` plugin to check
   that a rewrite keeps each fact. Without that plugin, or when it fails, the loop
   runs at most 2 iterations. The report then shows UNVERIFIED FACTS. The agent of
-  `grounded-synthesis` runs its own `uv run` scripts. A person who uses `humanize` needs a
-  permission rule for the `lib/` folder of that plugin only:
-  `Bash(uv run <folder of grounded-synthesis>/lib/*)`. Write the full path of the installed
-  plugin folder, for example `/Users/me/.claude/plugins/cache/<marketplace>/grounded-synthesis/<version>/lib/*`.
-  Also allow the agent to read its session folder: `Read(~/.cache/grounded-synthesis-sessions/**)`.
-  Without this rule, its `coverage-checker` cannot read `source-0-facts.json`, the fact baseline fails,
-  and the loop runs at most 2 iterations with the UNVERIFIED FACTS warning.
-  Do not add `Bash(uv run:*)`, because that rule allows each `uv run` command. Without the rule,
-  the run stops at the first prompt of that agent.
+  `grounded-synthesis` runs its own `uv run` scripts. No permission rule approves these
+  calls: a probe on 2026-12-05 (D-10828) found that Claude Code refuses
+  `Bash(uv run <folder>/lib/<file> *)`, `Bash(uv run ${CLAUDE_PLUGIN_ROOT}/lib/<file> *)` and
+  an exact rule. In a headless run (`claude -p`), the fact baseline step is skipped, and the loop
+  runs at most 2 iterations with the UNVERIFIED FACTS warning. In an interactive run, that agent
+  asks for permission for each call.
+  The agent also reads its session folder. Allow that with `Read(~/.cache/grounded-synthesis-sessions/**)`:
+  without this rule, its `coverage-checker` cannot read `source-0-facts.json`.
+  Do not add `Bash(uv run:*)`, because that rule allows each `uv run` command.
 
 ## Zone markers
 
@@ -237,10 +237,13 @@ free text (for example an error message) as a file, never as an argument.
 The humanize flow has these parts:
 
 - The command `humanize` runs the loop in the main conversation.
-- The command starts `extraction-agent`, `question-adjudicator`,
-  `humanizer`, and `detection-analyst` with full names, such as
-  `prose-authenticity:humanizer`. The command `check` starts
+- The command starts the helpers `extraction-agent`, `question-adjudicator`,
+  `humanizer`, and `detection-analyst` with the `Skill` tool and full names, such as
+  `prose-authenticity:humanizer`. Each helper is a forked skill in
+  `skills/<helper>/SKILL.md`. The command `check` starts
   `question-adjudicator` and `detection-analyst`.
+- The command starts `grounded-synthesis:grounded-synthesis-orchestrator` with the
+  `Agent` tool, because that agent starts its own agents.
 - `loop_controller.py` decides the next action. The command does not.
 - The fact check is a handoff file contract with the `grounded-synthesis` plugin
   (ADR-002).

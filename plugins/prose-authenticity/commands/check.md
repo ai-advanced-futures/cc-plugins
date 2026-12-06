@@ -1,7 +1,7 @@
 ---
 description: Score a document or pasted text for AI-generation tells — PASS/WARN/FAIL report with line-level findings, no rewriting
 argument-hint: "<file-or-text> [--tier heuristics|hf|api|all] [--genre expository|literary|verbatim]"
-allowed-tools: Bash(uv run ${CLAUDE_PLUGIN_ROOT}/lib/question_gate.py *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/lib/run_detectors.py *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/lib/correctness_checker.py *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/lib/ste_checker.py *), Bash(uv run --with torch==2.15.0 --with transformers==5.22.2 ${CLAUDE_PLUGIN_ROOT}/lib/run_detectors.py *)
+allowed-tools: Bash(uv run ${CLAUDE_PLUGIN_ROOT}/lib/question_gate.py *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/lib/run_detectors.py *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/lib/correctness_checker.py *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/lib/ste_checker.py *), Bash(uv run --with torch==2.15.0 --with transformers==5.22.2 ${CLAUDE_PLUGIN_ROOT}/lib/run_detectors.py *), Skill(prose-authenticity:question-adjudicator), Skill(prose-authenticity:detection-analyst)
 ---
 
 Score the file path or pasted text in `$ARGUMENTS` for AI-generation likelihood. A single pass
@@ -18,8 +18,11 @@ Rules for the whole run:
   backtick, and the shell runs it if it is not quoted.
 - Run each command on its own. Use no variable, no `$(...)`, no pipe and no `&&` or `;` chain, and
   write each path in full. The shell cannot check such a command before it runs, and refuses it.
-- Start sub-agents with the `Agent` tool and the full type name, such as
-  `prose-authenticity:detection-analyst`. Only you start sub-agents.
+- Start each helper of this plugin with the `Skill` tool, with its full name
+  `prose-authenticity:<helper>`, and wait for its reply. A helper is a forked skill of this plugin
+  (`context: fork`, `background: false`): it runs as a subagent, and this turn waits for it. Do not
+  start a helper of this plugin with an `Agent` call, because an `Agent` call goes to the background
+  in an interactive session, and the next step is then refused. Only you start helpers.
 
 Steps:
 
@@ -33,10 +36,10 @@ Steps:
    `uv run ${CLAUDE_PLUGIN_ROOT}/lib/question_gate.py scan '<path>' --run-dir '<run_id>'`
    writes `<run_id>/candidates.json` and prints the candidate count on its last line.
 4. **Adjudicate only when the count is above 0.** A document with no candidates has no
-   `adjudication.json`. Otherwise start `prose-authenticity:question-adjudicator` with `run_in_background: false`
-   in the `Agent` call (wait for the reply, as in step 6) and with the path
+   `adjudication.json`. Otherwise start `prose-authenticity:question-adjudicator` with the `Skill` tool, and
+   wait for the reply. Give these fields in `args`, 1 line `key: value` for each: `candidates_path`, the path
    `<run_id>/candidates.json`. It writes `<run_id>/adjudication.json`. If the dispatch fails (a
-   timeout, a malformed output or a missing agent), no such file exists. Write the failure
+   timeout, a malformed output or a missing helper, or a `Skill` call that returns an error), no such file exists. Write the failure
    message with `Write` to `<run_id>/gate-error.txt`, so the report says why the gate did not run.
 5. **Score and check.**
    - `uv run ${CLAUDE_PLUGIN_ROOT}/lib/run_detectors.py '<path>' --run-dir '<run_id>' --iter '1' --tiers '<tiers>' --project-dir .prose-authenticity`
@@ -53,9 +56,8 @@ Steps:
    writes no file: record a degradation and pass no path for that checker. Read the exit code before
    you start the analyst. Both verdicts are reported beside the tier verdict and outside it, because ADR-006
    keeps the three scales apart.
-6. **Report.** Start `prose-authenticity:detection-analyst` with `run_in_background: false` in the `Agent`
-   call (wait for the reply: a background agent returns in a new turn, and the grant of this command ends
-   with the turn) and with: `mode` = `check`,
+6. **Report.** Start `prose-authenticity:detection-analyst` with the `Skill` tool, and wait for the
+   reply. Give these fields in `args`, 1 line `key: value` for each: `mode` = `check`,
    `doc` (the path), `scores_path` (`<run_id>/scores-iter-1.json`), the correctness and STE JSON
    paths, and `degradations`. It returns the report as text. Save that text with `Write` to
    `<run_id>/report.md`.

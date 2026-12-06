@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.5
+
+- The helpers detection-analyst, extraction-agent, humanizer and question-adjudicator are forked skills (D-1064). check and humanize start them with the `Skill` tool, and they run in the foreground in an interactive session too.
+- The humanizer can now read the bundled voice profile.
+- humanize still starts `grounded-synthesis:grounded-synthesis-orchestrator` with the `Agent` tool, because that agent starts its own agents. In an interactive session, that call can go to the background.
+- The README no longer gives the rule `Bash(uv run <folder of grounded-synthesis>/lib/*)`. That rule did nothing: Claude Code approves no `uv run` call with an allow rule (D-10828). In a headless run, humanize skips the fact baseline step. In an interactive run, the grounded-synthesis agent asks for each call.
+
 ## 0.7.4
 
 - The helper `voice-profiler` is a forked skill (D-1064). The command `profile` starts it with the `Skill` tool, and it runs in the foreground in an interactive session too.

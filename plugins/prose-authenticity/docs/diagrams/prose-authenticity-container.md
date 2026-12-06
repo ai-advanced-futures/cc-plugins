@@ -12,15 +12,17 @@ agent has the tool `Bash` or `Agent`. This is the architecture principle of the
 plugin (STORY-123). Each script carries a PEP 723 header and runs with `uv run`.
 A script gets free text as a file, never as an argument.
 
-The commands run the flows in the main conversation and start every agent with
-the Agent tool. The command `check` starts the question-adjudicator and the
-detection-analyst. The command `profile` starts the voice-profiler, a forked skill, with the `Skill` tool. The command
+The commands run the flows in the main conversation. Each helper of the plugin is a
+forked skill in `skills/<helper>/SKILL.md`, and the commands start it with the `Skill`
+tool. The command `check` starts the question-adjudicator and the
+detection-analyst. The command `profile` starts the voice-profiler. The command
 `humanize` starts the extraction-agent, the question-adjudicator, the humanizer,
-the grounded-synthesis orchestrator, and the detection-analyst. The command
-`setup` has no agent. The detection-analyst reads the JSON files that the command
+and the detection-analyst, and it starts the grounded-synthesis orchestrator with the
+`Agent` tool, because that agent starts its own agents. The command
+`setup` has no helper. The detection-analyst reads the JSON files that the command
 wrote, and returns the report as text. The command saves it.
 
-No agent asks the person a question. The commands `profile` and `setup` ask the
+No helper asks the person a question. The commands `profile` and `setup` ask the
 questions.
 
 The diagram also shows the ASD-STE100 conformance checker (`ste_checker.py`,
@@ -58,10 +60,10 @@ C4Container
         Container(humanizecommand, "humanize", "Command (main conversation)", "Drives the humanize loop, manages run dir + handoff, starts the agents")
         Container(profilecommand, "profile", "Command (main conversation)", "Asks the person, starts the voice-profiler, validates the profile")
         Container(voiceprofiler, "voice-profiler", "Forked skill / opus", "Distills a voice profile YAML from 3+ writing samples")
-        Container(humanizer, "humanizer", "Agent / opus", "Rewrites flagged ai-zones per tell report + voice profile")
-        Container(detectionanalyst, "detection-analyst", "Agent / sonnet", "Reads the score, checker and delta JSON files; returns the verdict report as text")
-        Container(extractionagent, "extraction-agent", "Agent / haiku", "Resolves ambiguous code-surface zone-mapping calls")
-        Container(questionadjudicator, "question-adjudicator", "Agent / sonnet", "Classifies genre + labels interrogatives rhetorical|genuine|quoted")
+        Container(humanizer, "humanizer", "Forked skill / opus", "Rewrites flagged ai-zones per tell report + voice profile")
+        Container(detectionanalyst, "detection-analyst", "Forked skill / sonnet", "Reads the score, checker and delta JSON files; returns the verdict report as text")
+        Container(extractionagent, "extraction-agent", "Forked skill / haiku", "Resolves ambiguous code-surface zone-mapping calls")
+        Container(questionadjudicator, "question-adjudicator", "Forked skill / sonnet", "Classifies genre + labels interrogatives rhetorical|genuine|quoted")
 
         Container(heuristics, "heuristics.py", "Python Script (uv run, PEP 723)", "Stylometric composite: burstiness, TTR, tell detection")
         Container(zoneparser, "zone_parser.py", "Python Script (uv run, PEP 723)", "Zone parsing, fail-fast validation, --reassemble splicing")
@@ -101,10 +103,10 @@ C4Container
     Rel(user, checkcommand, "Runs /prose-authenticity:check")
     Rel(user, profilecommand, "Runs /prose-authenticity:profile")
     Rel(user, humanizecommand, "Runs /prose-authenticity:humanize")
-    Rel(profilecommand, voiceprofiler, "Dispatch (Agent tool)")
+    Rel(profilecommand, voiceprofiler, "Dispatch (Skill tool)")
     Rel(profilecommand, profilestore, "Validate the profile (Bash)")
-    Rel(checkcommand, detectionanalyst, "Dispatch for the report (Agent tool)")
-    Rel(humanizecommand, detectionanalyst, "Dispatch for the final report (Agent tool)")
+    Rel(checkcommand, detectionanalyst, "Dispatch for the report (Skill tool)")
+    Rel(humanizecommand, detectionanalyst, "Dispatch for the final report (Skill tool)")
 
     Rel(humanizecommand, zoneparser, "Parse/reassemble zones (Bash)")
     Rel(humanizecommand, extractprose, "Extract/reassemble code-surface prose (Bash)")
@@ -112,16 +114,16 @@ C4Container
     Rel(humanizecommand, factgate, "Resolve fact-coverage verdict (Bash)")
     Rel(humanizecommand, profilestore, "Load/validate voice profile (Bash)")
 
-    Rel(humanizecommand, humanizer, "Dispatch per iteration (Agent tool)")
-    Rel(humanizecommand, extractionagent, "Dispatch on ambiguous zone mapping (Agent tool)")
-    Rel(humanizecommand, questionadjudicator, "Dispatch to adjudicate the question gate (Agent tool)")
+    Rel(humanizecommand, humanizer, "Dispatch per iteration (Skill tool)")
+    Rel(humanizecommand, extractionagent, "Dispatch on ambiguous zone mapping (Skill tool)")
+    Rel(humanizecommand, questionadjudicator, "Dispatch to adjudicate the question gate (Skill tool)")
     Rel(humanizecommand, groundedsynth, "Dispatch fact-coverage audit (Agent tool)")
 
     Rel(checkcommand, rundetectors, "Run detector tiers (Bash)")
     Rel(humanizecommand, rundetectors, "Run detector tiers each iteration (Bash)")
     Rel(checkcommand, questiongate, "Scan for interrogatives (Bash)")
     Rel(humanizecommand, questiongate, "Scan for interrogatives (Bash)")
-    Rel(checkcommand, questionadjudicator, "Dispatch to adjudicate the question gate (Agent tool)")
+    Rel(checkcommand, questionadjudicator, "Dispatch to adjudicate the question gate (Skill tool)")
     Rel(rundetectors, questiongate, "Scan + evaluate the rhetorical-question gate (internal import)")
     Rel(rundetectors, heuristics, "Always-on tier")
     Rel(rundetectors, hfdetectors, "Opt-in tier")
@@ -170,10 +172,10 @@ C4Container
 
 ## Model Tier Rationale
 
-| Agent | Model | Reason |
+| Helper | Model | Reason |
 |---|---|---|
 | voice-profiler | opus | The helper distills a coherent voice profile from samples. This needs nuanced pattern synthesis, not structured extraction |
-| humanizer | opus | The agent rewrites text to defeat detectors, keeps the meaning, and matches a voice profile. This is the highest-stakes generative task in the plugin |
-| detection-analyst | sonnet | The agent makes a structured report from scores that the scripts already computed |
+| humanizer | opus | The helper rewrites text to defeat detectors, keeps the meaning, and matches a voice profile. This is the highest-stakes generative task in the plugin |
+| detection-analyst | sonnet | The helper makes a structured report from scores that the scripts already computed |
 | extraction-agent | haiku | Narrow, bounded include/exclude calls on flagged zones. No open-ended reasoning |
-| question-adjudicator | sonnet | The agent classifies the genre and judges each interrogative as rhetorical, genuine, or quoted, from deterministic signals. This is bounded judgment, not open-ended synthesis |
+| question-adjudicator | sonnet | The helper classifies the genre and judges each interrogative as rhetorical, genuine, or quoted, from deterministic signals. This is bounded judgment, not open-ended synthesis |
