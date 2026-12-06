@@ -69,6 +69,25 @@ def mentions(root, graphs, pages, node_of, tree, files):
     return list(dict.fromkeys(found))
 
 
+def stem_stops(pages, tree, unlinks) -> list[str]:
+    """A stop for each REMOVE or UNLINK page whose stem names 2 pages or more of its graph (PLAN-STORY-890).
+
+    The forget skill gives the save code the stem as the key, and a save code takes the first page with that stem.
+    """
+    stems: dict = {}
+    for name, bundle, file, _ in pages:
+        stems.setdefault((name, file.stem), []).append(okf.bundle_path(bundle, file))
+    keys = [tuple(node.split(":", 1)) for node in tree] + [(g, p) for g, p, _f, _v in unlinks]
+    stops = []
+    for name, path in dict.fromkeys(keys):
+        stem = Path(path).stem
+        same = sorted(stems.get((name, stem), []))
+        if len(same) > 1:
+            stops.append(f"the stem {stem} names {len(same)} pages of the graph {name}: {', '.join(same)}. "
+                         "Forget cannot give the save code a key for 1 page.")
+    return stops
+
+
 def plan(root, graphs, link, probe_find=None) -> Plan:
     probe_find = probe_find or probe.find
     target = links.resolve(root, graphs, "", link)
@@ -113,6 +132,7 @@ def plan(root, graphs, link, probe_find=None) -> Plan:
                     break
                 refs.append((name, okf.bundle_path(bundle, file), name_of_field, value))
     result.unlinks = [ref for ref in dict.fromkeys(refs) if f"{ref[0]}:{ref[1]}" not in result.tree]
+    result.stops += stem_stops(pages, result.tree, result.unlinks)
     result.mentions = mentions(root, graphs, pages, node_of, result.tree, files)
     for node in result.tree:
         if (okf.read_page(files[node]).frontmatter or {}).get("protected") is True:

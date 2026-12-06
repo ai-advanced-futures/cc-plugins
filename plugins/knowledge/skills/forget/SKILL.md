@@ -1,7 +1,7 @@
 ---
 description: Removes one page from any brain, each page that cannot exist without it, and each reference to it in every graph, after one yes. A protected page, a missing brain plugin, or a graph with no manifest stops it before any change. Use for "/knowledge:forget <graph>:/<path>", "forget this page", and "remove this decision everywhere".
 argument-hint: "<graph>:/<path>"
-allowed-tools: Read, Edit, Grep, Glob, Skill, AskUserQuestion, Bash(uv run *), Bash(bash *), Bash(git *), Bash(gh issue create *)
+allowed-tools: Read, Edit, Grep, Glob, Skill, AskUserQuestion, Bash(uv run *), Bash(MSYS_NO_PATHCONV=1 uv run *), Bash(bash *), Bash(git *), Bash(gh issue create *)
 ---
 
 # Forget a page
@@ -17,7 +17,7 @@ each Bash call.
 
 ## Step 1: the plan
 
-Run `uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py" --root "<git root>" forget-plan $ARGUMENTS`. Each line has one of these forms:
+Run `MSYS_NO_PATHCONV=1 uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py" --root "<git root>" forget-plan $ARGUMENTS`. Each line has one of these forms:
 
 | Line | Meaning |
 |---|---|
@@ -42,18 +42,28 @@ The person gives one yes for the whole tree.
 
 For each graph of the plan, read `plugin` and `save_code` in its
 `manifest.md`, and find the plugin:
-`uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py" --root "<git root>" brain-root --graph <graph>`.
+`MSYS_NO_PATHCONV=1 uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py" --root "<git root>" brain-root --graph <graph>`.
 It prints the plugin root. On exit 1, stop and report its stderr line.
-The save code of that graph is `uv run "<plugin root>/<save_code>" --root "<git root>"`.
+The save code of that graph is `MSYS_NO_PATHCONV=1 uv run "<plugin root>/<save_code>" --root "<git root>"`.
 Write it in full in each command below.
+
+`<stem>` is the last part of the node of the UNLINK or REMOVE line, with no
+`.md`: the node `ddd:/terms/TERM-17.md` gives `TERM-17`. Write `<value>` as
+the plan line gives it.
+
+The prefix `MSYS_NO_PATHCONV=1` stops Git Bash on Windows from changing an
+argument that starts with `/`. Take each path of a command with this prefix
+from the output of `git rev-parse --show-toplevel` or of a script. Do not
+write a path in the form `/c/...`, because with the prefix Git Bash does not
+change it into a Windows path, and the save code cannot find it.
 
 Do the steps in this order, for local graphs only:
 
-1. For each UNLINK line: `uv run "<plugin root>/<save_code>" --root "<git root>" unlink <path> <field> <value>`.
-2. For each REMOVE line, last line first: `uv run "<plugin root>/<save_code>" --root "<git root>" remove <path>`.
+1. For each UNLINK line: `MSYS_NO_PATHCONV=1 uv run "<plugin root>/<save_code>" --root "<git root>" unlink <stem> <field> <value>`.
+2. For each REMOVE line, last line first: `MSYS_NO_PATHCONV=1 uv run "<plugin root>/<save_code>" --root "<git root>" remove <stem>`.
 3. For each EDIT line: open the page, and change the mention so that it does
    not name the page. Write one Report entry for each edit:
-   `uv run "<plugin root>/<save_code>" --root "<git root>" log Report "forget: I edited <node> line <line>: <what changed>"`.
+   `MSYS_NO_PATHCONV=1 uv run "<plugin root>/<save_code>" --root "<git root>" log Report "forget: I edited <node> line <line>: <what changed>"`.
 
 When an operation fails, stop, and report the failed command and its output.
 
