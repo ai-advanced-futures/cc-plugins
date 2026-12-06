@@ -43,6 +43,8 @@ class Report:
     conflicts: list = field(default_factory=list)
     unknown: list = field(default_factory=list)
     applied: list = field(default_factory=list)
+    # Information lines (STORY-106).
+    notes: list = field(default_factory=list)
 
 
 # The two names moved to ghplan (STORY-37), so the plan can compare the
@@ -141,6 +143,13 @@ def _pull_state(root, page_id, frontmatter, issue, login, report, now, tree):
     # conflict here and not a push.
     verdict = ghmodel.reconcile(page_state, live, synced.get("state"),
                                 unsynced="conflict")
+    if verdict == "conflict" and ghmodel.own_write(issue, login):
+        # The sync login wrote the GitHub value, so the bundle is the side
+        # that moved and `apply` pushes it. The marker stays where it is, as
+        # in the push case below (STORY-106, D-10529).
+        report.notes.append(
+            ghmodel.own_write_line(page_id, page_state, live, login))
+        return False
     if verdict == "conflict":
         report.conflicts.append(
             ghmodel.conflict_line(page_id, "state", page_state, live))
@@ -334,6 +343,7 @@ def render(report: Report, fmt: str = "text") -> str:
                            "bound": report.bound,
                            "conflicts": report.conflicts,
                            "differences": report.differences,
+                           "notes": report.notes,
                            "unknown": report.unknown},
                           indent=2, sort_keys=True)
     lines = [f"APPLIED: {line}" for line in report.applied]
@@ -341,4 +351,6 @@ def render(report: Report, fmt: str = "text") -> str:
     lines += [f"BOUND: {line}" for line in report.bound]
     lines += [f"CONFLICT: {line}" for line in report.conflicts]
     lines += [f"UNKNOWN: {line}" for line in report.unknown]
-    return "\n".join(lines or ["no change"])
+    lines = lines or ["no change"]
+    lines += [f"NOTE: {line}" for line in report.notes]
+    return "\n".join(lines)

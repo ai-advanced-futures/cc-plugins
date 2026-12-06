@@ -143,6 +143,29 @@ def reconcile(page_value, live_value, synced, unsynced: str = "push") -> str:
     return "push" if page_moved else "take"
 
 
+def same_login(a, b) -> bool:
+    """GitHub logins ignore case."""
+    return bool(a) and bool(b) and a.lower() == b.lower()
+
+
+def own_write(issue: dict, login: str | None) -> bool:
+    """True when the GitHub value of the state came from the login of this
+    sync (STORY-106). A closed issue gives its value through the close, so its
+    closer counts. An open issue gives the card Status, so the actor of the
+    last Status change counts."""
+    if issue.get("state") == "CLOSED":
+        return same_login(issue.get("closed_by"), login)
+    item = issue.get("project_item") or {}
+    return same_login(item.get("status_actor"), login)
+
+
+def own_write_line(page_id, page_value, live_value, login) -> str:
+    return (f"{escape_controls(page_id)}: GitHub holds {escape_controls(live_value)}, "
+            f"which {escape_controls(login)} (the login of this sync) set. The "
+            f"synced value of the page is older than that write. The sync "
+            f"sends the bundle value {escape_controls(page_value)}.")
+
+
 def conflict_line(page_id: str, field: str, page_value, live_value) -> str:
     """The one sentence both `plan` and `pull` give for a moved field.
 

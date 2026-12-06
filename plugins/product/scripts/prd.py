@@ -319,6 +319,10 @@ def cmd_github(args) -> int:
             print(line)
         for line in plan.conflicts:
             print(f"CONFLICT: {line}")
+        # The apply wrote synced values into the pages (STORY-106).
+        uncommitted = ghplan.uncommitted_line(args.root)
+        if uncommitted:
+            print(f"NOTE: {uncommitted}")
     return 0
 
 

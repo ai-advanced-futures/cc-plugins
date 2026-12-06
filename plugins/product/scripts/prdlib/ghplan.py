@@ -9,11 +9,12 @@ import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import UsageError, ghmodel, ghsnapshot
+from . import UsageError, ghmodel, ghsnapshot, git
 from .graph import MAX_SUB_ISSUES, child_counts, find_cycle
 from .regen import collect, read_tree, require_readable
 from .registry import TYPES, WORK_ITEMS
 from .textsafe import escape_controls
+from .tree import bundle_dir
 
 # The documented GitHub limits. The probe has not run (D37), so `plan` refuses
 # a change set that goes over them instead of letting the API refuse it.
@@ -40,6 +41,8 @@ class Plan:
     changes: list = field(default_factory=list)
     conflicts: list = field(default_factory=list)
     refusals: list = field(default_factory=list)
+    # Information lines (STORY-106). A note never blocks the plan.
+    notes: list = field(default_factory=list)
     # The walk of the bundle this plan was built from. `apply` takes the
     # criteria and the page paths from it, so it neither reads the tree a
     # second time nor works from pages that changed after the plan was made.
@@ -189,6 +192,7 @@ def build(root: Path, snapshot: dict, keep=()) -> Plan:
     issue_changes = []
     card_changes = []
     state_changes = []
+    login = snapshot.get("login")
     for page_id, (frontmatter, body) in pages.items():
         label = type_label(frontmatter, mode)
         if page_id in pushed:
@@ -201,7 +205,8 @@ def build(root: Path, snapshot: dict, keep=()) -> Plan:
                 used_labels.update(change.detail["labels"])
                 issue_changes.append(change)
             _state_changes(page_id, frontmatter, pushed[page_id],
-                           state_changes, plan.conflicts, card_changes)
+                           state_changes, plan.conflicts, card_changes,
+                           login=login, notes=plan.notes)
             continue
         detail = {
             "title": ghmodel.issue_title(page_id, frontmatter),
@@ -234,6 +239,9 @@ def build(root: Path, snapshot: dict, keep=()) -> Plan:
     if uses_issue_types(mode):
         _refuse_missing_type_rights(snapshot, type_changes, issue_changes,
                                     pushed)
+    uncommitted = uncommitted_line(root)
+    if uncommitted:
+        plan.notes.append(uncommitted)
     return plan
 
 
@@ -555,7 +563,7 @@ def _targets(value) -> list:
 
 
 def _state_changes(page_id, frontmatter, issue, changes, conflicts,
-                   cards=None):
+                   cards=None, login=None, notes=None):
     """The two-direction changes of one pushed page. `cards` takes an
     add_to_project change, which `build` runs before the issue updates; with
     no list it goes into `changes`."""
@@ -584,6 +592,13 @@ def _state_changes(page_id, frontmatter, issue, changes, conflicts,
         verdict = "push"
     else:
         verdict = ghmodel.reconcile(state, live, synced.get("state"))
+    if verdict == "conflict" and ghmodel.own_write(issue, login):
+        # The GitHub value came from the login of this sync, so no person
+        # moved it: the synced value of the page is only older than that
+        # write (STORY-106, D-10529).
+        verdict = "push"
+        if notes is not None:
+            notes.append(ghmodel.own_write_line(page_id, state, live, login))
     if verdict == "conflict":
         conflicts.append(ghmodel.conflict_line(page_id, "state", state, live))
     elif verdict == "push" or (verdict == "same" and card != state):
@@ -652,9 +667,47 @@ def render(plan: Plan, fmt: str = "text", prefix: str = "") -> str:
                         for c in plan.changes],
             "conflicts": plan.conflicts,
             "refusals": plan.refusals,
+            "notes": plan.notes,
         }, indent=2, sort_keys=True)
     lines = [f"{prefix}{c.action} {subject(c)}: {c.reason}"
              for c in plan.changes]
     lines += [f"CONFLICT: {line}" for line in plan.conflicts]
     lines += [f"REFUSE: {line}" for line in plan.refusals]
-    return "\n".join(lines or ["no change"])
+    lines = lines or ["no change"]
+    lines += [f"NOTE: {line}" for line in plan.notes]
+    return "\n".join(lines)
+
+
+def uncommitted_pages(root: Path) -> list[str]:
+    """The IDs of the roadmap pages that differ from HEAD in the folder,
+    sorted. Outside a git repository, or when git fails, an empty list."""
+    root = Path(root)
+    if not git.is_repository(root):
+        return []
+    bundle = bundle_dir(root, "roadmap")
+    out = git.output(root, "status", "--porcelain", "--untracked-files=all",
+                     "--", str(bundle))
+    if out is None:
+        return []
+    ids = set()
+    for line in out.splitlines():
+        parts = line.split(None, 1)
+        if len(parts) != 2:
+            continue
+        path = parts[1].split(" -> ")[-1].strip('"')
+        name = Path(path).name
+        if not name.endswith(".md") or name in ("log.md", "index.md"):
+            continue
+        ids.add(Path(path).stem)
+    return sorted(ids)
+
+
+def uncommitted_line(root: Path) -> str | None:
+    ids = uncommitted_pages(root)
+    if not ids:
+        return None
+    return (f"{len(ids)} roadmap pages hold changes that are not committed: "
+            f"{escape_controls(', '.join(ids))}. The github field of these "
+            f"pages holds the values of the last sync. Commit them and bring "
+            f"them to the default branch, or the next sync from another "
+            f"folder reads its own writes as changes.")

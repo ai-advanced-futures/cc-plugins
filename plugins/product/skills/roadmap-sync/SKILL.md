@@ -63,11 +63,18 @@ warning does not stop you, but show it.
    for each page of steps 2 and 3 whose bundle value the user keeps. Show the
    change set to the user. The json form of the same plan is
    `prd.py github plan --snapshot <tmp>/snapshot.json --format json`. Neither
-   plan calls GitHub.
+   plan calls GitHub. A `NOTE:` line is information and blocks nothing: show
+   it to the user. A `NOTE:` line that names the login of this sync tells
+   that the sync itself wrote the GitHub value, so the plan pushes the bundle
+   value and reports no conflict.
 7. Ask the user to confirm with `AskUserQuestion`. Run `prd.py github apply`,
    with the same `--keep` options, only after the user agrees. It reads GitHub
    itself. A `REFUSE:` line means no apply: fix the bundle first. After the
-   apply, remove the folder of step 1 with `rm -r <tmp>`.
+   apply, remove the folder of step 1 with `rm -r <tmp>`. When the apply
+   prints a `NOTE:` line about roadmap pages that are not committed, tell the
+   user to commit `docs/product/roadmap/` and bring it to the default branch.
+   Else the next sync from another folder reads the writes of this sync as
+   changes of a person.
 8. A `create_issue_type` line adds that name to every repository of the
    organization, not to this one. [inferred] Name that effect in the question
    of step 7, and let the user answer before the apply. [inferred]

@@ -42,6 +42,14 @@ query($owner: String!, $name: String!, $after: String,
         timelineItems(last: 1, itemTypes: [CLOSED_EVENT]) {
           nodes { ... on ClosedEvent { actor { __typename login } } }
         }
+        statusEvents: timelineItems(last: 1,
+            itemTypes: [PROJECT_V2_ITEM_STATUS_CHANGED_EVENT]) {
+          nodes {
+            ... on ProjectV2ItemStatusChangedEvent {
+              status actor { __typename login } project { number }
+            }
+          }
+        }
       }
     }
   }
@@ -241,7 +249,7 @@ def fetch(client, context) -> dict:
         "labels": [node["name"] for node
                    in _checked("labels", repo.get("labels"))],
         "milestones": [_milestone(item) for item in milestones],
-        "issues": [_issue(node, cards)
+        "issues": [_issue(node, cards, context.project_number)
                    for node in issue_nodes],
     }
 
@@ -369,9 +377,8 @@ def _cards(items: dict) -> dict:
         out[number] = {
             "id": item.get("id", ""),
             "status": item.get("status"),
-            # `item-list` gives no actor. The probe question `status-actor`
-            # is what answers where to read it, so the pull falls back to the
-            # gh login until then (D37). [inferred]
+            # `item-list` gives no actor. `_issue` sets it from the last
+            # Status change event of the issue (STORY-106, D-10528).
             "status_actor": None,
             "planned_start": item.get("Planned start"),
             "planned_end": item.get("Planned end"),
@@ -399,8 +406,27 @@ def _actor_login(actor: dict | None) -> str | None:
     return login
 
 
-def _issue(node: dict, cards: dict | None = None) -> dict:
+def _status_actor(node: dict, card: dict | None, project_number) -> str | None:
+    """The login that set the current card Status, or None. Only an event of
+    the Project of the sync with the Status that the card holds now counts:
+    an issue on 2 Projects, or a card moved after the event, gives None."""
+    events = _nodes(node.get("statusEvents"))
+    if not card or not events or project_number is None:
+        return None
+    event = events[-1]
+    if (event.get("project") or {}).get("number") != project_number:
+        return None
+    if event.get("status") != card.get("status"):
+        return None
+    return _actor_login(event.get("actor"))
+
+
+def _issue(node: dict, cards: dict | None = None, project_number=None) -> dict:
     closed = _nodes(node.get("timelineItems"))
+    card = (cards or {}).get(node["number"])
+    if card is not None:
+        # A copy, so the map of `_cards` does not change in place.
+        card = dict(card, status_actor=_status_actor(node, card, project_number))
     blockers = node.get("blockedBy") or {}
     if blockers.get("totalCount", 0) >= BLOCKERS_PAGE:
         raise UsageError(
@@ -432,7 +458,7 @@ def _issue(node: dict, cards: dict | None = None) -> dict:
         "state_reason": node.get("stateReason"),
         "okf": marker_target(node.get("body") or ""),
         "closed_by": _actor_login(closed[-1].get("actor")) if closed else None,
-        "project_item": (cards or {}).get(node["number"]),
+        "project_item": card,
     }
 
 
