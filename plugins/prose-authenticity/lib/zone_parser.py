@@ -305,15 +305,18 @@ if __name__ == "__main__":
     ap.add_argument("--iter", type=int, default=1)
     ap.add_argument("--out", help="write the zones JSON to this file and print 'zones=<n>'")
     args = ap.parse_args()
+    import out_path
+
+    out = out_path.checked_out(args.out) if args.out else None
     if args.reassemble:
         if not args.run_dir:
             raise SystemExit("--reassemble requires --run-dir")
         print(reassemble(args.doc, args.run_dir, args.iter))
     else:
         zones = parse_zones(args.doc)
-        if args.out:
+        if out is not None:
             try:
-                _out = Path(args.out)
+                _out = out
                 _out.parent.mkdir(parents=True, exist_ok=True)
                 _out.write_text(_json.dumps(zones, indent=2) + "\n", encoding="utf-8")
             except OSError as exc:

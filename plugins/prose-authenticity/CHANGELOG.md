@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.6
+
+- New stop: correctness_checker, ste_checker, zone_parser, extract_prose and fault_delta refuse an `--out` path outside `.prose-authenticity/` of the project, also through `..` or a link. They exit 1 and write no file. Give an `--out` path inside `.prose-authenticity/` (STORY-348).
+
 ## 0.7.5
 
 - The helpers detection-analyst, extraction-agent, humanizer and question-adjudicator are forked skills (D-1064). check and humanize start them with the `Skill` tool, and they run in the foreground in an interactive session too.

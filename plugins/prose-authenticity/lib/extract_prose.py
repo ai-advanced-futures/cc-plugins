@@ -169,6 +169,9 @@ if __name__ == "__main__":
     ap.add_argument("--out", help="write the JSON to this file and print the "
                     "ambiguity count as the last line")
     args = ap.parse_args()
+    import out_path
+
+    out = out_path.checked_out(args.out) if args.out else None
     if args.reassemble:
         if not args.run_dir:
             raise SystemExit("--reassemble requires --run-dir")
@@ -176,8 +179,8 @@ if __name__ == "__main__":
     else:
         zones, amb = extract(args.path, decisions_path=args.decisions)
         text = json.dumps({"zones": zones, "ambiguities": amb}, indent=2)
-        if args.out:
-            Path(args.out).write_text(text)
+        if out is not None:
+            out.write_text(text)
             print(len(amb))
         else:
             print(text)

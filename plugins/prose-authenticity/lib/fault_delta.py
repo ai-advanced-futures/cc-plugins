@@ -36,6 +36,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import correctness_checker  # noqa: E402
+import out_path  # noqa: E402
 import ste_checker  # noqa: E402
 import zone_parser  # noqa: E402
 
@@ -163,6 +164,7 @@ def main(argv=None):
     parser.add_argument("--out", default=None,
                         help="write the result object to this file and print the two verdicts")
     args = parser.parse_args(argv)
+    out = out_path.checked_out(args.out) if args.out else None
 
     try:
         result = delta(args.original, args.candidate)
@@ -179,10 +181,10 @@ def main(argv=None):
         print(json.dumps({"error": "unreadable", "detail": str(exc)}), file=sys.stderr)
         return EXIT_ERROR
 
-    if args.out:
+    if out is not None:
         try:
-            Path(args.out).parent.mkdir(parents=True, exist_ok=True)
-            Path(args.out).write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
         except OSError as exc:
             print(json.dumps({"error": "unwritable", "detail": str(exc)}), file=sys.stderr)
             return EXIT_ERROR
