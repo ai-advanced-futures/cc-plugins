@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.14
+
+### Fixed
+
+- The `ask` skill allows only its own read commands: `git rev-parse --show-toplevel`, and no `Bash(uv run *)`. It finds linked pages with `grep -F` on `links.tsv`, and writes the git root in single quotes (STORY-152, D-10579).
+
 ## 0.4.13
 
 ### Fixed

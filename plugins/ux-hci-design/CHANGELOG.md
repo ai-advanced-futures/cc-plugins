@@ -2,6 +2,12 @@
 
 This file records the changes of the ux-hci-design plugin. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/). The version numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 1.10.8 - 2026-12-05
+
+### Fixed
+
+- The `ask` skill allows only its own read commands: `git rev-parse --show-toplevel` and `ux_graph.py`, and no `Bash(uv run *)`. It finds linked pages with `grep -F` on `links.tsv`, and writes the git root in single quotes (STORY-152, D-10579).
+
 ## 1.10.7 - 2026-12-05
 
 ### Changed

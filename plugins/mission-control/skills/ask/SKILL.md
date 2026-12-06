@@ -2,7 +2,7 @@
 name: mission-control:ask
 description: Answers a question about the missions of this repository from the mission graph - what a mission aimed at, how a run ended, which DPOs it had, which decisions, lessons and outcomes a run left - and cites each page. Use for "/mission-control:ask" and "what did the last mission do".
 argument-hint: "<question>"
-allowed-tools: Read, Bash(uv run --quiet *), Bash(git rev-parse *)
+allowed-tools: Read, Bash(uv run --quiet "${CLAUDE_PLUGIN_ROOT}/scripts/brain_read.py" *), Bash(uv run --quiet "${CLAUDE_PLUGIN_ROOT}/scripts/mission_graph.py" *), Bash(git rev-parse --show-toplevel)
 ---
 
 # Ask the mission graph

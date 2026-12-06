@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.33.2
+
+- The `ask` skill allows only its own read commands: `git rev-parse --show-toplevel`, and `uv run --quiet` of `scripts/brain_read.py` and `scripts/mission_graph.py`. Before, it allowed each `uv run --quiet` command. The commands and the answers do not change (STORY-152, D-10929).
+
 ## 3.33.1
 
 - Each hook command in `hooks/hooks.json` puts the handler path in double quotes. Before, a hook failed when the path of the plugin folder held a space. The hooks do the same work as before (PLAN-STORY-828).

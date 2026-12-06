@@ -1,5 +1,12 @@
 # Changelog
 
+## 6.12.36
+
+### Fixed
+
+- The `ask` skill allows only its own read commands: `git rev-parse --show-toplevel` and `prd.py list ... --root`, and no `Bash(uv run *)`. It writes the git root in single quotes (STORY-152, D-10579).
+- `prd.py list` takes `--root` after the subcommand too.
+
 ## 6.12.35
 
 ### Changed

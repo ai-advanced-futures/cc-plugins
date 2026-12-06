@@ -506,6 +506,11 @@ def build_parser() -> argparse.ArgumentParser:
     list_parser.add_argument("--where", action="append", default=[],
                              metavar="KEY=VALUE")
     list_parser.add_argument("--fields", default="title")
+    # A --root after `list` lets the command start with `list`, so the ask
+    # skill can grant `prd.py list *` only (STORY-152). SUPPRESS keeps the
+    # top-level --root when this one is not given.
+    list_parser.add_argument("--root", type=Path, default=argparse.SUPPRESS,
+                             help="the repository that holds docs/product/")
     stage_parser = _add(sub, "stage", run=cmd_stage,
                         help="early or mature for each capability: mature "
                              "when a done or released work item traces to it")

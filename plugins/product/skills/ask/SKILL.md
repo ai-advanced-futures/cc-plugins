@@ -1,7 +1,7 @@
 ---
 description: Answers a question about the product from the PRD and roadmap bundles - what the product is, which capability serves a need, what is in scope, what work traces a capability, and what is ready or blocked - and follows links into the other graphs. Use for "/product:ask", "what does the PRD say about X", and "which stories trace capability X".
 argument-hint: "<question>"
-allowed-tools: Read, Grep, Glob, Skill, Bash
+allowed-tools: Read, Grep, Glob, Skill(knowledge:ask), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py list *), Bash(uv run "${CLAUDE_PLUGIN_ROOT}/scripts/prd.py" list *), Bash(git rev-parse --show-toplevel)
 ---
 
 # Ask the product
@@ -32,13 +32,14 @@ For complete lists, work state, or trace coverage, use the matching local query 
 of ranked search. For other questions, use these checks only when the returned evidence
 leaves that part unanswered. Run only the matching query.
 
-`P` is `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py --root "$(git rev-parse --show-toplevel)"`.
+For the work state, run `git rev-parse --show-toplevel` on its own. Its output is `<git root>`.
+Write that path itself in the command, in single quotes. Do not write a command or a variable in its place, because Claude Code cannot check such a command before it runs, and it then asks the person or refuses the command.
 
 | Question | Exact check |
 |---|---|
 | A capability by name when the search is unresolved | Search `docs/product/prd/capabilities/index.md` with `grep -i`, then the `aliases` of the capability pages. |
 | The PRD reason of a roadmap item | Read the `traces` of the item: each entry names `prd:/<path>`. |
-| The work state: ready, blocked, in progress | `prd.py list`: `$P list <Type> --where state=<state> --fields title,state`. |
+| The work state: ready, blocked, in progress | `uv run "${CLAUDE_PLUGIN_ROOT}/scripts/prd.py" list <Type> --where state=<state> --fields title,state --root '<git root>'`. |
 | What traces a capability | Read the LINKS block of the capability: "traced by" lines. Check all matching trace edges, not only search hits. |
 | What the product is, for whom, and why, when evidence is incomplete | Read the section of `docs/product/prd/product.md` that states the product, audience, or need. |
 
