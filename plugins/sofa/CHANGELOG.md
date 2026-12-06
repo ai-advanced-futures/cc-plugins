@@ -1,5 +1,14 @@
 # Changelog
 
+## 22.6.124
+
+`session upsert` refuses a session id that does not have the form of a session id (STORY-46).
+
+- `sofa-state session upsert` exits 2 and writes no row when `--id` is not empty and does not have the form of a session id. The error names station step 3 and `$CLAUDE_CODE_SESSION_ID`, and does not print the value. An empty `--id` keeps the stored id of a name that has one, as before.
+- `sofa-state session upsert` exits 2 and writes no row for an empty `--id` when the name has no stored id. The new option `--no-id` writes a row with no session id. `MIGRATION.md` step 11 copies each session with `--no-id`.
+- Station step 3 says: do not print the environment or a variable that can hold a secret to find the id. It names both refusals.
+- A new stop: a script or a person that gives a name, a number or another text as `--id` gets exit 2 in place of a row. An empty `--id` for a name with no stored id, and an upsert with no `--id` and no `--no-id`, also get exit 2. Give `--id "$CLAUDE_CODE_SESSION_ID"`, `--id ""` to keep the stored id, or `--no-id` for a row with no session id.
+
 ## 22.6.123
 
 Each `VERDICT` comment names the head commit that it checked (PLAN-STORY-645).

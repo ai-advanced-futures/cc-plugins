@@ -342,6 +342,11 @@ def cmd_session_upsert(con, a):
     At a restart, the work orders of the name that are started and older than --at get the mark left_over_at. A
     roadmap row has no mark: it follows its page. An empty --id keeps the stored id. The upsert maps the known old
     state words first (D-7221). The 3 steps are 1 write transaction."""
+    if a.no_id:
+        a.id = None
+    if a.id and not _UUID.fullmatch(a.id):
+        raise UsageError('session upsert: --id does not have the form of a session id; give --id '
+                         '"$CLAUDE_CODE_SESSION_ID" as station step 3 says; no change', 2)
     at = a.at
     con.execute("BEGIN IMMEDIATE")
     try:
@@ -354,6 +359,10 @@ def cmd_session_upsert(con, a):
         refuse_private_key(con, "session upsert", "items", a.item, "--item")
         old = con.execute("SELECT id FROM sessions WHERE name = ?", (a.name,)).fetchone()
         old_id = old["id"] if old else None
+        if a.id == "" and old_id is None:
+            raise UsageError('session upsert: --id is empty and the name has no stored session id, so '
+                             'CLAUDE_CODE_SESSION_ID is empty or not set; give --id "$CLAUDE_CODE_SESSION_ID" as station '
+                             'step 3 says, or --no-id for a row with no session id; no change', 2)
         restart = bool(old_id and a.id and _UUID.fullmatch(old_id) and _UUID.fullmatch(a.id) and old_id != a.id)
         con.execute("""
             INSERT INTO sessions (name, id, role, model, state, item, since, free_since)
@@ -5344,9 +5353,12 @@ def build_parser():
     leaf(top, "init", lambda con, a: None, "create the schema when it is not there")
 
     s = group("session", "sessions of the fleet")
-    sp = leaf(s, "upsert", cmd_session_upsert, "insert or update a session; it does not check the caller (a consistency guard, not a security boundary), and at a restart it marks the started work orders of that name left over")
+    sp = leaf(s, "upsert", cmd_session_upsert, "insert or update a session; it refuses an --id that does not have the form of a session id (an empty --id keeps the stored id, and exits 2 for a name with no stored id; --no-id writes a row with no session id, for a migration); it does not check the caller (a consistency guard, not a security boundary), and at a restart it marks the started work orders of that name left over")
     sp.add_argument("--name", required=True)
-    sp.add_argument("--id", required=True)
+    ig = sp.add_mutually_exclusive_group(required=True)
+    ig.add_argument("--id", help='the session id: give "$CLAUDE_CODE_SESSION_ID"')
+    ig.add_argument("--no-id", action="store_true",
+                    help="write the row with no session id (a migration); a name that has a row keeps its stored id")
     sp.add_argument("--role", required=True)
     sp.add_argument("--model")
     sp.add_argument("--state", choices=["live", "stopped"],
