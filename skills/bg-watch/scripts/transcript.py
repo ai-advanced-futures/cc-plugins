@@ -28,6 +28,9 @@ try:
             err = e.get("type") == "assistant" and e.get("isApiErrorMessage") is True
             if err: errors += 1
             elif AE.search(line): quote = True
+            # a user entry with isMeta true (a message of another session, or skill text) does not end the stuck state
+            # (STORY-125): the screen rule also skips such a line
+            if e.get("type") == "user" and e.get("isMeta") is True: continue
             stuck = err
 except OSError as x:
     sys.exit(f"read failed: {x.strerror or type(x).__name__}")

@@ -1,9 +1,9 @@
 import argparse, json, os, sys
 from collections import Counter
 from datetime import datetime, timezone
-# The comparison of the shadow mode (STORY-562): the transcript against claude logs, over the jag log rows of a time window.
+# The comparison of the shadow mode (STORY-562): the transcript against claude logs, over the check log rows of a time window.
 #   python3 shadow_report.py [--since TIME] [--until TIME] [--log FILE]
-# TIME is an ISO 8601 time (UTC when it has no zone). The default log is jag-log.jsonl of the state folder.
+# TIME is an ISO 8601 time (UTC when it has no zone). The default log is check-log.jsonl of the state folder.
 # Each session of the "transcript" part of a row is 1 pair (check time, session). The classes are those of the STORY-518
 # spike, for a pair where claude logs saw an "API Error" line and the transcript read has a result:
 #   AGREE  the transcript has an API error entry, and its stuck value is the stuck value of claude logs
@@ -17,10 +17,10 @@ def when(text):
     try: t = datetime.fromisoformat(text[:-1] + "+00:00" if text.endswith("Z") else text)
     except ValueError: raise argparse.ArgumentTypeError(f"not an ISO 8601 time: {text!r}")
     return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
-ap = argparse.ArgumentParser(description="Compare the shadow transcript read with claude logs over the jag log.")
+ap = argparse.ArgumentParser(description="Compare the shadow transcript read with claude logs over the check log.")
 ap.add_argument("--since", type=when, help="the first check time of the window")
 ap.add_argument("--until", type=when, help="the last check time of the window")
-ap.add_argument("--log", default=os.path.join(STATE, "jag-log.jsonl"), help="the jag log (default: %(default)s)")
+ap.add_argument("--log", default=os.path.join(STATE, "check-log.jsonl"), help="the check log (default: %(default)s)")
 a = ap.parse_args()
 try: lines = open(a.log, encoding="utf-8").read().splitlines()
 except OSError as x: sys.exit(f"shadow_report: cannot read {a.log}: {x.strerror}")
@@ -45,7 +45,7 @@ for line in lines:
         elif o.get("quote"): n["QUOTE"] += 1
         else: n["MISS"] += 1; misses.append((r["at"], o["id"]))
 pos = n["AGREE"] + n["DIFF"] + n["MISS"]
-print("jag log:", a.log)
+print("check log:", a.log)
 print(f"rows: {len(rows)} in the window" + (f" ({rows[0]} to {rows[-1]})" if rows else "")
       + f", {len(rows) - no_read} with a shadow read" + (f", {bad} not read (not JSON)" if bad else ""))
 for k in ("AGREE", "DIFF", "MISS", "QUOTE"): print(f"{k}: {n[k]}")

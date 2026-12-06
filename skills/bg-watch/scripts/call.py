@@ -1,5 +1,5 @@
 import os, signal, subprocess, sys, time
-# The time limits of the claude and jag calls of bg-watch, in seconds (STORY-518). The STORY-518 spec gives the reason
+# The time limits of the claude calls of bg-watch, in seconds (STORY-518). The STORY-518 spec gives the reason
 # of each value. A test gives a smaller value with the environment variable of the same name.
 def _limit(name, default):
     v = os.environ.get(name, "")
@@ -13,7 +13,6 @@ def _limit(name, default):
 AGENTS = _limit("BG_WATCH_LIMIT_AGENTS", 60)            # 1 read of claude agents --json --all
 LOGS = _limit("BG_WATCH_LIMIT_LOGS", 180)               # 1 claude logs <id> call
 LOGS_TOTAL = _limit("BG_WATCH_LIMIT_LOGS_TOTAL", 360)   # all claude logs calls of 1 check
-JAG = _limit("BG_WATCH_LIMIT_JAG", 120)                 # 1 jag call
 RESPAWN = _limit("BG_WATCH_LIMIT_RESPAWN", 180)         # 1 claude respawn <id> call
 CHECK = _limit("BG_WATCH_LIMIT_CHECK", 540)             # all calls of 1 run of run.py (and of build_info.py)
 TRANSCRIPT = _limit("BG_WATCH_LIMIT_TRANSCRIPT", 30)    # 1 shadow read of a transcript (STORY-562)

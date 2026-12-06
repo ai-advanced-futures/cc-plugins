@@ -5,7 +5,7 @@ import call, claude_agents
 STATE = os.path.expanduser(os.environ.get("BG_WATCH_STATE", "~/.claude/bg-watch"))
 os.makedirs(STATE, exist_ok=True)
 SELF = os.path.basename(os.environ.get("CLAUDE_JOB_DIR", "").rstrip("/"))
-# One JSON line per session whose log mentions an API Error: concise facts for jag to judge.
+# One JSON line per session whose log mentions an API Error: the facts of each live session for the stuck rule.
 NOISE = re.compile(r"^\s*(\d+|[✻✶✳✢✽·]\S*|.*(thinking with|Contemplating|Flibbertigibbeting|Pontificating|tokens\)).*)\s*$")
 SKIP = re.compile(r"^(✻|❯|›|…|\?|Checking for updates|\d+ agents|\d*\s*ne+ds? input)")
 EVENT = re.compile(r"^(⏺|⎿|✻|›|※)")   # a line that starts a transcript event
