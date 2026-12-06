@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.0.11
+
+### Fixed
+
+- The skill learn writes each save-code command in full in each `Bash` call, so it runs in zsh and in bash, and the brain hook now runs after each write of the skill (STORY-108).
 ## 2.0.6
 
 ### Fixed

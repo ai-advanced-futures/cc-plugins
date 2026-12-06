@@ -17,19 +17,23 @@ acceptance come from the supplied findings; unrelated decisions stay unchanged.
 
 ## Save context
 
-Run `git rev-parse --show-toplevel` separately. `ROOT` below is its literal
-absolute output; the plugin path is expanded in each command. `S` stands for
-`uv run ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py --root ROOT`.
+Run `git rev-parse --show-toplevel` on its own, and write its output in place of
+`<git root>`.
+Each `Bash` call starts a new shell, and zsh does not split a variable into
+words. So write each command in full in each `Bash` call, with the plugin path
+and `<git root>`. Do not keep a command in a variable, and write no wrapper file
+and no helper script for it,
+because the brain hook runs only for a command that names the save code.
 
-Run `$S resolve system`; an absent graph needs `/system-design:setup`. Other
+Run `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py --root "<git root>" resolve system`; an absent graph needs `/system-design:setup`. Other
 command failures stop the save with their output. Read the graph folder in
 `.claude/knowledge.json`, its `system.md`, affected area and artifact pages, and
 `${CLAUDE_PLUGIN_ROOT}/schema/system-design.yaml` for types and fields.
 
 ## Capture contract
 
-Write pages and links through the save code: `$S new <Type>`, `$S set <ID> KEY=YAML`,
-and `$S link <ID> <field> <target>`. Existing pages and decision rows keep their
+Write pages and links through the save code: `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py --root "<git root>" new <Type>`, `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py --root "<git root>" set <ID> KEY=YAML`,
+and `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py --root "<git root>" link <ID> <field> <target>`. Existing pages and decision rows keep their
 identities; new IDs come from the script and new decision keys are unused.
 List updates preserve existing entries except those the supplied finding answers
 or removes. This includes whole-list writes with `open_rows=` and `fog=`.
@@ -47,17 +51,17 @@ The area row links the saved ADR with `--with key=`, `--with binds=`, and
 `source: "human:<login>, <date>"`, because its source must be real.
 An area becomes `decided` only when the supplied findings settle it and
 no unresolved `open_rows` or `fog` remains, with
-`$S log Settle "<slug> <old state> -> decided"` for the change. Other state changes
+`uv run ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py --root "<git root>" log Settle "<slug> <old state> -> decided"` for the change. Other state changes
 need explicit input. Whole-design acceptance requires explicit whole-design acceptance
 and no area in `open` or `fog`.
 
 ## Explicit legacy migration
 
-Run `$S migrate-file docs/product/system-design.md` only when the input
+Run `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py --root "<git root>" migrate-file docs/product/system-design.md` only when the input
 explicitly requests migration, including a confirmed request from Explore.
 The presence of the file alone is not permission. Show each "not migrated" line;
 merge it into the known area's existing `open_rows` with
-`$S set <slug> open_rows=<YAML list>`. An unknown area leaves the item in the
+`uv run ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py --root "<git root>" set <slug> open_rows=<YAML list>`. An unknown area leaves the item in the
 unsaved report. Leave the old file unchanged.
 
 ## Checks and result
@@ -70,7 +74,7 @@ changes, unsaved findings, each Report entry, and each ERROR, WARN, and SKIP lin
 
 Write no graph page directly, because the save code owns its IDs and generated
 links. An unsupported operation leaves its finding unsaved and records
-`$S log Report "<operation> failed: <error>. Unsaved: <finding>."`.
+`uv run ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py --root "<git root>" log Report "<operation> failed: <error>. Unsaved: <finding>."`.
 
 In an interactive session, a Report entry permits an offer to open a GitHub issue
 in `ai-advanced-futures/cc-plugins`. After a yes, show the person the full issue body
@@ -88,8 +92,8 @@ A page creation supplies `--title`, `--description`, and required fields through
 `--set KEY=YAML`. Example dependency and ADR-row forms:
 
 ```text
-$S link COMPONENT-01 uses /components/COMPONENT-02.md --with style=sync --with technology=HTTPS
-$S link <slug> decisions adr:/<file> --with key=<slug>-<n> --with binds="<what it binds>" --with source=adr
-$S set <slug> area_state=decided
-$S set system design_state=accepted
+uv run ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py --root "<git root>" link COMPONENT-01 uses /components/COMPONENT-02.md --with style=sync --with technology=HTTPS
+uv run ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py --root "<git root>" link <slug> decisions adr:/<file> --with key=<slug>-<n> --with binds="<what it binds>" --with source=adr
+uv run ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py --root "<git root>" set <slug> area_state=decided
+uv run ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py --root "<git root>" set system design_state=accepted
 ```

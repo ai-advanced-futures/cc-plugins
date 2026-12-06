@@ -8,16 +8,23 @@ allowed-tools: Read, Grep, Glob, Skill, AskUserQuestion, Bash(uv run *), Bash(gi
 
 Use `AskUserQuestion` for each question or confirmation directed to the user.
 
-`D` is `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/ddd.py --root "$(git rev-parse --show-toplevel)"`.
+Run `git rev-parse --show-toplevel` on its own, and write its output in place of
+`<git root>`.
+Each `Bash` call starts a new shell, and zsh does not split a variable into
+words. So write each command in full in each `Bash` call, with the plugin path
+and `<git root>`. Do not keep a command in a variable, and write no wrapper file
+and no helper script for it,
+because the brain hook runs only for a command that names the save code.
 
 ## Step 0: the guard
 
-Run `$D resolve CONTEXT-01`. When it exits 2, stop with: "This repository has
+Run `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/ddd.py --root "<git root>" resolve CONTEXT-01`. When it exits 2, stop with: "This repository has
 no domain bundle. Run `/business-domain:setup` first."
 
 ## Step 1: find what exists
 
-For each item to learn, run `$D resolve <name>`. A hit through `aliases` is the
+For each item to learn, run
+`uv run ${CLAUDE_PLUGIN_ROOT}/scripts/ddd.py --root "<git root>" resolve <name>`. A hit through `aliases` is the
 same page. Change that page, because a second page splits one concept in two.
 
 ## Step 2: write through ddd.py
