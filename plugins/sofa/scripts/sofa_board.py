@@ -561,8 +561,9 @@ def build_data(cfg, items, prs, desc, reqs, *, now, head, head_time, repo_url, g
     elif n_done < fc["min_done"]:
         forecast = {"enabled": False, "reason": "not enough history yet", "done": n_done, "minDone": fc["min_done"]}
     else:
+        sample = [s for s in stories if s["col"] == "done" and s["claimedAt"] and s["completedAt"]]
         durations = [max((parse_ts(s["completedAt"]) - parse_ts(s["claimedAt"])).total_seconds() / 3600, 0.5)
-                     for s in stories if s["col"] == "done" and s["claimedAt"] and s["completedAt"]] or [4.0]
+                     for s in sample] or [4.0]
         first_spec = min(spec_by_day) if spec_by_day else None
         spec_rates = [t["specsMerged"] for t in timeline if first_spec and first_spec <= t["day"] <= today_k] or [1]
         held = {}
@@ -589,6 +590,13 @@ def build_data(cfg, items, prs, desc, reqs, *, now, head, head_time, repo_url, g
             if memo_key is not None:
                 forecast_memo.clear()
                 forecast_memo[memo_key] = forecast
+        # The history that the draws come from, for the note of the Forecast tab. It is the whole record: no older story is
+        # dropped. It is added after the memo, so the memo key and the simulation do not change.
+        first_day = min((local_day(parse_ts(s["claimedAt"])) for s in sample), default=None)
+        last_day = max((local_day(parse_ts(s["completedAt"])) for s in sample), default=None)
+        span = max((dt.date.fromisoformat(last_day) - dt.date.fromisoformat(first_day)).days + 1, 1) if sample else 0
+        forecast = dict(forecast, history={"stories": len(sample), "from": first_day, "to": last_day, "days": span,
+                                           "specFrom": first_spec})
 
     path = []
     if fc["focus_story"] and fc["focus_story"] in S:

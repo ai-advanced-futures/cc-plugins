@@ -1,5 +1,11 @@
 # Changelog
 
+## 22.6.110
+
+### Changed
+
+- The Forecast tab of the Board now says what the forecast is, for engineering managers who know Monte Carlo: a note under the chart says that it is a Monte Carlo simulation (300 runs for each setting), that each story's duration is drawn at random, with replacement, from the stories closed between 2 dates (the count, the first claim day, the last completion day and the days of history; all closed stories are used, none is dropped for age), that specs merge at the daily rate seen since the first spec, that the line is the median (P50) and the band is P15 to P85, and that nothing is fitted. The data holds the same facts as `forecast.history` (`stories`, `from`, `to`, `days`, `specFrom`), in the time zone of `.claude/sofa-board.json`. The simulation and its cache key do not change. No run stops.
+
 ## 22.6.109
 
 ### Fixed

@@ -298,6 +298,32 @@ footer { margin-top: 22px; font-size: 12px; color: var(--muted); max-width: 110c
     if (!v || typeof v.stopped_at !== "string" || !v.stopped_at) return "";
     return "This page is not live since " + v.stopped_at.replace("T", " ").slice(0, 16) + " UTC.";
   }
+  /* A day "2026-12-04" as "Dec 4", or "Dec 4, 2026" (from noon, so the zone cannot move the day). */
+  function shortDay(iso, withYear) {
+    var d = new Date(iso + "T12:00:00");
+    if (isNaN(d.getTime())) return String(iso);
+    var o = { month: "short", day: "numeric" };
+    if (withYear) o.year = "numeric";
+    return d.toLocaleDateString("en-US", o);
+  }
+  /* The note under the chart of the forecast: what the model is, and the history that its draws come from (the object
+     `forecast.history` of the data). The empty string when the data has no history. */
+  function historyNote(h, sims) {
+    if (!h || typeof h !== "object") return "";
+    var yr = !!(h.from && h.to && h.from.slice(0, 4) !== h.to.slice(0, 4));
+    var day = function (x) { return shortDay(x, yr); };
+    var text = "Monte Carlo simulation: " + sims + " runs for each setting. ";
+    if (!h.stories) {
+      text += "Each story's duration is drawn at random, but no closed story has a claim time yet, so each story is assumed to take 4 hours. ";
+    } else {
+      text += "Each story's duration is drawn at random, with replacement, from the " + h.stories +
+        (h.stories === 1 ? " story closed on " + day(h.to) : " stories closed between " + day(h.from) + " and " + day(h.to)) +
+        " (" + h.days + (h.days === 1 ? " day" : " days") + " of history; all closed stories are used, and none is dropped for age). ";
+    }
+    text += h.specFrom ? "Specs merge at the daily rate seen since " + day(h.specFrom) + ". "
+      : "Specs merge at the daily rate seen so far; no spec has merged yet, so 1 spec a day is assumed. ";
+    return text + "The line is the median (P50) of stories done by each day, and the band is P15 to P85. Nothing is fitted, so the lines move as stories close.";
+  }
   /* The value of a selector of the forecast: WANT when the list has it, else the first of the list. */
   function pick(list, want) { return list.indexOf(want) >= 0 ? want : list[0]; }
   var ADAPTERS = {
@@ -650,7 +676,7 @@ footer { margin-top: 22px; font-size: 12px; color: var(--muted); max-width: 110c
       (gated.length ? '<span class="small muted" title="' + esc(gateTitle) + '">Gated milestones</span><span class="seg">' + sel("gate", "now", "Closed") + sel("gate", "access", "Open in " + delayText(FC.gateOpensAfterHours)) + "</span>" : "") + "</div>";
     h += '<div class="grid2"><div class="panel"><h3>Stories done by ' + esc(endLabel()) + '</h3><div class="big"><div><div class="n">~' + t[1] + '</div><div class="l">middle estimate, of ' + total + '</div></div><div><div class="n">' + t[0] + "–" + t[2] + '</div><div class="l">likely range</div></div><div><div class="n">' + Math.min.apply(null, vals) + "–" + Math.max.apply(null, vals) + '</div><div class="l">if later stories are ' + FC.weights[0] + "× to " + FC.weights[FC.weights.length - 1] + "× bigger</div></div></div>" +
       chartBar(false, f) + '<div class="chartbox" id="chartbox">' + chart(f) + "</div>" + chartLegend() + chartTable(f) +
-      '<p class="small muted" style="margin:8px 0 0">A range, not a promise: it rests on the history so far, and Plan holds no size estimates.</p></div>';
+      '<p class="small muted" id="forecast-note" style="margin:8px 0 0">' + esc(historyNote(FC.history, FC.sims)) + ' A range, not a promise: it rests on the history so far, and Plan holds no size estimates.</p></div>';
     h += '<div class="stack">' + roadPanel(f) + msPanel(f) + "</div></div>";
     h += '<div class="panel" style="margin-top:14px">' + buckets(f) + "</div>";
     h += '<div class="panel" style="margin-top:14px"><details class="sec"><summary>How much the answer moves, and how it is calculated</summary>' + sens() + method() + "</details></div>";
