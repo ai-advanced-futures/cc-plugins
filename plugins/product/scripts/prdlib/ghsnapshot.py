@@ -3,7 +3,8 @@
 `github plan` is a pure function of the pages and this dictionary. A test
 therefore drives a recorded file and needs no network. `fetch` is the only
 part that talks to GitHub. It makes one GraphQL call for each 100 issues,
-one REST call, and three `gh project` calls.
+one REST call, one GraphQL call for the Project fields, and one GraphQL call
+for each 100 Project cards.
 """
 import json
 import os
@@ -217,13 +218,8 @@ def fetch(client, context) -> dict:
         ["api", f"repos/{context.repo}/milestones", "--method", "GET",
          "-f", "state=all", "-f", f"per_page={PAGE_SIZE['milestones']}"]) or []
     _refuse_full("milestones", len(milestones))
-    # `gh project field-list` gives no Project node ID, so the ID comes from
-    # `gh project view`. Its default limit is 30, so the field read names its
-    # own. [inferred]
-    view = client.json(
-        ["project", "view", str(context.project_number),
-         "--owner", context.project_owner, "--format", "json"]) or {}
-    fields = _field_list(client, context.project_owner, context.project_number)
+    # One query gives the Project node ID and the fields (STORY-499).
+    project = _project(client, context.project_owner, context.project_number)
     cards = _cards(_read_items(client, context.project_owner,
                                context.project_number))
     return {
@@ -242,8 +238,8 @@ def fetch(client, context) -> dict:
         "login": context.login,
         "project": {"owner": context.project_owner,
                     "number": context.project_number,
-                    "node_id": view.get("id", ""),
-                    "fields": fields},
+                    "node_id": project.get("id", ""),
+                    "fields": _fields(project)},
         "issue_types": {node["name"]: node["id"] for node
                         in _checked("issueTypes", repo.get("issueTypes"))},
         "labels": [node["name"] for node
@@ -309,16 +305,67 @@ def _refuse_full(name, total):
             f"repository.")
 
 
-# `gh project field-list` gives the GraphQL type name, not the short name the
-# plan compares against. [inferred]
+FIELD_QUERY = """
+query ProjectFields($owner: String!, $number: Int!) {
+  repositoryOwner(login: $owner) {
+    ... on ProjectV2Owner {
+      projectV2(number: $number) {
+        id
+        fields(first: 100) {
+          nodes {
+            __typename
+            ... on ProjectV2FieldCommon { id name }
+            ... on ProjectV2SingleSelectField { options { id name } }
+          }
+        }
+      }
+    }
+  }
+}
+"""
+
+# `fieldValueByName` reads 1 value, so a page of 100 cards costs 1 point.
+# `gh project item-list` read each value of each card: about 600 points for
+# 891 cards. The 3 names are `ghplan.STATUS_FIELD` and `ghplan.DATE_FIELDS`,
+# and a test holds them equal (STORY-499).
+ITEM_QUERY = """
+query ProjectItems($owner: String!, $number: Int!, $after: String) {
+  repositoryOwner(login: $owner) {
+    ... on ProjectV2Owner {
+      projectV2(number: $number) {
+        items(first: 100, after: $after) {
+          totalCount
+          pageInfo { hasNextPage endCursor }
+          nodes {
+            id
+            content { ... on Issue { number } ... on PullRequest { number } }
+            status: fieldValueByName(name: "Status") {
+              ... on ProjectV2ItemFieldSingleSelectValue { name }
+            }
+            plannedStart: fieldValueByName(name: "Planned start") {
+              ... on ProjectV2ItemFieldDateValue { date }
+            }
+            plannedEnd: fieldValueByName(name: "Planned end") {
+              ... on ProjectV2ItemFieldDateValue { date }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+"""
+
+# The `ProjectFields` query gives the GraphQL type name, not the short name
+# the plan compares against. [inferred]
 FIELD_TYPES = {"ProjectV2SingleSelectField": "SINGLE_SELECT",
                "ProjectV2Field": "TEXT", "ProjectV2IterationField": "ITERATION"}
 
 
 def _fields(project: dict) -> dict:
     out = {}
-    for field in project.get("fields") or []:
-        data_type = field.get("type", "")
+    for field in _nodes(project.get("fields")):
+        data_type = field.get("__typename", "")
         out[field["name"]] = {
             "id": field["id"],
             "data_type": FIELD_TYPES.get(data_type, data_type),
@@ -328,60 +375,78 @@ def _fields(project: dict) -> dict:
     return out
 
 
-# The most cards that one `gh project item-list` call reads. [inferred]
-ITEM_LIMIT = 1000
+def _project_data(client, args) -> dict:
+    """The `projectV2` object of a Project query, or {}."""
+    result = client.json(args)
+    owner = ((result or {}).get("data") or {}).get("repositoryOwner") or {}
+    return owner.get("projectV2") or {}
 
 
-def _item_list(client, owner: str, number) -> dict:
-    return client.json(
-        ["project", "item-list", str(number), "--owner", owner,
-         "--format", "json", "--limit", str(ITEM_LIMIT)]) or {}
+def _project_args(query: str, owner: str, number) -> list:
+    # `-f` for the owner: `-F` turns a login of only digits into a number,
+    # and the query takes a String! (#197). `-F` for the number, which is an
+    # Int!.
+    return ["api", "graphql", "-f", f"query={query}",
+            "-f", f"owner={owner}", "-F", f"number={number}"]
 
 
-def _read_items(client, owner: str, number) -> dict:
-    """The Project items, refused when the read is short (#182).
+def _item_page(client, owner: str, number, cursor) -> dict:
+    args = _project_args(ITEM_QUERY, owner, number)
+    if cursor:
+        args += ["-f", f"after={cursor}"]          # A cursor is a string.
+    return _project_data(client, args).get("items") or {}
 
-    `gh project item-list` can exit 0 with fewer items than `totalCount`, or
-    with 0 items and a `totalCount` of 0, for a Project that holds cards. The
-    plan would then read each issue as "not on the Project" and add it a
-    second time. So a read with fewer items than its count is refused, and an
-    empty read is read again: two empty reads are an empty Project. [inferred]"""
-    items = _item_list(client, owner, number)
-    if not (items.get("items") or []):
-        items = _item_list(client, owner, number)
-    count = len(items.get("items") or [])
-    total = items.get("totalCount", count)
-    if total > ITEM_LIMIT:
+
+def _read_items(client, owner: str, number) -> list:
+    """The Project cards of every page, refused when the read is short (#182).
+
+    A read can give fewer cards than `totalCount`, or 0 cards and a
+    `totalCount` of 0, for a Project that holds cards. The plan would then
+    read each issue as "not on the Project" and add it a second time. So a
+    read with fewer cards than the count of its first page is refused, and an
+    empty first page is read again: two empty reads are an empty Project. A
+    page that gives the end cursor of an earlier page stops the read, which
+    is then short. [inferred]"""
+    first = _item_page(client, owner, number, None)
+    if not _nodes(first):
+        first = _item_page(client, owner, number, None)
+    nodes, page, seen = list(_nodes(first)), first, set()
+    while True:
+        info = page.get("pageInfo") or {}
+        cursor = info.get("endCursor")
+        if not (info.get("hasNextPage") and cursor) or cursor in seen:
+            break
+        seen.add(cursor)
+        page = _item_page(client, owner, number, cursor)
+        nodes += _nodes(page)
+    total = first.get("totalCount", len(nodes))
+    if len(nodes) < total or info.get("hasNextPage"):
         raise UsageError(
-            f"the Project holds {total} items, and one read takes "
-            f"{ITEM_LIMIT}. The plan would add the cards it did not read a "
-            f"second time. Add paging to ghsnapshot._read_items before you "
-            f"sync this Project.")
-    if count < total:
-        raise UsageError(
-            f"the Project holds {total} items, and the read got {count}. "
+            f"the Project holds {total} items, and the read got {len(nodes)}. "
             f"The plan would add the cards it did not read a second time. "
             f"A GitHub rate limit can cause a short read: wait, then run the "
             f"command again.")
-    return items
+    return nodes
 
 
-def _cards(items: dict) -> dict:
+def _cards(items: list) -> dict:
     """The Project card of each issue, keyed by the issue number. Tasks 9, 11,
-    15, and 16 all read this value, so `fetch` must fill it. [inferred]"""
+    15, and 16 all read this value, so `fetch` must fill it. A draft card has
+    an empty `content`, and it is skipped. [inferred]"""
     out = {}
-    for item in items.get("items") or []:
+    for item in items:
         number = (item.get("content") or {}).get("number")
         if number is None:
             continue
         out[number] = {
             "id": item.get("id", ""),
-            "status": item.get("status"),
-            # `item-list` gives no actor. `_issue` sets it from the last
+            "status": (item.get("status") or {}).get("name"),
+            # `ProjectItems` gives no actor. `_issue` sets it from the last
             # Status change event of the issue (STORY-106, D-10528).
             "status_actor": None,
-            "planned_start": item.get("Planned start"),
-            "planned_end": item.get("Planned end"),
+            # A date value is `{"date": "2026-11-07"}` (STORY-499).
+            "planned_start": (item.get("plannedStart") or {}).get("date"),
+            "planned_end": (item.get("plannedEnd") or {}).get("date"),
         }
     return out
 
@@ -462,19 +527,16 @@ def _issue(node: dict, cards: dict | None = None, project_number=None) -> dict:
     }
 
 
-def _field_list(client, owner: str, number) -> dict:
-    """The Project field list. `fetch` and `fetch_fields` both read it, and
-    `apply` compares the two, so the request must be the one request: a
-    --limit raised here alone would make the second read see fields the
-    first did not."""
-    project = client.json(
-        ["project", "field-list", str(number), "--owner", owner,
-         "--format", "json", "--limit", "100"]) or {}
-    return _fields(project)
+def _project(client, owner: str, number) -> dict:
+    """The Project node ID and its fields. `fetch` and `fetch_fields` both
+    read it, and `apply` compares the two, so the request must be the one
+    request: a limit raised here alone would make the second read see fields
+    the first did not."""
+    return _project_data(client, _project_args(FIELD_QUERY, owner, number))
 
 
 def fetch_fields(client, snapshot: dict) -> dict:
     """Read the Project field list again. apply calls this after any change of
     the Status options, because an option ID may not survive it (D37)."""
-    return _field_list(client, snapshot["project"]["owner"],
-                       snapshot["project"]["number"])
+    return _fields(_project(client, snapshot["project"]["owner"],
+                            snapshot["project"]["number"]))

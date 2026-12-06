@@ -1,5 +1,16 @@
 # Changelog
 
+## 6.12.35
+
+### Changed
+
+- The GitHub sync (`github pull`, `github plan`, `github apply`) reads the Project with 2 GraphQL queries: `ProjectFields` gives the Project node ID and the fields, and `ProjectItems` gives 100 cards for each page. Before, it sent `gh project view`, `gh project field-list` and `gh project item-list`. `item-list` read each value of each card: 1 read of a Project of 891 cards used about 607 GraphQL points, and now it uses about 10 (STORY-499).
+
+### Fixed
+
+- A Project of more than 1000 cards syncs: the card read goes page by page to the end. Before, the sync of such a Project stopped with "Add paging to ghsnapshot._read_items". A short read is still refused, and an empty first page is still read again (#182).
+- A card gives its planned dates (`Planned start`, `Planned end`) in the snapshot. Before, each card gave no date, because the sync read the dates with keys that `item-list` does not give. So a pull read a page with a planned date as an edit by a person, and each update sent the date again. After the update, the first pull of a page that was adopted (`github pull --adopt`) while its card had a planned date reads that date as an edit one time (STORY-499).
+
 ## 6.12.34
 
 ### Fixed

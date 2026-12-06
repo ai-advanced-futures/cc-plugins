@@ -151,10 +151,11 @@ UNTESTED_CALLS = (
     ("removeSubIssue",
      "apply drops a parent with `removeSubIssue(input: {issueId, "
      "subIssueId})`. Run it and check that the child has no parent."),
-    ("item-list date key",
-     "ghsnapshot._cards reads the planned dates as the keys `Planned start` "
-     "and `Planned end` of `gh project item-list --format json`. Set a date "
-     "on one card and check the key that item-list gives."),
+    ("card date aliases",
+     "ghsnapshot.ITEM_QUERY reads the planned dates with the aliases "
+     "`plannedStart` and `plannedEnd` of `fieldValueByName`, and "
+     "ghsnapshot._cards reads their `date`. Set a date on one card and check "
+     "that the file of `github pull --save-snapshot` gives it."),
     ("options[] list",
      "apply sends the Status options as `-f 'options[][name]=Backlog' -f "
      "'options[][color]=GRAY' -f 'options[][description]='`, one group for "
