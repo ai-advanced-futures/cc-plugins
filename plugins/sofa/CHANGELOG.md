@@ -1,5 +1,15 @@
 # Changelog
 
+## 22.6.130
+
+The usage scan records each advisor call, and the cost counts it at the full input price (PLAN-STORY-822).
+
+- An advisor call is an entry of type `advisor_message` in `message.usage.iterations` of a log line. The top-level usage of the line leaves it out, so before this version `usage_calls`, `metrics --sides` and the key `cost` had no advisor token. Now `usage scan` writes 1 row of `usage_calls` for each advisor entry, with the key `<message id>#advisor-<n>`, the model of the entry, and the session, work order, job and time of its parent call.
+- An advisor row has all its input tokens in `input` and 0 in the cache columns, so its cost is the full input price of the advisor model. An advisor model with no price is unpriced (`unpriced_calls`, `coverage: incomplete`), never 0 USD.
+- The back-fill of the old logs now also writes their advisor rows. The second output line of the scan changes from `usage scan: <k> logs wait for the start back-fill` to `usage scan: <k> logs wait for the back-fill`.
+- One-time step after the update: for each name of `sofa-state session list --json`, run `SOFA_BACKFILL_SECONDS=600 sofa-state usage scan --name <name>` until it prints no second line. Then `metrics --sides` and the key `cost` count the advisor calls of the old logs. A log that is deleted before its back-fill cannot give its advisor calls.
+- No run stops.
+
 ## 22.6.129
 
 ### Fixed

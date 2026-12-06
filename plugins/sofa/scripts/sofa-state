@@ -307,6 +307,8 @@ def open_db(path):
     add_column(con, "usage_calls", "cache_write_1h", "INTEGER")
     # 1 when the subagent starts of the log are in usage_children (PLAN-STORY-823, the back-fill).
     add_column(con, "usage_files", "children", "INTEGER")
+    # 1 when the advisor rows of the log are in usage_calls (PLAN-STORY-822, the back-fill).
+    add_column(con, "usage_files", "advisor", "INTEGER")
     # The work type of a work order (STORY-446, STORY-461).
     add_column(con, "items", "work_type", "TEXT")
     add_column(con, "items", "waits_on", "TEXT")  # STORY-460
@@ -1715,22 +1717,61 @@ def log_start(d, default_at):
     return agent, log_time(d.get("timestamp"), default_at)
 
 
-def read_starts(path, end, default_at):
-    """The subagent starts in the full lines of the log PATH from byte 0 to END (the back-fill of design 3)."""
+def line_calls(d, default_at):
+    """The calls of the log line D: its plain call, then 1 call for each advisor entry (PLAN-STORY-822, design 1).
+
+    Each call is (message id, model, {column: count}, at, parent message id or None). A line with no message id or
+    usage, or with the model <synthetic>, gives no call. An advisor entry is an object of usage.iterations with the
+    type advisor_message; its key is <message id>#advisor-<n>, and all its input tokens go into input (design 2)."""
+    m = d.get("message") if isinstance(d, dict) else None
+    usage = m.get("usage") if isinstance(m, dict) else None
+    mid, model = (m.get("id"), m.get("model")) if isinstance(m, dict) else (None, None)
+    if not isinstance(usage, dict) or not isinstance(mid, str) or not mid or model == NO_CALL_MODEL:
+        return []
+    at = log_time(d.get("timestamp"), default_at)
+    counts = usage_counts(usage)
+    hour = (usage.get("cache_creation") or {}).get("ephemeral_1h_input_tokens") \
+        if isinstance(usage.get("cache_creation"), dict) else None
+    counts["cache_write_1h"] = min(hour, counts["cache_write"]) if type(hour) is int and hour >= 0 else 0
+    calls = [(mid, model if isinstance(model, str) else None, counts, at, None)]
+    iterations = usage.get("iterations")
+    entries = [e for e in iterations if isinstance(e, dict)] if isinstance(iterations, list) else []
+    for n, entry in enumerate((e for e in entries if e.get("type") == "advisor_message"), 1):
+        c = usage_counts(entry)
+        advisor = entry.get("model")
+        calls.append((f"{mid}#advisor-{n}", advisor if isinstance(advisor, str) and advisor else None,
+                      {"input": c["input"] + c["cache_read"] + c["cache_write"], "output": c["output"],
+                       "cache_read": 0, "cache_write": 0, "cache_write_1h": 0}, at, mid))
+    return calls
+
+
+def usage_counts(usage):
+    """The 4 token counts of the usage object USAGE; a count that is not a whole number of 0 or more is 0."""
+    return {col: (v if type(v) is int and v >= 0 else 0) for col, key in USAGE_COUNTS.items() for v in [usage.get(key)]}
+
+
+def read_old(path, end, default_at, starts, advisors):
+    """The subagent starts (when STARTS) and the advisor calls (when ADVISORS) in the full lines of the log PATH from
+    byte 0 to END, in 1 read of the file (the back-fill of PLAN-STORY-823 and PLAN-STORY-822, design 3)."""
     with open(path, "rb") as f:
         data = f.read(end)
     data = data[:data.rfind(b"\n") + 1]
-    starts = []
+    found, calls = [], []
     for line in data.splitlines():
-        if b'"agentId"' not in line:
+        want_start = starts and b'"agentId"' in line
+        want_advisor = advisors and b'"advisor_message"' in line
+        if not (want_start or want_advisor):
             continue
         try:
-            start = log_start(json.loads(line), default_at)
+            d = json.loads(line)
         except ValueError:
             continue
+        start = log_start(d, default_at) if want_start else None
         if start:
-            starts.append(start)
-    return starts
+            found.append(start)
+        if want_advisor:
+            calls += [c for c in line_calls(d, default_at) if c[4] is not None]
+    return found, calls
 
 
 def read_calls(path, offset, default_at, starts=None):
@@ -1738,7 +1779,7 @@ def read_calls(path, offset, default_at, starts=None):
 
     A half-written last line stays for the next scan. A file that is shorter than OFFSET was cut or replaced, so it is
     read again from 0 (the message id keeps each call 1 time). A line that is not JSON, or has no message id or usage,
-    is skipped. Return (calls, offset); each call is (message id, model, {column: count}, at)."""
+    is skipped. Return (calls, offset); each call is a call of line_calls."""
     with open(path, "rb") as f:
         size = os.fstat(f.fileno()).st_size
         if size < offset:
@@ -1755,17 +1796,7 @@ def read_calls(path, offset, default_at, starts=None):
         start = log_start(d, default_at) if starts is not None else None
         if start:
             starts.append(start)
-        m = d.get("message") if isinstance(d, dict) else None
-        usage = m.get("usage") if isinstance(m, dict) else None
-        mid, model = (m.get("id"), m.get("model")) if isinstance(m, dict) else (None, None)
-        if not isinstance(usage, dict) or not isinstance(mid, str) or not mid or model == NO_CALL_MODEL:
-            continue
-        counts = {col: (v if type(v) is int and v >= 0 else 0) for col, key in USAGE_COUNTS.items()
-                  for v in [usage.get(key)]}
-        hour = (usage.get("cache_creation") or {}).get("ephemeral_1h_input_tokens") \
-            if isinstance(usage.get("cache_creation"), dict) else None
-        counts["cache_write_1h"] = min(hour, counts["cache_write"]) if type(hour) is int and hour >= 0 else 0
-        calls.append((mid, model if isinstance(model, str) else None, counts, log_time(d.get("timestamp"), default_at)))
+        calls += line_calls(d, default_at)
     return calls, offset + end
 
 
@@ -1823,8 +1854,10 @@ def cmd_usage_scan(con, a):
         new = 0
         for key, calls, end, starts, _ in found:
             write_starts(con, a.name, starts, agents, item_job)
-            for mid, model, counts, at in calls:
-                item, job = item_job(at)
+            for mid, model, counts, at, parent in calls:
+                session, (item, job) = a.name, item_job(at)
+                if parent is not None:
+                    session, item, job, at = parent_values(con, parent, session, item, job, at)
                 new += con.execute("SELECT 1 FROM usage_calls WHERE message_id = ?", (mid,)).fetchone() is None
                 con.execute("""
                     INSERT INTO usage_calls (message_id, session, item, model, input, output, cache_read, cache_write, at,
@@ -1837,8 +1870,8 @@ def cmd_usage_scan(con, a):
                         cache_read = MAX(usage_calls.cache_read, excluded.cache_read),
                         cache_write = MAX(usage_calls.cache_write, excluded.cache_write),
                         cache_write_1h = MAX(COALESCE(usage_calls.cache_write_1h, 0), excluded.cache_write_1h)
-                """, dict(mid=mid, session=a.name, item=item, model=model, at=at, job=job, **counts))
-            con.execute("INSERT INTO usage_files (file, offset, children) VALUES (?, ?, 1) "
+                """, dict(mid=mid, session=session, item=item, model=model, at=at, job=job, **counts))
+            con.execute("INSERT INTO usage_files (file, offset, children, advisor) VALUES (?, ?, 1, 1) "
                         "ON CONFLICT(file) DO UPDATE SET offset = MAX(usage_files.offset, excluded.offset)", (key, end))
         con.executemany("UPDATE usage_children SET found = 1 WHERE agent_id = ? AND found = 0",
                         [(agent,) for agent in sorted(agents)])
@@ -1847,32 +1880,52 @@ def cmd_usage_scan(con, a):
         con.rollback()
         raise
     print(f"usage scan: {new} new calls from {len(found)} logs")
-    # The back-fill (design 3): the starts in the part of a log that a scan read before usage_children was there.
+    # The back-fill (PLAN-STORY-823 and PLAN-STORY-822, design 3): the starts and the advisor rows in the part of a log
+    # that a scan read before usage_children or the advisor rows were there. 1 read of the file does both.
     limit = backfill_seconds()
     waiting, done = 0, 0
     for key, _, _, _, path in found:
-        row = con.execute("SELECT offset, children FROM usage_files WHERE file = ?", (key,)).fetchone()
-        if row is None or row["children"] is not None or not row["offset"]:
+        row = con.execute("SELECT offset, children, advisor FROM usage_files WHERE file = ?", (key,)).fetchone()
+        if row is None or (row["children"] is not None and row["advisor"] is not None) or not row["offset"]:
             continue
         if done and time.monotonic() - began >= limit:
             waiting += 1
             continue
         try:
-            starts = read_starts(path, row["offset"], a.at)
+            starts, advisors = read_old(path, row["offset"], a.at, row["children"] is None, row["advisor"] is None)
         except OSError:
             waiting += 1
             continue
         con.execute("BEGIN IMMEDIATE")
         try:
             write_starts(con, a.name, starts, agents, item_job)
-            con.execute("UPDATE usage_files SET children = 1 WHERE file = ?", (key,))
+            for mid, model, counts, at, parent in advisors:
+                item, job = item_job(at)
+                session, item, job, at = parent_values(con, parent, a.name, item, job, at)
+                con.execute("""
+                    INSERT INTO usage_calls (message_id, session, item, model, input, output, cache_read, cache_write, at,
+                                             job, cache_write_1h)
+                    VALUES (:mid, :session, :item, :model, :input, :output, :cache_read, :cache_write, :at, :job,
+                            :cache_write_1h)
+                    ON CONFLICT(message_id) DO UPDATE SET
+                        input = MAX(usage_calls.input, excluded.input),
+                        output = MAX(usage_calls.output, excluded.output)
+                """, dict(mid=mid, session=session, item=item, model=model, at=at, job=job, **counts))
+            con.execute("UPDATE usage_files SET children = 1, advisor = 1 WHERE file = ?", (key,))
             con.commit()
         except BaseException:
             con.rollback()
             raise
         done += 1
     if waiting:
-        print(f"usage scan: {waiting} logs wait for the start back-fill")
+        print(f"usage scan: {waiting} logs wait for the back-fill")
+
+
+def parent_values(con, parent, session, item, job, at):
+    """The session, item, job and time of an advisor row: those of the usage_calls row of its PARENT message id when
+    the store has it, else the given values of the scan (PLAN-STORY-822, design 1 and 3, and the build note)."""
+    row = con.execute("SELECT session, item, job, at FROM usage_calls WHERE message_id = ?", (parent,)).fetchone()
+    return (row["session"], row["item"], row["job"], row["at"]) if row is not None else (session, item, job, at)
 
 
 def backfill_seconds():
