@@ -17,17 +17,19 @@ You get the fields `session_id` and `output_dir`. You get one dispatch only: a `
 
 ## Workflow
 
+Read each file with the Read tool (you have no Bash tool). Do not use a shell command to list or read a file.
+
 ### Step 1 — Load context
 
-Read `<output_dir>/context.yaml`. Extract `mesh_answers` if it is present.
+With the Read tool, read `<output_dir>/context.yaml`. Extract `mesh_answers` if it is present.
 
 ### Step 2 — Load the framework slice
 
-Read `${CLAUDE_PLUGIN_ROOT}/docs/frameworks.md` with the Read tool. Use only the lines between `§strategy-start` and `§strategy-end`. The full file is long and most of it is for other helpers.
+With the Read tool, read `${CLAUDE_PLUGIN_ROOT}/docs/frameworks.md`. Use only the lines between `§strategy-start` and `§strategy-end`. The full file is long and most of it is for other helpers.
 
 ### Step 3 — Read the scores
 
-Read `<output_dir>/dama_result.json` and `<output_dir>/gartner_result.json`. If one is missing, write one line that names it as the last line of your output and stop. Write no `strategy.md` and no `DONE` line.
+With the Read tool, read `<output_dir>/dama_result.json` and `<output_dir>/gartner_result.json`. If one is missing, write one line that names it as the last line of your output and stop. Write no `strategy.md` and no `DONE` line.
 
 From `dama_result.json`, take `overall_score`, `gap_flag`, and the score of each knowledge area. From `gartner_result.json`, take `level`, `label`, and `dimension_scores`. Put them in the narrative.
 

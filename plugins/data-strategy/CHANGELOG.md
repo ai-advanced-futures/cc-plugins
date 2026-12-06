@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.6
+
+- Steps 1, 2 and 6 of the `synthesizer` helper name the Read tool. Before, the Opus helper first tried a `Bash` call to list and read the files, and the call was refused (PLAN-STORY-939).
+- The helpers `strategy-assessor`, `platform-auditor` and `product-analyst` also read each file with the Read tool. In a live run, `strategy-assessor` and `product-analyst` tried refused `Bash` calls (D-10825).
+
 ## 0.3.5
 
 - The helpers `strategy-assessor`, `platform-auditor`, `product-analyst`, `synthesizer` and `deliverable-generator` are forked skills (D-1064). The skills start them with the `Skill` tool, and they run in the foreground in an interactive session too.

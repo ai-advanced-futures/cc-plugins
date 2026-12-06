@@ -20,13 +20,15 @@ With `step: report`, do Steps 1, 2, 4, and 5.
 
 ## Workflow
 
+Read each file with the Read tool (you have no Bash tool). Do not use a shell command to list or read a file.
+
 ### Step 1 — Load context
 
-Read `<output_dir>/context.yaml`. Note `company_stage` and `primary_goal`.
+With the Read tool, read `<output_dir>/context.yaml`. Note `company_stage` and `primary_goal`.
 
 ### Step 2 — Load the framework slice
 
-Read `${CLAUDE_PLUGIN_ROOT}/docs/frameworks.md` with the Read tool. Use only the lines between `§products-start` and `§products-end`.
+With the Read tool, read `${CLAUDE_PLUGIN_ROOT}/docs/frameworks.md`. Use only the lines between `§products-start` and `§products-end`.
 
 ### Step 3 — Data product discovery (`step: inputs`)
 
@@ -53,7 +55,7 @@ INPUTS: products
 
 ### Step 4 — Assess the portfolio (`step: report`)
 
-Read `<output_dir>/products.json` and `<output_dir>/products_result.json`. If one is missing, write one line that names it as the last line of your output and stop. Write no `products.md` and no `DONE` line.
+With the Read tool, read `<output_dir>/products.json` and `<output_dir>/products_result.json`. If one is missing, write one line that names it as the last line of your output and stop. Write no `products.md` and no `DONE` line.
 
 Take the score of each product and `portfolio_maturity` from `products_result.json`.
 

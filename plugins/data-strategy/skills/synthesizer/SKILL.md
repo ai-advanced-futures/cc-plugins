@@ -20,9 +20,11 @@ With `step: report`, do Step 6 only. Do not read the 3 domain files again and do
 
 ## Workflow
 
+Read each file with the Read tool (you have no Bash tool). Do not use a shell command to list or read a file.
+
 ### Step 1 — Pass 1: read the YAML headers only (`step: inputs`)
 
-For each domain file, read only the YAML frontmatter (the lines between the first `---` and the second `---`):
+With the Read tool, read only the first 20 lines of each domain file (`limit: 20`). The YAML frontmatter is the lines between the first `---` and the second `---`:
 - `<output_dir>/strategy.md`
 - `<output_dir>/platform.md`
 - `<output_dir>/products.md`
@@ -31,7 +33,7 @@ Extract `gap_flag`, `framework_conflict`, `maturity_level`, `top_risks`, and `co
 
 ### Step 2 — Pass 2: read the full text when needed (`step: inputs`)
 
-Read the full text of a domain file only when its `gap_flag` is `major` or its `framework_conflict` is `detected`. For a domain with `gap_flag` `none` or `minor` and `framework_conflict` `none`, the YAML header is enough.
+With the Read tool, read the full text of a domain file only when its `gap_flag` is `major` or its `framework_conflict` is `detected`. For a domain with `gap_flag` `none` or `minor` and `framework_conflict` `none`, the YAML header is enough.
 
 ### Step 3 — Load the synthesis slice when needed (`step: inputs`)
 
@@ -56,7 +58,7 @@ INPUTS: synthesizer
 
 ### Step 6 — Write `synthesis.md` (`step: report`)
 
-Read `<output_dir>/synthesis-notes.md` and `<output_dir>/roadmap_result.json`. If one is missing, write one line that names it as the last line of your output and stop. Write no `synthesis.md` and no `DONE` line.
+With the Read tool, read `<output_dir>/synthesis-notes.md` and `<output_dir>/roadmap_result.json`. If one is missing, write one line that names it as the last line of your output and stop. Write no `synthesis.md` and no `DONE` line.
 
 `roadmap_result.json` has the 4 groups: `quick_wins`, `strategic_bets`, `fill_ins`, and `thankless`.
 

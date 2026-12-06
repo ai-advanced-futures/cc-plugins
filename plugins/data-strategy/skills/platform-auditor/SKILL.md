@@ -17,17 +17,19 @@ You get the fields `session_id` and `output_dir`. You get one dispatch only: a `
 
 ## Workflow
 
+Read each file with the Read tool (you have no Bash tool). Do not use a shell command to list or read a file.
+
 ### Step 1 — Load context
 
-Read `<output_dir>/context.yaml`. Extract `mesh_answers` and `codebase_signals`.
+With the Read tool, read `<output_dir>/context.yaml`. Extract `mesh_answers` and `codebase_signals`.
 
 ### Step 2 — Load the framework slice
 
-Read `${CLAUDE_PLUGIN_ROOT}/docs/frameworks.md` with the Read tool. Use only the lines between `§platform-start` and `§platform-end`.
+With the Read tool, read `${CLAUDE_PLUGIN_ROOT}/docs/frameworks.md`. Use only the lines between `§platform-start` and `§platform-end`.
 
 ### Step 3 — Read the Data Mesh scores
 
-Read `<output_dir>/mesh_result.json`. If it is missing, write one line that names it as the last line of your output and stop. Write no `platform.md` and no `DONE` line.
+With the Read tool, read `<output_dir>/mesh_result.json`. If it is missing, write one line that names it as the last line of your output and stop. Write no `platform.md` and no `DONE` line.
 
 Take the score of each principle, `overall_score`, and `compliance`.
 
