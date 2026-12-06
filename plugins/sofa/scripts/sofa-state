@@ -350,6 +350,8 @@ def cmd_session_upsert(con, a):
         # Row 19 of STORY-503: under the write lock, after the map and before the upsert (D-7358).
         refuse_retired(con, a, "sessions", a.name, "--name")
         refuse_retired(con, a, "items", a.item, "--item")
+        refuse_private_key(con, "session upsert", "sessions", a.name)
+        refuse_private_key(con, "session upsert", "items", a.item, "--item")
         old = con.execute("SELECT id FROM sessions WHERE name = ?", (a.name,)).fetchone()
         old_id = old["id"] if old else None
         restart = bool(old_id and a.id and _UUID.fullmatch(old_id) and _UUID.fullmatch(a.id) and old_id != a.id)
@@ -396,6 +398,7 @@ def cmd_session_colour(con, a):
     """Record the colour that /color set in the session. A row is created when it is not there."""
     con.execute("BEGIN IMMEDIATE")  # T1: the check and the write under 1 write lock
     refuse_retired(con, a, "sessions", a.name, "--name")
+    refuse_private_key(con, "session colour", "sessions", a.name)
     con.execute("INSERT INTO sessions (name, state, since) VALUES (?, 'live', ?) "
                 "ON CONFLICT(name) DO NOTHING", (a.name, a.at))
     con.execute("UPDATE sessions SET colour = ? WHERE name = ?", (a.colour, a.name))
@@ -406,6 +409,7 @@ def cmd_session_heartbeat(con, a):
     """Record a heartbeat. A session row is created when it is not there."""
     con.execute("BEGIN IMMEDIATE")  # T1: the check and the write under 1 write lock
     refuse_retired(con, a, "sessions", a.name, "--name")
+    refuse_private_key(con, "session heartbeat", "sessions", a.name)
     con.execute("INSERT INTO sessions (name, state, since) VALUES (?, 'live', ?) "
                 "ON CONFLICT(name) DO NOTHING", (a.name, a.at))
     con.execute("UPDATE sessions SET last_heartbeat = ? WHERE name = ?", (a.at, a.name))
@@ -627,6 +631,9 @@ def cmd_item_set(con, a):
         refuse_retired(con, a, "sessions", a.session, "--session")
         check_item_set(con, a)
         check_waits_on(con, a.waits_on)
+        refuse_login_in_keys(con, "item set", a.waits_on)
+        refuse_private_key(con, "item set", "items", a.id)
+        refuse_private_key(con, "item set", "sessions", a.session, "--session")
         old = con.execute("SELECT state FROM items WHERE id = ?", (a.id,)).fetchone()
         write_item(con, a)
         fill_work_types(con)
@@ -753,6 +760,7 @@ def cmd_item_trip(con, a):
     """Record one hand-over of an item between two roles."""
     con.execute("BEGIN IMMEDIATE")  # T1: the check and the write under 1 write lock
     refuse_retired(con, a, "items", a.id, "--id")
+    refuse_private_key(con, "item trip", "items", a.id, "--id")
     con.execute("INSERT INTO trips (item, from_role, to_role, at) VALUES (?, ?, ?, ?)",
                 (a.id, a.from_role, a.to_role, a.at))
     con.commit()
@@ -993,6 +1001,8 @@ def cmd_decision_log(con, a):
     # is read here.
     con.execute("BEGIN IMMEDIATE")
     refuse_retired(con, a, "items", a.story, "--story")
+    refuse_private_key(con, "decision log", "items", a.story, "--story")
+    refuse_login_in_keys(con, "decision log", a.by)
     decision_id = a.id or next_decision_id(con)
     old = con.execute("SELECT story FROM decisions WHERE id = ?", (decision_id,)).fetchone()
     if old and not a.replace:
@@ -1105,6 +1115,7 @@ def cmd_ask_open(con, a):
     check_ask_words(a)
     con.execute("BEGIN IMMEDIATE")  # T1: the check and the write under 1 write lock
     refuse_retired(con, a, "items", a.story, "--story")
+    refuse_private_key(con, "ask open", "items", a.story, "--story")
     con.execute("INSERT INTO asks (id, story, priority, opened_at, closed_at) VALUES (?, ?, ?, ?, NULL) "
                 "ON CONFLICT(id) DO UPDATE SET story = excluded.story, priority = excluded.priority",
                 (a.id, a.story, a.priority, a.at))
@@ -1130,13 +1141,130 @@ NEED_CHANNELS = ["slack", "teams", "claude", "page"]
 _PERSON = re.compile(r"human:[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 
 
+def person_logins(lead):
+    """The github field of each person page of the main folder (casefold), the source of `sofa-people list --json`
+    (PLAN-STORY-922, Q1). It runs before the write lock, so the lock never waits for git or a file. It fails closed:
+    no main folder, no bundle, no person page with a github field, or a read error refuses with exit 2."""
+    return {github.casefold() for _, github in people_with_github(lead)}
+
+
+def people_with_github(lead):
+    """(slug, github) of each person page of the main folder that has a github field. Fail closed, as person_logins."""
+    none = UsageError(f"{lead}: sofa-people list gave no person with a github field; no change", 2)
+    try:
+        limit = git_timeout()
+        root = Path(main_folder(limit))
+        import readiness as rd
+        path = rd.knowledge_path(root)
+        people = rd.person_pages(root / path) if path else []
+    except UsageError as e:
+        raise UsageError(f"{lead}: {e}; no change", 2) from None
+    except Exception:
+        raise none from None
+    pairs = [(p["slug"], p["github"].strip()) for p in people
+             if isinstance(p.get("github"), str) and p["github"].strip()]
+    if not pairs:
+        raise none
+    return pairs
+
+
+# The columns that fix-logins changes: the columns of the guard union of private_values, and chores.done_by.
+LOGIN_COLUMNS = [("decisions", "decided_by"), ("interactions", "by_whom"), ("need_acks", "by_whom"),
+                 ("items", "waits_on"), ("recommendations", "decided_by"), ("chores", "done_by")]
+
+
+def cmd_snapshot_fix_logins(con, a):
+    """`snapshot fix-logins [--dry-run]` (PLAN-STORY-922, section 5): change human:<slug> to human:<github> in each
+    column of LOGIN_COLUMNS, when slug is the slug of a person page with a github field (casefold). 1 copy of the
+    store, then 1 write transaction. It prints counts only, never a value or a key. Only the operator runs it
+    (ADR-0016)."""
+    lead = "snapshot fix-logins"
+    pairs = people_with_github(lead)
+    by_slug = {slug.casefold(): github for slug, github in pairs}
+    githubs = {github.casefold() for _, github in pairs}
+    con.execute("BEGIN IMMEDIATE")
+    try:
+        changes, left = [], 0
+        for table, col in LOGIN_COLUMNS:
+            rows = []
+            for rowid, value in con.execute(f"SELECT rowid, {col} FROM {table} WHERE {col} LIKE 'human:%'"):
+                x = value[len("human:"):].strip().casefold()
+                if x in by_slug and x not in githubs:
+                    rows.append((f"human:{by_slug[x]}", rowid))
+                elif x not in githubs:
+                    left += 1
+            changes.append((table, col, rows))
+        if not a.dry_run and any(rows for _, _, rows in changes):
+            copy_store(con, a, lead)
+            for table, col, rows in changes:
+                con.executemany(f"UPDATE {table} SET {col} = ? WHERE rowid = ?", rows)
+        verb = "would change" if a.dry_run else "changed"
+        for table, col, rows in changes:
+            print(f"{table}.{col}: {len(rows)} rows {verb}")
+        print(f"left: {left} values that are not a slug or a github login")
+        if a.dry_run:
+            con.rollback()
+        else:
+            con.commit()
+    except BaseException:
+        con.rollback()
+        raise
+
+
+def refuse_not_person(lead, value, logins):
+    """Refuse (exit 2) a human:<x> VALUE when x is not the github field of a person page (PLAN-STORY-922, Q1). The
+    message never holds the value."""
+    if value and value.startswith("human:") and value[len("human:"):].strip().casefold() not in logins:
+        raise UsageError(f"{lead}: --by is not human:<github login> of a person of sofa-people list; no change", 2)
+
+
+def refuse_login_in_keys(con, lead, value):
+    """Refuse (exit 2) a human:<x> VALUE when x is in a live key of ROW_TABLES in any letter case, the match of the
+    guard (PLAN-STORY-922, Q2): the write would make a store that `snapshot take` refuses. The caller holds the write
+    lock. The message names the table and the count, never the value or a key."""
+    if not value or not value.startswith("human:"):
+        return
+    login = value[len("human:"):].strip()
+    if len(login) < GUARD_MIN_CHARS:
+        return
+    needle = login.casefold()
+    held = []
+    for table, t in ROW_TABLES.items():
+        n = sum(1 for (k,) in con.execute(f"SELECT {t['key']} FROM {table}") if needle in (k or "").casefold())
+        if n:
+            held.append(f"{n} of {table}")
+    if held:
+        raise UsageError(f"{lead}: the login is in {', '.join(held).replace(' of ', ' live keys of ', 1)}; run "
+                         "sofa-state snapshot fix-logins --dry-run, or rename the keys; no change", 2)
+
+
+def refuse_private_key(con, lead, table, key, arg=None):
+    """Refuse (exit 2) a new KEY of TABLE that holds a value of `private_values` (PLAN-STORY-922, Q3), with the
+    matcher of the guard. An existing key passes, so each old row can still change and close. ARG names a reference
+    to a key of TABLE (for example `--story`), which the snapshot also shows; with no ARG, KEY is the new key itself.
+    The caller holds the write lock. It starts no git and reads no file (keys_only)."""
+    if not key:
+        return
+    col = ROW_TABLES[table]["key"]
+    if con.execute(f"SELECT 1 FROM {table} WHERE {col} = ?", (key,)).fetchone():
+        return
+    folded = key.casefold()
+    for kind, v in private_values(con, None, keys_only=True):
+        if v.casefold() in folded:
+            word = "id" if table == "items" else "name"
+            what = f"{arg} is a new {word} that" if arg else f"the new {word}"
+            raise UsageError(f"{lead}: {what} holds {kind}; give another {word}; no change", 2)
+
+
 def cmd_ask_ack(con, a):
     """Record the first acknowledgement of 1 need, an ask to hitl (STORY-447, Done when 1): the person (human:<login>),
     the channel and the time. The first acknowledgement wins: a later one writes nothing and says when the first came.
     The person stays in the store; the snapshot gives only the time."""
     if not _PERSON.fullmatch(a.by):
         raise UsageError("ask ack: --by is not human:<login> (a person of the human team); no change", 2)
+    refuse_not_person("ask ack", a.by, person_logins("ask ack"))
     con.execute("BEGIN IMMEDIATE")
+    refuse_login_in_keys(con, "ask ack", a.by)
     if con.execute("SELECT 1 FROM asks WHERE id = ?", (a.id,)).fetchone() is None:
         raise UsageError(f"ask ack: no ask with id {plain(a.id)}; no change")
     old = con.execute("SELECT at FROM need_acks WHERE need = ?", (a.id,)).fetchone()
@@ -1402,7 +1530,9 @@ def cmd_recommend_decide(con, a):
     if a.decision == "changed" and not (a.change and _ASK_TEXT.fullmatch(a.change)):
         raise UsageError("recommend decide: a changed recommendation needs --change with the words of the change; "
                          "no change", 2)
+    refuse_not_person("recommend decide", a.by, person_logins("recommend decide"))
     con.execute("BEGIN IMMEDIATE")
+    refuse_login_in_keys(con, "recommend decide", a.by)
     row = con.execute("SELECT decision FROM recommendations WHERE id = ?", (a.id,)).fetchone()
     if row is None:
         con.rollback()
@@ -1431,6 +1561,7 @@ def cmd_chore_open(con, a):
     con.execute("BEGIN IMMEDIATE")
     if a.item is not None:
         refuse_retired(con, a, "items", a.item, "--item")
+        refuse_private_key(con, "chore open", "items", a.item, "--item")
     old = con.execute("SELECT state FROM chores WHERE id = ?", (a.id,)).fetchone()
     if old is not None and old["state"] == "done":
         raise UsageError(f"chore open: chore {plain(a.id)} is done; give a new id; no change", 2)
@@ -1444,7 +1575,10 @@ def cmd_chore_done(con, a):
     """Mark 1 open chore done (STORY-459): the time and who did it (human:<login>, or the role that checked it)."""
     if not _CHORE_BY.fullmatch(a.by):
         raise UsageError("chore done: --by is not human:<login> or a role name; no change", 2)
+    if a.by.startswith("human:"):
+        refuse_not_person("chore done", a.by, person_logins("chore done"))
     con.execute("BEGIN IMMEDIATE")
+    refuse_login_in_keys(con, "chore done", a.by)
     cur = con.execute("UPDATE chores SET state = 'done', done_at = ?, done_by = ? WHERE id = ? AND state = 'open'",
                       (a.at, a.by, a.id))
     if cur.rowcount == 0:
@@ -1470,6 +1604,8 @@ def cmd_interaction_log(con, a):
     """Record one human interaction on a story."""
     con.execute("BEGIN IMMEDIATE")  # T1: the check and the write under 1 write lock
     refuse_retired(con, a, "items", a.story, "--story")
+    refuse_private_key(con, "interaction log", "items", a.story, "--story")
+    refuse_login_in_keys(con, "interaction log", a.by)
     con.execute("INSERT INTO interactions (story, kind, by_whom, at) VALUES (?, ?, ?, ?)",
                 (a.story, a.kind, a.by, a.at))
     con.commit()
@@ -1750,6 +1886,7 @@ def cmd_queue_set(con, a):
     con.execute("BEGIN IMMEDIATE")  # T1: the check and the write under 1 write lock
     for item in a.items:
         refuse_retired(con, a, "items", item, "ITEM")
+        refuse_private_key(con, "queue set", "items", item, "ITEM")
     with con:
         con.execute("DELETE FROM queue")
         con.executemany("INSERT INTO queue (position, item) VALUES (?, ?)",
@@ -4612,8 +4749,11 @@ def build_snapshot(con, sets, at, store, roadmap=None, landed=None, selected=Non
     return snap
 
 
-def private_values(con, db_path_arg, limit=None):
+def private_values(con, db_path_arg, limit=None, keys_only=False):
     """The values that no snapshot may hold, as a list of (kind, value). A value under 4 characters is left out.
+
+    KEYS_ONLY (PLAN-STORY-922, Q3): only the values that a key can hold. It skips the kind "a path", so it starts no
+    git and reads no file: a path value holds /, and the forms _ID and _NAME permit no /.
 
     LIMIT: the time limit of the git call of main_folder (None: no limit, as on main, for `snapshot take`). A
     GitTimeout is not caught here: the caller stops, and the main folder never leaves the list without a word.
@@ -4630,14 +4770,15 @@ def private_values(con, db_path_arg, limit=None):
                          if (sid or "").strip() != (name or "").strip() or _UUID.fullmatch((sid or "").strip())])
     # The earlier session ids of each station (STORY-445): a restart replaces sessions.id, not these.
     add("a session id", [sid for (sid,) in con.execute("SELECT id FROM usage_logs")])
-    paths = [r[0] for r in con.execute("SELECT worktree FROM items")]
-    paths.append(os.environ.get("HOME"))
-    paths.append(os.path.realpath(os.path.dirname(os.path.abspath(db_path_arg))))
-    try:
-        paths.append(main_folder(limit))
-    except (subprocess.CalledProcessError, OSError):
-        pass
-    add("a path", paths)
+    if not keys_only:
+        paths = [r[0] for r in con.execute("SELECT worktree FROM items")]
+        paths.append(os.environ.get("HOME"))
+        paths.append(os.path.realpath(os.path.dirname(os.path.abspath(db_path_arg))))
+        try:
+            paths.append(main_folder(limit))
+        except (subprocess.CalledProcessError, OSError):
+            pass
+        add("a path", paths)
     logins = []
     for (who,) in con.execute("SELECT decided_by FROM decisions UNION ALL SELECT by_whom FROM interactions "
                               "UNION ALL SELECT by_whom FROM need_acks UNION ALL SELECT waits_on FROM items "
@@ -4920,8 +5061,8 @@ def refuse_retired(con, a, table, value, arg):
 
     VALUE passes when it is exactly a key of TABLE (the table of its key kind): a live key, also the twin of a key that
     was taken out, or a key that a rename gave again. Else VALUE is refused when kv records it as retired, in any
-    letter case. Any other value passes as on main, also a new key that holds a private value: the guard and the route
-    of STORY-444 handle it. It does no form check, reads no private value and starts no git. The message names ARG,
+    letter case. Any other value passes as on main. A new key that holds a private value is refused by
+    refuse_private_key (PLAN-STORY-922, Q3), not here. It does no form check, reads no private value and starts no git. The message names ARG,
     never the value.
     """
     if not value:
@@ -5316,7 +5457,7 @@ def build_parser():
     sp.add_argument("--id", required=True)
     sp = leaf(k, "ack", cmd_ask_ack, "record the first acknowledgement of an ask by a person (STORY-447)")
     sp.add_argument("--id", required=True)
-    sp.add_argument("--by", required=True, help="human:<login> of the person")
+    sp.add_argument("--by", required=True, help="human:<github field of the person in sofa-people list>")
     sp.add_argument("--channel", required=True, choices=NEED_CHANNELS, help="where the person saw it")
     sp = leaf(k, "list", cmd_ask_list, "print all asks")
     sp.add_argument("--json", action="store_true")
@@ -5364,7 +5505,7 @@ def build_parser():
     sp = leaf(r, "decide", cmd_recommend_decide, "record the decision of the operator on a recommendation")
     sp.add_argument("--id", required=True)
     sp.add_argument("--decision", required=True, help="accepted, changed or declined")
-    sp.add_argument("--by", required=True, help="human:<login> of the operator")
+    sp.add_argument("--by", required=True, help="human:<github field of the operator in sofa-people list>")
     sp.add_argument("--change", help="changed: the words of the change")
     sp = leaf(c, "open", cmd_chore_open, "open a chore: a step that only a person can do")
     sp.add_argument("--id", required=True)
@@ -5373,7 +5514,7 @@ def build_parser():
     sp.add_argument("--words", required=True, help="the words of the step")
     sp = leaf(c, "done", cmd_chore_done, "mark an open chore done")
     sp.add_argument("--id", required=True)
-    sp.add_argument("--by", required=True, help="human:<login> of the person, or the role that checked the step")
+    sp.add_argument("--by", required=True, help="human:<github field of the person in sofa-people list>, or the role that checked the step")
     sp = leaf(c, "list", cmd_chore_list, "print each chore (a read command)")
     sp.add_argument("--json", action="store_true")
 
@@ -5409,6 +5550,10 @@ def build_parser():
     sp.add_argument("--period", help="the period that the operator selects (STORY-453): day:DATE, week:DATE (the 7 days "
                                      "to DATE), release:last|PR, or dates:FROM..TO (both in)")
     sp.set_defaults(lock_tries=1, locked="the store is locked by another writer; no snapshot written")
+    sp = leaf(sn, "fix-logins", cmd_snapshot_fix_logins, "change human:<slug> to human:<github> of each person in the "
+              "login columns, after 1 copy of the store; prints counts only (PLAN-STORY-922; only the operator runs it)")
+    sp.add_argument("--dry-run", action="store_true", help="print the counts with 'would change' and write nothing")
+    sp.set_defaults(lock_tries=1, locked="snapshot fix-logins: the store is locked by another writer; no change")
 
     ls = group("lease", "the merge lease of the merger (ADR-0038); the holder is the first claude process above the call")
     sp = leaf(ls, "take", cmd_lease_take, "take the merge lease when it is free, expired, of a gone process, or "

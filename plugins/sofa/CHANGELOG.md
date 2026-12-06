@@ -1,5 +1,16 @@
 # Changelog
 
+## 22.6.120
+
+hitl acks write the github login, and no writer makes a key private, so `snapshot take` works on the real store again (PLAN-STORY-922, issue 3910).
+
+- New stop: `ask ack`, `recommend decide` and `chore done` refuse `--by human:<x>` with exit 2 when `x` is not the `github` field of a person of `sofa-people list --json`, and when the main folder has no person page with a `github` field. Give the `github` field, never the slug or the name. `chore done --by <role>` does not change.
+- New stop: `ask ack`, `recommend decide`, `chore done`, `decision log`, `interaction log` and `item set --waits-on` refuse a `human:` login that is in a live item id or session name, with exit 2. The message gives the count, not the value.
+- New stop: `item set` refuses a new id, and `session upsert` a new name, that holds a private value of the snapshot guard, with exit 2. The writers that name a new key also refuse it: `session heartbeat`, `session colour`, `session upsert --item`, `item set --session`, `item trip --id`, `queue set` ITEM, `chore open --item`, and the `--story` of `decision log`, `ask open` and `interaction log`. Give another id or name. An existing row still changes and closes.
+- New leaf: `sofa-state snapshot fix-logins [--dry-run]` changes `human:<slug>` to `human:<github>` in the login columns, after 1 copy of the store. It prints counts only.
+- Fix step for a team (the operator, in their own terminal): run `claude plugin update sofa@cc-plugins --scope project`, then `sofa-state snapshot fix-logins --dry-run`, then `sofa-state snapshot fix-logins`, then `sofa-state snapshot take`, which exits 0.
+- The roles hitl and chores give the `github` field, and send `BLOCKED · team` when a write exits 2.
+
 ## 22.6.113
 
 ### Fixed
