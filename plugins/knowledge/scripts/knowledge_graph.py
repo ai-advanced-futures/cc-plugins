@@ -56,12 +56,23 @@ def cmd_set(args) -> int:
     return 0
 
 
-def cmd_body(args) -> int:
+def _read_text(path) -> str:
     try:
-        text = sys.stdin.read() if args.file == "-" else Path(args.file).read_text(encoding="utf-8")
+        return sys.stdin.read() if path == "-" else Path(path).read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as error:
-        raise UsageError(f"cannot read {args.file}: {error}") from error
-    print(shown(args.root, graph_ops.body(args.root, args.key, text, args.append, args.by, args.section)))
+        raise UsageError(f"cannot read {path}: {error}") from error
+
+
+def cmd_body(args) -> int:
+    if args.replace and args.old_file is None:
+        raise UsageError("--replace needs --old-file")
+    if args.old_file is not None and not args.replace:
+        raise UsageError("--old-file is only for --replace")
+    if args.old_file == "-" and args.file == "-":
+        raise UsageError("only 1 of --old-file and --file can read standard input")
+    old = _read_text(args.old_file) if args.replace else None
+    text = _read_text(args.file)
+    print(shown(args.root, graph_ops.body(args.root, args.key, text, args.append, args.by, args.section, old)))
     return 0
 
 
@@ -117,6 +128,10 @@ def add_body(parser):
     how.add_argument("--append", action="store_true", help="add the text after the current text")
     how.add_argument("--section", metavar="HEADING",
                      help="replace only the section of this heading line, for example '## Notes'")
+    how.add_argument("--replace", action="store_true",
+                     help="replace the 1 place of the text of --old-file above the LINKS block")
+    parser.add_argument("--old-file", metavar="PATH",
+                        help="the exact text that --replace changes; - reads standard input")
     parser.add_argument("--by", help="the actor")
 
 

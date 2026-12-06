@@ -211,19 +211,40 @@ def _replace_section(current, heading, level, text) -> str:
     return "\n".join(lines[:start] + new + lines[keep:end] + lines[end:]) + "\n"
 
 
-def body(root, key, text, append=False, actor=None, section=None) -> Path:
-    """Write the text above the LINKS block: replace it, add the text after it, or replace 1 section.
-    regen owns the block."""
+def _replace_exact(current, old, text) -> str:
+    """The text above the LINKS block with its 1 place of old replaced by text. Hits overlap."""
+    above = okf.strip_links_block(current)
+    hits = [index for index in range(len(above)) if above.startswith(old, index)]
+    if not hits:
+        raise UsageError("the page has no text equal to the old text, so body writes nothing")
+    if len(hits) > 1:
+        raise UsageError(f"the old text is in the page {len(hits)} times, so body writes nothing. "
+                         "Give more text around it")
+    return (above[:hits[0]] + text + above[hits[0] + len(old):]).rstrip("\n") + "\n"
+
+
+def body(root, key, text, append=False, actor=None, section=None, old=None) -> Path:
+    """Write the text above the LINKS block: replace it, add the text after it, replace 1 section,
+    or replace 1 exact string. regen owns the block."""
     if not text.strip():
         raise UsageError("the text is empty, so body writes nothing")
     if okf.LINKS_START in text or okf.LINKS_END in text:
         raise UsageError("the text holds a LINKS marker. regen writes the LINKS block, so leave it out.")
     text = text.strip("\n")
+    if old is not None:
+        old = old.strip("\n")
+        if not old:
+            raise UsageError("the old text is empty, so body writes nothing")
+        if okf.LINKS_START in old or okf.LINKS_END in old:
+            raise UsageError("the old text holds a LINKS marker. regen writes the LINKS block, "
+                             "so body writes nothing")
     if section is not None:
         heading = section.strip()
         level = _level(heading)
 
     def new_body(current):
+        if old is not None:
+            return _replace_exact(current, old, text)
         if section is not None:
             return _replace_section(current, heading, level, text)
         if append:
