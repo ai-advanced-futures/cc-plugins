@@ -102,7 +102,8 @@ Each gate must pass. When one fails, list what failed and stop.
   fails the gate.
 - **No operation in progress:** run `git status` (the long form, not `--porcelain`). A line that
   says a merge, a rebase, a cherry-pick or a revert is in progress fails the gate, also "All
-  conflicts fixed but you are still merging". Then run `git rev-parse -q --verify <ref>` for each of
+  conflicts fixed but you are still merging" and "You are in the middle of an am session". A stopped am
+  session sets none of the 4 refs below, so only this line shows it. Then run `git rev-parse -q --verify <ref>` for each of
   `MERGE_HEAD`, `CHERRY_PICK_HEAD`, `REVERT_HEAD` and `REBASE_HEAD`. Each ref that exists fails the
   gate. Use only these git commands: the git dir of a worktree is outside the worktree, so a read of
   a file there needs a permission that this skill does not have. `git status --porcelain` does not

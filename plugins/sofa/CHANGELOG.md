@@ -1,5 +1,11 @@
 # Changelog
 
+## 22.6.127
+
+### Changed
+
+- The `wrapup` factory skill moves to `ai-advanced-futures/cc-plugins` at `536d04f7621e7eb2242bdb00456eae30c0d75e80` (STORY-418, D-10706). Its `allowed-tools` grants Bash only for the git commands of its steps and its 2 scripts, in place of `Bash(*)`. `/sofa:setup` installs the new pin. A machine with a personal copy in `~/.claude/skills/wrapup` keeps the old text until the person moves that copy away (D-10711).
+
 ## 22.6.126
 
 Step 6 of `/sofa:handoff` names the operation that restores the Plan store: Plan `restore`, which the `plan:setup` skill runs. A test checks that the handoff and the restore steps of `references/planning.md` name Plan `restore` and have no `bd bootstrap` step (PLAN-STORY-882).
