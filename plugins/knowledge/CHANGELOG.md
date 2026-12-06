@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.2.33
+
+### Added
+
+- An Entity page can have the kind `software` or `product` (PLAN-STORY-763). A graph that uses a new kind needs this version: an older version of the plugin gives G1 for that page.
+
 ## 2.2.31
 
 ### Added

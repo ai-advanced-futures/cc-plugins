@@ -39,6 +39,8 @@ enums:
       person:
       publication:
       framework-body:
+      software:
+      product:
 
 classes:
   SourceRef:
@@ -61,7 +63,7 @@ classes:
       resource:
         required: true
   Entity:
-    description: A named organization, publication, body, or person.
+    description: A named organization, publication, body, person, software, or product.
     slots: [type, title, description, status, tags, entity_kind, aliases, sources, stale_after,
             generated, verified, protected]
     slot_usage:

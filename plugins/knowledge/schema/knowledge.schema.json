@@ -100,7 +100,7 @@
         },
         "Entity": {
             "additionalProperties": false,
-            "description": "A named organization, publication, body, or person.",
+            "description": "A named organization, publication, body, person, software, or product.",
             "properties": {
                 "aliases": {
                     "description": "Old titles, merged IDs, and old ID forms.",
@@ -205,7 +205,9 @@
                 "organization",
                 "person",
                 "publication",
-                "framework-body"
+                "framework-body",
+                "software",
+                "product"
             ],
             "title": "EntityKind",
             "type": "string"
