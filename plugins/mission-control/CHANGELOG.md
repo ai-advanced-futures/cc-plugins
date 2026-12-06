@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.33.1
+
+- Each hook command in `hooks/hooks.json` puts the handler path in double quotes. Before, a hook failed when the path of the plugin folder held a space. The hooks do the same work as before (PLAN-STORY-828).
+
 ## 3.33.0
 
 - `brain_read.py constraints` answers. It runs `adr.py pages --lifecycle accepted` of the `architecture` plugin (1.4.0 or later), which it finds with `probe-plugin.sh`, and gives the `id`, `title`, `lifecycle`, `description`, `summary` and `file` of each accepted ADR. It still reads no page file: `file` is the path that `adr.py` gives, made absolute, and null when it is not under the root. The causes stay honest: `no-registry` and `no-graph` when the project has no `adr` graph, `no-plugin` when the `architecture` plugin is not installed, `unavailable` when its `adr.py` has no `pages` query, `no-match` when the graph holds no accepted ADR, and `failed` with the message of `adr.py` for an error. It prints at most 60 ADRs, with `total` as the true count and `capped` true when it dropped some, and at most 300 characters of each title, description and summary (a cut text ends with `...`), because the answer goes into the context of an agent.

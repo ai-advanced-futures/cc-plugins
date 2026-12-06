@@ -47,7 +47,7 @@ A member is one of two types.
 | `business-case` | 0.12.0 | Owners, strategy leads | The case: Case, Part, Evidence, Figure, Finding, Review, Decision, Verdict. |
 | `ux-hci-design` | 1.9.0 | UX designers | UX: Persona, Journey, MentalModel, Concept, Screen, StateRule, InteractionRule, Evaluation, EvalFinding. |
 | `value-ip` | 1.4.0 | Strategy leads, owners | Value and IP: Run, Differentiator, Verdict, Gap. |
-| `mission-control` | 3.33.0 | Project leads | Missions: Run, Mission, Dpo, Decision, Lesson, Outcome. |
+| `mission-control` | 3.33.1 | Project leads | Missions: Run, Mission, Dpo, Decision, Lesson, Outcome. |
 
 ### Feeders
 

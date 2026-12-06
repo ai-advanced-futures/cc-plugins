@@ -1,5 +1,11 @@
 # Changelog
 
+## 6.12.33
+
+### Fixed
+
+- The hook command puts the plugin root path in double quotes. Before, the hook failed when the path of the plugin folder held a space (PLAN-STORY-828).
+
 ## 6.12.32
 
 ### Changed
