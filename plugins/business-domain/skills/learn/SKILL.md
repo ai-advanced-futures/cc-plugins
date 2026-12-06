@@ -31,6 +31,8 @@ same page. Change that page, because a second page splits one concept in two.
 
 - A new page: `ddd.py new <Type> --title "<title>" --description "<one line>" --set KEY=YAML`.
 - A changed field: `ddd.py set <ID> KEY=YAML`.
+- Text of a page: `ddd.py body <ID> --file <file>`. Add `--append` for a new section, such as an Answer, or `--section "## <heading>"` to replace 1 section, such as `## Invariants`. Without an option, the text replaces all the text under the heading.
+- A changed description: `ddd.py set <ID> description=...` also changes the paragraph that repeats the old description. When it prints a note, change the text with `ddd.py body`.
 - A new edge: `ddd.py link <ID> <field> /<folder>/<ID>.md`.
 - A rename or a merge: `ddd.py merge <FROM> <INTO>` (the old page becomes deprecated).
 

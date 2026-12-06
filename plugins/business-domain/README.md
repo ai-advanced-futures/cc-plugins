@@ -42,9 +42,10 @@ Run it from the repository root. The skills run it for you.
 | `merge <FROM> <INTO> [--by <actor>]` | Points each edge to FROM at INTO, and deprecates FROM. |
 | `resolve <ID or alias>` | Prints the path of a page. |
 | `log <Setup\|Apply\|Merge> <text> [--by <actor>]` | Adds one line to `log.md`. |
-| `set <ID or alias> <key=value>... [--by <actor>]` | Changes fields of a page. It does not change `type`, `generated`, or `protected`. |
+| `set <ID or alias> <key=value>... [--by <actor>]` | Changes fields of a page. It does not change `type`, `generated`, or `protected`. When `description` changes, it also changes the paragraph that repeats the old description. |
 | `link <ID or alias> <field> <target> [--by <actor>]` | Adds a typed edge to a page. |
 | `unlink <ID or alias> <field> <target> [--by <actor>]` | Removes a typed edge from a page. |
+| `body <ID or alias> --file <path> [--append \| --section <heading>] [--by <actor>]` | Writes the text of a page above the `LINKS` block: all the text under the heading, a new section, or 1 section. `--file -` reads standard input. |
 | `remove <ID or alias> [--by <actor>]` | Deletes a page and retires its ID. A protected page stays. Use `merge` to rename a page or to join two pages. |
 
 Exit codes: 0 success, 1 an error in the bundle, 2 wrong input (no bundle, a bad argument).

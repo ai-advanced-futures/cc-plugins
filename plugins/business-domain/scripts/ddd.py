@@ -173,11 +173,30 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--by", default=None)
         p.set_defaults(func=lambda a, r=remove: (_show(a.root, [edit.link(a.root, a.key, a.field, a.target, a.by, r)]), 0)[1])
 
+    p = sub.add_parser("body", parents=[common], help="write the text of a page above the LINKS block")
+    p.add_argument("key", metavar="ID_OR_ALIAS")
+    p.add_argument("--file", required=True, metavar="PATH", help="the text to write; - reads standard input")
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--append", action="store_true", help="add the text after the current text")
+    mode.add_argument("--section", metavar="HEADING", default=None,
+                      help="replace only the section of this heading line, for example '## Invariants'")
+    p.add_argument("--by", default=None)
+    p.set_defaults(func=cmd_body)
+
     p = sub.add_parser("remove", parents=[common], help="delete a page and retire its ID")
     p.add_argument("key", metavar="ID_OR_ALIAS")
     p.add_argument("--by", default=None)
     p.set_defaults(func=lambda a: (_show(a.root, [edit.remove(a.root, a.key, a.by)]), 0)[1])
     return parser
+
+
+def cmd_body(args) -> int:
+    try:
+        text = sys.stdin.read() if args.file == "-" else Path(args.file).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        raise UsageError(f"cannot read {args.file}: {error}") from error
+    _show(args.root, [edit.body(args.root, args.key, text, args.append, args.by, args.section)])
+    return 0
 
 
 def main(argv=None) -> int:

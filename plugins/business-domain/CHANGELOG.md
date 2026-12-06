@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.0.17
+
+### Added
+
+- `ddd.py body <ID> --file <path> [--append | --section <heading>]` writes the text of a page above the `LINKS` block, so a new section or a changed section needs no direct edit (STORY-29).
+
+### Changed
+
+- `ddd.py set <ID> description=...` also changes the paragraph under the heading that repeats the old description. When no paragraph repeats it, `set` changes only the frontmatter and prints a NOTE.
+
 ## 2.0.15
 
 ### Changed
