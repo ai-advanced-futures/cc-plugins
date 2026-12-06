@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.2.27
+
+### Fixed
+
+- On Windows, the plugin finds an installed brain with no `bash` and no `python3`, and reads the `C:\`, `C:/` and `/c/` path forms of `installPath`, `projectPath` and `CLAUDE_CONFIG_DIR`. Before, K-fresh gave an ERROR or "not installed", and the hook stopped each write (STORY-180, public issues 1, 3, 4, 5, 14, 16). The finder is now Python code in `knowledgelib/probe.py`, in the order of `probe-plugin.sh`; the cache walk takes the folders in name order. A miss line of K-fresh, `brain-check`, `brain-root` and `forget` now names the places that the finder read and why each gave no plugin.
+
 ## 2.2.26
 
 ### Fixed
@@ -12,12 +18,12 @@
 
 - `/knowledge:forget` works in Git Bash on Windows (PLAN-STORY-890). Each `forget-plan`, `brain-root` and save-code command starts with `MSYS_NO_PATHCONV=1`, so Git Bash does not change an argument that starts with `/`, such as the link value of `unlink`. The skill grants `Bash(MSYS_NO_PATHCONV=1 uv run *)`. `remove` and `unlink` get the page stem as the key (`TERM-17`, not `/terms/TERM-17.md`), because the stem is the only key form that each brain reads.
 - New stop: `STOP the stem <stem> names <n> pages of the graph <graph>: ...`. forget stops when the stem of a page to remove or unlink is the stem of another page of its graph, because the save code takes the first page with that stem. Rename 1 of the 2 pages, then run forget again.
+
 ## 2.2.22
 
 ### Added
 
 - `body --replace --old-file PATH` replaces 1 exact string of a page. 0 or 2 or more places exit 2 and change no byte. (PLAN-STORY-879)
-
 
 ## 2.2.20
 

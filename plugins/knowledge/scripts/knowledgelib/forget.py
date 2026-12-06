@@ -151,7 +151,8 @@ def plan(root, graphs, link, probe_find=None) -> Plan:
         else:
             try:
                 if probe.locate(data["plugin"], data["save_code"], probe_find) is None:
-                    result.stops.append(f"the plugin {data['plugin']} of the graph {name} is not installed. Install it: {data['install']}")
+                    cause = f" ({probe.last_miss()})" if probe.last_miss() else ""
+                    result.stops.append(f"the plugin {data['plugin']} of the graph {name} is not installed{cause}. Install it: {data['install']}")
             except DataError as error:
                 result.stops.append(f"the graph {name}: {error}")
     return result

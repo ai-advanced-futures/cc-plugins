@@ -201,7 +201,7 @@ def check_fresh(root, name, bundle, data, probe_find) -> list[Issue]:
     except DataError as error:
         return [Issue(ERROR, "K-fresh", f"{name}: {error}", shown(root, bundle / manifest.NAME))]
     if found is None:
-        return [Issue(SKIP, "K-fresh", f"no installed {data['plugin']} for this project")]
+        return [Issue(SKIP, "K-fresh", f"no installed {data['plugin']} for this project ({probe.last_miss()})")]
     save_code = found[1]
     command = [sys.executable, str(save_code), "--root", str(root), "regen", "--check"]
     result = subprocess.run(command, capture_output=True, text=True)
@@ -270,7 +270,7 @@ def cmd_check(args) -> int:
 
 
 def cmd_brain_root(args) -> int:
-    """Print the root of the plugin that a graph names. Exit 1 with no output when it is not installed."""
+    """Print the root of the plugin that a graph names. Exit 1 with the cause on stderr when it is not installed."""
     graphs = registry.read(args.root)
     graph = graphs.get(args.graph)
     if graph is None:
@@ -284,6 +284,7 @@ def cmd_brain_root(args) -> int:
     found = probe.locate(data.get("plugin"), data.get("save_code"),
                          lambda plugin, path: probe.find(plugin, path, projects=probe.projects_of(args.root)))
     if found is None:
+        print(f"the plugin {data.get('plugin')} of {args.graph} is not installed: {probe.last_miss()}", file=sys.stderr)
         return 1
     print(found[0])
     return 0
@@ -319,7 +320,7 @@ def cmd_brain_check(args) -> int:
             seen.add(pair)
             found = probe.locate(*pair, lambda plugin, path: probe.find(plugin, path, projects=probe.projects_of(args.root)))
             if found is None:
-                raise DataError(f"the plugin {pair[0]} of {name} is not installed")
+                raise DataError(f"the plugin {pair[0]} of {name} is not installed: {probe.last_miss()}")
         except DataError as error:
             print(f"SKIP: brain-check ({error})", flush=True)
             worst = max(worst, 1)
