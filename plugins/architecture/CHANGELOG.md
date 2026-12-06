@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.2
+
+### Changed
+
+- `adr.py set` checks the changed page with the schema check and the required check before it writes. It now refuses, with exit 2 and 1 line `ERROR: set refuses <key>: ...`, a value that the schema refuses and that it wrote with exit 0 before (for example `date=2026-11-09T19:00:00Z`, `flag=true`, `title=~`). The page does not change. Give a value that the schema takes, or fix the page first with `adr.py check`. An error that the page already had does not stop a `set`. A map in an unknown key gives the same line, with no traceback.
+
 ## 1.4.1
 
 ### Fixed

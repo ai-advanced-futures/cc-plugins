@@ -1,7 +1,7 @@
 {
   "name": "architecture",
   "displayName": "architecture",
-  "version": "1.4.1",
+  "version": "1.4.2",
   "description": "Discover architecture choices with architecture:explore, record accepted decisions with architecture:learn, check required-area coverage, and return when requirements change. Setup, recall, and review use the same ADR graph.",
   "author": {
     "name": "Yassel Piloto",

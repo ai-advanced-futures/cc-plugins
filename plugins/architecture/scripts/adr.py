@@ -563,6 +563,28 @@ def cmd_new(args) -> int:
     return 0
 
 
+def _with_status(meta):
+    out = dict(meta)
+    if isinstance(out.get("lifecycle"), str) and out["lifecycle"] in adr_lib.OKF_STATUS_OF:
+        out["status"] = adr_lib.OKF_STATUS_OF[out["lifecycle"]]
+    return out
+
+
+def refuse_new_errors(c, path, original, meta, pairs):
+    """Refuse a set that gives the page a schema error that it did not have before."""
+    old = adr_lib.candidate_errors(c, path, _with_status(original))
+    new = [m for m in adr_lib.candidate_errors(c, path, _with_status(meta)) if m not in old]
+    if not new:
+        return
+    keys = []
+    for item in pairs:
+        key = parse_pair(item)[0]
+        if key not in keys:
+            keys.append(key)
+    named = [k for k in keys if any(f"`{k}`" in m for m in new)]
+    raise UsageError(f"set refuses {', '.join(named or keys)}: " + "; ".join(new))
+
+
 def cmd_set(args) -> int:
     path = find(args.root, args.key)
     meta, body = load(path)
@@ -589,6 +611,7 @@ def cmd_set(args) -> int:
             raise UsageError(refusal)
         save_mapping(args.root, path, meta, original)
     else:
+        refuse_new_errors(c, path, original, meta, args.pairs)
         save(args.root, path, meta, body, actor(args))
     print(rel(args.root, path))
     return 0

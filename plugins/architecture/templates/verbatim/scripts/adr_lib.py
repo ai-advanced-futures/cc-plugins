@@ -911,10 +911,7 @@ def map_area_guard(corpus, value) -> str:
     return ""
 
 
-def candidate_guard(corpus, path, meta) -> str:
-    """Validate all candidate fields before a confirmed mapping write."""
-    import adr_lint
-
+def _candidate_record(corpus, path, meta):
     lifecycle = meta.get("lifecycle")
     legacy = lifecycle is None and meta.get("status") in LIFECYCLES
     record = Adr(path=path, filename=path.name,
@@ -923,6 +920,28 @@ def candidate_guard(corpus, path, meta) -> str:
                  status=lifecycle if lifecycle is not None else meta.get("status"),
                  okf_status=None if legacy else meta.get("status"), legacy_status=legacy,
                  area=meta.get("area"), date=meta.get("date"))
+    return record
+
+
+def candidate_errors(corpus, path, meta) -> list:
+    """Return the ERROR messages of the schema and required checks of a candidate page."""
+    import adr_lint
+
+    record = _candidate_record(corpus, path, meta)
+    issues = adr_lint.check_schema(record, load_schema(corpus), corpus.id_scheme)
+    adr_lint.check_required(record, issues)
+    out = []
+    for issue in issues:
+        if issue.level == adr_lint.ERROR and issue.message not in out:
+            out.append(issue.message)
+    return out
+
+
+def candidate_guard(corpus, path, meta) -> str:
+    """Validate all candidate fields before a confirmed mapping write."""
+    import adr_lint
+
+    record = _candidate_record(corpus, path, meta)
     issues = adr_lint.check_schema(record, load_schema(corpus), corpus.id_scheme)
     if not issues:
         adr_lint.check_required(record, issues)
