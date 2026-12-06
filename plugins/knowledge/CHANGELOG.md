@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.2.31
+
+### Added
+
+- A manifest can name fields in the new optional key `relative_links` (PLAN-STORY-757). In those fields, a value with no leading `/` (`x.md`, `./x.md`, `../x.md`, or a path from the bundle root) that names a file of the bundle is a link for `knowledge.py neighbors` and `walk`. The general check, `forget` and the regeneration do not read it. A value that is not a list of text is a `K-manifest` ERROR. An older knowledge version ignores the key.
+
 ## 2.2.29
 
 ### Changed

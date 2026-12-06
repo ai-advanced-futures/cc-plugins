@@ -228,7 +228,8 @@ their ordering, and inline comments.
 the same code as the CI copy and the hook below. `upgrade` brings an old corpus to the brain
 standard: it moves `status` to `lifecycle`, adds a `generated` stamp to each ADR that has none,
 writes `log.md`, and writes `manifest.md`. The manifest sets the ADR limit of the `K-size` rule
-to 150 lines and 3500 words. An existing corpus gets it with `/architecture:migrate` (or
+to 150 lines and 3500 words. It also names the relationship fields in
+`relative_links`, so `knowledge.py neighbors` gives the edges between ADRs. An existing corpus gets it with `/architecture:migrate` (or
 `adr.py upgrade`).
 
 `hooks/brain-hook.sh` runs after a tool call that writes to the corpus. It runs three steps, in

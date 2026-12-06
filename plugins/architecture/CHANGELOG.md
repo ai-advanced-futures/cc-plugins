@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.17
+
+### Added
+
+- `adr.py init` and `adr.py upgrade` write `relative_links` in the ADR manifest: the 7 relationship fields that can name an ADR (not `parent_spec`). So `knowledge.py neighbors` and `walk` give the edges between ADRs (PLAN-STORY-757). It needs knowledge 2.2.31 or later. A vendored script that runs longer than 600 s is stopped with its full process group, and `adr.py` exits 1. An existing corpus gets the key with `/architecture:migrate` (or `adr.py upgrade`). An architecture version before 1.3.13 removes the key again at its next `init` or `upgrade`.
+
 ## 1.3.13
 
 ### Fixed

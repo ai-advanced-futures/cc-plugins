@@ -93,6 +93,9 @@ graphs and inspect linked pages. They do not load a full graph into the reader.
   the slug or an alias of a page of the same graph, and the resolver finds
   `<id folder>/<key>.md`, then the 1 page that has the alias. A `[[...]]` in
   a fenced code block or a code span is not a link.
+- A manifest can name fields in `relative_links` (section 6). In those fields,
+  a value with no leading `/` is also a link for `neighbors` and `walk`. The
+  general check does not read it.
 - Between graphs, the link form is `<graph>:/<path>`, for example
   `prd:/capabilities/CAPABILITY-03.md`. `<graph>` is a name in the registry.
 - The registry is `.claude/knowledge.json` in the project:
@@ -151,6 +154,13 @@ graphs and inspect linked pages. They do not load a full graph into the reader.
   number above 0. The rule `K-size` uses it in place of 100 lines and 600
   words. With no key or a `null` value, the default applies. The save code of
   the brain writes it; the architecture brain writes 150 lines and 3500 words.
+- `relative_links`: an optional list of field names. In these fields, a text
+  value with no leading `/` that names a file of the bundle is a link: from
+  the folder of the page, else from the bundle root, after the `#` part and
+  the bundle path are removed. Only `neighbors` and `walk` read it. With no
+  key, a `null` value or an empty list, no field has relative links. The save
+  code of the brain writes it; the architecture brain writes its relationship
+  fields.
 
 Each brain's `setup` writes the brain's router block in `CLAUDE.md` with
 its copy of `claude_md_router.py`.

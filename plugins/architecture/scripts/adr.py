@@ -17,6 +17,7 @@ import json
 import os
 import re
 import shlex
+import signal
 import subprocess
 import sys
 import tempfile
@@ -46,6 +47,9 @@ VENDORED_RUNTIME["schemas/adr/adr.schema.json"] = "schemas/adr.schema.json"
 # The link rule of okf.frontmatter_links in the knowledge plugin (K-links-block), which adr.py cannot import.
 GRAPH_LINK_RE = re.compile(r"^([a-z][a-z0-9-]*):(/[^/\s]\S*)$")
 LINK_SKIP_KEYS = ("generated", "verified")
+
+
+VENDORED_TIMEOUT = 600  # seconds for 1 run of a vendored script
 
 
 class UsageError(Exception):
@@ -112,6 +116,7 @@ def manifest_fields(c) -> dict:
                         "is this decision still in force"],
             "required_links": {}, "fixed_pages": [register] if register else [], "retired_ids": [],
             "size_limit": {"lines": 150, "words": 3500},  # D-9800 (STORY-809)
+            "relative_links": [key for key, spec in adr_lib.RELATIONS.items() if spec["target_kind"] != "doc"],
             "generated": {"by": f"adr/{version()}", "at": stamp()}}
 
 
@@ -173,8 +178,26 @@ def run_vendored(root, name, *argv) -> subprocess.CompletedProcess:
     if not path.is_file():
         raise UsageError(f"gate mode plugin+repo needs scripts/adr/{name}: run /architecture:setup --refresh")
     env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
-    return subprocess.run([sys.executable, str(path), *argv], cwd=str(root), capture_output=True,
-                          text=True, env=env, check=False)
+    args = [sys.executable, str(path), *argv]
+    # Rule 16: the child starts in its own process group, and the time limit stops the full group.
+    with subprocess.Popen(args, cwd=str(root), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                          text=True, env=env, start_new_session=True) as child:
+        try:
+            out, err = child.communicate(timeout=VENDORED_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            try:
+                if hasattr(os, "killpg"):
+                    os.killpg(child.pid, signal.SIGKILL)
+                else:
+                    child.kill()
+            except (ProcessLookupError, PermissionError):  # the group is gone, or on macOS holds only zombies
+                pass
+            try:
+                child.communicate(timeout=10)
+            except subprocess.TimeoutExpired:  # a process of another session still holds the pipe
+                pass
+            raise DataError(f"scripts/adr/{name} did not end in {VENDORED_TIMEOUT} s, so adr.py stopped it")
+    return subprocess.CompletedProcess(args, child.returncode, out, err)
 
 
 def vendored_drift(root) -> list[str]:

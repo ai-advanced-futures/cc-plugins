@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 
-from knowledgelib import DataError, links, okf, registry
+from knowledgelib import DataError, links, manifest, okf, registry
 from knowledgelib.okf import oneline
 
 
@@ -30,14 +30,36 @@ def details(file) -> tuple[str, str, str]:
     return oneline(data.get("type")), oneline(data.get("title")), oneline(data.get("description"))
 
 
+def relative_fields(bundle) -> list[str]:
+    """The fields of `relative_links` in the manifest of the bundle; none when the manifest is missing or wrong."""
+    try:
+        data = manifest.read(bundle) if bundle is not None and bundle.is_dir() else None
+    except DataError:
+        return []
+    value = (data or {}).get("relative_links")
+    return [field for field in value if isinstance(field, str)] if isinstance(value, list) else []
+
+
+def page_links(graph, bundle, fields, file, page) -> list[tuple[str, str]]:
+    """The frontmatter links of a page, then the links of its relative-link fields (standard section 6).
+
+    A pair that is already in the list is not added again, so 1 page gives 1 in edge for each field."""
+    pairs = okf.frontmatter_links(page.frontmatter)
+    for pair in links.relative(bundle, file, page.frontmatter, fields, graph.path) if fields else []:
+        if pair not in pairs:
+            pairs.append(pair)
+    return pairs
+
+
 def links_out(root, graphs, node, cache_only=False) -> list[Edge]:
     target = links.resolve(root, graphs, "", node, cache_only)
     if target.file is None:
         raise DataError(f"{node} does not resolve ({target.state})")
     page = okf.read_page(target.file)
     bundle = links.bundle_dir(root, graphs[target.graph], cache_only)
+    fields = relative_fields(bundle)
     pairs = [(field, links.resolve(root, graphs, target.graph, value, cache_only))
-             for field, value in okf.frontmatter_links(page.frontmatter)]
+             for field, value in page_links(graphs[target.graph], bundle, fields, target.file, page)]
     pairs += [("body", links.resolve_body(root, graphs, target.graph, item, cache_only))
               for item in okf.body_links(target.file, bundle, page.body)]
     edges, seen = [], set()
@@ -60,8 +82,10 @@ def links_in(root, graphs, node, cache_only=False) -> list[Edge]:
     target = links.resolve(root, graphs, "", node, cache_only)
     edges = []
     for name in graphs:
+        bundle = links.bundle_dir(root, graphs[name], cache_only=True)
+        fields = relative_fields(bundle)
         for path, file, page in graph_pages(root, graphs, name):
-            for field, value in okf.frontmatter_links(page.frontmatter):
+            for field, value in page_links(graphs[name], bundle, fields, file, page):
                 found = links.resolve(root, graphs, name, value, cache_only=True)
                 if found.node != target.node and not (found.file and target.file and found.file == target.file):
                     continue

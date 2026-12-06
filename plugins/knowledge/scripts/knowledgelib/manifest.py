@@ -72,6 +72,9 @@ def problems(data: dict) -> list[str]:
         out.append("size_limit must hold lines and words, each a whole number above 0")
     if "retired_ids" in data and not isinstance(data["retired_ids"], list):
         out.append("retired_ids must be a list")
+    relative = data.get("relative_links")
+    if relative is not None and not (isinstance(relative, list) and all(isinstance(i, str) for i in relative)):
+        out.append("relative_links must be a list of strings")
     cite = data.get("cite_folders")
     if cite is not None and not (isinstance(cite, list) and all(isinstance(i, str) for i in cite)):
         out.append("cite_folders must be a list of strings")

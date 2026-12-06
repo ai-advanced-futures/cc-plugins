@@ -2,9 +2,10 @@
 from __future__ import annotations
 
 import json
+import posixpath
 import sys
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from knowledgelib import DataError, UsageError, manifest, okf, registry, remote
 
@@ -49,6 +50,40 @@ def bundle_dir(root, graph, cache_only=False) -> Path | None:
 def inside(bundle: Path, candidate: Path) -> bool:
     """A file counts only when it resolves inside the bundle: no `..` and no symbolic link leaves it."""
     return candidate.is_file() and candidate.resolve().is_relative_to(bundle.resolve())
+
+
+def relative(bundle: Path, page_file: Path, data: dict, fields, prefix: str = "") -> list[tuple[str, str]]:
+    """The links of the fields that the manifest names in `relative_links` (standard section 6).
+
+    A text value with no leading `/` that names a file of the bundle gives the link `/<path>`.
+    The value loses its `#` part. The candidates come in the order of `resolve_target` in
+    `adr_index.py` of the architecture plugin: the value with the bundle path `prefix` and `/`
+    removed (only when it starts with them), then the value from the folder of the page, then
+    the value from the bundle root. A path that leaves the bundle, or that names no file of it
+    (for example a document of the repository), gives no link."""
+    root = Path(bundle)
+    try:
+        here = PurePosixPath(Path(page_file).resolve().relative_to(root.resolve()).as_posix()).parent
+    except ValueError:  # the page is a symbolic link to a file outside the bundle
+        return []
+    start = prefix.strip("/") + "/" if prefix.strip("/") else ""
+    found = []
+    for field in fields:
+        value = (data or {}).get(field)
+        for item in value if isinstance(value, list) else [value]:
+            if not isinstance(item, str) or item.startswith("/"):
+                continue
+            body = item.strip().split("#", 1)[0]
+            if not body.endswith(".md"):
+                continue
+            candidates = [posixpath.normpath((here / body).as_posix()), posixpath.normpath(body)]
+            if start and body.startswith(start):
+                candidates.insert(0, posixpath.normpath(body[len(start):]))
+            for candidate in candidates:
+                if inside(root, root / candidate):
+                    found.append((field, "/" + candidate))
+                    break
+    return found
 
 
 def find_file(bundle: Path, path: str) -> Path | None:
