@@ -200,6 +200,20 @@ Gather competitive data from all available sources, cross-reference for validati
      }
    }
 
+   Then write sources.json, with 1 entry for each URL or file that a finding cites:
+
+   {
+     "session_id": "...",
+     "gathered_at": "...",
+     "sources": [
+       {"id": "s-001", "url": "...", "type": "press_release", "date": "2025-10-15",
+        "accessed_at": "2026-01-20T10:00:00Z", "confidence": "high"}
+     ]
+   }
+
+   Give `type` and `date` the same values as the finding source with the same URL. `accessed_at` is the time
+   that you read the source. For a file of the person, write `file_path` in place of `url`.
+
 ---
 
 **FINAL STEPS (always, after all workflow steps complete):**

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.12.13
+
+### Fixed
+
+- The intelligence gatherer now writes `sources.json` in a fixed shape, so the ingest keeps the access time and the confidence of each source (STORY-139).
+
 ## 1.12.12
 
 ### Fixed
