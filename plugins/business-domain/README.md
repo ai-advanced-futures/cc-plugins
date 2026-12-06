@@ -13,7 +13,8 @@ plugin: it has a manifest, a registry entry, and the same output contract as eac
 
 `ask` requires knowledge 2.0.0 or later. A single known read query, including
 `regen --check`, leaves the brain hook without extra checks. Other Bash calls run
-checks only, including compound and unrecognized commands. The Bash hook never
+checks only, including compound and unrecognized commands, when a file of the
+bundle changed since the last hook run. The Bash hook never
 repairs generated files. Commands that change the graph regenerate their own
 output; direct Write/Edit events retain automatic regeneration and both checks.
 
@@ -54,11 +55,22 @@ After a direct Write or Edit of a bundle file, the hook runs `ddd.py regen`,
 `ddd.py check`, then the general check of the `knowledge` plugin.
 
 For a Bash command that runs `ddd.py`, the hook runs the read-only `regen --check`
-and the two checks instead. A known single read can exit before these steps.
-Compound and unrecognized calls cannot select the writing regeneration path.
-On stale generated files, the hook reports each `STALE:` line, prints a repair
-command that requires separate approval, and exits 2 without changing files.
-A failed brain check stops before the general check, as with direct file events.
+and the two checks instead, but only when a file of the bundle is newer than the
+stamp of the last hook run (`<git dir>/ddd-hook-stamp`). With no stamp, each page
+counts as changed. A known single read can exit before these steps. Compound and
+unrecognized calls cannot select the writing regeneration path. On stale generated
+files, the hook reports each `STALE:` line, prints a repair command that requires
+separate approval, and exits 2 without changing files.
+
+The hook shows each line of a page that changed: each `ERROR`, `WARN`, and `SKIP`
+line of that page. For the other pages, it shows 1 line for each rule and level
+with the count, for example `W9 warnings on pages that did not change: 1.` A line
+that names no page, for example `SKIP: K-general`, shows 1 time in a session. Both
+checks run each time. The hook exits 2 only for an error on a changed page, or when
+a step fails. Stale navigation is a failed step: `regen --check` exits 1 with no
+`ERROR` finding line. An error on a page that did not change is a count line.
+2 sessions in 1 checkout share the stamp, so 1 session can see no line for a
+change of the other.
 
 The CLI operations `init`, `upgrade`, `new`, `set`, `link`, `unlink`, `remove`,
 `merge`, and writing `regen` already regenerate their output. `log` only appends

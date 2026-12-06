@@ -6,9 +6,18 @@
 # `ddd.py check`, then `knowledge.py check --graph ddd --cache-only`.
 # Navigation-changing CLI operations already regenerate their own output.
 # A Bash event runs only `regen --check` and the two checks, even for an
-# unrecognized or compound command. Stale navigation stops with a separate
+# unrecognized or compound command, and only when a file of the bundle is
+# newer than the stamp of the last run (<git dir>/ddd-hook-stamp). With no
+# stamp, each page counts as changed. Stale navigation stops with a separate
 # repair instruction; the Bash hook never repairs it. A known single read can
 # exit before these checks. This hook runs after the tool, not before it.
+#
+# The hook keeps each line of a changed page (ERROR, WARN, and a SKIP line whose
+# message starts with a page path), and gives 1 count line for each rule and
+# level of the other pages. A line that names no page shows 1 time in a session
+# (<git dir>/ddd-hook-shown, by the session_id of the hook input).
+# Both checks run each time. Known limit: 2 sessions in 1 checkout share the
+# stamp, so 1 session can see no line for a change of the other.
 #
 # A Bash command runs ddd.py when the script is in command position: at the
 # start of the command, after ; & | ( $( or a new line, or after variable
@@ -30,10 +39,11 @@
 # the hook input), so a session in a worktree checks that worktree. An input
 # with no cwd uses CLAUDE_PROJECT_DIR.
 #
-#   check gives no finding            exit 0, no output
-#   check gives warnings or SKIP only exit 0, the lines as additionalContext
-#   check gives an error              exit 2, the check output on stderr
-#   regen fails, or check exit 2      exit 2, the output on stderr
+#   no line after the filter          exit 0, no output
+#   no error on a changed page        exit 0, the lines as additionalContext
+#   an error on a changed page        exit 2, the lines on stderr
+#   stale navigation (Bash)           exit 2, the repair text and the lines on stderr
+#   a failed step                     exit 2, its full output on stderr
 #
 # DDD_PYTHON names the Python to run ddd.py and knowledge.py with. The tests
 # set it. When it is not set, the hook uses `uv run`, or python3 when uv is
@@ -242,6 +252,33 @@ else
   runner=(python3 "$script")
 fi
 
+# The changed pages (standard section 9). After a Write or an Edit, the changed
+# page is the file of the event. After a Bash command, the changed pages are the
+# files of the bundle that are newer than the stamp of the last hook run
+# (<git dir>/<save script>-hook-stamp). A Bash command that changed no file of
+# the bundle ends the hook with no step. With no stamp (the first run), each
+# page counts as changed. The stamp of this run is made before the checks, so a
+# write during the checks counts in the next run.
+git_dir="$(git -C "$root" rev-parse --absolute-git-dir 2>/dev/null)"
+name="${SAVE_SCRIPT%.py}"
+stamp="$git_dir/$name-hook-stamp"
+shown_file="$git_dir/$name-hook-shown"
+all=0
+changed=""
+if [ "$tool" = Bash ]; then
+  bundle="$(json_get '.dir' 'd.get("dir")' < "$root/.claude/ddd.json")"
+  bundle_dir=""
+  if [ -n "$bundle" ]; then bundle_dir="$(cd "$root/$bundle" 2>/dev/null && pwd -P)"; fi
+  if [ -n "$git_dir" ] && [ -f "$stamp" ] && [ -n "$bundle_dir" ]; then
+    changed="$(cd "$bundle_dir" && find . -type f -newer "$stamp" 2>/dev/null | sed "s|^\./|${bundle_dir#"$(cd "$root" && pwd -P)/"}/|")"
+    [ -n "$changed" ] || exit 0
+  else
+    all=1
+  fi
+else
+  changed="${dir#"$(cd "$root" && pwd -P)/"}/$(basename "$path")"
+fi
+
 stale=0
 if [ "$tool" = Bash ]; then
   out="$("${runner[@]}" --root "$root" regen --check 2>&1)"
@@ -260,29 +297,105 @@ elif ! out="$("${runner[@]}" --root "$root" regen 2>&1)"; then
   exit 2
 fi
 
-out="$("${runner[@]}" --root "$root" check 2>&1)"
-rc=$?
-if [ "$rc" -ne 0 ]; then
-  printf 'business-domain hook: `ddd.py check` found errors after the %s call for %s. Correct the page:\n%s\n' "$tool" "$path" "$out" >&2
+changed_file="$(mktemp)"; new_shown="$(mktemp)"; new_stamp=""
+if [ -n "$git_dir" ]; then new_stamp="$(mktemp "$git_dir/$name-hook-stamp.XXXXXX" 2>/dev/null)"; fi
+# The stamp moves only when both checks ran as steps. After a failed step the
+# old stamp stays, so the next Bash call checks the same pages again.
+checked=0
+finish() {
+  if [ -n "$new_stamp" ]; then
+    if [ "$checked" = 1 ]; then mv "$new_stamp" "$stamp" 2>/dev/null; else rm -f "$new_stamp"; fi
+  fi
+  rm -f "$changed_file" "$new_shown"
+}
+trap finish EXIT
+
+# Both checks run, also after an error of the first one, because the filter
+# decides from the findings of both.
+brain="$("${runner[@]}" --root "$root" check 2>&1)"; brain_rc=$?
+knowledge="$(bash "$plugin_root/scripts/probe-plugin.sh" knowledge scripts/knowledge.py)"
+if [ -z "$knowledge" ]; then
+  general="SKIP: K-general (the knowledge plugin is not installed, so the general check did not run)"; general_rc=0
+else
+  general="$("${runner[0]}" "${runner[@]:1:$((${#runner[@]}-2))}" "$knowledge/scripts/knowledge.py" --root "$root" check --graph ddd --cache-only 2>&1)"; general_rc=$?
+fi
+# A check failed as a step when its exit code is not 0 or 1, or when it exits 1
+# with no ERROR finding line (a data or a file error).
+FINDING_RE='^ERROR: .+:[0-9]+ \['
+failed_step() { # $1 name, $2 exit code, $3 output
+  if [ "$2" = 0 ]; then return 1; fi
+  if [ "$2" = 1 ] && grep -Eq "$FINDING_RE" <<<"$3"; then return 1; fi
+  printf 'business-domain hook: %s failed after the %s call for %s:\n%s\n' "$1" "$tool" "$path" "$3" >&2
+  return 0
+}
+failed_step '`ddd.py check`' "$brain_rc" "$brain" && exit 2
+failed_step 'the general check' "$general_rc" "$general" && exit 2
+checked=1
+
+# The filter (standard section 9): the same text in each brain hook.
+session="$(printf '%s' "$input" | json_get '.session_id' 'd.get("session_id")')"
+printf '%s\n' "$changed" > "$changed_file"
+filtered="$(printf '%s\n%s\n' "$brain" "$general" | LC_ALL=C awk -F '\t' \
+  -v all="$all" -v session="$session" -v changed_file="$changed_file" \
+  -v shown_file="$shown_file" -v new_shown="$new_shown" '
+BEGIN {
+  while ((getline l < changed_file) > 0) if (l != "") changed[l] = 1
+  if (session != "")
+    while ((getline l < shown_file) > 0) {
+      tab = index(l, "\t")
+      if (tab && substr(l, 1, tab - 1) == session) { seen[substr(l, tab + 1)] = 1; print l > new_shown }
+    }
+  word["ERROR"] = "errors"; word["WARN"] = "warnings"; word["SKIP"] = "SKIP lines"
+}
+function page_line(level, page, rule) {
+  if (all || (page in changed)) { print "K " $0; if (level == "ERROR") print "E"; return }
+  count[level " " rule]++
+}
+function no_page_line() {
+  if (session != "" && ($0 in seen)) return
+  if (session != "") { seen[$0] = 1; print session "\t" $0 > new_shown }
+  print "K " $0
+}
+/^(ERROR|WARN): .+:[0-9]+ \[[^]]+\]/ {
+  level = substr($0, 1, index($0, ":") - 1)
+  rest = substr($0, length(level) + 3)
+  page = rest; sub(/:[0-9]+ \[.*/, "", page)
+  rule = rest; sub(/^[^[]*\[/, "", rule); sub(/\].*/, "", rule)
+  page_line(level, page, rule); next
+}
+/^(ERROR|WARN|SKIP): / {
+  if ($0 ~ /^SKIP: [^ ]+ \([^:]*\/[^:]*: /) {
+    rule = $0; sub(/^SKIP: /, "", rule); sub(/ .*/, "", rule)
+    page = $0; sub(/^SKIP: [^ ]+ \(/, "", page); sub(/: .*/, "", page)
+    page_line("SKIP", page, rule); next
+  }
+  no_page_line(); next
+}
+END {
+  n = 0
+  for (k in count) keys[++n] = k
+  for (i = 2; i <= n; i++) for (j = i; j > 1 && order(keys[j]) < order(keys[j - 1]); j--) { t = keys[j]; keys[j] = keys[j - 1]; keys[j - 1] = t }
+  for (i = 1; i <= n; i++) {
+    split(keys[i], p, " ")
+    print "K " p[2] " " word[p[1]] " on pages that did not change: " count[keys[i]] "."
+  }
+}
+function order(k,   p) { split(k, p, " "); return (p[1] == "ERROR" ? 1 : p[1] == "WARN" ? 2 : 3) " " p[2] }
+')"
+if [ -n "$session" ] && [ -n "$git_dir" ]; then mv "$new_shown" "$shown_file" 2>/dev/null; fi
+notes="$(printf '%s\n' "$filtered" | sed -n 's/^K //p')"
+if grep -qx 'E' <<<"$filtered"; then
+  printf 'business-domain hook: the checks found errors after the %s call for %s. Correct the page:\n%s\n' "$tool" "$path" "$notes" >&2
+  exit 2
+fi
+if [ "$stale" -ne 0 ]; then
+  if [ -n "$notes" ]; then printf '%s\n' "$notes" >&2; fi
   exit 2
 fi
 
-knowledge="$(bash "$plugin_root/scripts/probe-plugin.sh" knowledge scripts/knowledge.py)"
-if [ -z "$knowledge" ]; then
-  general="SKIP: K-general (the knowledge plugin is not installed, so the general check did not run)"
-else
-  if ! general="$("${runner[0]}" "${runner[@]:1:$((${#runner[@]}-2))}" "$knowledge/scripts/knowledge.py" --root "$root" check --graph ddd --cache-only 2>&1)"; then
-    printf 'business-domain hook: the general check found errors after the %s call for %s. Correct the page:\n%s\n' "$tool" "$path" "$general" >&2
-    exit 2
-  fi
-fi
-
-[ "$stale" -eq 0 ] || exit 2
-
-if printf '%s\n%s\n' "$out" "$general" | grep -q '^\(WARN\|SKIP\): '; then
+if [ -n "$notes" ]; then
   context="ddd.py check gave notes after the $tool call for $path:
-$out
-$general"
+$notes"
   if command -v jq >/dev/null 2>&1; then
     jq -cn --arg c "$context" '{hookSpecificOutput: {hookEventName: "PostToolUse", additionalContext: $c}}'
   else

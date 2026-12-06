@@ -1,10 +1,17 @@
 # Changelog
 
+## 2.0.12
+
+### Changed
+
+- The hook shows each `ERROR`, `WARN` and `SKIP` line of a changed page, and 1 count line for each rule and level of the other pages (`<rule> errors|warnings|SKIP lines on pages that did not change: <N>.`). An error on a page that did not change no longer stops the command. A line that names no page shows 1 time in a session. Both checks run each time. After a Bash command, the changed pages are the bundle files newer than `<git dir>/ddd-hook-stamp`, and a command that changed no bundle file runs no step. (STORY-19)
+
 ## 2.0.11
 
 ### Fixed
 
 - The skill learn writes each save-code command in full in each `Bash` call, so it runs in zsh and in bash, and the brain hook now runs after each write of the skill (STORY-108).
+
 ## 2.0.6
 
 ### Fixed
