@@ -1,6 +1,6 @@
 # ADLC — Agent Development Life Cycle
 
-<!-- sofa-template-version: 23 -->
+<!-- sofa-template-version: 24 -->
 
 This file defines the agent team for this repository.
 The `sofa:start` skill reads this file to start the team.
@@ -153,6 +153,7 @@ The work of each role is in `<skill folder>/references/roles/<role>.md` and, if 
 | File or brain | Writer |
 |---|---|
 | PRD, planned roadmap stories and features | planner |
+| Plan criteria (the Done when text of a story or a feature). A specifier sends a new text to the orchestrator. | planner |
 | Specs, post-merge Plan spec attachment and approved promotion | specifier |
 | Roadmap completion reconciliation, Sofa roadmap projections, and metrics (`docs/adlc/metrics/` reports) | plan-auditor |
 | Plan responsibility and claim coordination | tracker |
@@ -443,4 +444,4 @@ Each start prompt names the store name of its session. The orchestrator writes i
 
 | Date | Change | Why |
 |---|---|---|
-| `<date>` | Created from the sofa template version 23 | Team setup for `<repo>` |
+| `<date>` | Created from the sofa template version 24 | Team setup for `<repo>` |

@@ -2,6 +2,14 @@
 
 The `sofa:start` skill reads this file when `docs/adlc.md` has a lower `sofa-template-version` than `templates/ADLC.md`. Apply each step from the version of the file to the current version, in order. Keep each value and each repository rule of the file. Ask the user only for the values that a step marks `ask`.
 
+## 23 → 24
+
+The planner writes each Plan criterion. This step changes only section 3 and section 9, and starts no session.
+
+1. Section 3, "Who writes which file": when it has a row that starts with `| Plan criteria`, skip this item. Else add the template row that starts with `| Plan criteria`, after the row that starts with `| PRD, planned roadmap stories and features`.
+2. Section 9: add the row `Migrated to sofa template version 24; the Plan criteria row`.
+3. Set `<!-- sofa-template-version: 24 -->`.
+
 ## 22 → 23
 
 The section 1 row `Re-ping time`. This step changes only section 1 and section 9, and starts no session.

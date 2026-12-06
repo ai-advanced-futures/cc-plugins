@@ -1,5 +1,11 @@
 # Changelog
 
+## 22.6.125
+
+### Changed
+
+- A `RELOAD` merges `main` only when the branch has a conflict with `main`, or when a `TASK` tells the station to. The planner writes each Plan criterion: a specifier sends a new Done when text to the orchestrator (template version 24).
+
 ## 22.6.124
 
 `session upsert` refuses a session id that does not have the form of a session id (STORY-46).
