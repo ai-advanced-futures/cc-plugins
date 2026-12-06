@@ -14,6 +14,6 @@ On the old machine:
 
 On the new machine:
 
-6. The user clones the repository and installs the `sofa` and `plan` plugins. With the backend `plan`, restore the Plan store as `references/planning.md` says ("Backup and restore"), then turn the automatic backup on (`/sofa:setup`, step 2.4). The record count of `list` must be the count of item 3.
+6. The user clones the repository and installs the `sofa` and `plan` plugins. With the backend `plan`, restore the Plan store with Plan `restore`: the `plan:setup` skill runs it, as `references/planning.md` says ("Backup and restore"). Then turn the automatic backup on (`/sofa:setup`, step 2.4). The record count of `list` must be the count of item 3.
 7. The user runs `/sofa:setup`: the values of the same GitHub App (step 5.5, items 4 to 6), the scheduler line (step 4), and the Slack token (step 5, item 5). Change no value of `docs/adlc.md`.
 8. The user runs `/sofa:start`, then `/sofa:request continue from docs/adlc/handoff-<date>.md`, so the new team continues the open items.

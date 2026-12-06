@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.6.126
+
+Step 6 of `/sofa:handoff` names the operation that restores the Plan store: Plan `restore`, which the `plan:setup` skill runs. A test checks that the handoff and the restore steps of `references/planning.md` name Plan `restore` and have no `bd bootstrap` step (PLAN-STORY-882).
+
 ## 22.6.125
 
 ### Changed
