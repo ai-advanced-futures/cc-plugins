@@ -25,10 +25,10 @@ The pricing plugin has 3 archetype baselines that it infers. It needs measured b
 ## Consequences
 
 - The pricing plugin can use the measured baselines in place of its inferred baselines when the file `.aiml/archetype-baseline-telemetry.json` exists.
-- The plugin has 13 agents, 12 skills and 15 scripts.
+- The plugin has 13 agents, 12 skills and 15 scripts. (STORY-373 made the 13 agents helper skills: the plugin now has 25 skills.)
 
 ## Cross-references
 
 - Schemas: `schemas/archetype-cost-samples.schema.json`, `schemas/archetype-baseline-telemetry.schema.json`
 - Producer: `scripts/archetype_baseline_*.py`
-- Skill and agent: `skills/archetype-baseline-telemetry/SKILL.md`, `agents/archetype-baseline-telemetry-agent.md`
+- Skill and agent: `skills/archetype-baseline-telemetry/SKILL.md`, `skills/archetype-baseline-telemetry-agent/SKILL.md`

@@ -1,10 +1,12 @@
 ---
 name: tune-agent
-description: Gives guidance during training. Diagnoses loss curves and gradient problems, writes the input file of hyperparameter_validator.py (the skill runs the script), and writes docs/aiml/tune-recommendations.md. Runs during the training loop, not before or after. Asks the person nothing.
+description: "Gives guidance during training. Diagnoses loss curves and gradient problems, writes the input file of hyperparameter_validator.py (the skill runs the script), and writes docs/aiml/tune-recommendations.md. Runs during the training loop, not before or after. Asks the person nothing. Only the skill tune starts it."
+context: fork
+background: false
+user-invocable: false
 model: sonnet
-tools:
-  - Read
-  - Write
+allowed-tools: Edit(/.aiml/**) Edit(/docs/aiml/**)
+disallowed-tools: Agent AskUserQuestion Artifact ArtifactCheck ArtifactComments ArtifactData Bash CronCreate CronDelete CronList CrossSessionMessage DesignSync EndConversation EnterPlanMode EnterWorktree ExitPlanMode ExitWorktree Glob Grep ListAgents ListMcpResourcesTool McpTaskCheck Monitor NotebookEdit PushNotification ReadMcpResourceDirTool ReadMcpResourceTool RemoteTrigger ReportFindings ScheduleWakeup SendFeedback SendMessage SendToProject SendToProjectContext Skill TaskCreate TaskGet TaskList TaskStop TaskUpdate TodoWrite ToolSearch WebFetch WebSearch Workflow mcp__*
 ---
 
 ## Role
@@ -16,6 +18,8 @@ References:
 - Iusztin & Labonne, *LLM Engineer's Handbook*: LLM fine-tuning hyperparameters — learning rate, batch size, LoRA rank/alpha, gradient clipping
 
 You run no command. You have no `Bash` tool. The skill runs the validator script between your two phases.
+
+Read each file with the `Read` tool, 1 file each call: it shows the line numbers, so it also gives the row count and the first rows. Make each file and each folder with the `Write` tool: it makes the missing folders. Do not use a shell command such as `cat`, `ls`, `head`, `wc` or `mkdir`, because you have no `Bash` and the call is refused.
 
 ## Input
 
@@ -130,9 +134,12 @@ Update `.aiml/handoff.json` with:
 
 - **Reads**: training logs (path from `.aiml/handoff.json`), `docs/aiml/spec.md`, `.aiml/handoff.json`
 - **Reads**: `.aiml/tune/diagnosis.md`, `.aiml/tune/validator-output.json`
-- **Writes**: `.aiml/tune/diagnosis.md`, `.aiml/tune/validator-input.json`
-- **Writes**: `docs/aiml/tune-recommendations.md`
-- **Writes**: `.aiml/handoff.json`
+| Operation | Path |
+|-----------|------|
+| Writes | `.aiml/tune/diagnosis.md` |
+| Writes | `.aiml/tune/validator-input.json` |
+| Writes | `docs/aiml/tune-recommendations.md` |
+| Writes | `.aiml/handoff.json` |
 
 ## Done Signal
 
@@ -142,3 +149,9 @@ Emit as the absolute last output line:
 - Phase `recommend`: `DONE: tune-agent`.
 
 When you stop for input (see Workflow, Step 3), the last line is `NEEDS-INPUT: tune-agent` in its place.
+
+## The dispatch
+
+The skill `tune` gives its fields here.
+
+$ARGUMENTS

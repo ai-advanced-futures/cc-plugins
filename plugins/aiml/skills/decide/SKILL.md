@@ -1,6 +1,7 @@
 ---
 name: decide
 description: Use when you consider adding AI or ML to a feature and do not know if an LLM, classical ML or a hybrid fits. Asks five short questions, then writes docs/aiml/decision.md with a recommendation, reasons and risks. First step of the aiml pipeline.
+allowed-tools: Skill(aiml:decision-agent)
 ---
 
 # /aiml:decide
@@ -11,10 +12,10 @@ Chooses between an LLM, classical ML and a hybrid. Writes `docs/aiml/decision.md
 
 1. Read `.aiml/handoff.json` if it exists. Read the text after the command as `problem`.
 2. Ask the person the five questions below with `AskUserQuestion`, one question at a time. Skip a question that `problem` or `.aiml/handoff.json` already answers.
-3. Dispatch the agent with the `Agent` tool: `subagent_type: aiml:decision-agent`. The prompt gives the answers as fields: `problem`, `core_task`, `data_shape`, `latency_cost`, `labeled_data`, `success`, and `handoff_context` (the content of `.aiml/handoff.json`).
-4. Read the last line of the agent reply.
+3. Start `aiml:decision-agent` with the `Skill` tool. The args give the answers as fields: `problem`, `core_task`, `data_shape`, `latency_cost`, `labeled_data`, `success`, and `handoff_context` (the content of `.aiml/handoff.json`).
+4. Read the last line of the helper reply.
    - `DONE: decision-agent`: show the recommendation from `docs/aiml/decision.md` and the next step (`/aiml:design`).
-   - `NEEDS-INPUT: decision-agent`: ask each question in `.aiml/open-questions.md`, then do step 3 again with the new answers.
+   - `NEEDS-INPUT: decision-agent`: ask each question in `.aiml/open-questions.md` with `AskUserQuestion`, in this turn, then do step 3 again with the new answers.
 
 ## Questions
 

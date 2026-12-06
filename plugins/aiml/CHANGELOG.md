@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.9.0
+
+### Changed
+
+- The 13 agents are helper skills (D-1064). Each skill starts its helpers with the `Skill` tool, and each helper writes only its own folders with no question. `/aiml:orchestrate` runs 1 phase each turn: type `/aiml:orchestrate` again for the next phase.
+
+### Removed
+
+- The `--out` option of `/aiml:archetype-baseline-telemetry` and the `--output` option of `/aiml:p15-trigger-detection`. The skills had no use for them, and the output paths stay the same.
+
 ## 0.8.2
 
 ### Fixed

@@ -8,7 +8,7 @@
 
 ## Context
 
-This ADR records how the plugin shows its features to the user, how parallel work gets done, who asks the person questions, and how the model cost is shared between the agents. ADR-001 records the overall design.
+This ADR records how the plugin shows its features to the user, how parallel work gets done, who asks the person questions, and how the model cost is shared between the helpers. ADR-001 records the overall design.
 
 ---
 
@@ -20,7 +20,7 @@ The plugin has no `commands/` folder. Each entry point (`/aiml:decide`, `/aiml:d
 
 ### Rationale
 
-Each feature starts an agent that reads files, runs scripts and writes files. A skill can state all of this. A command adds one more layer between the command and the agent, and gives no gain.
+Each feature starts a helper that reads files, runs scripts and writes files. A skill can state all of this. A command adds one more layer between the command and the helper, and gives no gain.
 
 ### Consequences
 
@@ -29,7 +29,7 @@ Each feature starts an agent that reads files, runs scripts and writes files. A 
 
 ---
 
-## Decision 2: The skill runs the parallel analyses of `design` and `simulate` as small agents
+## Decision 2: The skill runs the parallel analyses of `design` and `simulate` as small helpers
 
 ### Context
 
@@ -37,7 +37,7 @@ Each feature starts an agent that reads files, runs scripts and writes files. A 
 
 ### Decision
 
-The skill starts the small agents in the main conversation, in one message. `design` starts `design-analyst` 2 times (`data-requirements`, `model-architecture`), runs `feasibility_check.py` on the input file that the model run wrote, and starts `design-agent`. `simulate` starts `simulation-checker` 3 times (`ml-gaps`, `timeline`, `risks`) and then `simulator-agent`. Each small agent has `Read` and `Write`, and writes its result to a file. The parent agent reads the files and merges them. No agent has `Agent`, `Bash` or `Skill` in these flows.
+The skill starts the small helpers in the main conversation, in one message. `design` starts `design-analyst` 2 times (`data-requirements`, `model-architecture`), runs `feasibility_check.py` on the input file that the model run wrote, and starts `design-agent`. `simulate` starts `simulation-checker` 3 times (`ml-gaps`, `timeline`, `risks`) and then `simulator-agent`. Each small helper has `Read` and `Write`, and writes its result to a file. The parent helper reads the files and merges them. No helper has `Agent`, `Bash` or `Skill` in these flows.
 
 ### Rationale
 
@@ -45,8 +45,8 @@ The wall-clock time is that of the slowest run, not the sum. The feasibility val
 
 ### Consequences
 
-- The skill must give each small agent its input paths and its output path.
-- A run that returns no file is recorded as `status: "unavailable"` by the parent agent, and the report names the gap.
+- The skill must give each small helper its input paths and its output path.
+- A run that returns no file is recorded as `status: "unavailable"` by the parent helper, and the report names the gap.
 
 ---
 
@@ -58,35 +58,35 @@ A sub-agent that the `Agent` tool starts cannot ask the person a question. Its `
 
 ### Decision
 
-- Only a skill asks questions, with `AskUserQuestion`. A skill that needs answers asks them before it starts its agent, and gives the answers to the agent as fields of the prompt.
-- No agent has `AskUserQuestion` in `tools:`.
-- When an agent needs more information, it writes the questions to `.aiml/open-questions.md` and ends its reply with `NEEDS-INPUT: <agent>`. The skill reads the file, asks the person, and starts the agent again with the answers.
-- A skill starts its agent with the `Agent` tool and the name `aiml:<agent>`. The skill has no `agent:` key, because that key works only with `context: fork`, and a forked skill cannot ask the person.
-- The skill `orchestrate` runs in the main conversation. It runs the next skill with the `Skill` tool.
+- Only a skill asks questions, with `AskUserQuestion`. A skill that needs answers asks them before it starts its helper, and gives the answers to the helper as fields of the prompt.
+- No helper has `AskUserQuestion`: its `disallowed-tools` list removes it.
+- When a helper needs more information, it writes the questions to `.aiml/open-questions.md` and ends its reply with `NEEDS-INPUT: <helper>`. The skill reads the file, asks the person, and starts the helper again with the answers.
+- A skill starts its helper with the `Skill` tool and the name `aiml:<helper>` (STORY-373). The helper is a forked skill (`context: fork`, `user-invocable: false`) with the `Edit` grants of the files that it writes, and a `disallowed-tools` list that removes `Agent`, `Skill`, `Bash` and `AskUserQuestion`. The calling skill itself is not forked, so it can ask the person.
+- The skill `orchestrate` runs in the main conversation. It runs the next skill with the `Skill` tool. It runs 1 phase each turn, and then tells the person to type `/aiml:orchestrate` for the next phase.
 - `scaffold-agent`, `tune-agent`, `simulate` and the three producers need no input in the normal case. `tune` and `evaluate` ask only when they find no log, or cannot tell the mode.
 
 ### Rationale
 
-The rule follows what Claude Code allows. It also keeps the agents free of dialogue, so that they are easy to test and to read.
+The rule follows what Claude Code allows. It also keeps the helpers free of dialogue, so that they are easy to test and to read.
 
 ### Consequences
 
-- An agent always ends with `DONE: <agent>` or `NEEDS-INPUT: <agent>`. The three producer agents end with `DONE: aiml`. A skill reads the last line.
-- There is no "automated mode". The key `automated` is not in `.aiml/handoff.json`, and no agent has a block that tests for a run without a person.
-- A test (`test_prompt_rules.py`) fails when an agent gets `AskUserQuestion` or `Task` in `tools:`.
+- A helper always ends with `DONE: <helper>` or `NEEDS-INPUT: <helper>`. The three producer helpers end with `DONE: aiml`. A skill reads the last line.
+- There is no "automated mode". The key `automated` is not in `.aiml/handoff.json`, and no helper has a block that tests for a run without a person.
+- A test (`test_prompt_rules.py`) fails when a helper grants `AskUserQuestion` or `Task`, or does not deny `AskUserQuestion`.
 
 ### Alternatives considered
 
-- **Agents that ask.** Rejected: the question does not reach the person.
-- **Two sets of agent files, for runs with and without a person.** Rejected: it doubles the files, and the two sets drift apart.
+- **Helpers that ask.** Rejected: the question does not reach the person.
+- **Two sets of helper files, for runs with and without a person.** Rejected: it doubles the files, and the two sets drift apart.
 
 ---
 
-## Decision 4: Opus for 5 agents, sonnet for 5, haiku for 3
+## Decision 4: Opus for 5 helpers, sonnet for 5, haiku for 3
 
 ### Context
 
-The agents have different reasoning needs. Opus costs about 5 times more per token than sonnet.
+The helpers have different reasoning needs. Opus costs about 5 times more per token than sonnet.
 
 ### Decision
 
@@ -94,19 +94,19 @@ The agents have different reasoning needs. Opus costs about 5 times more per tok
 - `decision-agent`: the choice of LLM, ML or hybrid fixes all later work.
 - `design-agent`: architecture choices add up. A wrong choice means rework in each later step.
 - `simulator-agent`: it must find the failures of a plan that the engineer did not see.
-- `design-analyst` and `simulation-checker`: small agents that the skills `design` and `simulate` start. They make the analyses that `design-agent` and `simulator-agent` merge, and they have the same needs.
+- `design-analyst` and `simulation-checker`: small helpers that the skills `design` and `simulate` start. They make the analyses that `design-agent` and `simulator-agent` merge, and they have the same needs.
 
 **sonnet**:
 - `plan-agent`, `scaffold-agent`, `tune-agent`, `evaluate-agent`, `ops-agent`: the input is well defined and the output has a fixed form.
 
 **haiku**:
-- The three producer agents. They run one script and report the result.
+- The three producer helpers. They run one script and report the result.
 
-Each agent has `model:` with the alias `opus`, `sonnet` or `haiku`.
+Each helper has `model:` with the alias `opus`, `sonnet` or `haiku`.
 
 ### Rationale
 
-The opus agents have unclear inputs, or choices with large effects. The sonnet agents have clear inputs from earlier files. The haiku agents have no judgment to make.
+The opus helpers have unclear inputs, or choices with large effects. The sonnet helpers have clear inputs from earlier files. The haiku helpers have no judgment to make.
 
 ### Consequences
 

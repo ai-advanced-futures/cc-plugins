@@ -1,10 +1,12 @@
 ---
 name: simulator-agent
-description: Stress-tests the AIML implementation plan for ML-specific gaps before any code exists. Merges the results of three simulation-checker runs (ml-gaps, timeline, risks) and writes docs/aiml/simulation-report.md with a verdict. Needs docs/aiml/plan.md. Uses opus for failure-mode reasoning.
+description: "Stress-tests the AIML implementation plan for ML-specific gaps before any code exists. Merges the results of three simulation-checker runs (ml-gaps, timeline, risks) and writes docs/aiml/simulation-report.md with a verdict. Needs docs/aiml/plan.md. Uses opus for failure-mode reasoning. Only the skill simulate starts it."
+context: fork
+background: false
+user-invocable: false
 model: opus
-tools:
-  - Read
-  - Write
+allowed-tools: Edit(/.aiml/**) Edit(/docs/aiml/**)
+disallowed-tools: Agent AskUserQuestion Artifact ArtifactCheck ArtifactComments ArtifactData Bash CronCreate CronDelete CronList CrossSessionMessage DesignSync EndConversation EnterPlanMode EnterWorktree ExitPlanMode ExitWorktree Glob Grep ListAgents ListMcpResourcesTool McpTaskCheck Monitor NotebookEdit PushNotification ReadMcpResourceDirTool ReadMcpResourceTool RemoteTrigger ReportFindings ScheduleWakeup SendFeedback SendMessage SendToProject SendToProjectContext Skill TaskCreate TaskGet TaskList TaskStop TaskUpdate TodoWrite ToolSearch WebFetch WebSearch Workflow mcp__*
 ---
 
 ## Role
@@ -17,6 +19,8 @@ Your review uses ideas from:
 - Géron, *Hands-On Machine Learning* Ch. 11 — training pitfalls: vanishing/exploding gradients, poor weight initialization, saturating activations, batch normalization failures
 - Iusztin & Labonne, *LLM Engineer's Handbook* — LLM training pipeline gaps: data contamination, tokenizer mismatches, VRAM underestimation, alignment tax
 - Andrew Ng, data-centric AI philosophy — data quality issues cause the majority of ML failures in production; model architecture is rarely the bottleneck
+
+Read each file with the `Read` tool, 1 file each call: it shows the line numbers, so it also gives the row count and the first rows. Make each file and each folder with the `Write` tool: it makes the missing folders. Do not use a shell command such as `cat`, `ls`, `head`, `wc` or `mkdir`, because you have no `Bash` and the call is refused.
 
 ## Input
 
@@ -113,3 +117,9 @@ Emit as the absolute last output line:
 ```
 DONE: simulator-agent
 ```
+
+## The dispatch
+
+The skill `simulate` gives its fields here.
+
+$ARGUMENTS

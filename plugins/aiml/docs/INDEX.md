@@ -3,16 +3,16 @@
 ## Architecture
 
 - [ADR-001: Plugin Architecture](adr/ADR-001-plugin-architecture.md) — the pipeline, the model tiers, the artifact paths
-- [ADR-002: Agent Patterns](adr/ADR-002-agent-patterns.md) — skills only, parallel small agents, who asks the person, model tiers
+- [ADR-002: Agent Patterns](adr/ADR-002-agent-patterns.md) — skills only, parallel small helpers, who asks the person, model tiers
 - [ADR-003: Telemetry-Enriched Cost-Amplifier Readout](adr/ADR-003-charter-readout-producer.md) — both readout modes together, the three modules, the golden values
 - [ADR-004: P15 Trigger Detector](adr/ADR-004-p15-trigger-detector.md) — 14 decisions for the `p15-trigger-event.json` producer (cost rate and quality floor)
 - [ADR-005: Archetype Baseline Telemetry](adr/ADR-005-archetype-baseline-telemetry.md) — the producer of measured archetype baselines, with median aggregation
 - [C4 Context Diagram](c4/context.md) — who uses aiml and how
-- [C4 Container Diagram](c4/container.md) — skills, agents, scripts and `.aiml/handoff.json`
+- [C4 Container Diagram](c4/container.md) — skills, helpers, scripts and `.aiml/handoff.json`
 
 ## Knowledge Sources
 
-The agents use ideas from these works:
+The helpers use ideas from these works:
 
 | Source | Used by |
 |---|---|

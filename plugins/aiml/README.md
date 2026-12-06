@@ -2,7 +2,7 @@
 
 Helps a software engineer build an AI or ML feature. It covers the choice of approach (LLM, classical ML or hybrid), the design, the plan, a check of the plan, the starter code, training guidance, evaluation, and MLOps. You need no data science background. The plugin asks short questions and writes specs, plans and code.
 
-13 agents, 12 skills, 17 Python scripts.
+25 skills (13 of them helpers), 17 Python scripts.
 
 ## Install
 
@@ -16,7 +16,7 @@ Install `uv` (https://docs.astral.sh/uv/). The scripts of the plugin run with `u
 
 Run the skills in this order. Each skill works alone, so you can start at any step.
 
-| Step | Skill | Agent (model) | Writes |
+| Step | Skill | Helper (model) | Writes |
 |---|---|---|---|
 | 1 | `/aiml:decide` | `decision-agent` (opus) | `docs/aiml/decision.md` |
 | 2 | `/aiml:design` | `design-analyst` (opus, 2 runs), `design-agent` (opus) | `docs/aiml/spec.md`, `docs/adr/aiml-approach.md` |
@@ -29,9 +29,9 @@ Run the skills in this order. Each skill works alone, so you can start at any st
 
 `/aiml:tune` runs during training. `/aiml:evaluate` runs before training (it checks the dataset) or after training (it scores the model).
 
-The skills start the agents in the main conversation. No agent starts another agent. No agent has `Bash`, and no agent has `Skill`. The skills run the scripts, one command in each Bash call: `design` runs `feasibility_check.py`; `evaluate` runs `data_validator.py` and `metric_calculator.py`; `tune` runs `hyperparameter_validator.py`; and the three emitter skills run their emitters before they start the agent. An agent writes the input file of a script and reads its output file.
+Each skill starts its helpers with the `Skill` tool. A helper is a forked skill that only its skill starts: you cannot type it. A helper holds the `Edit` grants of the files that it writes. No helper has `Bash`, `Skill` or `Agent`. The skills run the scripts, one command in each Bash call: `design` runs `feasibility_check.py`; `evaluate` runs `data_validator.py` and `metric_calculator.py`; `tune` runs `hyperparameter_validator.py`; and the three emitter skills run their emitters before they start the helper. A helper writes the input file of a script and reads its output file.
 
-`/aiml:orchestrate [phase]` reads `.aiml/handoff.json` and runs the next skill. With a phase name, it runs that skill.
+`/aiml:orchestrate [phase]` reads `.aiml/handoff.json` and runs the next skill. With a phase name, it runs that skill. It runs 1 phase each turn, then tells you the command for the next phase.
 
 ## Quick start
 
@@ -49,7 +49,7 @@ The skills start the agents in the main conversation. No agent starts another ag
 
 ## Questions
 
-Only a skill asks you questions. An agent never asks. When an agent needs more, it writes the questions to `.aiml/open-questions.md` and ends its reply with `NEEDS-INPUT: <agent>`. The skill then asks you and starts the agent again.
+Only a skill asks you questions. A helper never asks. When a helper needs more, it writes the questions to `.aiml/open-questions.md` and ends its reply with `NEEDS-INPUT: <helper>`. The skill then asks you and starts the helper again.
 
 | Skill | Questions |
 |---|---|
@@ -71,8 +71,8 @@ Three skills turn a JSON file into a result file. They run a script and ask you 
 | Skill | Input | Output |
 |---|---|---|
 | `/aiml:cost-amplifier-readout <input>` | `amplifier-telemetry-input.json` (measured P75 and P95 multipliers for each cost amplifier) | `.aiml/cost-amplifier-readout.json` |
-| `/aiml:p15-trigger-detection --input <file> [--history <file>] [--output <file>] [--threshold-pct N] [--cap-pct M] [--quality-floor-target metric_id=value ...]` | `amplifier-telemetry-input.json` | `.aiml/p15-trigger-event.json` |
-| `/aiml:archetype-baseline-telemetry --input <file> [--out <file>]` | `archetype-cost-samples.json` | `.aiml/archetype-baseline-telemetry.json` |
+| `/aiml:p15-trigger-detection --input <file> [--history <file>] [--threshold-pct N] [--cap-pct M] [--quality-floor-target metric_id=value ...]` | `amplifier-telemetry-input.json` | `.aiml/p15-trigger-event.json` |
+| `/aiml:archetype-baseline-telemetry --input <file>` | `archetype-cost-samples.json` | `.aiml/archetype-baseline-telemetry.json` |
 
 The schemas of these files are in the folder `schemas/` of the plugin. A small sample input is `tests/fixtures/agentic-pricing/sample-input.json`.
 
@@ -148,7 +148,7 @@ The plugin works without these tools.
   claude mcp add --transport http context7 https://mcp.context7.com/mcp --header "CONTEXT7_API_KEY: <your-key>"
   ```
 
-  Without context7, the agent writes the code from the spec and the plan.
+  Without context7, the helper writes the code from the spec and the plan.
 
 ## Run the tests
 
@@ -160,7 +160,7 @@ uv run --with-requirements requirements-dev.txt python -m pytest tests -q -rs
 
 ## Knowledge sources
 
-The agents use ideas from these works:
+The helpers use ideas from these works:
 
 - Géron, *Hands-on Machine Learning with Scikit-Learn, Keras & TensorFlow* (chapters 1 to 3, 11, 14, 16, 18)
 - Iusztin and Labonne, *LLM Engineer's Handbook*
