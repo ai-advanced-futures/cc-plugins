@@ -111,7 +111,7 @@ A finished run that rests on every default:
 {
   "schema": "plugin-result/1",
   "plugin": "jtbd-market-discovery",
-  "plugin_version": "1.12.5",
+  "plugin_version": "1.12.7",
   "command": "jtbd-market-discovery:discover",
   "run": {
     "started_at": "2026-10-31T09:00:00Z",
@@ -131,7 +131,7 @@ A finished run that rests on every default:
         {"type": "model", "ref": "skill: expert estimates", "date": null},
         {"type": "default", "ref": "skills/discover/SKILL.md", "date": null}
       ],
-      "method": "ODI score from importance and satisfaction estimated without a survey.",
+      "method": "ODI score from importance and satisfaction estimated without a survey. The rank uses the ODI and financial parts only, because no segment has a measured size.",
       "rests_on_default": true,
       "defaults": ["importance_satisfaction = expert estimates"],
       "detail": ".jtbd-market-discovery/acme-0006/p6.json"
@@ -178,7 +178,7 @@ A run whose answers file gave the labor rate (`settled_by: person`), so `labor_r
 {
   "schema": "plugin-result/1",
   "plugin": "jtbd-market-discovery",
-  "plugin_version": "1.12.5",
+  "plugin_version": "1.12.7",
   "command": "jtbd-market-discovery:discover",
   "run": {
     "started_at": "2026-10-31T09:00:00Z",
@@ -227,15 +227,16 @@ A run whose answers file gave the labor rate (`settled_by: person`), so `labor_r
 
 2. **Read the composite scores:**
 
-   **With `composite_path`:** read the file. The skill ran `scripts/composite_scorer.py`, which wrote a list of ranked opportunities with `composite_score`, `odi_score_normalized`, `financial_score`, and `segment_score`. Use these numbers as they are, and compute none of them, because the script is the source of each number.
+   **With `composite_path`:** read the file. The skill ran `scripts/composite_scorer.py`, which wrote a list of ranked opportunities with `composite_score`, `odi_score_normalized`, `financial_score`, `segment_score`, and `segment_basis`. Use these numbers as they are, and compute none of them, because the script is the source of each number. When `segment_basis` is `unknown`, the segment part is not in the score: `segment_score` is `null`, and the composite uses the ODI part and the financial part only. Then the `method` of each `opportunity_score` result ends with: "The rank uses the ODI and financial parts only, because no segment has a measured size." Each row of `final-output.json` keeps `segment_basis`.
 
-   Weights applied by the script: ODI 40% + Financial 35% + Segment 25%.
+   Weights applied by the script: ODI 40% + Financial 35% + Segment 25%. With no segment size: ODI 40/75 + Financial 35/75.
 
    **With no `composite_path`** (the script failed, or the run is partial): record the `composite_gap` as a gap, and rank the opportunities inline with the formulas of `composite_scorer.py`, labeled as an estimate:
    - ODI Score = `opportunity_score / 20 × 100`
    - Financial Score = `need_total_annual_evc / max(all_evc) × 100`
-   - Segment Score = `(size_percent / 100) × confidence_weight × 100`
+   - Segment Score = `(size_percent / 100) × confidence_weight × 100`, with the largest `size_percent` that is a number (`0` is a size)
    - Composite = `(ODI × 0.4) + (Financial × 0.35) + (Segment × 0.25)`
+   - With no segment size (each `size_percent` is `null` or missing, or no segment): the segment score is `null`, and Composite = `(ODI × 0.4 + Financial × 0.35) / 0.75`. Write the sentence of the `method` above.
 
 3. **Assemble `final-output.json`** using this schema:
 
@@ -245,7 +246,7 @@ A run whose answers file gave the labor rate (`settled_by: person`), so `labor_r
        "date": "YYYY-MM-DD",
        "job_statement": "...",
        "respondents": 87,
-       "analyst": "jtbd-market-discovery v1.12.5",
+       "analyst": "jtbd-market-discovery v1.12.7",
        "session_dir": "..."
      },
      "job_steps": [...],

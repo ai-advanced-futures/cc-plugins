@@ -18,6 +18,8 @@ Where:
 - **Financial Score** — from p7.json: `this_need_total_evc / max(all_needs_total_evc) × 100`
 - **Segment Score** — from p8.json `percentage` × confidence weight: `high`=1.0, `medium`=0.5, `low`=0.25 → `percentage × weight × 100`
 
+With no segment size (each segment `size_percent` is `null` or missing, or no segment), the score has no segment part: `segment_score` is `null`, `segment_basis` is `unknown`, and `Composite = (ODI Score × 0.4 + Financial Score × 0.35) / 0.75`.
+
 ## Output Schema (final-output.json)
 
 ```json

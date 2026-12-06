@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.12.7
+
+### Changed
+
+- A discover run with no survey now scores each opportunity on 2 parts, ODI and financial: a segment with no measured size (`size_percent` `null` or missing, or no segment) does not count as 0 any more. Each row of `composite-scores.json` gets `segment_basis` (`measured` or `unknown`). With `unknown`, `segment_score` is `null`, and the composite is `(ODI × 0.40 + Financial × 0.35) / 0.75`. The `method` of each `opportunity_score` result says that the rank uses 2 parts. The composite scores of such a run do not compare with the scores of older runs (STORY-293, D-10594).
+
 ## 1.12.5
 
 ### Fixed

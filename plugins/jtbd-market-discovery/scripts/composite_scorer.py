@@ -8,7 +8,8 @@ Composite Opportunity Scorer — Phase 10
 Computes weighted composite scores for JTBD opportunities by combining:
   - ODI Score       (40%) — from p6.json opportunity_score (0-20 scale); odi_score in a session before the fix
   - Financial Score (35%) — from p7.json total_annual_evc (relative to max)
-  - Segment Score   (25%) — from p8.json size_percent × p9.json confidence weight
+  - Segment Score   (25%) — from p8.json size_percent × p9.json confidence weight. With no
+                    segment size, the score has no segment part: ODI 40/75 + Financial 35/75
 
 Reads phase output files from a session directory and writes composite scores
 to the file of --out (or to stdout as JSON, with no --out).  The skill discover
@@ -54,6 +55,11 @@ def odi_value(opp: dict[str, Any]) -> float:
     return float(value or 0)
 
 
+def _is_size(value: Any) -> bool:
+    """True when value is a segment size: an int or a float, not a bool."""
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
 def _load(session_dir: Path, filename: str) -> dict[str, Any]:
     path = session_dir / filename
     if not path.exists():
@@ -91,11 +97,13 @@ def compute_composite_scores(session_dir: Path) -> list[dict[str, Any]]:
         overall_confidence = overall_confidence.get("level", "medium")
     confidence_weight = CONFIDENCE_WEIGHTS.get(str(overall_confidence).lower(), 0.5)
 
-    # Best segment size_percent from p8
+    # Best segment size_percent from p8. A size is a number (0 is a size); null, a missing key or a
+    # text is not. With no size, the segment part is not in the score (STORY-293, D-10594, D-10596).
     segments = p8.get("segments", [])
-    best_size_pct: float = max(
-        (float(s.get("size_percent") or 0) for s in segments), default=50.0
-    )
+    sizes = [float(s["size_percent"]) for s in segments
+             if isinstance(s, dict) and _is_size(s.get("size_percent"))]
+    segment_basis = "measured" if sizes else "unknown"
+    best_size_pct: float | None = max(sizes) if sizes else None
 
     # Score each opportunity from p6
     opportunities = p6.get("top_opportunities", p6.get("opportunities", []))
@@ -112,20 +120,26 @@ def compute_composite_scores(session_dir: Path) -> list[dict[str, Any]]:
         this_evc = evc_by_need.get(need_id, 0.0)
         financial_score = (this_evc / max_evc) * 100.0
 
-        # Segment Score: best segment size × confidence weight
-        segment_score = (best_size_pct / 100.0) * confidence_weight * 100.0
-
-        composite = (
-            odi_score * WEIGHT_ODI
-            + financial_score * WEIGHT_FINANCIAL
-            + segment_score * WEIGHT_SEGMENT
-        )
+        # Segment Score: best segment size × confidence weight. With no size, the composite uses
+        # the ODI part and the financial part only, on their share of the weights.
+        if best_size_pct is None:
+            segment_score = None
+            composite = (odi_score * WEIGHT_ODI + financial_score * WEIGHT_FINANCIAL) / (
+                WEIGHT_ODI + WEIGHT_FINANCIAL)
+        else:
+            segment_score = (best_size_pct / 100.0) * confidence_weight * 100.0
+            composite = (
+                odi_score * WEIGHT_ODI
+                + financial_score * WEIGHT_FINANCIAL
+                + segment_score * WEIGHT_SEGMENT
+            )
 
         scored.append({
             **opp,
             "odi_score_normalized": round(odi_score, 1),
             "financial_score": round(financial_score, 1),
-            "segment_score": round(segment_score, 1),
+            "segment_score": None if segment_score is None else round(segment_score, 1),
+            "segment_basis": segment_basis,
             "composite_score": round(composite, 1),
         })
 
