@@ -189,17 +189,19 @@ Identify raw prospects with direct Apollo.io MCP calls below (requires Apollo MC
 
 ## Output
 
-- `pitch-deck.json` — JSON outline of the pitch, part by part, with a title, a key message, a visual direction and talking points for each part (no slide file)
+- `pitch-deck.json` — JSON outline of the pitch, part by part, with a title, a key message, a visual direction and talking points for each part (no slide file), `assumptions`
 - `pitch-narrative.md` — full talk track for the pitch
-- `prospecting-plan.json` — target account list, ICP criteria, outreach sequences
-- `pipeline-playbook.json` — stage-by-stage playbook with SQL criteria, activities, stall plays, conversion targets
+- `prospecting-plan.json` — target account list, ICP criteria, outreach sequences, `assumptions`
+- `pipeline-playbook.json` — stage-by-stage playbook with SQL criteria, activities, stall plays, conversion targets, `assumptions`
 - `discovery-questions.md` — SPIN question bank, Challenger teaching points, objection response playbook
 - `meddpicc-scorecard.md` — deal qualification scorecard template for reps
 
 ## Rules
 
+- Give each claim a source: `product.capabilities[]`, `learned_knowledge`, a line of `brief.md`, an answer of the person, or a WebSearch result for a market fact. Assert as fact only a capability that one of the first 4 states as live now, because a statement with no source is a Tier 5 claim and Tier 5 claims are removed.
+- Write each statement that has no source, for example a MEDDPICC metric such as "cuts the close by 3 days" that no source gives, as an assumption: in the list `assumptions` of `pitch-deck.json`, `prospecting-plan.json` or `pipeline-playbook.json`, and under the heading `## Assumptions` of `pitch-narrative.md`, `discovery-questions.md` or `meddpicc-scorecard.md`. Do not state it as a fact in another place, because the integrity audit counts it as a Tier 5 claim there.
 - Define SQL criteria in `pipeline-playbook.json.sql_criteria` as a strict superset of gtm-context.json.preliminary_mql. The funnel-agent checks the match with marketing's final MQL in Wave 3.
-- Ground all MEDDPICC metrics in `product.capabilities[]` or `learned_knowledge`. An invented outcome metric is a Tier 5 claim. (MEDDPICC definition and score thresholds: ${CLAUDE_PLUGIN_ROOT}/definitions/meddpicc.md)
+- Ground all MEDDPICC metrics in `product.capabilities[]`, `learned_knowledge`, a line of `brief.md` or an answer of the person. An invented outcome metric is a Tier 5 claim, so write a metric with no source in `assumptions`. (MEDDPICC definition and score thresholds: ${CLAUDE_PLUGIN_ROOT}/definitions/meddpicc.md)
 - Write no disparaging language about competitors in a pitch artifact, because it is a legal risk.
 - Flag each unattributed ROI or time-to-value claim for integrity-agent review.
 - Write all artifacts to .gtm/working/sales/ only. The integrity-agent is the only writer to gtm-output/.

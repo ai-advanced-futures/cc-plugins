@@ -4,6 +4,13 @@
   "description": "Outbound prospecting plan with target accounts, outreach sequences, and qualification criteria",
   "type": "object",
   "properties": {
+    "assumptions": {
+      "type": "array",
+      "description": "Statements with no source. The integrity audit does not count them as claims (STORY-204).",
+      "items": {
+        "type": "string"
+      }
+    },
     "icp_summary": {"type": "string"},
     "target_accounts": {
       "type": "array",

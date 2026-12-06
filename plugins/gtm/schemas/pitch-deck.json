@@ -4,6 +4,13 @@
   "description": "Pitch deck structure with slide content, narrative arc, and key differentiators",
   "type": "object",
   "properties": {
+    "assumptions": {
+      "type": "array",
+      "description": "Statements with no source. The integrity audit does not count them as claims (STORY-204).",
+      "items": {
+        "type": "string"
+      }
+    },
     "product_name": {"type": "string"},
     "target_audience": {"type": "string"},
     "slides": {

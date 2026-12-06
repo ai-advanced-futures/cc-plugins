@@ -4,6 +4,13 @@
   "description": "Funnel conversion metrics, bottleneck analysis, and revenue projections for a reporting period",
   "type": "object",
   "properties": {
+    "assumptions": {
+      "type": "array",
+      "description": "Statements with no source. The integrity audit does not count them as claims (STORY-204).",
+      "items": {
+        "type": "string"
+      }
+    },
     "reporting_period": {"type": "string"},
     "stages": {
       "type": "object",

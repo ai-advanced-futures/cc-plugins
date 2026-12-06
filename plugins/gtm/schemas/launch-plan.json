@@ -4,6 +4,13 @@
   "description": "Product launch plan covering phases, activities, owners, and success metrics",
   "type": "object",
   "properties": {
+    "assumptions": {
+      "type": "array",
+      "description": "Statements with no source. The integrity audit does not count them as claims (STORY-204).",
+      "items": {
+        "type": "string"
+      }
+    },
     "product_name": {"type": "string"},
     "launch_date": {"type": "string", "format": "date"},
     "launch_type": {

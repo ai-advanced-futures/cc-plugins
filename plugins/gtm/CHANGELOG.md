@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.12.11
+
+### Changed
+
+- The marketing, sales and funnel agents give each claim a source: `product.capabilities[]`, `learned_knowledge`, a line of `brief.md`, an answer of the person, or a WebSearch result for a market fact. They write each statement with no source in the list `assumptions` of their JSON files, or under `## Assumptions` of their Markdown drafts (STORY-268). The 6 schemas of these files have the key `assumptions`.
+
 ## 1.12.9
 
 ### Fixed

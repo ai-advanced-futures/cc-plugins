@@ -4,6 +4,13 @@
   "description": "Sales pipeline playbook with deal stages, MEDDPICC scorecard, and deal metrics",
   "type": "object",
   "properties": {
+    "assumptions": {
+      "type": "array",
+      "description": "Statements with no source. The integrity audit does not count them as claims (STORY-204).",
+      "items": {
+        "type": "string"
+      }
+    },
     "stages": {
       "type": "array",
       "items": {

@@ -4,6 +4,13 @@
   "description": "Marketing campaign plan including objectives, channels, content calendar, and KPIs",
   "type": "object",
   "properties": {
+    "assumptions": {
+      "type": "array",
+      "description": "Statements with no source. The integrity audit does not count them as claims (STORY-204).",
+      "items": {
+        "type": "string"
+      }
+    },
     "campaign_name": {"type": "string"},
     "objective": {"type": "string"},
     "target_segment": {"type": "string"},

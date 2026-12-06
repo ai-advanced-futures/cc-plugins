@@ -171,13 +171,15 @@ This agent calls no other plugin. Estimate conversion rates from the data in `gt
 
 ## Output
 
-- `funnel-metrics.json` — stage architecture, conversion rate targets, volume requirements, bottleneck scores, revenue model
+- `funnel-metrics.json` — stage architecture, conversion rate targets, volume requirements, bottleneck scores, revenue model, `assumptions`
 - `funnel-health.md` — human-readable funnel health report with stage-by-stage analysis and optimization priorities
 - `handoff-sla.md` — MQL→SAL handoff definition, SLA terms, rejection criteria, feedback loop design
 - `revenue-math.md` — revenue model with inputs, outputs, sensitivity analysis, and capacity requirements
 
 ## Rules
 
+- Give each claim a source: `product.capabilities[]`, `learned_knowledge`, a line of `brief.md`, an answer of the person, or a WebSearch result for a market fact. A labeled benchmark with its WebSearch source is a market fact with a source, not an assumption.
+- Write each statement that has no source, for example a conversion rate that is not a benchmark or a deal size that no answer gives, as an assumption: in the list `assumptions` of `funnel-metrics.json`, and under the heading `## Assumptions` of `funnel-health.md`, `handoff-sla.md` or `revenue-math.md`. Do not state it as a fact in another place, because the integrity audit counts it as a Tier 5 claim there.
 - Validate MQL and SQL criteria consistency before you proceed. When they conflict, stop and resolve the conflict.
 - Define SAL as a distinct handoff gate between MQL and SQL, because an MQL that flows straight to SQL skips sales acceptance.
 - Identify one primary bottleneck and list no "top 3 bottlenecks", because a list of three hides the choice.
@@ -239,7 +241,7 @@ A run whose answers give the product, the counts and the channel volumes but not
 {
   "schema": "plugin-result/1",
   "plugin": "gtm",
-  "plugin_version": "1.12.9",
+  "plugin_version": "1.12.11",
   "command": "gtm:marketing:funnel",
   "run": {
     "started_at": "2026-11-01T10:00:00Z",
@@ -274,7 +276,7 @@ A run whose answers give the product, the counts and the channel volumes but not
 {
   "schema": "plugin-result/1",
   "plugin": "gtm",
-  "plugin_version": "1.12.9",
+  "plugin_version": "1.12.11",
   "command": "gtm:marketing:funnel",
   "run": {
     "started_at": "2026-11-01T11:00:00Z",

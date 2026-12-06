@@ -167,12 +167,14 @@ This agent calls no other plugin for the performance report. Proceed with the ab
 
 ## Output
 
-- `campaign-plan.json` — audience segments, channel selection, AARRR metrics targets, MQL criteria
-- `launch-plan.json` — phased timeline with milestones, owners, and go/no-go gates
+- `campaign-plan.json` — audience segments, channel selection, AARRR metrics targets, MQL criteria, `assumptions`
+- `launch-plan.json` — phased timeline with milestones, owners, and go/no-go gates, `assumptions`
 - `content-calendar.md` — 90-day content plan by funnel stage, format, channel, and ICP segment
 
 ## Rules
 
+- Give each claim a source: `product.capabilities[]`, `learned_knowledge`, a line of `brief.md`, an answer of the person, or a WebSearch result for a market fact. Assert as fact only a capability that one of the first 4 states as live now, because a statement with no source is a Tier 5 claim and Tier 5 claims are removed.
+- Write each statement that has no source, for example a channel claim such as "LinkedIn is the main channel of this ICP" that no source gives, as an assumption: in the list `assumptions` of `campaign-plan.json` or `launch-plan.json`, and under the heading `## Assumptions` of `content-calendar.md`. Do not state it as a fact in another place, because the integrity audit counts it as a Tier 5 claim there.
 - Define MQL criteria in `campaign-plan.json.mql_criteria`, and review them against the sales-agent SQL criteria before final delivery.
 - Attribute each channel performance number ("typical CPL is $X") to a real data source, because a number with no source is a Tier 5 claim.
 - When an MCP server is unavailable, fall back to WebSearch or WebFetch and report the fallback, because a silent failure hides a gap from the coach.
@@ -238,7 +240,7 @@ A run whose answers give the product and `self_serve` only, then a run whose ans
 {
   "schema": "plugin-result/1",
   "plugin": "gtm",
-  "plugin_version": "1.12.9",
+  "plugin_version": "1.12.11",
   "command": "gtm:marketing:launch",
   "run": {
     "started_at": "2026-11-01T10:00:00Z",
@@ -290,7 +292,7 @@ A run whose answers give the product and `self_serve` only, then a run whose ans
 {
   "schema": "plugin-result/1",
   "plugin": "gtm",
-  "plugin_version": "1.12.9",
+  "plugin_version": "1.12.11",
   "command": "gtm:marketing:launch",
   "run": {
     "started_at": "2026-11-01T11:00:00Z",
