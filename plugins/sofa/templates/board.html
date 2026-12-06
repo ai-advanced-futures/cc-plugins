@@ -284,16 +284,26 @@ footer { margin-top: 22px; font-size: 12px; color: var(--muted); max-width: 110c
     if (!v || typeof v !== "object" || !v.data || typeof v.data !== "object" || !Array.isArray(v.data.stories)) return { error: "The Board data from the factory has no stories." };
     return { data: v.data, digest: v.digest || null };
   }
-  /* The parts of a live artifact document (the text pieces that board/state names), joined and parsed. */
-  function joinParts(parts) {
-    try { return { data: JSON.parse(parts.join("")) }; } catch (e) { return { error: "The Board data on claude.ai could not be read; the next write repairs it." }; }
+  /* The text of data.json beside the live artifact page, parsed. A text that is not a Board gives an error, never half a board. */
+  function parseBoardText(text) {
+    var v;
+    try { v = JSON.parse(text); } catch (e) { return { error: "The Board data on claude.ai could not be read; the next refresh repairs it." }; }
+    if (!v || typeof v !== "object" || !Array.isArray(v.stories)) return { error: "The Board data on claude.ai has no stories; the next refresh repairs it." };
+    return { data: v };
+  }
+  /* The line for the text of live.json, the file that `live artifact stop` writes: the time of the stop, or "" when the page is live. */
+  function stoppedLine(text) {
+    var v;
+    try { v = JSON.parse(text); } catch (e) { return ""; }
+    if (!v || typeof v.stopped_at !== "string" || !v.stopped_at) return "";
+    return "This page is not live since " + v.stopped_at.replace("T", " ").slice(0, 16) + " UTC.";
   }
   /* The value of a selector of the forecast: WANT when the list has it, else the first of the list. */
   function pick(list, want) { return list.indexOf(want) >= 0 ? want : list[0]; }
   var ADAPTERS = {
     file: { note: "reload the page to refresh", ageLimitMin: 120 },
     events: { note: "live from the factory machine", ageLimitMin: 2 },
-    snapshot: { note: "live artifact, about a minute behind", ageLimitMin: 120 }
+    artifact: { note: "live artifact, as fresh as its last refresh", ageLimitMin: 120 }
   };
   /* The text of the delay before a gated milestone opens: hours under 48, else rounded days. */
   function delayText(hours) { return hours < 48 ? hours + " h" : Math.round(hours / 24) + " days"; }
@@ -877,7 +887,7 @@ footer { margin-top: 22px; font-size: 12px; color: var(--muted); max-width: 110c
   function tabShown(x) {
     return !(x === "done" && !D.gates) && !(x === "waiting" && !D.waiting.length) && !(x === "requests" && !(D.requests || []).length && !D.requestForm);
   }
-  /* The data of the page arrives from an adapter: a file, the events of the local server, or the documents of the live artifact. */
+  /* The data of the page arrives from an adapter: a file, the events of the local server, or the files beside the live artifact page. */
   function setData(data) {
     D = data;
     D.waiting = D.waiting || [];
@@ -918,31 +928,33 @@ footer { margin-top: 22px; font-size: 12px; color: var(--muted); max-width: 110c
     es.addEventListener("snapshot", function (e) { var r = parseSnapshot(e.data); if (r.error) { fail(r.error); return; } say(""); setData(r.data); });
     es.onerror = function () { say("The connection to the factory machine is lost; the page tries again."); };
   }
-  async function fromSnapshot() {
-    var db = await claude.use("db");
-    if (!db) { fail("This view cannot read the live Board: sign in on claude.ai."); return; }
-    var timer = setTimeout(function () { fail("Waiting for the first Board from the factory."); }, 10000);
-    db.doc("board/state").onSnapshot(async function (snap) {
-      clearTimeout(timer);
-      var s = snap.exists ? snap.data() : null;
-      if (!s || !s.parts) { fail("Waiting for the first Board from the factory."); return; }
-      if (s.stopped_at) { say("This page is not live since " + String(s.stopped_at).replace("T", " ").slice(0, 16) + " UTC."); }
-      var parts = [];
-      for (var n = 0; n < s.parts; n++) {
-        var d = await db.doc('board_parts/' + s.digest + '-' + n).get();
-        var v = d.exists ? d.data() : null;
-        if (!v || typeof v.html !== 'string') { fail('A part of the Board is missing; the next write repairs it.'); return; }
-        parts.push(v.html);
-      }
-      var r = joinParts(parts);
-      if (r.error) { fail(r.error); return; }
-      if (!s.stopped_at) say("");
-      setData(r.data);
-    }, function () { fail("The live Board could not be read."); });
+  /* The live artifact: the page is published from files, so data.json and live.json sit beside it and each refresh replaces data.json.
+     The page reads them again each 30 seconds and draws only when the text of data.json changed. */
+  function fromArtifact() {
+    var last = null;
+    function once() {
+      fetch("data.json", { cache: "no-store" })
+        .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.text(); })
+        .then(function (text) {
+          if (text !== last) {
+            var r = parseBoardText(text);
+            if (r.error) { fail(r.error); return; }
+            last = text;
+            setData(r.data);
+          }
+          return fetch("live.json", { cache: "no-store" })
+            .then(function (r) { return r.ok ? r.text() : ""; })
+            .catch(function () { return ""; })
+            .then(function (live) { say(stoppedLine(live)); });
+        })
+        .catch(function (e) { fail("The Board data (data.json) could not be loaded: " + e.message + ". The page tries again."); });
+    }
+    once();
+    setInterval(once, 30000);
   }
   var meta = document.querySelector('meta[name="board:adapter"]');
   var kind = meta ? meta.getAttribute("content") : "file";
   ADAPTER = ADAPTERS[kind] || ADAPTERS.file;
-  if (kind === "events") fromEvents(); else if (kind === "snapshot") fromSnapshot(); else fromFile();
+  if (kind === "events") fromEvents(); else if (kind === "artifact") fromArtifact(); else fromFile();
 })();
 </script>

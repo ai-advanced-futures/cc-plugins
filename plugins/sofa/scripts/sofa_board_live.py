@@ -1,18 +1,21 @@
 """The live artifact of the sofa Board (slice F of the spec
 `docs/superpowers/specs/2026-12-02-sofa-board-is-a-product-dashboard-with-its-own-server-and-live-artifact-design.md`,
-section 4.6). The standard library only. `sofa-board live-shell` and `sofa-board live-data` are its command line.
+section 4.6, as changed on 2026-12-06). The standard library only. `sofa-board live-shell`, `live-data` and `live-stop` are
+its command line.
 
-The Board is read-only for the viewer, so there is no `requests` collection: the capabilities are 2 rules of `db`.
+The artifact is published from files. A team session and a person's session have no `ArtifactData` tool (D-9895), and the
+`db` tool of the claude-artifacts server takes the data inline: a Board of 500 KB costs about 150k output tokens. The
+`publish_files` tool sends files from disk, and an artifact page may fetch the files beside it, so a refresh replaces
+`data.json` and costs no token for the data. The spike of 2026-12-06 showed that an open page, with no reload, reads the
+`data.json` of a later publish.
 
-`live-data` writes the data of the Board as `part-<n>.json` (n from 0, `{"n", "html"}`, `html` is a piece of the data text)
-and `state.json`. The writer (the role `board-writer`) sets `board_parts/<digest>-<n>` from the parts, then `board/state`
-from the state, last. The digest in the name of a part is the digest of the text that the parts hold, so a write that
-needs 2 batches never mixes 2 versions, and a page reads only the parts that its state names.
+`live-shell` writes the page (`index.html`, the adapter `artifact`: it fetches `data.json` and `live.json` each 30 seconds).
+`live-data` writes `data.json` (the data text) and `state.json` (what the writer keeps). `live-stop` writes `live.json`,
+the file that makes the page say that it is not live since a time.
 
 Two digests:
 
-- `digest` is the digest of the data text of this write. It names the parts. It changes at each write, because the text
-  holds the stamp `asOf`.
+- `digest` is the digest of the data text of this write. It changes at each write, because the text holds the stamp `asOf`.
 - `change` is the digest of the data with the stamps left out (`sofa_board_serve.stable`). It changes only when the
   content changes. The writer keeps it as `since`: a tick with the same `change` writes nothing (exit 3) while the last
   write is younger than `QUIET_MINUTES`. After that the data is written again with a new stamp, so the page does not show
@@ -26,9 +29,6 @@ import os
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 QUIET_MINUTES = 30
-LIVE_CAPABILITIES = {"db": {"rules": [
-    {"path": "board", "read": "view", "write": "owner"},
-    {"path": "board_parts", "read": "view", "write": "owner"}]}}
 
 
 def _load(name, file):
@@ -49,10 +49,10 @@ def change_digest(data):
 
 
 def shell_page(now=None):
-    """The page of the live artifact: the template with the adapter `snapshot` and no data. The page holds only a stamp of
-    its own build; the data comes from `board/state` and `board_parts/*`."""
+    """The page of the live artifact: the template with the adapter `artifact` and no data. The page holds only a stamp of
+    its own build; the data comes from the `data.json` beside it."""
     now = now or dt.datetime.now(dt.timezone.utc)
-    return sofa_board.build_page({"asOf": now.isoformat(), "mainHead": "0000000", "title": "Board"}, adapter="snapshot")
+    return sofa_board.build_page({"asOf": now.isoformat(), "mainHead": "0000000", "title": "Board"}, adapter="artifact")
 
 
 def parse_since(since, since_at):
@@ -79,21 +79,28 @@ def unchanged(change, since, since_at, now, quiet_minutes=QUIET_MINUTES):
 
 
 def write_live(out_dir, data, change, now=None):
-    """Write the parts and the state of DATA into OUT_DIR, and return the state. Parts of an earlier write in OUT_DIR are
-    removed first, so the folder holds exactly the files of this write."""
+    """Write `data.json` and `state.json` of DATA into OUT_DIR, and return the state. Files of an earlier write in OUT_DIR
+    (also the parts of the earlier design) are removed first, so the folder holds exactly the files of this write."""
     now = now or dt.datetime.now(dt.timezone.utc)
     text = sofa_board.data_lines(data)
-    parts = sofa_live.split_parts(text, sofa_live.LIVE_PART_BYTES)  # the document of a part, escaped, is at most that
     os.makedirs(out_dir, exist_ok=True)
     for name in os.listdir(out_dir):
-        if name == "state.json" or (name.startswith("part-") and name.endswith(".json")):
+        if name in ("data.json", "state.json") or (name.startswith("part-") and name.endswith(".json")):
             os.unlink(os.path.join(out_dir, name))
-    sofa_live.write_parts(out_dir, parts, lambda n: "part-%d.json" % n)
+    with open(os.path.join(out_dir, "data.json"), "w", encoding="utf-8") as f:
+        f.write(text)
     state = {"taken_at": now.isoformat(), "as_of": data.get("asOf"), "main_head": data.get("mainHead"),
-             "digest": sofa_live.digest16(text), "change": change, "parts": len(parts), "bytes": len(text.encode("utf-8"))}
+             "digest": sofa_live.digest16(text), "change": change, "bytes": len(text.encode("utf-8"))}
     with open(os.path.join(out_dir, "state.json"), "w", encoding="utf-8") as f:
         json.dump(state, f, sort_keys=True)
     return state
+
+
+def write_stop(path, now=None):
+    """Write `live.json`, `{"stopped_at": <ISO time with an offset>}`, to PATH. The page says that it is not live since then."""
+    now = now or dt.datetime.now(dt.timezone.utc)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump({"stopped_at": now.isoformat(timespec="seconds")}, f)
 
 
 def load_memo(path):

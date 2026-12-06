@@ -404,19 +404,24 @@ def cmd_serve(a):
 
 
 def cmd_live_shell(a):
-    """`live-shell --out FILE` writes the page of the live artifact; `--rules` prints its capabilities."""
-    if a.rules:
-        print(json.dumps(sofa_board_live.LIVE_CAPABILITIES))
-        return 0
+    """`live-shell --out FILE` writes the page of the live artifact."""
     if not a.out:
-        raise BoardError("live-shell needs --out FILE or --rules")
+        raise BoardError("live-shell needs --out FILE")
     with open(a.out, "w", encoding="utf-8") as f:
         f.write(sofa_board_live.shell_page())
     return 0
 
 
+def cmd_live_stop(a):
+    """`live-stop --out FILE` writes `live.json`, the file that makes the page of the live artifact say that it is not live."""
+    if not a.out:
+        raise BoardError("live-stop needs --out FILE")
+    sofa_board_live.write_stop(a.out)
+    return 0
+
+
 def cmd_live_data(a):
-    """`live-data --out DIR [--since CHANGE] [--since-at TIME]`: the parts and the state of the live artifact. It prints the
+    """`live-data --out DIR [--since CHANGE] [--since-at TIME]`: `data.json` and the state of the live artifact. It prints the
     change digest. It writes nothing and exits 3 when the content is the content of SINCE and the last write is young."""
     if a.cache:
         raise BoardError("live-data reads Plan and GitHub live; it takes no --cache")
@@ -512,10 +517,11 @@ def main(argv=None):
     s = sub.add_parser("serve")
     s.add_argument("--port", type=int, default=0, help="the port; 0 lets the system choose")
     s.add_argument("--interval", type=float, default=sofa_board_serve.TICK_EVERY, help="seconds between the cheap detectors")
-    s = sub.add_parser("live-shell", help="write the page of the live artifact, or print its capabilities")
+    s = sub.add_parser("live-shell", help="write the page of the live artifact")
     s.add_argument("--out")
-    s.add_argument("--rules", action="store_true")
-    s = sub.add_parser("live-data", help="write the data of the live artifact as parts and a state")
+    s = sub.add_parser("live-stop", help="write live.json, the file that says that the live artifact is not live")
+    s.add_argument("--out")
+    s = sub.add_parser("live-data", help="write the data of the live artifact as data.json and a state")
     s.add_argument("--out")
     s.add_argument("--since", help="the change digest of the last successful write")
     s.add_argument("--since-at", help="the time (ISO, with an offset) of that write")
@@ -532,13 +538,13 @@ def main(argv=None):
     s.add_argument("--now", required=True, help="YYYY-MM-DDTHH:MMZ")
     s.add_argument("--out", required=True, help="the folder of title.txt, totals.txt, created.txt and completed.txt")
     a = p.parse_args(argv)
-    for name in ("cache", "save", "write", "force", "allow_stale", "out", "rules", "since", "since_at", "quiet_min"):
+    for name in ("cache", "save", "write", "force", "allow_stale", "out", "since", "since_at", "quiet_min"):
         if not hasattr(a, name):
             setattr(a, name, None)
     try:
         commands = {
             "init": cmd_init, "check": cmd_check, "discover": cmd_discover, "data": cmd_data,
-            "serve": cmd_serve, "live-shell": cmd_live_shell, "live-data": cmd_live_data,
+            "serve": cmd_serve, "live-shell": cmd_live_shell, "live-stop": cmd_live_stop, "live-data": cmd_live_data,
             "page": cmd_page, "check-page": cmd_check_page, "report": cmd_report,
         }
         return commands[a.cmd](a)

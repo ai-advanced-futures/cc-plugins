@@ -1,5 +1,12 @@
 # Changelog
 
+## 22.6.109
+
+### Fixed
+
+- `/sofa:board live artifact refresh` now works in a normal Claude Code session. It needed an `ArtifactData` tool that no session has, so the first page was created and never refreshed. The live artifact is now published from files: `refresh` runs `sofa-board live-data` and sends `data.json` from disk with the `publish_files` tool of the claude-artifacts server, so the 500 KB of data costs no token. The page (adapter `artifact`) reads `data.json` and `live.json` beside it each 30 seconds, so an open page follows a refresh with no reload (the spike of 2026-12-06 showed this). `sofa-board live-stop` writes `live.json`, and `live artifact stop` publishes it, so the page says that it is not live since the stop. `live-shell --rules`, the `snapshot` adapter and the parts of the old design are removed.
+- A page that an earlier version created reads `board/state` and shows "Waiting for the first Board". The next `/sofa:board live artifact refresh` replaces it, because each refresh publishes the page file (`index.html`) and `data.json` together. The link stays the same.
+
 ## 22.6.108
 
 ### Added

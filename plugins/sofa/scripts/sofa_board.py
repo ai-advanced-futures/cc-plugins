@@ -1040,7 +1040,7 @@ def _check_panels(panels):
 TEMPLATE_PATH = os.path.join(os.path.dirname(HERE), "templates", "board.html")
 STAMP_MARKER = '<meta name="claude:viewport-fit-sides" content="cover">'
 ADAPTER_META = '<meta name="board:adapter" content="file">'
-ADAPTERS = ("file", "events", "snapshot")
+ADAPTERS = ("file", "events", "artifact")
 AS_OF = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)")
 MAIN_HEAD = re.compile(r"[0-9a-f]{7,40}")
 
