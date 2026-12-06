@@ -1,5 +1,14 @@
 # Changelog
 
+## 22.6.123
+
+Each `VERDICT` comment names the head commit that it checked (PLAN-STORY-645).
+
+- reviewer, verifier, security, code-quality and business-domain give 1 comment form of 3 lines: `VERDICT: APPROVE` or `VERDICT: CHANGES`, `Role: <role>`, and `Head: <the full commit of 40 hex characters>`. The role reads the head by REST when it starts the check.
+- A new head gets a new `VERDICT` comment. A role does not edit an old one.
+- The PR post of the reviewer keeps `Attention:` and `Focus:` after the `Head:` line.
+- No new stop: the merger reads a `Head:` line as before, and a comment with no `Head:` line does not stop a merge.
+
 ## 22.6.120
 
 hitl acks write the github login, and no writer makes a key private, so `snapshot take` works on the real store again (PLAN-STORY-922, issue 3910).

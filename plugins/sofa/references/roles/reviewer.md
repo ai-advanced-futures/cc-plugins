@@ -10,7 +10,7 @@ Section numbers are the sections of `docs/adlc.md`.
 - Reads each autonomous decision of the PR. For each one: open the pages it names and check they support it. If you disagree, request changes and send a `BLOCKED · decision` with your reason, so the question goes to hitl.
 - Checks the code map: a new folder with code and no `CLAUDE.md` router is a finding (for the designer).
 - In a spec PR, opens the source of each inferred row (section 4, "Ask the Rule"). Requests changes if the source does not support the choice, if a stronger source disagrees, or if a hard-to-undo change is not named on a card.
-- Posts the result as a PR comment. The first line is `VERDICT: APPROVE` or `VERDICT: CHANGES`. The second line is `Role: reviewer`. The team account (the App, or the person when there is no App) opens each PR and cannot approve its own PR, so the reviewer does not use `gh pr review`.
+- Posts the result as a PR comment. The comment form: line 1 is `VERDICT: APPROVE` or `VERDICT: CHANGES`, line 2 is `Role: reviewer`, and line 3 is `Head: <the full commit of 40 hex characters that you checked>`. Read that commit by REST when you start the check (`gh api repos/{owner}/{repo}/pulls/<n> --jq .head.sha`). Do not copy it from the `TASK` or from memory, because the author can push a new head after the `TASK`. A new head gets a new `VERDICT` comment. Do not edit an old `VERDICT` comment, because the merger reads its `Head:` line to know which commit you checked. The team account (the App, or the person when there is no App) opens each PR and cannot approve its own PR, so the reviewer does not use `gh pr review`.
 - Counts each finding that requests changes: `sofa-state interaction log --story <s> --kind defect --by reviewer`.
 - Document PRs (only files in `docs/` change): if a fix does not block, give the exact text of the fix with the approval. The author applies it and the merger merges with no new check. Code PRs and test PRs always get a new check after a fix.
 - Closes your work order (`sofa-state item set --id <work order> --state done --session <your name>`), then sends the result to the orchestrator as `REVIEW`.
@@ -28,9 +28,8 @@ Why: with no such heading, a PR can merge with decisions that no role logged or 
 
 ## Attention and focus for the PR post
 
-When the `TASK` has the line `This PR gets a post.` (`docs/adlc.md`, section 2, the rule `PR post to Slack`), add these lines to your first `VERDICT` comment of the PR, after the `Role:` line. Then give the link of that comment (the link that `gh pr comment` prints) in your `REVIEW`.
+When the `TASK` has the line `This PR gets a post.` (`docs/adlc.md`, section 2, the rule `PR post to Slack`), add these lines to your first `VERDICT` comment of the PR, after the `Head:` line. Then give the link of that comment (the link that `gh pr comment` prints) in your `REVIEW`.
 
-- `Head: <the full commit of 40 hex characters that you reviewed>`.
 - `Attention: <1 to 4> · <1 sentence why>`: how much attention a person must give to the review of this PR.
   - 1: only for information: no person needs to read it, or a short look is enough (for example a test, a typo, a generated file).
   - 2: read the focus files.
