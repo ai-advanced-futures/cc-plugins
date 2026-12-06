@@ -1,7 +1,7 @@
 ---
 description: Score a document or pasted text for AI-generation tells — PASS/WARN/FAIL report with line-level findings, no rewriting
 argument-hint: "<file-or-text> [--tier heuristics|hf|api|all] [--genre expository|literary|verbatim]"
-allowed-tools: Bash(uv run ${CLAUDE_PLUGIN_ROOT}/lib/question_gate.py *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/lib/run_detectors.py *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/lib/correctness_checker.py *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/lib/ste_checker.py *), Bash(uv run --with torch==2.15.0 --with transformers==5.22.2 ${CLAUDE_PLUGIN_ROOT}/lib/run_detectors.py *), Skill(prose-authenticity:question-adjudicator), Skill(prose-authenticity:detection-analyst)
+allowed-tools: Bash(uv run ${CLAUDE_PLUGIN_ROOT}/lib/question_gate.py *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/lib/run_detectors.py *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/lib/correctness_checker.py *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/lib/ste_checker.py *), Bash(uv run --with torch==2.15.0 --with transformers==5.22.2 ${CLAUDE_PLUGIN_ROOT}/lib/run_detectors.py *), Skill(prose-authenticity:question-adjudicator), Skill(prose-authenticity:detection-analyst), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/lib/run_dir.py *), Edit(/.prose-authenticity/**)
 ---
 
 Score the file path or pasted text in `$ARGUMENTS` for AI-generation likelihood. A single pass
@@ -11,7 +11,7 @@ Rules for the whole run:
 
 - Handle paths only: a document or a score file in context fills the context window. The one
   exception is the report that `detection-analyst` returns: save it with `Write`, with no change.
-  If the input is pasted text, write it with `Write` to `.prose-authenticity/<run_id>/input.md` before any
+  If the input is pasted text, write it with `Write` to `<run_id>/input.md` before any
   script call, and use that path from then on.
 - Quote each placeholder in a command line with single quotes, and write each `'` inside a value
   as `'\''`. This holds for numbers too (`--iter '1'`). A value can hold a quote, a `$(...)` or a
@@ -30,8 +30,8 @@ Steps:
    `api` only when asked, because the api tier needs consent that `/setup` records, and the
    script checks it). `--genre` overrides the genre of the question-adjudicator for the
    rhetorical-question gate (`literary` and `verbatim` exempt the document from the gate).
-2. **Run setup.** Get the time with `date -u +%Y%m%dT%H%M%SZ`, as 1 command on its own. Never write a time yourself, because 2 runs with the same time share 1 folder. Run `mkdir -p .prose-authenticity`, then `mkdir '.prose-authenticity/run-<time>'` with no `-p`. If that `mkdir` fails because the folder exists, get the time again and make a new folder. In the command lines below, `<run_id>` stands for the
-   path `.prose-authenticity/run-<time>`.
+2. **Run setup.** Run `uv run ${CLAUDE_PLUGIN_ROOT}/lib/run_dir.py make`, as 1 command on its own.
+   It makes a new run folder and prints its path. If it exits with a code that is not 0, stop and show its line. In the command lines below, `<run_id>` stands for the path that it printed.
 3. **Scan for interrogatives.** The gate is never opt-in.
    `uv run ${CLAUDE_PLUGIN_ROOT}/lib/question_gate.py scan '<path>' --run-dir '<run_id>'`
    writes `<run_id>/candidates.json` and prints the candidate count on its last line.

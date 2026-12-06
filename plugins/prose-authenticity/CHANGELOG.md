@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.7
+
+- check and humanize make their run folder with `lib/run_dir.py make`, in place of `date -u` and 2 `mkdir` calls. A named rule grants it, so a run in the default mode does not stop on these calls.
+- humanize copies the accepted candidate to `<run_id>/output/` with `lib/run_dir.py output`, in place of `mkdir` and `cp`.
+- check and humanize have the rule `Edit(/.prose-authenticity/**)`, so their `Write` calls in the run folder are granted.
+- profile no longer asks to confirm the sample files. It runs `lib/profile_store.py samples` with the paths of `$ARGUMENTS`. With fewer than 3 files, or with a missing file, it stops and shows the line of the script. To continue, give 3 or more sample files that exist.
+- The run folder is `.prose-authenticity/run-<time>`; when that name exists, the script adds `-2` to `-99`. A link or a file at `.prose-authenticity` stops the run with the line `run_dir: .prose-authenticity is a link or not a folder`. Remove the link or the file, then run again.
 ## 0.7.6
 
 - New stop: correctness_checker, ste_checker, zone_parser, extract_prose and fault_delta refuse an `--out` path outside `.prose-authenticity/` of the project, also through `..` or a link. They exit 1 and write no file. Give an `--out` path inside `.prose-authenticity/` (STORY-348).

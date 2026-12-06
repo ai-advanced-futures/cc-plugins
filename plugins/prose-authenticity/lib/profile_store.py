@@ -80,8 +80,29 @@ def resolve_profile(name, project_dir, plugin_root):
     return p
 
 
+def count_samples(paths: list[str]) -> list[tuple[str, int]]:
+    """The word count of each sample file (STORY-346). Raises ValueError below 3 files or for a missing file."""
+    for p in paths:
+        if not Path(p).is_file():
+            raise ValueError(f"sample {p!r} does not exist")
+    if len(paths) < 3:
+        raise ValueError(f"{len(paths)} samples, need 3 or more: a voice from thin evidence is wrong")
+    return [(p, len(Path(p).read_text(encoding="utf-8").split())) for p in paths]
+
+
 if __name__ == "__main__":
     import argparse
+    import sys
+
+    if sys.argv[1:2] == ["samples"]:
+        try:
+            rows = count_samples(sys.argv[2:])
+        except ValueError as exc:
+            print(f"profile_store: {exc}", file=sys.stderr)
+            raise SystemExit(1)
+        for path, words in rows:
+            print(f"{path}\t{words}")
+        raise SystemExit(0)
 
     ap = argparse.ArgumentParser(description="Voice profile store")
     ap.add_argument("cmd", choices=["validate", "resolve"])

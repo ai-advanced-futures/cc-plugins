@@ -1,7 +1,7 @@
 ---
 description: Auto-loop a document through detect → rewrite → fact-check → re-verify until it passes AI detectors, preserving meaning and human-authored zones
 argument-hint: "<file-or-text> [--profile <name>] [--tier heuristics|hf|api|all] [--genre expository|literary|verbatim] [--in-place]"
-allowed-tools: Bash(uv run ${CLAUDE_PLUGIN_ROOT}/lib/zone_parser.py *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/lib/extract_prose.py *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/lib/profile_store.py *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/lib/fact_gate.py *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/lib/loop_controller.py *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/lib/question_gate.py *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/lib/run_detectors.py *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/lib/fault_delta.py *), Bash(uv run --with torch==2.15.0 --with transformers==5.22.2 ${CLAUDE_PLUGIN_ROOT}/lib/run_detectors.py *), Skill(prose-authenticity:extraction-agent), Skill(prose-authenticity:question-adjudicator), Skill(prose-authenticity:humanizer), Skill(prose-authenticity:detection-analyst)
+allowed-tools: Bash(uv run ${CLAUDE_PLUGIN_ROOT}/lib/zone_parser.py *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/lib/extract_prose.py *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/lib/profile_store.py *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/lib/fact_gate.py *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/lib/loop_controller.py *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/lib/question_gate.py *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/lib/run_detectors.py *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/lib/fault_delta.py *), Bash(uv run --with torch==2.15.0 --with transformers==5.22.2 ${CLAUDE_PLUGIN_ROOT}/lib/run_detectors.py *), Skill(prose-authenticity:extraction-agent), Skill(prose-authenticity:question-adjudicator), Skill(prose-authenticity:humanizer), Skill(prose-authenticity:detection-analyst), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/lib/run_dir.py *), Edit(/.prose-authenticity/**)
 ---
 
 Run the full humanize loop on the file path or pasted text in `$ARGUMENTS`. You are the
@@ -41,8 +41,8 @@ Steps:
    `heuristics`, output in the run directory (the input file stays as it is unless `--in-place` is
    set, because the loop needs the original to compare). `--genre` overrides the genre of
    the question-adjudicator (`literary` and `verbatim` exempt the document).
-2. **Run setup.** Get the time with `date -u +%Y%m%dT%H%M%SZ`, as 1 command on its own. Never write a time yourself, because 2 runs with the same time share 1 folder. Run `mkdir -p .prose-authenticity`, then `mkdir '.prose-authenticity/run-<time>'` with no `-p`. If that `mkdir` fails because the folder exists, get the time again and make a new folder. Let `run_id` be `run-<time>`. In the command lines below, `<run_id>` stands for the path
-   `.prose-authenticity/<run_id>`. Each run has a new folder, so there is no resume. Check that
+2. **Run setup.** Run `uv run ${CLAUDE_PLUGIN_ROOT}/lib/run_dir.py make`, as 1 command on its own.
+   It makes a new run folder and prints its path. If it exits with a code that is not 0, stop and show its line. Let `run_id` be the last part of that path. In the command lines below, `<run_id>` stands for the path that it printed. Each run has a new folder, so there is no resume. Check that
    the input has 50 words or more (the heuristics floor). If it has fewer, stop and say
    `<N> words, need >= 50 to score`.
 3. **Ingest zones.** Markdown or raw input:
@@ -128,11 +128,14 @@ Steps:
      and `... record-factcheck --missing '<ids>'`. A failed dispatch (the rule of step 5), at any
      iteration, has the same result as in step 5: record the degradation and skip the fact check
      from then on (`record-factcheck` with an empty `--missing`).
-   - `ACCEPT`: copy the accepted candidate to `<run_id>/output/<basename>`. With `--in-place`,
+   - `ACCEPT`: run
+     `uv run ${CLAUDE_PLUGIN_ROOT}/lib/run_dir.py output '<run_id>' '<candidate>' '<basename>'`
+     with the accepted candidate. It copies it to `<run_id>/output/<basename>`. With `--in-place`,
      copy it over the input after a `.bak` backup. Leave the loop.
    - `GIVE_UP`: read `give_up_reason` (it can be `null`) and `best_iteration` from
      `loop-state.json`. Copy `candidate-iter-<best_iteration>` (the latest candidate if
-     `best_iteration` is null) to the output as flagged output. Leave the loop.
+     `best_iteration` is null) to the output as flagged output, with the same `run_dir.py output`
+     command. Leave the loop.
 8. **Report and handoff.**
    - Run
      `uv run ${CLAUDE_PLUGIN_ROOT}/lib/fault_delta.py --original '<original>' --candidate '<accepted-output>' --out '<run_id>/fault-delta.json'`.
