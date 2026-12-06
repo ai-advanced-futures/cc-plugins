@@ -22,8 +22,10 @@ LOG_DATE_RE = re.compile(r"^## (\d{4}-\d{2}-\d{2})\s*$")
 
 def e1(bundle: Bundle) -> list:
     """The frontmatter does not parse, or `type` is missing."""
-    return [Issue(ERROR, "E1", path, 1, message)
-            for path, message in bundle.broken.items()]
+    folders = [Issue(ERROR, "E1", path, 1, message)
+               for path, message in bundle.unreadable if path not in bundle.broken]
+    return folders + [Issue(ERROR, "E1", path, 1, message)
+                      for path, message in bundle.broken.items()]
 
 
 def e2(bundle: Bundle) -> list:

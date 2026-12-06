@@ -6,7 +6,7 @@ from pathlib import Path
 import yaml
 
 from dddlib import DataError, UsageError, logbook, regen, schema, standard
-from dddlib.bundle import read, ref_of
+from dddlib.bundle import read_whole, ref_of
 from dddlib.config import bundle_dir
 from dddlib.ids import resolve
 from dddlib.page import dump, load_set_value, order_keys, parse, write_text
@@ -22,7 +22,7 @@ def parse_pair(item):
 
 
 def _load(root, key):
-    bundle = read(root)
+    bundle = read_whole(root)
     path = resolve(bundle, key)
     page = parse(path)
     if page.frontmatter is None:

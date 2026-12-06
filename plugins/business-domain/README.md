@@ -48,6 +48,7 @@ Run it from the repository root. The skills run it for you.
 | `remove <ID or alias> [--by <actor>]` | Deletes a page and retires its ID. A protected page stays. Use `merge` to rename a page or to join two pages. |
 
 Exit codes: 0 success, 1 an error in the bundle, 2 wrong input (no bundle, a bad argument).
+A command that answers from the bundle or writes it stops with exit 1 at a page or a folder that it cannot read: a folder or a file with no read access, or frontmatter that does not parse. Only `check` reads such a bundle and names each fault as E1. `regen` stops only at a folder or a file that it cannot read.
 
 ## The hook
 
@@ -61,6 +62,7 @@ counts as changed. A known single read can exit before these steps. Compound and
 unrecognized calls cannot select the writing regeneration path. On stale generated
 files, the hook reports each `STALE:` line, prints a repair command that requires
 separate approval, and exits 2 without changing files.
+When `regen --check` stops at a page or a folder that it cannot read, the hook reports a failed check and exits 2.
 
 The hook shows each line of a page that changed: each `ERROR`, `WARN`, and `SKIP`
 line of that page. For the other pages, it shows 1 line for each rule and level

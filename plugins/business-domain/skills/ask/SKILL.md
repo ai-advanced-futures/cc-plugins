@@ -22,9 +22,15 @@ Before a page read or shared search, run the read-only drift check:
 If `uv` is not installed, run `python3` with the same path.
 
 - Exit 0: continue to the normal reader or exact query.
-- Exit 1: show each `STALE:` line. Stop this lookup because generated edges can give a wrong
-  answer. Repair is a separate action that writes files, not part of this read-only ask.
-  Offer the existing repair commands below for explicit approval, then rerun the ask.
+- Exit 1 with `STALE:` lines: show each `STALE:` line. Stop this lookup because generated
+  edges can give a wrong answer. Repair is a separate action that writes files, not part of
+  this read-only ask. Offer the existing repair commands below for explicit approval, then
+  rerun the ask.
+- Exit 1 with an `ERROR:` line: the bundle has a page or a folder that `ddd.py` cannot read.
+  Show the line and stop this lookup. Do not answer from the pages that you can read, because
+  the answer can miss a page. Do not offer `regen`, because `regen` does not repair the page
+  or the folder. Tell the user to run `ddd.py check`, then fix each page or folder
+  that it names, then ask again.
 - Exit 2 or another error: stop and show the output.
 
 Separate repair commands, only after approval outside this lookup:

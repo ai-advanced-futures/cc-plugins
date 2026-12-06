@@ -283,7 +283,8 @@ stale=0
 if [ "$tool" = Bash ]; then
   out="$("${runner[@]}" --root "$root" regen --check 2>&1)"
   rc=$?
-  if [ "$rc" -eq 1 ]; then
+  # Exit 1 with an ERROR: line and no STALE: line is a page or a folder that ddd.py cannot read (STORY-231).
+  if [ "$rc" -eq 1 ] && printf '%s\n' "$out" | grep -q '^STALE: '; then
     stale=1
     printf 'business-domain hook: navigation is stale; no files were repaired.\n%s\nRepair requires separate approval. After approval, run:\n$ ' "$out" >&2
     printf '%q ' "${runner[@]}" >&2

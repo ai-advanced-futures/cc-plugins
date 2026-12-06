@@ -5,7 +5,7 @@ import yaml
 
 from . import DataError, UsageError
 from . import logbook, regen
-from .bundle import read
+from .bundle import read_whole
 from .ids import next_id, require_type
 from .page import dump, load_set_value, normalise, write_text
 from .schema import plugin_actor, validate_frontmatter
@@ -28,7 +28,7 @@ def _sets(pairs) -> dict:
 def create(root: Path, type_name: str, title: str, description: str,
            status: str = "draft", sets=()) -> Path:
     spec = require_type(type_name)
-    bundle = read(root)
+    bundle = read_whole(root)
     page_id = next_id(bundle, type_name)
     frontmatter = {"type": type_name, "title": title,
                    "description": description, "status": status}

@@ -32,7 +32,7 @@ from dddlib import edit, ids, init_bundle, logbook, regen  # noqa: E402
 from dddlib import new_page  # noqa: E402
 from dddlib import check as check_mod  # noqa: E402
 from dddlib import merge as merge_mod  # noqa: E402
-from dddlib.bundle import read  # noqa: E402
+from dddlib.bundle import read_whole  # noqa: E402
 from dddlib.config import bundle_dir  # noqa: E402
 from dddlib.lock import write_lock  # noqa: E402
 from dddlib.schema import plugin_actor  # noqa: E402
@@ -70,7 +70,7 @@ def cmd_upgrade(args) -> int:
 
 def cmd_regen(args) -> int:
     if args.check:
-        stale = regen.differences(read(args.root))
+        stale = regen.differences(read_whole(args.root))
         for path in stale:
             print(f"STALE: {path.relative_to(args.root).as_posix()}")
         return 1 if stale else 0
@@ -91,7 +91,7 @@ def cmd_merge(args) -> int:
 
 
 def cmd_resolve(args) -> int:
-    _show(args.root, [ids.resolve(read(args.root), args.key)])
+    _show(args.root, [ids.resolve(read_whole(args.root), args.key)])
     return 0
 
 

@@ -9,7 +9,7 @@ from pathlib import Path
 
 from . import DataError, UsageError
 from . import logbook, regen
-from .bundle import read, ref_of
+from .bundle import read_whole, ref_of
 from .ids import resolve
 from .page import dump, write_text
 from .schema import edges
@@ -50,7 +50,7 @@ def _repoint(frontmatter: dict, old: str, new: str, old_id: str,
 
 
 def merge(root: Path, source_key: str, into_key: str, actor: str) -> list:
-    bundle = read(root)
+    bundle = read_whole(root)
     source_path = resolve(bundle, source_key)
     into_path = resolve(bundle, into_key)
     if source_path == into_path:

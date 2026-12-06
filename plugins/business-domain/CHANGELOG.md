@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.0.15
+
+### Changed
+
+- `ddd.py resolve`, `regen --check`, `set`, `link`, `unlink`, `remove`, `merge` and `new` stop with exit 1 and 1 `ERROR:` line at a page whose frontmatter does not parse, a page file that they cannot read, or a folder that they cannot list (STORY-231). Before, they answered or wrote from the rest of the graph. `regen` stops at a folder or a file that it cannot read. To continue, run `ddd.py check`, then fix each page or folder that it names.
+- A page file that cannot be read gives exit 1, not exit 2. `check` names it, and a folder that it cannot list, as E1, with no traceback.
+- `business-domain:ask` stops at such a page or folder and does not offer `regen`.
+
 ## 2.0.13
 
 ### Fixed

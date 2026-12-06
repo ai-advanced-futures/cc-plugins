@@ -2,10 +2,11 @@
 
 regen never fails on page content. It skips a page that does not parse, and
 it writes an edge to a missing page as plain text. Only `check` reports
-these. regen writes a file only when its new bytes differ from the bytes on
+these. It stops only at a folder or a page file that it cannot read
+(STORY-231). regen writes a file only when its new bytes differ from the bytes on
 disk, so a run with no drift touches no file.
 """
-from .bundle import Bundle, read
+from .bundle import Bundle, read_whole
 from .indexes import directory_index, links_tsv, root_index
 from .links import incoming, page_text
 from .page import read_text, write_text
@@ -31,7 +32,13 @@ def _current(bundle: Bundle, path):
     """The text on disk. A page was read one time by `read`, so use it."""
     if path in bundle.pages:
         return bundle.pages[path].text
-    return read_text(path) if path.is_file() else None
+    try:
+        return read_text(path) if path.is_file() else None
+    except (OSError, UnicodeDecodeError):
+        return _UNREADABLE  # not equal to any text, so the file is stale
+
+
+_UNREADABLE = object()
 
 
 def differences(bundle: Bundle) -> list:
@@ -43,7 +50,7 @@ def differences(bundle: Bundle) -> list:
 def write(root) -> list:
     """Write each stale part. Returns the paths written or removed. The
     caller holds the write lock."""
-    bundle = read(root)
+    bundle = read_whole(root, pages=False)
     changed = []
     for path, text in expected(bundle).items():
         if _current(bundle, path) == text:
