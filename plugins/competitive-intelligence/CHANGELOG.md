@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.12.12
+
+### Fixed
+
+- `ingest` reads the flat list `recommendations` of a recommendations file (the form of the analyze runs of PR #786). Each item gives a tactical Recommendation page, and the file gives no `NO PAGE:` line (STORY-211). Step 7 of `analyze` names the 3 lists of `schemas/recommendations.json` and their keys.
+- The text above the LINKS block of a page follows its title and description on each write of `ingest` and of `set`, so the order of the runs does not change it. A body that a person or a step wrote stays. A page that an older version wrote keeps its body: to get the default body, run `body` with the description (STORY-225).
+- A run whose `started_at` is a number, empty or not there gives the note `its values rank oldest` (STORY-225).
+
 ## 1.12.10
 
 - The helper `vendor-archetype-classifier-agent` is a forked skill (D-1064). The skills start it with the `Skill` tool, and it runs in the foreground in an interactive session too.

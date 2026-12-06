@@ -35,9 +35,12 @@ LENSES = ("jtbd-performance", "forces-analysis", "economic-value", "strategic-po
           "technology-disruption", "loss-churn")
 QUADRANTS = (("strengths", "strength"), ("weaknesses", "weakness"), ("opportunities", "opportunity"),
              ("threats", "threat"))
-REC_LISTS = (("strategic_recommendations", "strategic", "recommendation"),
-             ("tactical_actions", "tactical", "action"),
-             ("monitoring_recommendations", "monitoring", "what_to_monitor"))
+# (list, rec_kind, text key, ident prefix). The flat list `recommendations` is the form that the analyze runs of
+# PR #786 wrote: each item is a tactical action (STORY-211). Its own prefix keeps 1 entry of pages.json for each item.
+REC_LISTS = (("strategic_recommendations", "strategic", "recommendation", "strategic"),
+             ("tactical_actions", "tactical", "action", "tactical"),
+             ("monitoring_recommendations", "monitoring", "what_to_monitor", "monitoring"),
+             ("recommendations", "tactical", "action", "recommendation"))
 # The lists of gaps.json: the one list `gaps` of the gatherer, and a list for each level, which a live run wrote
 # (STORY-220). An item of a level list with no `type` takes the level as its gap_type.
 GAP_LISTS = (("gaps", None), ("critical", "critical"), ("important", "important"), ("nice_to_have", "nice_to_have"))
@@ -116,6 +119,8 @@ class P:
 
     def __init__(self, path, type_, fm, body, new):
         self.path, self.type, self.fm, self.body, self.dirty = path, type_, fm, body, new
+        # A default body follows the title and the description on each write (STORY-225).
+        self.follows = writer.is_default_body(body, path.stem, fm.get("title"), fm.get("description"))
 
     @property
     def id(self):
@@ -258,6 +263,7 @@ class Ingest:
 
     def set_body(self, page, text):
         page.body = f"\n# {page.id}: {page.fm['title']}\n\n{text.strip()}\n"
+        page.follows = False
         page.dirty = True
 
     def each(self, container, key, fn):
@@ -270,6 +276,8 @@ class Ingest:
     def start_run(self, run_id, command, session_rel, header, session_data):
         self.session_id = run_id
         run = header.get("run") or {}
+        # The value that the run gives, also a number or an empty text, which the Run page drops (STORY-225).
+        given = run["started_at"] if run.get("started_at") is not None else session_data.get("started_at", NO)
         fields = {
             "command": command, "run_id": run_id, "session_folder": session_rel,
             "plugin_version": header.get("plugin_version") or schema.plugin_version(),
@@ -287,9 +295,12 @@ class Ingest:
         # The rank of each run of the graph (STORY-185). No step of an ingest changes started_at after this line.
         self.ranks = {str(p.fm["run_id"]): (started(p.fm.get("started_at")), str(p.fm["run_id"]))
                       for p in self.pages.values() if p.type == "Run" and p.fm.get("run_id")}
-        raw = self.run_p.fm.get("started_at")
-        if raw and not started(raw):
-            self.start_note = f"note: run {run_id} has no readable started_at ({raw!r}); its values rank oldest"
+        if not started(self.run_p.fm.get("started_at")):
+            # The note follows the rank: a run that ranks oldest gets it (STORY-225, D-10755).
+            if given is NO:
+                self.start_note = f"note: run {run_id} has no started_at; its values rank oldest"
+            else:
+                self.start_note = f"note: run {run_id} has no readable started_at ({given!r}); its values rank oldest"
         self.build_index()
         for page in self.run_pages("Competitor"):
             if page.fm.get("item_id"):
@@ -325,7 +336,7 @@ class Ingest:
         self.index.pop(("Market", (fold(PLACEHOLDER_MARKET),)), None)
         self.index[key] = page.path
         page.fm["description"] = f"The market: {name}"
-        page.body, page.dirty = None, True
+        page.body, page.follows, page.dirty = None, True, True
 
     def only_market(self) -> str:
         """The market of a run that names none: the one market of the graph. A graph with no market gets a placeholder,
@@ -685,11 +696,11 @@ class Ingest:
                 skel[key] = self.swot_block(name, data[key], side, comp)
         return skel
 
-    def rec(self, name, item, kind, text_key, comp, i, desc_key="rationale"):
+    def rec(self, name, item, kind, text_key, comp, i, desc_key="rationale", prefix=None):
         if not isinstance(item, dict) or not isinstance(item.get(text_key), str):
             return item
         page = self.upsert("Recommendation", item[text_key], item.get(desc_key) or item[text_key], file=name, item=item,
-                           ident=f"{kind}-{i + 1}",
+                           ident=f"{prefix or kind}-{i + 1}",
                            fields={"rec_kind": kind, "priority": item.get("priority"),
                                    "confidence": item.get("confidence"), "timeline": item.get("timeline")},
                            links={"competitor": self.ref(comp) if comp else None,
@@ -700,8 +711,8 @@ class Ingest:
     def h_recommendations(self, name, data):
         comp = self.comp_by_slug(name[len("recommendations-"):-len(".json")]) if name != "recommendations.json" else None
         skel = dict(data)
-        for key, kind, text_key in REC_LISTS:
-            self.each(skel, key, lambda it, i: self.rec(name, it, kind, text_key, comp, i))
+        for key, kind, text_key, prefix in REC_LISTS:
+            self.each(skel, key, lambda it, i: self.rec(name, it, kind, text_key, comp, i, prefix=prefix))
         return skel
 
     def h_implications(self, name, data):
@@ -875,8 +886,8 @@ class Ingest:
                 continue
             page.fm["generated"] = stamp
             body = page.body
-            if body is None:
-                body = f"\n# {page.id}: {page.fm['title']}\n\n{page.fm['description']}\n"
+            if body is None or page.follows:
+                body = writer.default_body(page.id, page.fm["title"], page.fm["description"])
             try:
                 writer.write_page(self.root, page.path, page.fm, body, page.type, regenerate=False)
             except DataError as error:

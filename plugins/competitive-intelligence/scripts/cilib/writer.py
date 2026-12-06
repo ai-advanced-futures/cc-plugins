@@ -149,6 +149,22 @@ def _load(root, key):
     return bundle, path, page
 
 
+def default_body(page_id, title, description) -> str:
+    """The body that the code writes: the H1 of the ID and the title, then the description (STORY-225)."""
+    return f"\n# {page_id}: {title}\n\n{description}\n"
+
+
+def is_default_body(body, page_id, title, description) -> bool:
+    """True when the body, with the LINKS block removed, is the default body of the front matter (STORY-225).
+
+    A default body follows the title and the description on each write. Each other body (of a person, of
+    `set_body`, of the `body` command) stays.
+    """
+    if body is None:
+        return True
+    return regen.strip_generated(body).strip() == default_body(page_id, title, description).strip()
+
+
 def create(root, type_name, title, description, fields=None, body=None, actor=None, *, regenerate=True) -> Path:
     """Make a page with the next ID. `fields` is a dict of frontmatter fields."""
     spec = require_type(type_name)
@@ -160,7 +176,7 @@ def create(root, type_name, title, description, fields=None, body=None, actor=No
     frontmatter.update(fields or {})
     frontmatter["generated"] = stamp(actor)
     path = folder / spec["directory"] / f"{page_id}.md"
-    text = body if body is not None else f"\n# {page_id}: {title}\n\n{frontmatter['description']}\n"
+    text = body if body is not None else default_body(page_id, title, frontmatter["description"])
     write_page(root, path, frontmatter, text, type_name, regenerate=regenerate)
     return path
 
@@ -192,7 +208,12 @@ def set_fields(root, key, pairs, actor=None) -> Path:
         runs.update({parse_set(item)[0]: PERSON_RUN for item in pairs if parse_set(item)[0] != FIELD_RUNS})
         frontmatter[FIELD_RUNS] = runs
     frontmatter["generated"] = stamp(actor)
-    write_page(root, path, frontmatter, page.body, page.type)
+    text = page.body
+    old = page.frontmatter
+    if is_default_body(text, page.id, old.get("title"), old.get("description")):
+        # A default body follows the new title and description. A body of a person stays (STORY-225).
+        text = default_body(page.id, frontmatter.get("title"), frontmatter.get("description"))
+    write_page(root, path, frontmatter, text, page.type)
     return path
 
 

@@ -173,6 +173,7 @@ You run in the main conversation, so you ask the person. You read each lens skil
    - .competitive-intelligence/{session}/analysis-{competitor}.json
    - .competitive-intelligence/{session}/swot-{competitor}.json
    - .competitive-intelligence/{session}/recommendations-{competitor}.json
+   - In `recommendations-{competitor}.json`, write `competitor` at the top level, and the lists of `schemas/recommendations.json`: `strategic_recommendations` (each item: `recommendation`, `rationale`, `priority`, `confidence`, `evidence`), `tactical_actions` (each item: `action`, `timeline`) and `monitoring_recommendations` (each item: `what_to_monitor`, `frequency`, `rationale`).
    - In `analysis-{competitor}.json`, record each lens that did not run in `lens_failures`, as `{"<lens>": "<reason>"}`.
    - `{competitor}` in each file name is the name of the competitor in lowercase, with 1 `-` for each run of other characters (`Acme Rival` gives `acme-rival`).
    - At the top level of `analysis-{competitor}.json` and of `swot-{competitor}.json`, write `competitor`, the name of the competitor. When the ecosystem mapping gives the competitor an `id`, also write `competitor_id`, that id. Ingest uses them to link the pages of the files to the competitor.
