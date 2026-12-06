@@ -988,14 +988,16 @@ def check_floor_config(repo):
     except (OSError, SyntaxError, ImportError):
         return item("floor-config", "team", "unknown", "sofa-state is not beside readiness.py", "update the sofa plugin")
     try:
-        mod.read_floor_config(str(path), ".claude/sofa-floor.json")
+        sets = mod.read_floor_config(str(path), ".claude/sofa-floor.json")
     except mod.UsageError as err:
         return item("floor-config", "team", "wrong", str(err), FLOOR_FIX)
     # PLAN-STORY-756: exit 0 means that a rule ignores the file. With no --no-index, git does not report a file in
     # the index, so a file that git tracks is ok.
     if main and run(["git", "-C", main, "check-ignore", "-q", ".claude/sofa-floor.json"])[0] == 0:
         return item("floor-config", "team", "wrong", FLOOR_IGNORED, FLOOR_FIX)
-    return item("floor-config", "team", "ok", ".claude/sofa-floor.json passes the strict reader")
+    # PLAN-STORY-667 (design 6): a revision 1 file is ok, with a note that names the move to revision 2.
+    note = "" if "baseline" in sets else "; revision 1; sofa-state floor migrate gives revision 2"
+    return item("floor-config", "team", "ok", ".claude/sofa-floor.json passes the strict reader" + note)
 
 
 BOARD_FIX = "/sofa:setup (step 5.8)"

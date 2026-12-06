@@ -1,5 +1,20 @@
 # Changelog
 
+## 22.6.131
+
+### Added
+
+- Revision 2 of the floor configuration `.claude/sofa-floor.json` (PLAN-STORY-667, ADR-0040). `schema_version` 2 adds the required rule set `baseline`: `region`, the 21 benchmark parameters of CONSTRAINT-05 (each with `low`, `typical`, `high`, `unit`, `label`, `source` and `quality`), and the FTE line items `people` of both teams. `prices` gets `prices_max_age_d` (1 to 365, default 30).
+- `sofa-state floor migrate` prints the revision 2 form of a revision 1 file, with the template `baseline`. A template line keeps the `share` of the old line with the same role. A `baseline.people` share has at most 1 decimal, as in `prices.people`. `--write` replaces the file only after the strict reader checks it. A stderr line gives the count of the old people rows that differ from the template.
+- `floor init` proposes revision 2. The snapshot adds `rules.baseline`; its own `schema_version` stays 1. The people cost of the factory comes from the `factory` line items of `baseline` (pay × loaded multiplier × region ratio ÷ productive hours).
+- `sofa:readiness` shows `floor-config` `ok` for a revision 1 file, with the note `revision 1; sofa-state floor migrate gives revision 2`.
+
+### Changed
+
+- A revision 2 file refuses `prices.people` and `prices.weekly_hours`: move them to `baseline.people` and `baseline.parameters.weekly_hours`. A revision 1 file reads as before, with the same digest. A file with `schema_version` over 2 stops with `schema_version is newer than this plugin reads; update the sofa plugin`.
+- Upgrade order: a plugin before 22.6.131 stops on a revision 2 file (`schema_version is not 1`). First update the sofa plugin on each station of the factory. Then run `sofa-state floor migrate --write` in a worktree, and merge the file in a PR.
+- `floor migrate --write` and `floor init --write` write through a temporary file with a random name (`mkstemp`), and the new file keeps the mode of the old file.
+
 ## 22.6.130
 
 The usage scan records each advisor call, and the cost counts it at the full input price (PLAN-STORY-822).

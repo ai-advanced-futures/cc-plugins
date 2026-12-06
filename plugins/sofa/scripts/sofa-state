@@ -1416,8 +1416,10 @@ def cmd_floor_init(con, a):
     if not milestones:
         print("sofa-state: the roadmap gives no milestone; add them to streams.milestones when the roadmap has them",
               file=sys.stderr)
-    proposal = {"schema_version": 1, "health": {}, "streams": {"milestones": {m: given.get(m, default)
-                                                                            for m in milestones}}, "prices": {}}
+    # PLAN-STORY-667: revision 2, with the age limit of the prices and the template baseline.
+    proposal = {"schema_version": 2, "health": {}, "streams": {"milestones": {m: given.get(m, default)
+                                                                            for m in milestones}},
+                "prices": {"prices_max_age_d": PRICES_MAX_AGE_DEFAULT}, BASELINE_SET: floor_template()}
     text = json.dumps(proposal, indent=2) + "\n"
     if not a.write:
         sys.stdout.write(text)
@@ -1426,16 +1428,77 @@ def cmd_floor_init(con, a):
         raise UsageError(f"floor init: {name} already exists; edit it, or check it with sofa-state floor check")
     folder = os.path.dirname(os.path.abspath(path))
     os.makedirs(folder, exist_ok=True)
-    tmp = os.path.join(folder, f".sofa-floor-{os.getpid()}.json")
+    write_checked_floor(path, name, text)
+    print(f"wrote {name}: {len(milestones)} milestones; next: prices (sofa-prices fetch --write), then a PR")
+
+
+def floor_template():
+    """The template baseline. The env SOFA_TEST_BAD_TEMPLATE=1 (a test hook, case 7 of PLAN-STORY-667) gives a template
+    that the strict reader refuses."""
+    base = baseline_template()
+    if os.environ.get("SOFA_TEST_BAD_TEMPLATE") == "1":
+        base["parameters"]["loaded_multiplier"]["typical"] = 11
+    return base
+
+
+def write_checked_floor(path, name, text):
+    """Write TEXT to PATH through a temporary file in the same folder and a rename, only after the strict reader checks
+    the temporary file. On a refusal nothing is written (exit 1). The temporary file has a new random name (mkstemp, as
+    write_atomic), so no other file or link of that name is opened, and it keeps the mode of the old file."""
+    folder = os.path.dirname(os.path.abspath(path))
+    fd, tmp = tempfile.mkstemp(dir=folder, prefix=".sofa-floor-", suffix=".json")
     try:
-        with open(tmp, "w", encoding="utf-8") as f:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(text)
+        if os.path.exists(path):
+            os.chmod(tmp, os.stat(path).st_mode & 0o7777)
+        else:
+            mask = os.umask(0)
+            os.umask(mask)
+            os.chmod(tmp, 0o666 & ~mask)
         read_floor_config(tmp, name)
         os.replace(tmp, path)
+        tmp = None
     finally:
-        if os.path.exists(tmp):
-            os.remove(tmp)
-    print(f"wrote {name}: {len(milestones)} milestones; next: prices (sofa-prices fetch --write), then a PR")
+        if tmp is not None:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+
+
+def cmd_floor_migrate(con, a):
+    """`floor migrate` (PLAN-STORY-667, D-10587): print the revision 2 form of a revision 1 floor configuration; `--write`
+    replaces the file after the strict reader checks the new text. The people and the weekly hours of revision 1 go;
+    the template baseline comes, and 1 stderr line gives the count of the old people rows that differ from it."""
+    path, name = floor_config_path(a)
+    sets = read_floor_config(path, name)
+    if BASELINE_SET in sets:
+        print("floor migrate: the file is revision 2 already")
+        return
+    prices = {k: v for k, v in sets["prices"].items() if k not in ("people", "weekly_hours")}
+    prices.setdefault("prices_max_age_d", PRICES_MAX_AGE_DEFAULT)
+    base = floor_template()
+    old_share = {x["role"]: x["share"] for x in sets["prices"].get("people") or []}
+    for x in base["people"]:
+        x["share"] = old_share.get(x["role"], x["share"])  # keep the share of a row of the same role (1 decimal)
+    new = {"schema_version": 2, "health": sets["health"], "streams": sets["streams"], "prices": prices,
+           BASELINE_SET: base}
+    if POLICY_SET in sets:
+        new[POLICY_SET] = sets[POLICY_SET]
+    template_people, template_hours = floor_people({BASELINE_SET: base})
+    old_people = sets["prices"].get("people") or []
+    differ = sum(1 for x in old_people if x not in template_people)
+    old_hours = sets["prices"].get("weekly_hours", template_hours)
+    if differ or len(old_people) != len(template_people) or old_hours != template_hours:
+        print(f"floor migrate: {differ} people rows and the weekly hours differ from the template; edit "
+              "baseline.people and baseline.parameters.weekly_hours", file=sys.stderr)
+    text = json.dumps(new, indent=2) + "\n"
+    if not a.write:
+        sys.stdout.write(text)
+        return
+    write_checked_floor(path, name, text)
+    print(f"wrote {name}: revision 2; check baseline, then a PR")
 
 
 def cmd_floor_check(con, a):
@@ -3076,6 +3139,210 @@ RULE_FIELDS["prices"]["checked_at"] = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 RULE_FIELDS["prices"]["models"] = PriceTable()
 RULE_FIELDS["prices"]["people"] = PeopleList()
 RULE_FIELDS["prices"]["weekly_hours"] = range(1, 81)
+# PLAN-STORY-667 (CONSTRAINT-05, PLAN-STORY-670): the age limit of the price table in days (default 30). A value of the
+# wrong type or out of range stops the read in each revision.
+PRICES_MAX_AGE = range(1, 366)
+PRICES_MAX_AGE_DEFAULT = 30
+RULE_FIELDS["prices"]["prices_max_age_d"] = PRICES_MAX_AGE
+
+# --- PLAN-STORY-667: revision 2 of the floor configuration, the rule set baseline (ADR-0040) ---
+# Revision 2 adds the required rule set baseline, and moves the people and the weekly hours of the factory from prices
+# to baseline.
+FLOOR_REVISIONS = (1, 2)
+BASELINE_SET = "baseline"
+# The text form of a label, a source and a role of baseline.
+_BASE_LABEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ,.;:()/'%&+-]*")
+_BASE_REGION = re.compile(r"[A-Z]{2,10}")
+BASE_QUALITIES = ("primary", "second-hand", "unsourced")
+BASE_PARAM_KEYS = ("low", "typical", "high", "unit", "label", "source", "quality")
+BASE_PEOPLE_KEYS = ("team", "role", "count", "share", "pay", "seat")
+BASE_TEAMS = ("human-led", "factory")
+_USD_YEAR = ("USD per year", Between(0, 1000000), "a number of USD per year from 0 to 1000000")
+_RATIO = ("ratio", Between(0, 10), "a number from 0 to 10")
+_USD_MONTH = ("USD per person-month", Between(0, 10000), "a number of USD per person-month from 0 to 10000")
+# Each parameter of baseline.parameters: its unit, its range, the words of the range in a message, and the template
+# values (low, typical, high, label, source, quality). Low and high are the cheaper and the more expensive team
+# (CONSTRAINT-05), so low can be more than high, and the reader does not check their order.
+BASE_PARAMS = {
+    "developer_pay": (*_USD_YEAR, (105210, 135980, 171980, "Developer base pay",
+                                   "BLS OEWS 15-1252, May 2025; owner-attributed", "second-hand")),
+    "product_manager_pay": (*_USD_YEAR, (125000, 125000, 125000, "Product manager base pay", "Estimate", "unsourced")),
+    "designer_pay": (*_USD_YEAR, (105000, 105000, 105000, "Designer base pay", "Estimate", "unsourced")),
+    "architect_pay": (*_USD_YEAR, (157000, 157000, 157000, "Architect base pay", "Estimate", "unsourced")),
+    "tester_pay": (*_USD_YEAR, (104300, 104300, 104300, "Tester base pay", "Estimate", "unsourced")),
+    "devops_pay": (*_USD_YEAR, (133817, 133817, 133817, "DevOps/SRE base pay", "Estimate", "unsourced")),
+    "loaded_multiplier": (*_RATIO, (1.32, 1.35, 1.47, "Loaded multiplier", "Estimate", "unsourced")),
+    "productive_hours": ("hours per person-year", Between(1, 8784), "a number of hours per person-year from 1 to 8784",
+                         (1855, 1815, 1799, "Productive hours a year", "Estimate", "unsourced")),
+    "weekly_hours": ("hours per person-week", Between(1, 80), "a number of hours per person-week from 1 to 80",
+                     (40, 40, 40, "Weekly hours",
+                      "Estimate; proposed in the amendment of DECISION-13 for the owner to confirm", "unsourced")),
+    "story_hours": ("hours per story", Between(0, 1000), "a number of hours per story from 0 to 1000",
+                    (6.7, 13, 25, "Paid developer hours per story",
+                     "Jellyfish benchmark, not calibrated; owner-attributed", "second-hand")),
+    "fix_hours": ("hours per closed problem", Between(0, 1000), "a number of hours per closed problem from 0 to 1000",
+                  (2.4, 6, 15.3, "Hands-on hours per fix", "NIST 2002; owner-attributed", "second-hand")),
+    "operations_factor": (*_RATIO, (1.0, 1.0, 1.0, "Operations story factor", "Owner decision, 2026-11-17", "primary")),
+    "hands_on_share": ("share of paid hours", Between(0, 1), "a number from 0 to 1",
+                       (0.60, 0.45, 0.30, "Hands-on share", "Estimate", "unsourced")),
+    "ai_saving": ("share of paid effort", Between(0, 1), "a number from 0 to 1",
+                  (0.15, 0.08, 0, "AI level-1 saving", "Estimate", "unsourced")),
+    "engineer_seat": (*_USD_MONTH, (19, 39, 69, "Engineer AI seat", "Estimate", "unsourced")),
+    "pm_designer_seat": (*_USD_MONTH, (20, 20, 20, "PM/designer AI seat", "Estimate", "unsourced")),
+    "token_overage": (*_USD_MONTH, (20, 20, 20, "Capped token overage", "Estimate", "unsourced")),
+    "story_cycle_d": ("days per story", Between(0, 365), "a number of days per story from 0 to 365",
+                      (3, 9, 15, "Story cycle days", "Estimate", "unsourced")),
+    "region_ratio": (*_RATIO, (1.0, 1.0, 1.0, "Region ratio", "Owner decision, 2026-11-17", "primary")),
+    # The only parameter that can be null in all 3 values: the operator supplies it.
+    "delay_cost": ("USD per feature-week", Between(0, 1000000000),
+                   "a number of USD per feature-week from 0 to 1000000000",
+                   (None, None, None, "Delay cost", "Operator supplies the value", "unsourced")),
+    "operator_min_per_touch": ("minutes per touch", Between(0, 600), "a number of minutes per touch from 0 to 600",
+                               (10, 10, 10, "Operator minutes per touch", "Estimate", "unsourced")),
+}
+BASE_NULLABLE = {"delay_cost"}
+BASE_PAYS = ("developer_pay", "product_manager_pay", "designer_pay", "architect_pay", "tester_pay", "devops_pay")
+BASE_SEATS = ("engineer_seat", "pm_designer_seat")
+# The template line items of both teams (CONSTRAINT-05, DECISION-13): team, role, count, pay, seat; each share is 100.
+BASE_PEOPLE = [
+    ("human-led", "Product manager", 1, "product_manager_pay", "pm_designer_seat"),
+    ("human-led", "Designer", 1, "designer_pay", "pm_designer_seat"),
+    ("human-led", "Architect", 1, "architect_pay", "engineer_seat"),
+    ("human-led", "Developer", 2, "developer_pay", "engineer_seat"),
+    ("human-led", "Tester", 1, "tester_pay", "engineer_seat"),
+    ("human-led", "Operations engineer", 1, "devops_pay", "engineer_seat"),
+    ("factory", "Operator as product manager (answers hitl)", 1, "product_manager_pay", "pm_designer_seat"),
+    ("factory", "Operator as engineer (answers hitl)", 1, "developer_pay", "engineer_seat"),
+]
+
+
+def baseline_template():
+    """The template rule set baseline of `floor init` and `floor migrate`."""
+    params = {}
+    for name, (unit, _, _, (low, typical, high, label, source, quality)) in BASE_PARAMS.items():
+        params[name] = {"low": low, "typical": typical, "high": high, "unit": unit, "label": label, "source": source,
+                        "quality": quality}
+    people = [{"team": t, "role": r, "count": c, "share": 100, "pay": p, "seat": s} for t, r, c, p, s in BASE_PEOPLE]
+    return {"region": "US", "parameters": params, "people": people}
+
+
+def base_text(value, most, form=True):
+    """True when VALUE is a text of 1 to MOST characters; with FORM, also of the text form (the scrubber checks it,
+    the strict reader does not: spec PLAN-STORY-667, design 1)."""
+    if not isinstance(value, str) or not 1 <= len(value) <= most:
+        return False
+    return not form or _BASE_LABEL.fullmatch(value) is not None
+
+
+def base_param_ok(name, p, form=True):
+    """True when P is a parameter NAME of the right form: the 7 keys, the unit, the quality, the texts and the range."""
+    if name not in BASE_PARAMS or not isinstance(p, dict) or set(p) != set(BASE_PARAM_KEYS):
+        return False
+    unit, rng = BASE_PARAMS[name][0], BASE_PARAMS[name][1]
+    values = [p["low"], p["typical"], p["high"]]
+    vals_ok = (name in BASE_NULLABLE and all(v is None for v in values)) or all(v in rng for v in values)
+    return (vals_ok and p["unit"] == unit and p["quality"] in BASE_QUALITIES
+            and base_text(p["label"], 120, form) and base_text(p["source"], 120, form))
+
+
+def base_person_ok(entry, form=True):
+    if not isinstance(entry, dict) or set(entry) != set(BASE_PEOPLE_KEYS):
+        return False
+    return (entry["team"] in BASE_TEAMS and base_text(entry["role"], 80, form)
+            and type(entry["count"]) is int and 1 <= entry["count"] <= 50
+            and entry["share"] in Between(0, 100) and round(entry["share"], 1) == entry["share"]
+            and entry["pay"] in BASE_PAYS and entry["seat"] in BASE_SEATS)
+
+
+def check_baseline(data, where):
+    """Check the rule set baseline of a revision 2 file. Raise UsageError (exit 1). Each message names the field and the
+    rule with words of the script only: no path and no value of the file (STORY-488)."""
+    at0 = f"{where}: {BASELINE_SET}"
+    if not isinstance(data, dict):
+        raise UsageError(f"{at0} is not a JSON object")
+    for key in ("region", "parameters", "people"):
+        if key not in data:
+            raise UsageError(f"{at0}.{key} is missing")
+    if set(data) != {"region", "parameters", "people"}:
+        raise UsageError(f"{at0} has an unknown key; its keys are region, parameters and people")
+    if not (isinstance(data["region"], str) and _BASE_REGION.fullmatch(data["region"])):
+        raise UsageError(f"{at0}.region is not a text of 2 to 10 capital letters")
+    params = data["parameters"]
+    if not isinstance(params, dict):
+        raise UsageError(f"{at0}.parameters is not a JSON object")
+    if any(name not in BASE_PARAMS for name in params):
+        raise UsageError(f"{at0}.parameters has an unknown name")
+    for name, (unit, rng, words, _) in BASE_PARAMS.items():
+        at = f"{at0}.parameters.{name}"
+        if name not in params:
+            raise UsageError(f"{at} is missing")
+        p = params[name]
+        if not isinstance(p, dict):
+            raise UsageError(f"{at} is not a JSON object")
+        if any(k not in BASE_PARAM_KEYS for k in p):
+            raise UsageError(f"{at} has an unknown key; its keys are {', '.join(BASE_PARAM_KEYS)}")
+        for k in BASE_PARAM_KEYS:
+            if k not in p:
+                raise UsageError(f"{at}.{k} is missing")
+        if p["unit"] != unit:
+            raise UsageError(f"{at}.unit is not {unit}")
+        if p["quality"] not in BASE_QUALITIES:
+            raise UsageError(f"{at}.quality is not primary, second-hand or unsourced")
+        for k in ("label", "source"):
+            if not base_text(p[k], 120, form=False):
+                raise UsageError(f"{at}.{k} is not a text of 1 to 120 characters")
+        values = {k: p[k] for k in ("low", "typical", "high")}
+        if name in BASE_NULLABLE and all(v is None for v in values.values()):
+            continue
+        for k, v in values.items():
+            if v not in rng:
+                extra = ", or null in all 3" if name in BASE_NULLABLE else ""
+                raise UsageError(f"{at}.{k} is not {words}{extra}")
+    people = data["people"]
+    if not isinstance(people, list) or not 1 <= len(people) <= 20:
+        raise UsageError(f"{at0}.people is not a list of 1 to 20 line items")
+    for i, entry in enumerate(people):
+        at = f"{at0}.people item {i + 1}"
+        if not isinstance(entry, dict) or set(entry) != set(BASE_PEOPLE_KEYS):
+            raise UsageError(f"{at} does not have exactly the keys {', '.join(BASE_PEOPLE_KEYS)}")
+        if entry["team"] not in BASE_TEAMS:
+            raise UsageError(f"{at}: team is not human-led or factory")
+        if entry["pay"] not in BASE_PAYS:
+            raise UsageError(f"{at}: pay is not the name of a pay parameter")
+        if entry["seat"] not in BASE_SEATS:
+            raise UsageError(f"{at}: seat is not engineer_seat or pm_designer_seat")
+        if not base_person_ok(entry, form=False):
+            raise UsageError(f"{at}: role, count or share is not of its form (role 1 to 80 characters, "
+                             "count 1 to 50, share 0 to 100 with at most 1 decimal)")
+
+
+def floor_people(rules):
+    """The people of the factory and the weekly hours: (people, weekly hours). People is a list of {role, count, share,
+    hourly_rate}. Revision 1: `prices.people` and `prices.weekly_hours` (or 40). Revision 2 (a rule set baseline): the
+    factory line items of `baseline.people`, with the hourly rate pay typical x loaded_multiplier typical x region_ratio
+    typical / productive_hours typical, rounded to 2 places, and the typical weekly hours."""
+    base = rules.get(BASELINE_SET)
+    if not isinstance(base, dict):
+        prices = rules.get("prices") or {}
+        return prices.get("people") or [], prices.get("weekly_hours") or WEEKLY_HOURS_DEFAULT
+    params = base.get("parameters") or {}
+
+    def typical(name):
+        p = params.get(name) if isinstance(name, str) else None
+        v = p.get("typical") if isinstance(p, dict) else None
+        return v if type(v) in (int, float) else None
+
+    mult, ratio, hours = (typical(n) for n in ("loaded_multiplier", "region_ratio", "productive_hours"))
+    people = []
+    for x in base.get("people") or []:
+        if not isinstance(x, dict) or x.get("team") != "factory":
+            continue
+        pay = typical(x.get("pay"))
+        if None in (pay, mult, ratio) or not hours:
+            continue
+        people.append({"role": x["role"], "count": x["count"], "share": x["share"],
+                       "hourly_rate": round(pay * mult * ratio / hours, 2)})
+    return people, typical("weekly_hours") or WEEKLY_HOURS_DEFAULT
 
 # STORY-455, Done when 6: the fix rate at or under which the backlog grows fast (the owner, 2026-11-15: 0.70).
 FIX_RATE_RED = Between(0, 1)
@@ -3222,7 +3489,8 @@ STRICT_FIELDS = {("health", "stream_stall_h"): (STREAM_STALL, "a whole number of
                  ("health", "fix_rate_red"): (FIX_RATE_RED, "a number from 0 to 1"),
                  ("health", "supply_red_d"): (SUPPLY_DAYS, "a number of days from 0 to 90"),
                  ("health", "supply_watch_d"): (SUPPLY_DAYS, "a number of days from 0 to 90"),
-                 ("health", "normal_days"): (NORMAL_DAYS, "a whole number of days from 7 to 90")}
+                 ("health", "normal_days"): (NORMAL_DAYS, "a whole number of days from 7 to 90"),
+                 ("prices", "prices_max_age_d"): (PRICES_MAX_AGE, "a whole number of days from 1 to 365")}
 RULE_FIELDS["streams"]["milestones"] = MapForm(re.compile(r"(?:PLAN-)?MILESTONE-[0-9]+"), STREAMS)
 RULE_FIELDS["streams"]["features"] = MapForm(re.compile(r"(?:PLAN-)?FEATURE-[0-9]+"), STREAMS)
 # STORY-520, Done when 3: the stream of the area of a landed change with no roadmap item (the scope of its conventional
@@ -3392,6 +3660,7 @@ WHERE_NAMES = frozenset({
     "schema_version", "taken_at", "line", "store", "label", "queue", "rules", "rules_digest", "nulled",
     *SNAPSHOT_FIELDS, *(f for _, fields in SNAPSHOT_FIELDS.values() for f in fields),
     *FLOOR_SETS, *(f for fields in RULE_FIELDS.values() for f in fields), *ROADMAP_NAMES, *VERDICT_NAMES,
+    BASELINE_SET, "region", "parameters", *BASE_PARAMS, *BASE_PARAM_KEYS, *BASE_PEOPLE_KEYS,
     POLICY_SET, *POLICY_KEYS, *POLICY_STREAMS, "fix_rate_floor", "words", "period", "supply_target_d",
     "signals", *SIGNAL_FIELDS, *SIGNAL_NUMBERS, "recommendations", *REC_FIELDS, "loop", "periods", *LOOP_PERIOD,
     "median", "count", "accepted", "changed", "declined", "result", "hours",
@@ -3411,6 +3680,10 @@ SNAPSHOT_LAYOUT = frozenset({
     *((s, f) for s, (_, fields) in SNAPSHOT_FIELDS.items() for f in fields),
     *(("rules", n) for n in FLOOR_SETS), *(("rules", n, f) for n, fields in RULE_FIELDS.items() for f in fields),
     ("rules", POLICY_SET), *(("rules", POLICY_SET, k) for k in (*POLICY_KEYS, "fix_rate_floor")),
+    ("rules", BASELINE_SET), *(("rules", BASELINE_SET, k) for k in ("region", "parameters", "people")),
+    *(("rules", BASELINE_SET, "parameters", n) for n in BASE_PARAMS),
+    *(("rules", BASELINE_SET, "parameters", n, k) for n in BASE_PARAMS for k in BASE_PARAM_KEYS),
+    *(("rules", BASELINE_SET, "people", k) for k in BASE_PEOPLE_KEYS),
     ("signals",), *(("signals", k) for k in SIGNAL_FIELDS), *(("signals", "numbers", k) for k in SIGNAL_NUMBERS),
     ("recommendations",), *(("recommendations", k) for k in REC_FIELDS),
     ("loop",), ("loop", "clear_wait_h"), ("loop", "periods"), *(("loop", "periods", k) for k in LOOP_PERIOD),
@@ -3478,6 +3751,28 @@ SNAPSHOT_LAYOUT = frozenset({
 })
 
 GUARD_MIN_CHARS = 4
+
+
+def scrub_baseline(scrub, base):
+    """The rule set baseline in the snapshot (PLAN-STORY-667): the region, each parameter of BASE_PARAMS and each line
+    item, each kept only when it has its form. Each other value is null (a parameter) or left out (a line item), and is
+    counted in nulled."""
+    if not isinstance(base, dict):
+        scrub.nulled += 1
+        return None
+    params = base.get("parameters") if isinstance(base.get("parameters"), dict) else {}
+    kept = {}
+    for name in BASE_PARAMS:
+        p = params.get(name)
+        if base_param_ok(name, p):
+            kept[name] = dict(p)
+        else:
+            kept[name] = None
+            scrub.nulled += 1
+    people = base.get("people") if isinstance(base.get("people"), list) else []
+    good = [dict(x) for x in people if base_person_ok(x)]
+    scrub.nulled += len(people) - len(good)
+    return {"region": scrub.value(_BASE_REGION, base.get("region")), "parameters": kept, "people": good}
 
 
 class Scrubber:
@@ -3558,17 +3853,28 @@ def read_floor_config(path, name):
         raise UsageError(f"{where} is not JSON: {e if isinstance(e, json.JSONDecodeError) else type(e).__name__}") from None
     if not isinstance(data, dict):
         raise UsageError(f"{where}: the top level is not a JSON object")
+    if "schema_version" in data:
+        version = data["schema_version"]
+        if type(version) is int and version > FLOOR_REVISIONS[-1]:
+            raise UsageError(f"{where}: schema_version is newer than this plugin reads; update the sofa plugin")
+        if type(version) is not int or version not in FLOOR_REVISIONS:
+            raise UsageError(f"{where}: schema_version is not 1 or 2")
+        if version == 2:
+            keys = keys + [BASELINE_SET]
     for key in keys:
         if key not in data:
             raise UsageError(f"{where}: {key} is missing")
-    if type(data["schema_version"]) is not int or data["schema_version"] != 1:
-        raise UsageError(f"{where}: schema_version is not 1")
-    for key in FLOOR_SETS:
+    for key in keys[1:]:
         if not isinstance(data[key], dict):
             raise UsageError(f"{where}: {key} is not a JSON object")
     if any(key not in keys and key != POLICY_SET for key in data):
         raise UsageError(f"{where}: a key is unknown; the keys of the file are "
                          f"{', '.join(keys)} and {POLICY_SET} (optional)")
+    if BASELINE_SET in data:
+        for field in ("people", "weekly_hours"):
+            if field in data["prices"]:
+                raise UsageError(f"{where}: prices.{field} is not a key of revision 2; it is in {BASELINE_SET}")
+        check_baseline(data[BASELINE_SET], where)
     for (rule_set, field), (form, words) in STRICT_FIELDS.items():
         if field in data[rule_set]:
             value = data[rule_set][field]
@@ -3579,7 +3885,8 @@ def read_floor_config(path, name):
         check_policies(data[POLICY_SET], where)
     # A file with no key policies keeps the digest of its 3 rule sets (STORY-597: the digest holds the policies only
     # when the file gives them).
-    return {key: data[key] for key in FLOOR_SETS + ([POLICY_SET] if POLICY_SET in data else [])}
+    # A revision 1 file keeps the digest of its 3 rule sets; revision 2 adds baseline (PLAN-STORY-667).
+    return {key: data[key] for key in keys[1:] + ([POLICY_SET] if POLICY_SET in data else [])}
 
 
 def dump(obj, ascii_only=True):
@@ -4206,8 +4513,7 @@ def cost_section(con, scrub, at, rules, roadmap, landed, windows=None):
     days before it (STORY-450, default 30), times its days (with 7 or more days of cost data). The features and the milestones give their token cost."""
     prices = rules.get("prices") or {}
     models = prices.get("models") or {}
-    people = prices.get("people") or []
-    week_hours = prices.get("weekly_hours") or WEEKLY_HOURS_DEFAULT
+    people, week_hours = floor_people(rules)  # PLAN-STORY-667: revision 1 or revision 2
     charge = make_charge(con, rules.get("streams") or {}, roadmap, landed)
     calls, unpriced_models = [], set()
     for row in con.execute("SELECT c.*, s.role AS station FROM usage_calls c LEFT JOIN sessions s ON s.name = c.session"):
@@ -4780,6 +5086,8 @@ def build_snapshot(con, sets, at, store, roadmap=None, landed=None, selected=Non
                      for r in con.execute("SELECT item FROM queue ORDER BY position")]
     snap["rules"] = {name: {f: scrub.value(form, sets[name][f]) for f, form in RULE_FIELDS[name].items()
                             if f in sets[name]} for name in FLOOR_SETS}
+    if BASELINE_SET in sets:  # PLAN-STORY-667: revision 2
+        snap["rules"][BASELINE_SET] = scrub_baseline(scrub, sets[BASELINE_SET])
     snap["rules"][POLICY_SET] = policies_of(sets)  # STORY-597: each policy, with its default
     snap["rules_digest"] = "sha256:" + hashlib.sha256(dump(sets).encode()).hexdigest()
     if roadmap is None:
@@ -4917,7 +5225,7 @@ def snapshot_strings(snap, sets):
     """
     found = []
     _texts(snap, "", found, True, ())
-    for name in FLOOR_SETS + ([POLICY_SET] if POLICY_SET in sets else []):
+    for name in FLOOR_SETS + [n for n in (BASELINE_SET, POLICY_SET) if n in sets]:
         _texts(sets[name], f"the floor configuration set {name}", found, False)
     return [(where or "the snapshot", text) for where, text in found]
 
@@ -5573,6 +5881,10 @@ def build_parser():
     sp.add_argument("--write", action="store_true", help="write the file, only when it does not exist")
     sp = leaf(fl, "check", cmd_floor_check, "check the floor configuration with the strict reader")
     sp.add_argument("--config", help=f"the floor configuration (default: <main folder>/{FLOOR_CONFIG})")
+    sp2 = leaf(fl, "migrate", cmd_floor_migrate, "print the revision 2 form of a revision 1 floor configuration; "
+               "--write replaces the file")
+    sp2.add_argument("--config", help=f"the floor configuration (default: <main folder>/{FLOOR_CONFIG})")
+    sp2.add_argument("--write", action="store_true", help="replace the file after the strict reader checks it")
     lp = group("loop", "the actions alone of the orchestrator in the operating loop (STORY-601, ADR-0023)")
     sp = leaf(lp, "actions", cmd_loop_actions, "print the queue order, the held work, the spec work and the closes")
     sp.add_argument("--config", help=f"the floor configuration (default: <main folder>/{FLOOR_CONFIG})")
