@@ -421,8 +421,9 @@ If the skill fails, or prints no path, keep the Source as `human:<login>,
    state that the checks reject.
 
 4. On the branch of Step 0, commit the spec files, the Story pages,
-   `roadmap/log.md`, and the ADRs. Push the branch, and open one draft pull
-   request. The body lists each spec, each ADR, and one `Refs #n` line for
+   the new log entry files in `roadmap/log/`, and the ADRs. Read the log
+   with `prd.py log`, not from `log.md` or the `log/` files (ADR-0041).
+   Push the branch, and open one draft pull request. The body lists each spec, each ADR, and one `Refs #n` line for
    the issue of each covered Story. Do not write `Closes #n`, because a merged
    spec pull request then closes each Story issue before any code exists. The
    relay build pull request delivers the Story, so it closes the issue.

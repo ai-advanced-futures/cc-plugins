@@ -33,7 +33,7 @@ Project.
 | AcceptanceCriterion | Page in `criteria/`, prefix CRITERION | The criterion text, `item`, and an optional `check` (an argv list) with `check_declared_by` |
 | Run | Page in `runs/`, prefix RUN | One agent execution: `agent`, `started_at`, `ended_at`, `outcome`, `spec`, `pull_request`, `commit`, and `results[]` (`criterion`, `exit_code`, `commit`) |
 | Claim | A field group on the work item | `claim: { by, at, lease_expires_at, heartbeat_at }` |
-| Event | One line in `roadmap/log.md` | A state change, a claim, a sync, a run, a learn, a report, an upgrade, a migration, a removal (`remove`), or a change of a page by an agent (`set`, `link`, `unlink`) |
+| Event | One line in an entry file of `roadmap/log/` | A state change, a claim, a sync, a run, a learn, a report, an upgrade, a migration, a removal (`remove`), or a change of a page by an agent (`set`, `link`, `unlink`) |
 
 The script writes a Run page one time. After that the page is read-only.
 
@@ -45,10 +45,13 @@ A change with an approval names it before the time:
 
     * **State**: [STORY-12](stories/STORY-12.md) in_review -> done, by agent:x, approved by #12, at 2026-09-20T14:30:00Z
 
-`log.md` has no frontmatter. It starts with `# Log`. Entries are under `##
-YYYY-MM-DD` headings in UTC, newest heading first. A new entry goes at the top of
-the heading for its date, and the script adds the heading if it does not exist.
-The log is append only. `prd.py init` writes only `# Log`.
+Each write makes 1 entry file, `log/<YYYY-MM-DD>/<HHMMSS>-<4 hex>.md` (UTC),
+with no frontmatter and its lines newest first (STORY-109, ADR-0041). So 2
+open PRs make 2 files and do not conflict in the log. `log.md` holds the
+older entries under `## YYYY-MM-DD` headings. It is frozen: no code appends
+to it. `prd.py init` writes only `# Log`. Read the log only with `prd.py log`
+(newest first; `--since YYYY-MM-DD`, `--limit N`), not from `log.md` or the
+`log/` files. `prd.py check` gives `E13` for a bad entry file.
 
 An actor string is `human:<login>`, `agent:<id>`, or `process:<id>`. Only the
 scripts use `process:` actors, and each `--actor` option of `prd.py` refuses
@@ -106,7 +109,7 @@ different.
 - **One write path.** The commands `claim`, `release`, `expire`, and `regen`
   call `prd.py state`. Never edit `state` with an edit tool, because
   `prd.py state` is the one write path and logs each change.
-- **The log.** Each change adds one Event line to `roadmap/log.md`.
+- **The log.** Each change adds one Event line, in an entry file of `roadmap/log/`.
 - **Computed values.** `ready` and `blocked` are computed from `blocked_by`. For an
   item in `ready` or `blocked`, the script sets `blocked` when one blocker or more
   is not `done`, `released`, or `cancelled`. If not, it sets `ready`. Ask for `ready`; the

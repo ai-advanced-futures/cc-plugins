@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import DataError, ghmodel, ghplan, ghsnapshot
+from . import DataError, ghmodel, ghplan, ghsnapshot, logbook
 from .ids import resolve
 from .lock import write_lock
 from .new_page import create_locked
@@ -224,13 +224,15 @@ def _pull_state(root, page_id, frontmatter, issue, login, report, now, tree):
 def _mark_pulled(root, page_id):
     """The Event line of a change with no GitHub login ends with a note, so a
     reader can tell a pulled change from a change a person made here."""
-    path = bundle_dir(root, "roadmap") / "log.md"
-    lines = path.read_text(encoding="utf-8").splitlines()
-    for index, line in enumerate(lines):
-        if line.startswith(f"* **State**: [{page_id}]"):
-            lines[index] = line + PULLED
-            break
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    # The State line of the run is in an entry file (STORY-109). The newest
+    # file comes first. log.md is frozen, so it is not read.
+    for path in logbook.entry_files(bundle_dir(root, "roadmap")):
+        lines = path.read_text(encoding="utf-8").splitlines()
+        for index, line in enumerate(lines):
+            if line.startswith(f"* **State**: [{page_id}]"):
+                lines[index] = line + PULLED
+                path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+                return
 
 
 def _pull_owner(page, page_id, issue, report):

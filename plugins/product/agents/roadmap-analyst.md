@@ -57,7 +57,8 @@ The roadmap bundle lives at `docs/product/roadmap/`, and the PRD bundle at
 `docs/product/prd/`. One page holds one item, and the directory of the page
 gives its type: `milestones/`, `epics/`, `features/`, `stories/`, `tasks/`,
 `criteria/`, `runs/`, and `projects/`. Each `index.md` lists the pages of its
-directory, and `log.md` holds each event line.
+directory. Each event line is in an entry file in `log/<YYYY-MM-DD>/`, and
+`log.md` keeps the older lines. `prd.py log` lists both.
 
 The frontmatter of a page holds each typed field and each link: `parent`,
 `milestone`, `blocked_by`, `traces`, `state`, and `size`. Read the types, the

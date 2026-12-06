@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.2.29
+
+### Changed
+
+- The readers and the general check do not take a file in the `log/` folder of a bundle as a page (STORY-109, ADR-0041). The standard names the `log/` folder.
+- Update product and knowledge together, then reload each session. An older plugin gives errors on a bundle with a `log/` folder.
+
 ## 2.2.27
 
 ### Fixed

@@ -52,7 +52,13 @@ def require_no_bundles(root: Path) -> None:
 
 
 def iter_pages(bundle: Path):
-    """Each .md file of a bundle that is not a reserved page, sorted by path."""
+    """Each .md file of a bundle that is not a reserved page, sorted by path.
+
+    The `log/` folder at the bundle root holds the entry files of the log
+    (STORY-109). They have no frontmatter and are not pages."""
     for path in sorted(bundle.rglob("*.md")):
-        if path.name not in RESERVED_PAGES:
-            yield path
+        if path.name in RESERVED_PAGES:
+            continue
+        if path.relative_to(bundle).parts[0] == "log":
+            continue
+        yield path

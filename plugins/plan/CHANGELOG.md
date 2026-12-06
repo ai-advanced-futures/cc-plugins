@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.17.20
+
+The PRD source reads the entry files of `log/` (STORY-109).
+
+- A snapshot of a PRD bundle adds the lines of the entry files in `log/` to the source log, and takes no entry file as a page. A bundle with no `log/` folder keeps its fingerprint.
+- What you change: Update product and knowledge together, then reload each session. An older plugin gives errors on a bundle with a `log/` folder.
 ## 0.17.19
 
 A binding-only part of `github apply` uses less CPU after the board read (PLAN-STORY-766).

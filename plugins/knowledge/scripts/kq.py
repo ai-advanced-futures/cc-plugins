@@ -187,7 +187,9 @@ def graph_files(root):
             continue
         bundle = (root / spec["path"]).resolve()
         roots.append(bundle)
-        files += [(graph, bundle, f) for f in sorted(bundle.rglob("*.md")) if f.name not in SKIP_FILES]
+        # The `log/` folder at the bundle root holds log entry files, not pages (STORY-109).
+        files += [(graph, bundle, f) for f in sorted(bundle.rglob("*.md"))
+                  if f.name not in SKIP_FILES and f.relative_to(bundle).parts[0] != "log"]
     return text, files, roots
 
 

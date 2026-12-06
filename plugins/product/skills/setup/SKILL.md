@@ -39,7 +39,9 @@ command:
     uv run ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py upgrade
 
 It back-fills `generated`, adds `log.md`, runs `regen`, and writes the
-manifest of each bundle and the registry entries `prd` and `roadmap`. Show
+manifest of each bundle and the registry entries `prd` and `roadmap`. New
+log entries go to files in `log/` next to `log.md`; read the log with
+`prd.py log`, not from `log.md` or the `log/` files (ADR-0041). Show
 its output to the user, tell the user the bundles exist, run no `init`, and
 go to Step 3. `prd.py init` refuses to run on an existing bundle, and this
 skill does not try.

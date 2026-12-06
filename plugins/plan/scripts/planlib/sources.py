@@ -166,6 +166,17 @@ def snapshot(source: Path, revision: str | None = None) -> dict:
         for path in sorted(source.rglob("*.md")):
             safe = _inside(source, path)
             texts[path.relative_to(source).as_posix()] = safe.read_bytes().decode("utf-8")
+    # STORY-109: the `log/` folder at the bundle root holds the entry files of
+    # the log. They are not records: their lines go to `source_log`, newest
+    # first, after the text of log.md.
+    entries = sorted((path for path in texts if path.split("/", 1)[0] == "log"),
+                     key=lambda path: (Path(path).parent.name, Path(path).name), reverse=True)
+    entry_lines = [line for path in entries for line in texts.pop(path).splitlines() if line.strip()]
+    source_log = texts.get("log.md", "")
+    if entry_lines:
+        if source_log and not source_log.endswith("\n"):
+            source_log += "\n"
+        source_log += "\n".join(entry_lines) + "\n"
     if "manifest.md" not in texts:
         raise PlanError("source must be a Product roadmap bundle with manifest.md")
     manifest, _ = parse_page(texts["manifest.md"], "manifest.md")
@@ -189,7 +200,7 @@ def snapshot(source: Path, revision: str | None = None) -> dict:
     if sum(record["fields"]["type"] == "Project" for record in records) != 1:
         raise PlanError("source roadmap must contain exactly one Project")
     data = {"records": records, "retired_ids": retired, "source_revision": commit,
-            "source_manifest": manifest, "source_log": texts.get("log.md", "")}
+            "source_manifest": manifest, "source_log": source_log}
     data["fingerprint"] = digest(data)
     data["warnings"] = warnings
     return data

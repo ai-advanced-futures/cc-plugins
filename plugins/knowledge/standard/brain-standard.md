@@ -21,12 +21,17 @@ graphs and inspect linked pages. They do not load a full graph into the reader.
 
 ## 2. The bundle
 
-- Each Markdown file has YAML frontmatter with a `type` that is not empty.
+- Each Markdown file has YAML frontmatter with a `type` that is not empty,
+  except `log.md` and the files in `log/`.
 - The root `index.md` has frontmatter with `okf_version` only. A directory
   `index.md` has no frontmatter. The save code writes each `index.md`.
 - `log.md` is at the bundle root. It has no frontmatter. It has
   `## YYYY-MM-DD` headings, newest first. One entry is one line:
   `* **<Operation>**: <text>, by <actor>, at <time>`.
+- A bundle can also hold a `log/` folder at its root with 1 file for each
+  newer write (`log/<YYYY-MM-DD>/<HHMMSS>-<4 hex>.md`, no frontmatter, 1
+  entry line or more). Then `log.md` holds the older entries. A reader does
+  not read a file in `log/` as a page.
 - The save code writes a `LINKS` block at the end of each page that has
   links. The block starts with `<!-- LINKS:START (generated, do not edit) -->`
   and ends with `<!-- LINKS:END -->`.

@@ -7,8 +7,9 @@ repository emits that shape, so this plan owns it: read it here, not from a
 precedent elsewhere in the tree.
 """
 import json
+import re
 from dataclasses import asdict, dataclass
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 import yaml
@@ -359,6 +360,59 @@ def check_generated(root: Path, pages: dict) -> list[Issue]:
             for path, reason in sorted(differences(root, tree).items())]
 
 
+# E13 (STORY-109): the entry files of the log. `iter_pages` skips `log/`,
+# so this rule has its own walk, and it runs in a one-bundle scan too.
+ENTRY_PATH = re.compile(r"^(\d{4}-\d{2}-\d{2})/(\d{2})(\d{2})(\d{2})-[0-9a-f]{4}\.md$")
+ENTRY_LINE = re.compile(
+    r"^\* \*\*[A-Z][A-Za-z]*\*\*: .+, by .+, "
+    r"at \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z( \(pulled from GitHub\))?$")
+
+
+def _entry_path_ok(relative: str) -> bool:
+    match = ENTRY_PATH.match(relative)
+    if not match:
+        return False
+    try:
+        date.fromisoformat(match.group(1))
+    except ValueError:
+        return False
+    hour, minute, second = (int(match.group(n)) for n in (2, 3, 4))
+    return hour < 24 and minute < 60 and second < 60
+
+
+def check_entries(root: Path, base: Path) -> list[Issue]:
+    """E13. A file in `log/` with a bad path, frontmatter, an empty line, or
+    a line that is not in the entry form."""
+    folder = base / "log"
+    if not folder.is_dir():
+        return []
+    issues = []
+    for path in sorted(folder.rglob("*")):
+        if not path.is_file():
+            continue
+        rel = _relative(root, path)
+        if not _entry_path_ok(path.relative_to(folder).as_posix()):
+            issues.append(Issue(rel, 1, ERROR, "E13",
+                                "an entry file is at log/<YYYY-MM-DD>/<HHMMSS>-<4 hex>.md"))
+            continue
+        lines = path.read_text(encoding="utf-8").splitlines()
+        if not lines:
+            issues.append(Issue(rel, 1, ERROR, "E13", "the entry file is empty"))
+        for number, line in enumerate(lines, 1):
+            if number == 1 and line.strip() == "---":
+                issues.append(Issue(rel, 1, ERROR, "E13",
+                                    "an entry file has no frontmatter"))
+                break
+            if not line.strip():
+                issues.append(Issue(rel, number, ERROR, "E13",
+                                    "an entry file has no empty line"))
+            elif not ENTRY_LINE.match(line):
+                issues.append(Issue(rel, number, ERROR, "E13",
+                                    "the line is not in the entry form "
+                                    "`* **<Operation>**: <text>, by <actor>, at <time>`"))
+    return issues
+
+
 # The rules that need both bundles at one time. The name is the rule label a
 # partial scan reports as skipped, so a rule added here cannot go silent.
 WHOLE_GRAPH_RULES = {
@@ -400,6 +454,7 @@ def run(root: Path, bundles=BUNDLES, base_ref: str | None = None) -> list[Issue]
         base = bundle_dir(root, bundle)
         if not base.is_dir():
             continue
+        issues.extend(check_entries(root, base))
         for path in iter_pages(base):
             found, frontmatter, text = check_page(root, bundle, path)
             issues.extend(found)

@@ -168,8 +168,40 @@ def cmd_remove(args) -> int:
     return 0
 
 
+def _day(value: str) -> str:
+    from datetime import date
+    try:
+        return date.fromisoformat(value).isoformat()
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"not a date YYYY-MM-DD: {value!r}")
+
+
+def _positive(value: str) -> int:
+    if not value.isdigit() or int(value) < 1:
+        raise argparse.ArgumentTypeError(f"not a whole number of 1 or more: {value!r}")
+    return int(value)
+
+
 @needs_bundles
 def cmd_log(args) -> int:
+    # STORY-109: with no OPERATION, list the entries of `log/` and of
+    # `log.md`, newest first. With OPERATION TEXT, write 1 entry file.
+    if args.operation is None:
+        from prdlib import logbook
+        from prdlib.textsafe import escape_controls
+        from prdlib.tree import bundle_dir
+        entries = logbook.read_entries(bundle_dir(args.root, args.bundle))
+        if args.since:
+            entries = [e for e in entries if e[0] >= args.since]
+        if args.limit is not None:
+            entries = entries[:args.limit]
+        sys.stdout.write(logbook.render(
+            [(escape_controls(d), escape_controls(l)) for d, l in entries]))
+        return 0
+    if args.text is None:
+        raise UsageError("log OPERATION needs a TEXT; give no OPERATION to list the log")
+    if args.since or args.limit is not None:
+        raise UsageError("--since and --limit work only with no OPERATION")
     edit.log(args.root, args.operation, args.text, args.bundle, args.actor)
     return 0
 
@@ -457,9 +489,14 @@ def build_parser() -> argparse.ArgumentParser:
                     help="delete a page and retire its ID")
     remove_parser.add_argument("key")
     remove_parser.add_argument("--actor")
-    log_parser = _add(sub, "log", run=cmd_log, help="write one log.md entry")
-    log_parser.add_argument("operation", choices=["Learn", "Forget", "Upgrade", "Report"])
-    log_parser.add_argument("text")
+    log_parser = _add(sub, "log", run=cmd_log,
+                      help="list the log entries, newest first; with "
+                           "OPERATION TEXT, write 1 entry file in log/")
+    log_parser.add_argument("operation", nargs="?",
+                            choices=["Learn", "Forget", "Upgrade", "Report"])
+    log_parser.add_argument("text", nargs="?")
+    log_parser.add_argument("--since", type=_day, metavar="YYYY-MM-DD")
+    log_parser.add_argument("--limit", type=_positive, metavar="N")
     log_parser.add_argument("--bundle", choices=["prd", "roadmap"], default="prd")
     log_parser.add_argument("--actor")
     list_parser = _add(sub, "list", run=cmd_list,

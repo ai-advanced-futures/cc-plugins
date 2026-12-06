@@ -1,5 +1,14 @@
 # Changelog
 
+## 6.12.31
+
+### Changed
+
+- Each log write is 1 entry file in `<bundle>/log/<YYYY-MM-DD>/<HHMMSS>-<4 hex>.md`, so 2 open PRs do not conflict in the log (STORY-109, ADR-0041). `log.md` is frozen: no code adds a line to it.
+- `prd.py log` with no operation lists the entries of the entry files and of `log.md`, newest first. `--since YYYY-MM-DD` and `--limit N` filter the list.
+- `prd.py check` gives E13 for an entry file with a bad path or a bad line.
+- Update product and knowledge together, then reload each session. An older plugin gives errors on a bundle with a `log/` folder.
+
 ## 6.12.30
 
 ### Fixed

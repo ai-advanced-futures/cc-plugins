@@ -168,6 +168,10 @@ def bundle_pages(bundle) -> list[Path]:
             continue
         if len(rel.parts) == 1 and path.name in ("log.md", "manifest.md"):
             continue
+        # The `log/` folder at the bundle root holds the entry files of the
+        # log (STORY-109, ADR-0041). They have no frontmatter and are not pages.
+        if len(rel.parts) > 1 and rel.parts[0] == "log":
+            continue
         found.append(path)
     return sorted(found)
 
