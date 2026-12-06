@@ -14,6 +14,7 @@
 #   3. knowledge.py check --graph <each graph> --cache-only     (the general check)
 # Claude Code runs the hooks of one event in parallel, so one hook does the
 # three steps. A single read query or regen --check exits without these steps.
+# A Bash command that changed no file of a bundle of the brain does no step.
 # READ_COMMANDS in brain-hook.conf lists the read queries. Other tool calls exit at once.
 #
 # A Bash command runs the save script when the script is in command position:
@@ -33,11 +34,18 @@
 # of the hook input), so a session in a worktree checks that worktree. A root
 # with no bundle of the brain does nothing.
 #
-#   no finding                    exit 0, no output
-#   warnings or SKIP lines only   exit 0, the lines as additionalContext
-#   an error, or a failed step    exit 2, the output on stderr
+# The hook reports only the notes of the changed pages (standard section 9).
+# Each line of a changed page shows. The lines of the other pages become 1
+# count line for each rule. A line that names no page shows 1 time in a
+# session (<git dir>/<save script name>-hook-shown).
 #
-# The same file ships in system-design, architecture, and product. Change all copies together.
+#   no note                                        exit 0, no output
+#   notes, and no error on a changed page          exit 0, the notes as additionalContext
+#   an error on a changed page, or a failed step   exit 2, the output on stderr
+#
+# The same file ships in 8 plugins: architecture, business-case,
+# competitive-intelligence, jtbd-market-discovery, product, system-design,
+# ux-hci-design, and value-ip. Change all copies together.
 set -uo pipefail
 
 plugin_root="${CLAUDE_PLUGIN_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
@@ -247,26 +255,133 @@ run() {
   fi
 }
 
+# The changed pages (standard section 9). After a Write or an Edit, the changed
+# page is the file of the event. After a Bash command, the changed pages are the
+# files of the bundles that are newer than the stamp of the last hook run
+# (<git dir>/<save script>-hook-stamp). A Bash command that changed no file of
+# a bundle ends the hook with no step. With no stamp (the first run), each page
+# counts as changed. The pages are found before regen, and the stamp of this
+# run is made after regen and before the checks: a file that regen writes does
+# not count in the next run, and a write during the checks does.
+git_dir="$(git -C "$root" rev-parse --absolute-git-dir 2>/dev/null)"
+root_dir="$(cd "$root" && pwd -P)"
+name="${SAVE_SCRIPT%.py}"
+stamp="$git_dir/$name-hook-stamp"
+shown_file="$git_dir/$name-hook-shown"
+all=0
+changed=""
+if [ "$tool" = Bash ]; then
+  if [ -n "$git_dir" ] && [ -f "$stamp" ]; then
+    while IFS= read -r bundle_dir; do
+      changed="$changed$(cd "$bundle_dir" && find . -type f -newer "$stamp" 2>/dev/null | sed "s|^\./|${bundle_dir#"$root_dir/"}/|")
+"
+    done < <(bundle_dirs "$root" | sort -u)
+    [ -n "$(printf '%s' "$changed" | tr -d '\n')" ] || exit 0
+  else
+    all=1
+  fi
+else
+  changed="${dir#"$root_dir/"}/${path##*/}"
+fi
+
 if ! out="$(run "$save" --root "$root" regen 2>&1)"; then
   printf '%s hook: regen failed:\n%s\n' "$SAVE_SCRIPT" "$out" >&2
   exit 2
 fi
-if ! brain="$(run "$save" --root "$root" check 2>&1)"; then
-  printf '%s hook: the brain check found errors. Correct the page:\n%s\n' "$SAVE_SCRIPT" "$brain" >&2
-  exit 2
-fi
+
+changed_file="$(mktemp)"; new_shown="$(mktemp)"; new_stamp=""
+if [ -n "$git_dir" ]; then new_stamp="$(mktemp "$git_dir/$name-hook-stamp.XXXXXX" 2>/dev/null)"; fi
+# The stamp moves only when both checks ran as steps. After a failed step the
+# old stamp stays, so the next Bash call checks the same pages again.
+checked=0
+finish() {
+  if [ -n "$new_stamp" ]; then
+    if [ "$checked" = 1 ]; then mv "$new_stamp" "$stamp" 2>/dev/null; else rm -f "$new_stamp"; fi
+  fi
+  rm -f "$changed_file" "$new_shown"
+}
+trap finish EXIT
+
+# Both checks run, also after an error of the first one, because the filter
+# decides from the findings of both.
+brain="$(run "$save" --root "$root" check 2>&1)"; brain_rc=$?
 knowledge="$(bash "$plugin_root/scripts/probe-plugin.sh" knowledge scripts/knowledge.py)"
 if [ -z "$knowledge" ]; then
-  general="SKIP: K-general (the knowledge plugin is not installed, so the general check did not run)"
+  general="SKIP: K-general (the knowledge plugin is not installed, so the general check did not run)"; general_rc=0
 else
   args=()
   for graph in $GRAPHS; do args+=(--graph "$graph"); done
-  if ! general="$(run "$knowledge/scripts/knowledge.py" --root "$root" check "${args[@]}" --cache-only 2>&1)"; then
-    printf '%s hook: the general check found errors. Correct the page:\n%s\n' "$SAVE_SCRIPT" "$general" >&2
-    exit 2
-  fi
+  general="$(run "$knowledge/scripts/knowledge.py" --root "$root" check "${args[@]}" --cache-only 2>&1)"; general_rc=$?
 fi
-notes="$(printf '%s\n%s\n' "$brain" "$general" | grep -E '^(WARN|SKIP): ' || true)"
+# A check failed as a step when its exit code is not 0 or 1, or when it exits 1
+# with no ERROR finding line (a data or a file error).
+FINDING_RE='^ERROR: .+:[0-9]+ \['
+failed_step() { # $1 name, $2 exit code, $3 output
+  if [ "$2" = 0 ]; then return 1; fi
+  if [ "$2" = 1 ] && grep -Eq "$FINDING_RE" <<<"$3"; then return 1; fi
+  printf '%s hook: %s failed after the %s call:\n%s\n' "$SAVE_SCRIPT" "$1" "$tool" "$3" >&2
+  return 0
+}
+failed_step 'the brain check' "$brain_rc" "$brain" && exit 2
+failed_step 'the general check' "$general_rc" "$general" && exit 2
+checked=1
+
+# The filter (standard section 9): the same text in each brain hook.
+session="$(printf '%s' "$input" | json_get '.session_id' 'd.get("session_id")')"
+printf '%s\n' "$changed" > "$changed_file"
+filtered="$(printf '%s\n%s\n' "$brain" "$general" | LC_ALL=C awk -F '\t' \
+  -v all="$all" -v session="$session" -v changed_file="$changed_file" \
+  -v shown_file="$shown_file" -v new_shown="$new_shown" '
+BEGIN {
+  while ((getline l < changed_file) > 0) if (l != "") changed[l] = 1
+  if (session != "")
+    while ((getline l < shown_file) > 0) {
+      tab = index(l, "\t")
+      if (tab && substr(l, 1, tab - 1) == session) { seen[substr(l, tab + 1)] = 1; print l > new_shown }
+    }
+  word["ERROR"] = "errors"; word["WARN"] = "warnings"; word["SKIP"] = "SKIP lines"
+}
+function page_line(level, page, rule) {
+  if (all || (page in changed)) { print "K " $0; if (level == "ERROR") print "E"; return }
+  count[level " " rule]++
+}
+function no_page_line() {
+  if (session != "" && ($0 in seen)) return
+  if (session != "") { seen[$0] = 1; print session "\t" $0 > new_shown }
+  print "K " $0
+}
+/^(ERROR|WARN): .+:[0-9]+ \[[^]]+\]/ {
+  level = substr($0, 1, index($0, ":") - 1)
+  rest = substr($0, length(level) + 3)
+  page = rest; sub(/:[0-9]+ \[.*/, "", page)
+  rule = rest; sub(/^[^[]*\[/, "", rule); sub(/\].*/, "", rule)
+  page_line(level, page, rule); next
+}
+/^(ERROR|WARN|SKIP): / {
+  if ($0 ~ /^SKIP: [^ ]+ \([^:]*\/[^:]*: /) {
+    rule = $0; sub(/^SKIP: /, "", rule); sub(/ .*/, "", rule)
+    page = $0; sub(/^SKIP: [^ ]+ \(/, "", page); sub(/: .*/, "", page)
+    page_line("SKIP", page, rule); next
+  }
+  no_page_line(); next
+}
+END {
+  n = 0
+  for (k in count) keys[++n] = k
+  for (i = 2; i <= n; i++) for (j = i; j > 1 && order(keys[j]) < order(keys[j - 1]); j--) { t = keys[j]; keys[j] = keys[j - 1]; keys[j - 1] = t }
+  for (i = 1; i <= n; i++) {
+    split(keys[i], p, " ")
+    print "K " p[2] " " word[p[1]] " on pages that did not change: " count[keys[i]] "."
+  }
+}
+function order(k,   p) { split(k, p, " "); return (p[1] == "ERROR" ? 1 : p[1] == "WARN" ? 2 : 3) " " p[2] }
+')"
+if [ -n "$session" ] && [ -n "$git_dir" ]; then mv "$new_shown" "$shown_file" 2>/dev/null; fi
+notes="$(printf '%s\n' "$filtered" | sed -n 's/^K //p')"
+if grep -qx 'E' <<<"$filtered"; then
+  printf '%s hook: the checks found errors on the changed pages. Correct the page:\n%s\n' "$SAVE_SCRIPT" "$notes" >&2
+  exit 2
+fi
 [ -n "$notes" ] || exit 0
 context="The checks of $GRAPHS gave notes after the change:
 $notes"

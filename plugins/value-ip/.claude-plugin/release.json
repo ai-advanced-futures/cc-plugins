@@ -21,7 +21,7 @@
     "yolo_safe": true,
     "handoff_file": ".value-ip/value-ip-handoff.json"
   },
-  "version": "1.5.3",
+  "version": "1.5.5",
   "release_notes": {
     "v1.5.2": [
       "feat: Each command hook has a switch, `CC_PLUGINS_VALUE_IP_BRAIN_HOOK_ENABLED`: set it to `0` in the `env` of the project settings to turn the hook off. The README lists the switches."

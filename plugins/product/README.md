@@ -118,9 +118,17 @@ not from the output:
 
 `hooks/brain-hook.sh` runs after a Write or an Edit of a file inside the `prd` or `roadmap`
 bundle, and after a Bash command that runs `prd.py`. A quoted text that names it is not a run. The hook runs three steps, in this order:
-`prd.py regen`, `prd.py check`, then the general check of the `knowledge` plugin. A warning or a
-skipped rule shows as added context, and the tool call still succeeds. An error, or a failed step,
-stops the tool call and shows the finding.
+`prd.py regen`, `prd.py check`, then the general check of the `knowledge` plugin.
+The hook shows each `ERROR`, `WARN` and `SKIP` line of a page that changed. For the other pages,
+it shows 1 line for each rule and level with the count, for example
+`W3 warnings on pages that did not change: 2.` A line that names no page, for example
+`SKIP: K-general`, shows 1 time in a session. After a Bash command, the changed pages are the
+files of the bundle that are newer than the stamp of the last hook run
+(`<git dir>/<save script>-hook-stamp`), and a command that changed no file of the bundle runs no
+step. With no stamp, each page counts as changed. An error on a changed page, or a failed step,
+stops the tool call and shows the lines. An error on a page that did not change is a count line,
+and the tool call succeeds. 2 sessions in 1 checkout share the stamp, so 1 session can see no line
+for a change of the other.
 
 ## The lens system
 
