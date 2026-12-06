@@ -41,7 +41,7 @@ def write_manifest(directory: Path) -> bool:
         fields = {**old, **fields, "retired_ids": old.get("retired_ids") or []}
         if {k: v for k, v in old.items() if k != "generated"} == {k: v for k, v in fields.items() if k != "generated"}:
             return False
-    path.write_text("---\n" + yaml.safe_dump(fields, sort_keys=False, width=1000) + "---\n" + BODY, encoding="utf-8")
+    path.write_text("---\n" + yaml.safe_dump(fields, sort_keys=False, width=1000) + "---\n" + BODY, encoding="utf-8", newline="\n")
     return True
 
 
@@ -52,7 +52,7 @@ def registry_add(root: Path, path: str) -> bool:
         return False
     data["graphs"]["ddd"] = {"path": path}
     file.parent.mkdir(parents=True, exist_ok=True)
-    file.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    file.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8", newline="\n")
     return True
 
 
@@ -76,7 +76,7 @@ def upgrade(root: Path) -> list[str]:
             write_text(path, dump({**page.frontmatter, "generated": {"by": ACTOR, "at": logbook.timestamp(when)}}, page.body))
             changes.append(f"updated {path.relative_to(root).as_posix()}")
     if not (directory / "log.md").exists():
-        (directory / "log.md").write_text(logbook.HEADER + "\n", encoding="utf-8")
+        (directory / "log.md").write_text(logbook.HEADER + "\n", encoding="utf-8", newline="\n")
         changes.append("added log.md")
     changes += [f"regenerated {p.relative_to(root).as_posix()}" for p in regen.write(root)]
     changes += finish(root)

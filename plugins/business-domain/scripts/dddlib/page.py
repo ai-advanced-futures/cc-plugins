@@ -51,14 +51,14 @@ class Page:
 
 
 def read_text(path: Path) -> str:
-    """The file as it is on disk, line endings included."""
+    """The text of the file. A CRLF line ending reads as LF (PLAN-STORY-906)."""
     with open(path, encoding="utf-8", newline="") as handle:
-        return handle.read()
+        return handle.read().replace("\r\n", "\n")
 
 
 def write_text(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "w", encoding="utf-8", newline="") as handle:
+    with open(path, "w", encoding="utf-8", newline="\n") as handle:
         handle.write(text)
 
 

@@ -54,5 +54,5 @@ def write_config(root: Path, directory: str, plugin_version: str) -> Path:
     data = {"dir": check_dir(directory), "okf_version": OKF_VERSION,
             "plugin_version": plugin_version}
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8", newline="\n")
     return path

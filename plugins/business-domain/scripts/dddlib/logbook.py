@@ -35,4 +35,4 @@ def append(path: Path, line: str, when: datetime) -> None:
     else:
         lines[1:1] = ["", heading, line]
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("\n".join(lines).rstrip("\n") + "\n", encoding="utf-8")
+    path.write_text("\n".join(lines).rstrip("\n") + "\n", encoding="utf-8", newline="\n")

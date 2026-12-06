@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.13
+
+### Fixed
+
+- `regen --check` reads a page with CRLF line endings the same as LF, so a CRLF checkout no longer shows each page as stale. Each write of the save code (pages, generated files, `log.md`, `manifest.md` and the JSON files under `.claude/`) gives LF line endings on each platform (PLAN-STORY-906).
+
 ## 2.0.12
 
 ### Changed

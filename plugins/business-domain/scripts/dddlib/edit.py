@@ -85,7 +85,7 @@ def retire(directory: Path, page_id: str) -> None:
     head, body = path.read_text("utf-8").split("---\n", 2)[1:]
     data = yaml.safe_load(head)
     data["retired_ids"] = sorted(set(data.get("retired_ids") or []) | {page_id})
-    path.write_text("---\n" + yaml.safe_dump(data, sort_keys=False, width=1000) + "---\n" + body, encoding="utf-8")
+    path.write_text("---\n" + yaml.safe_dump(data, sort_keys=False, width=1000) + "---\n" + body, encoding="utf-8", newline="\n")
 
 
 def remove(root, key, actor) -> Path:
