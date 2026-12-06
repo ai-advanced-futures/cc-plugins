@@ -58,7 +58,7 @@ Each dimension 0..100, with the numbers behind it:
 | Proof of product | share of stories `released` with a verifier line |
 | Proof of intent | mean confirmed intent score of released features |
 | Autonomy | autonomous decisions / (autonomous decisions + hitl questions), and its trend per week |
-| Flow | median cycle hours (picked up → released), median trips, defects per story |
+| Flow | median cycle hours (picked up → released) over the stories with a cycle_hours that is not null, and the number of stories left out because cycle_hours is null; median trips; defects per story |
 | Knowledge | mean effective validity of the brains (veracity, lowered by age) |
 | Prompts | share of prompt files that are short, specific, and have no contradictions (step 3) |
 
@@ -68,4 +68,4 @@ Review the prompt files with the `prompt:reviewing-prompts` skill, in subagents 
 
 ## Step 4 — Report
 
-Write `docs/adlc/maturity-<date>.md`: the table of step 2, the change since the last report, the 3 weakest points with 1 concrete next step each, and the prompt files list. Land it through a PR. Show the table to the user.
+Write `docs/adlc/maturity-<date>.md`: the table of step 2, the change since the last report, the 3 weakest points with 1 concrete next step each, and the prompt files list. In the Flow row, name the number of stories left out next to the median cycle hours. When no story has a cycle_hours, the cycle part of the row is `n/a: no story has a cycle_hours` (STORY-530). Land it through a PR. Show the table to the user.

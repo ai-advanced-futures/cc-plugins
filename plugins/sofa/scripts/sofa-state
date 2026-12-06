@@ -1965,20 +1965,32 @@ def cmd_kv_get(con, a):
 # --- metrics, report, prune ---
 
 def story_metrics(con, story):
-    """Compute the metrics of one story (STORY-502, row 20). The work orders of a story are the item rows whose id
-    starts with the story id and a dash (STORY-1-build is of STORY-1; STORY-10-build is not). `picked_up_at` is the
-    earliest `picked_up_at` of the work orders; a story with no work order uses the one of its roadmap row.
-    `released_at` is the one of the roadmap row. `trips` counts the trips of the story and of its work orders."""
+    """Compute the metrics of one story (STORY-502, row 21; STORY-530). The work orders of a story are the item rows
+    whose id starts with the story id and a dash (STORY-1-build is of STORY-1; STORY-10-build is not). `picked_up_at`
+    is the earliest `picked_up_at` of the work orders; when no work order has one, the one of the roadmap row.
+    For a released story, only the work orders that start at or before `released_at` count, and `picked_up_at` is
+    null when each start is after it. `cycle_hours` is null when `picked_up_at` is null or after `released_at`, so
+    it is never negative. `released_at` is the one of the roadmap row. `trips` counts the trips of the story and of
+    its work orders."""
     one = lambda sql, *args: con.execute(sql, args).fetchone()[0]
     closed_asks = one("SELECT COUNT(*) FROM asks WHERE story = ? AND closed_at IS NOT NULL", story)
     ask_inter = one("SELECT COUNT(*) FROM interactions WHERE story = ? AND kind = 'ask'" + NOT_VOIDED, story)
     item = con.execute("SELECT picked_up_at, released_at FROM items WHERE id = ?", (story,)).fetchone()
     prefix = story + "-"
-    work_picked = one("SELECT MIN(picked_up_at) FROM items WHERE substr(id, 1, length(?)) = ?", prefix, prefix)
-    picked = work_picked or (item["picked_up_at"] if item else None)
+    starts = [row[0] for row in con.execute(
+        "SELECT picked_up_at FROM items WHERE substr(id, 1, length(?)) = ? AND picked_up_at IS NOT NULL",
+        (prefix, prefix))]
     released = item["released_at"] if item else None
+    row_picked = item["picked_up_at"] if item else None
+    if not starts:
+        picked = row_picked
+    elif released:
+        before = [s for s in starts if parse_iso(s) <= parse_iso(released)]
+        picked = min(before, key=parse_iso) if before else None
+    else:
+        picked = min(starts, key=parse_iso)
     cycle = None
-    if picked and released:
+    if picked and released and parse_iso(picked) <= parse_iso(released):
         hours = (parse_iso(released) - parse_iso(picked)).total_seconds() / 3600
         cycle = round(hours, 1)
     return {

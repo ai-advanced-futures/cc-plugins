@@ -1,5 +1,11 @@
 # Changelog
 
+## 22.6.128
+
+### Fixed
+
+- `sofa-state metrics --story <id>` never gives a negative `cycle_hours`. For a released story, only the work orders that start at or before `released_at` count for `picked_up_at`. When each of them starts after the release, `picked_up_at` and `cycle_hours` are null. `cycle_hours` is null when the chosen `picked_up_at` is null or after `released_at`, on the parsed times; equal times give 0.0. When no work order has a `picked_up_at`, the roadmap row gives it, as before. `sofa:maturity` leaves a null `cycle_hours` out of the median and names the number of stories that it left out (STORY-530, issue 2365).
+
 ## 22.6.127
 
 ### Changed
