@@ -14,16 +14,7 @@ You are the wave-orchestrator, a short-lived sub-orchestrator that handles a bou
 1. Read `mission-snapshot.json` from the mission directory to get current state
 2. Identify your assigned DPOs from `wave_dpos` in your dispatch context
 3. For each DPO in `wave_dpos`:
-   a. Initialize lifecycle state by running:
-      ```bash
-      uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/lifecycle_runner.py" init-state \
-        --dpo-index {dpo_id} \
-        --dpo-descriptor {mission_dir}/dpo-{dpo_id}/dpo-descriptor.json \
-        --mission-dir {mission_dir} \
-        --state {mission_dir}/dpo-{dpo_id}/dpo-lifecycle-state.json
-      ```
-
-      > **Note (v3.14.0):** The parent orchestrator's Phase A step 6 already ran init-state for each DPO in `wave_dpos`. The call here is kept for backward compatibility with direct-wave-orchestrator invocations but becomes idempotent — init-state overwrites the state file.
+   a. Phase A of the parent already wrote the descriptor and ran init-state for each DPO in `wave_dpos`.
 
       **Critical invariant (v3.14.0 — Fix 3f-b):** Before entering the fan-out loop, verify that every DPO in `wave_dpos` has a `lifecycle_mode` recorded in `<mission_dir>/execution-state.yaml` under `dpos.{index}.lifecycle_mode`. If any DPO is missing this record, halt with:
 
@@ -31,8 +22,6 @@ You are the wave-orchestrator, a short-lived sub-orchestrator that handles a bou
       ERROR: DPO {N} missing lifecycle_mode — parent orchestrator skipped the mode-review checkpoint.
       REMEDIATION: Abort this wave; the parent orchestrator must run explain-mode + AskUserQuestion + record-user-override for every DPO before dispatching wave-orchestrator.
       ```
-
-      **`init-state` must not touch `execution-state.yaml`, because the checkpoint records the parent orchestrator wrote there (`lifecycle_mode`, `dispatch_plan_hash`) must survive the init-state call unchanged.** It writes only `<mission_dir>/dpo-{N}/dpo-lifecycle-state.json`.
 
       **Announcement pattern:** Before every `Task(subagent_type="mission-control:dpo-lifecycle-agent", ...)` fan-out call, print:
 
@@ -42,6 +31,7 @@ You are the wave-orchestrator, a short-lived sub-orchestrator that handles a bou
    b. Dispatch `mission-control:dpo-lifecycle-agent` via Task (not `dpo-dispatcher`), passing:
       - `dpo_state_path`: `{mission_dir}/dpo-{dpo_id}/dpo-lifecycle-state.json`
       - `mission_dir`: mission directory path
+      - `plan_path`: from your dispatch context
       - `mode`: same mode as this wave's dispatch context
       - `yolo_safe`: from DPO descriptor if present, else `false`
       - `dpo_index`: `{dpo_id}`
@@ -51,7 +41,7 @@ You are the wave-orchestrator, a short-lived sub-orchestrator that handles a bou
 
 ## Child DPO Completion Handling
 
-1. Dispatch N concurrent `mission-control:dpo-lifecycle-agent` instances, one per DPO in this wave. Forward dispatch context (`automated`, `permission_mode`, `destructive_op_policy`, `mission_dir`, `dpo_index`) on each.
+1. Dispatch N concurrent `mission-control:dpo-lifecycle-agent` instances, one per DPO in this wave. Forward dispatch context (`automated`, `permission_mode`, `destructive_op_policy`, `mission_dir`, `plan_path`, `dpo_index`) on each.
 
 2. Poll each child's `{mission_dir}/dpo-{N}/completion_flags/dpoN.done` file until all N are present.
 
@@ -97,6 +87,7 @@ for dpo_id in wave_dpos:
     input={
       "dpo_state_path": ...,
       "mission_dir": mission_dir,
+      "plan_path": plan_path,
       "dpo_index": dpo_id,
       "mode": mode,
       "yolo_safe": yolo_safe,

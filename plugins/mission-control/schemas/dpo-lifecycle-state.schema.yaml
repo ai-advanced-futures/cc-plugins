@@ -43,7 +43,7 @@ properties:
     description: "Absolute path to the active .mission-NNN/ directory"
   dpo_descriptor_path:
     type: string
-    description: "Absolute path to dpo-descriptor.json"
+    description: "Path to the DPO's descriptor.yaml, which dpo_descriptor.py materialize writes (ADR-071)"
   capability_map_path:
     type: [string, "null"]
     description: "Absolute path to capability-map.yaml (null if not yet discovered)"

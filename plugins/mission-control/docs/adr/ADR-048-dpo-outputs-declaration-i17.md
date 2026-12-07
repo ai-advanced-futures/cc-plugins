@@ -47,10 +47,11 @@ declaration. It checks only:
 - Every listed path exists on disk
 - Every listed path is a file (not a directory)
 
-**7 sub-reasons for gate failure:**
+**8 sub-reasons for gate failure:**
 
 | Reason | Trigger |
 |---|---|
+| `descriptor_missing` | the DPO folder has no descriptor.yaml (3.33.0, ADR-071) |
 | `empty` | `outputs: []` or `outputs: null` (M-3) |
 | `missing_field` | no `outputs` key in descriptor.yaml |
 | `descriptor_malformed` | YAML parse error (M-1 — distinct from missing-field) |

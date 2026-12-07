@@ -13,8 +13,10 @@ The plugin map (`lib/plugin_map.py`) says what each target plugin can do. This m
 
 Completion verdicts:
   PASS     — the result file of the run passes the checker of the plugin-result standard; for a plugin
-             with a graph, the document that its save script prints for the run passes it. A native DPO
-             passes too.
+             with a graph, the document that its save script prints for the run passes it. A run of
+             the plugin `native` passes too. The answer gives `checked`, the number of block runs
+             checked, and `not_checked`, the other runs of the attempt with their mode.
+  NATIVE   — the DPO's descriptor names no route: no plugin ran, and none was due. Exit 0.
   DEGRADED — no result file is part of the contract: the route writes none, or the plugin has no map
              entry. The agent's return ends the run, and `reason` is the one line that says so.
   FAIL     — the result file or the graph run is missing, is not unique, or fails the checker. `reason`
@@ -27,7 +29,9 @@ dpo-3; a failure prints `ERROR: <reason>` on stderr):
   handoff_contract_validator.py --root <project root> dispatch --mission-dir <mission dir> --dpo <id>
       [--route R]...      prints {"plugin_runs": [<run record>, ...]} and records the attempt
   handoff_contract_validator.py --root <project root> completion --mission-dir <mission dir> --dpo <id>
-      [--plugin-paths F]  checks each block run of the latest attempt
+      [--plugin-paths F]  checks each block run of the latest attempt. It fails when the DPO has no
+                          descriptor, no attempt, or an attempt with no run while its descriptor names
+                          a route. A DPO whose descriptor names no route prints the verdict NATIVE.
 """
 from __future__ import annotations
 
@@ -43,9 +47,10 @@ from pathlib import Path
 from typing import Optional
 
 try:
-    from lib import plugin_map
+    from lib import descriptor_file, plugin_map
     from lib.dpo_path_resolver import DPONotFoundError, resolve_dpo_dir
 except ImportError:  # pragma: no cover - sibling-lib fallback when `lib/` is on sys.path directly
+    import descriptor_file
     import plugin_map
     from dpo_path_resolver import DPONotFoundError, resolve_dpo_dir
 
@@ -67,6 +72,7 @@ class HandoffVerdict(str, Enum):
     PASS = "PASS"
     DEGRADED = "DEGRADED"
     FAIL = "FAIL"
+    NATIVE = "NATIVE"
 
 
 @dataclass
@@ -287,27 +293,14 @@ def run_id_for(mission_dir: Path, n: int, command: str, attempt: int) -> str:
 
 
 def _routes_from_descriptor(dpo_dir: Path) -> list:
-    """The skill refs of `plugin_skills_to_invoke` in the DPO descriptor (`dpo-descriptor.json`, else
-    `descriptor.yaml`). An entry is a string or an object with `skill`."""
+    """The skill refs of `plugin_skills_to_invoke` in the DPO descriptor that `dpo_descriptor.py
+    materialize` wrote. An entry is a string or an object with `skill`. A missing or unreadable
+    descriptor raises ValueError, which names the path (ADR-071)."""
     found = []
-    json_path, yaml_path = dpo_dir / "dpo-descriptor.json", dpo_dir / "descriptor.yaml"
-    if json_path.is_file():
-        path = json_path
-    elif yaml_path.is_file():
-        path = yaml_path
-    else:
-        return found
     try:
-        if path is json_path:
-            doc = json.loads(path.read_text(encoding="utf-8"))
-        else:
-            import yaml
-
-            doc = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-    except Exception as exc:  # a JSON or YAML parse error, or a read error
-        raise ValueError(f"cannot read {path}: {exc}".replace("\n", " ")) from exc
-    if not isinstance(doc, dict):
-        raise ValueError(f"cannot read {path}: it is not a mapping")
+        doc = descriptor_file.load(descriptor_file.descriptor_path(dpo_dir))
+    except descriptor_file.DescriptorError as exc:
+        raise ValueError(str(exc)) from exc
     for item in doc.get("plugin_skills_to_invoke") or []:
         ref = item.get("skill") if isinstance(item, dict) else item
         if isinstance(ref, str) and ":" in ref:
@@ -413,13 +406,42 @@ def _dispatch(args) -> int:
     return 0
 
 
+def _no_runs_problem(root: Path, mission_dir: Path, dpo) -> Optional[str]:
+    """Why the latest attempt of a DPO has no run, or None when it has one. A DPO whose descriptor
+    names no route is native: the answer is "" (ADR-071). Zero runs is never a PASS."""
+    n = dpo_number(dpo)
+    dpo_dir = _dpo_dir(root / mission_dir, n)
+    routes = _routes_from_descriptor(dpo_dir)
+    state = _read_runs(dpo_dir)
+    if not state.get("attempts"):
+        return f"DPO {n} has no dispatch attempt in {dpo_dir / RUNS_FILE}; run `dispatch` first"
+    if any(r.get("attempt") == state.get("attempts") for r in state.get("runs", [])):
+        return None
+    if routes:
+        return f"the latest attempt of DPO {n} has no run, but its descriptor names {len(routes)} route(s)"
+    return ""
+
+
 def _completion(args) -> int:
     plugin_paths = args.plugin_paths or Path(args.root) / ".mission-tmp" / "plugin-paths.json"
+    problem = _no_runs_problem(Path(args.root), Path(args.mission_dir), args.dpo)
+    if problem == "":
+        print(json.dumps({"verdict": HandoffVerdict.NATIVE.value, "runs": [],
+                          "reason": "the descriptor names no route: no plugin ran, and none was due"}))
+        return 0
+    if problem:
+        print(json.dumps({"verdict": "FAIL", "runs": [], "reason": problem}))
+        sys.stderr.write(f"ERROR: {problem}\n")
+        return 1
     results = completion_runs(Path(args.root), Path(args.mission_dir), args.dpo, plugin_paths)
     failed = [r for r in results if r.verdict == HandoffVerdict.FAIL]
+    state = _read_runs(_dpo_dir(Path(args.root) / Path(args.mission_dir), dpo_number(args.dpo)))
+    others = [{"route": r.get("route"), "mode": r.get("mode")} for r in state.get("runs", [])
+              if r.get("attempt") == state.get("attempts") and r.get("mode") != "block"]
     print(json.dumps({"verdict": "FAIL" if failed else "PASS",
                       "runs": [{"plugin": r.plugin_name, "verdict": r.verdict.value, "reason": r.reason,
-                                "result_file": str(r.result_file) if r.result_file else None} for r in results]}))
+                                "result_file": str(r.result_file) if r.result_file else None} for r in results],
+                      "checked": len(results), "not_checked": others}))
     for r in failed:
         sys.stderr.write(f"ERROR: {r.reason}\n")
     return 1 if failed else 0

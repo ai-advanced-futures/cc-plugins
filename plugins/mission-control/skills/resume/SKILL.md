@@ -33,7 +33,7 @@ When resuming a mission whose last DPO has `outcome_achieved: false` AND `failur
    **Action 1: Retry with stronger lifecycle_mode**
    - Ratchet the DPO's mode to the next-stronger value (respecting I-2 monotonicity; user downgrade exception does not apply here)
    - Reset the DPO lifecycle state to `devils-advocate`
-   - Re-dispatch the DPO
+   - Re-dispatch the DPO: follow the **Re-dispatch Protocol** of `${CLAUDE_PLUGIN_ROOT}/agents/orchestrator.md`. Its Phase A writes the descriptor with `dpo_descriptor.py materialize` before the dispatch.
 
    **Action 2: Accept residual risk**
    - Display the verbatim confirmation:

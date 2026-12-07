@@ -109,7 +109,9 @@ def detect_prior_context_required(dpo: dict) -> tuple[bool, list[str]]:
     s1 = bool(_ASSESSMENT_VERBS.search(text))
     s1_strong = bool(_STRONG_DISPOSITION_VERBS.search(text))
     s2 = bool(_ASSESSMENT_NOUNS.search(text))
-    s3 = any(_PRIOR_INPUT_RE.search(inp) for inp in (dpo.get("required_inputs") or []))
+    # A required input is `{path_or_ref, purpose, read_type}` (the descriptor schema); an old one is a string.
+    s3 = any(_PRIOR_INPUT_RE.search(inp.get("path_or_ref") or "" if isinstance(inp, dict) else str(inp))
+             for inp in (dpo.get("required_inputs") or []))
     s4a = bool(_OUTCOME_TYPE_RE.search(text))  # outcome deliverable text (text already includes outcome+pathway)
     dpo_type_val = dpo.get("dpo_type", "")
     s4b = dpo_type_val in _DECISION_DPO_TYPES  # decision-outcome dpo_type
@@ -153,12 +155,25 @@ def detect_prior_context_required(dpo: dict) -> tuple[bool, list[str]]:
     return required, entities
 
 
+# A plan made before the numeric field can hold a word score. The router reads it the same way.
+RISK_WORDS = {"low": 0.2, "medium": 0.5, "high": 0.8}
+
+
+def risk_number(value, default: float) -> float:
+    """A risk score as a number: a number as it is, a word from RISK_WORDS, else `default`."""
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return float(value)
+    if isinstance(value, str):
+        return RISK_WORDS.get(value.strip().lower(), default)
+    return default
+
+
 def compute_risk_policy(dpo: dict, yolo_safe: bool) -> dict:
     """Compute risk_policy flags from a DPO descriptor.
 
-    Missing risk_score defaults to 1.0 (full policy) — fail-safe.
+    A missing or unreadable risk_score counts as 1.0 (full policy) — fail-safe.
     """
-    risk_score = dpo.get("risk_score", 1.0)
+    risk_score = risk_number(dpo.get("risk_score"), 1.0)
     prior_required, prior_entities = detect_prior_context_required(dpo)
     return {
         "run_simulate": not (risk_score < 0.3 and yolo_safe),

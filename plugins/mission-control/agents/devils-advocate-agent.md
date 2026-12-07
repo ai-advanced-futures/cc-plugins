@@ -68,7 +68,7 @@ agents that were installed the whole time.
 
 **Inputs**
 
-- The DPO descriptor at `{mission_dir}/dpo-{dpo_index}/dpo-descriptor.yaml`,
+- The DPO descriptor at `{mission_dir}/dpo-{dpo_index}/descriptor.yaml`,
   specifically its `agents:` block (per ADR-038) and any
   `coverage_waivers:` array.
 - The canonical set of installed adversarial agents — obtained by calling

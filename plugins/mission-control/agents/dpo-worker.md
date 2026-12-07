@@ -182,7 +182,11 @@ If the Skill call fails or returns an error:
 
 #### 3e. Collect Artifact Paths
 
-Append each successfully written artifact path to the running `artifacts_written` list.
+Append each successfully written artifact path to the running `artifacts_written` list. Before Step 4 writes the stage signal, record each file of that list, and each other file you wrote or changed, as an output of the DPO. The I-17 gate rejects a DPO with no outputs:
+
+```bash
+uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/dpo_descriptor.py" add-outputs --mission-dir {mission_dir} --dpo {dpo_index} --path <file> [--path <file> ...]
+```
 
 ### Step 4: Produce Artifact Bundle
 

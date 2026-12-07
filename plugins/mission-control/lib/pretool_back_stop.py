@@ -178,6 +178,9 @@ def should_back_stop_dispatch(
         f"subagent_type={subagent_type!r} is not in DPO agents block "
         f"{agents_list!r}; back-stop strength={strength.name}"
     )
+    problem = mission_state.get("current_dpo", {}).get("descriptor_problem")
+    if problem:
+        back_stop_context += f"; {problem}"  # ADR-071: name the missing descriptor
 
     if routing.action == "WARN":
         return BackStopDecision(

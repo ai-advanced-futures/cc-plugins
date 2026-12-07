@@ -6,7 +6,7 @@ The code reads the table from this file. A test reads the same table.
 
 ## The marker
 
-The field `dpo_type` in the descriptor of a DPO picks the brain. The descriptor is the first of `descriptor.yaml`, `dpo-descriptor.yaml` and `dpo-descriptor.json` in the DPO folder.
+The field `dpo_type` in the descriptor of a DPO picks the brain. The descriptor is `descriptor.yaml` in the DPO folder, which `lib/dpo_descriptor.py` writes. A mission made before that script can hold it under an old name; `lib/descriptor_file.py` reads those too.
 The table names each type that makes a proposal. A type that the table does not name makes no proposal, and the DPO gets one note.
 
 - `architecture` goes to the adr brain, because ADR-020 says its output is "ADR or architecture doc".

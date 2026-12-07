@@ -20,7 +20,10 @@ from typing import Any, Optional
 
 import yaml as _yaml
 from capability_map_loader import load_capability_map
+from descriptor_file import DescriptorError
+from descriptor_file import load as load_descriptor
 from lifecycle_runner import ANSWERED_BY_VALUES, LIFECYCLE_STAGES
+from risk_policy import risk_number
 from state_file_writer import locked_append, locked_state_write
 from time_utils import utc_now_iso
 
@@ -556,9 +559,6 @@ def resolve_dispatch_plan(
 
 # ─── CLI (v3.14.0) ──────────────────────────────────────────────
 
-_RISK_STRING_MAP = {"low": 0.2, "medium": 0.5, "high": 0.8}
-
-
 def _descriptor_to_namespace(desc: dict) -> SimpleNamespace:
     """Adapt a dict DPO descriptor to the attribute-style access derive_mode expects.
 
@@ -568,7 +568,7 @@ def _descriptor_to_namespace(desc: dict) -> SimpleNamespace:
     ns = SimpleNamespace(**desc)
     raw_risk = desc.get("risk_score", 0.5)
     if isinstance(raw_risk, str):
-        ns.risk_score = _RISK_STRING_MAP.get(raw_risk.lower(), 0.5)
+        ns.risk_score = risk_number(raw_risk, 0.5)
     return ns
 
 
@@ -581,7 +581,10 @@ def _compose_rationale(desc: dict, mode: str) -> str:
 
 
 def _handle_explain_mode(args):
-    desc = _json_rtr.loads(Path(args.dpo_descriptor).read_text())
+    try:
+        desc = load_descriptor(args.dpo_descriptor)
+    except DescriptorError as exc:
+        raise SystemExit(f"ERROR: {exc}") from None
     mission_dir = Path(args.mission_dir)
     cap = load_capability_map(mission_dir / "capability-map.yaml")
 

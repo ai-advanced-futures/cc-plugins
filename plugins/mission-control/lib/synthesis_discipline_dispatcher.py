@@ -23,8 +23,6 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-import yaml
-
 # Local imports (lib/ is on sys.path via conftest in tests; from CLI we need
 # this module's directory on path too).
 _LIB_DIR = Path(__file__).resolve().parent
@@ -36,6 +34,7 @@ from dpo_path_resolver import (  # noqa: E402
     MultipleDPOFoldersError,
     resolve_dpo_dir,
 )
+import descriptor_file as _descriptor  # noqa: E402
 from mission_sources import resolve_sources  # noqa: E402
 
 @dataclass
@@ -125,16 +124,11 @@ def build_dispatch_context(
 
     # 3. Load descriptor if not provided
     if dpo_descriptor is None:
-        descriptor_path = dpo_dir / "descriptor.yaml"
-        if descriptor_path.is_file():
-            try:
-                dpo_descriptor = yaml.safe_load(descriptor_path.read_text()) or {}
-            except yaml.YAMLError as e:
-                return ConsolidationDispatchContext(
-                    status="missing", reason=f"descriptor_malformed: {e}"
-                )
-        else:
-            dpo_descriptor = {}
+        # ADR-071: a missing descriptor is `missing`, named, not an empty one.
+        try:
+            dpo_descriptor = _descriptor.load(_descriptor.descriptor_path(dpo_dir))
+        except _descriptor.DescriptorError as e:
+            return ConsolidationDispatchContext(status="missing", reason=str(e))
 
     # 4. Resolve sources via mission_sources
     sources_result = resolve_sources(

@@ -1,5 +1,17 @@
 # Changelog
 
+## 3.34.0
+
+- `/mission-control:execute` runs the mode-review checkpoint (Phase A) before each wave, in both modes and on resume. Before, the first wave always halted (ADR-071).
+- Phase A writes each DPO's `descriptor.yaml` with `lib/dpo_descriptor.py materialize`. Every reader uses that one file name, and a script reader stops with an `ERROR:` line when it is missing.
+- `materialize` takes every DPO the planner writes. It stops only on a bad id, or on a type, `agents` block or skill list that a reader cannot use. Any other problem is a `WARN:` line.
+- A second `materialize` run writes the plan entry again and keeps only the `outputs`, and only for the same DPO. The actor that does a DPO's work adds each file it writes with `dpo_descriptor.py add-outputs`, so the I-17 gate no longer rejects each DPO for an empty list. The plan owns `outputs_allowlist`.
+- `append-remediation-dpo` works on a live mission. It takes `--mission-dir`, prints the new id, and holds its lock for the whole change, so parallel appends lose nothing. A lock timeout is one `ERROR:` line.
+- After each wave the session runs `lib/next_wave.py next`, which builds the next wave from the plan: a DPO runs when each DPO it depends on has ended well. A DPO behind a rejected or escalated DPO is blocked, and so is a DPO that was dispatched and wrote no completion flag. The session says so and asks the person before the Mission Summary DPO runs, which is last. `next` finds the summary by `objective`, else by `name` or `title`, else as the summary the planner injects, so an older plan runs it last too; it prints a `WARN:` line when it finds none.
+- A remediation DPO names the DPO it repairs in `remediates` and does not depend on it, so it runs when that DPO ended badly. When it has ended well, the DPOs behind the repaired DPO run. `next_wave.py run-anyway` records the choice to go on without a repair.
+- The dependencies of a DPO are in `depends_on`, in the planner's examples too. A plan that holds the older key `dependencies` still runs: each script reads it as `depends_on`, reads an item such as `DPO 1 (requires …)` as id 1, and `next_wave.py` prints a `WARN:` line. The first wave and each wave of team mode come from `next_wave.py next`; team mode writes the same completion flag as the lifecycle agent.
+- `init-state` no longer crashes on a word risk score or on `required_inputs` objects. `explain-mode` reads a `.json` descriptor.
+
 ## 3.33.3
 
 ### Fixed

@@ -11,6 +11,8 @@ tools:
   - Bash(uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/lifecycle_runner.py*)
   - Bash(uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/lifecycle_router.py*)
   - Bash(uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/handoff_contract_validator.py*)
+  - Bash(uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/completion_artifact.py*)
+  - Bash(uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/dpo_descriptor.py*)
   - Bash(uv run --quiet *)
   - AskUserQuestion(*)
 ---
@@ -23,6 +25,7 @@ You are the `dpo-lifecycle-agent`. You drive a single DPO through the universal 
 
 - `dpo_state_path`: path to `dpo-lifecycle-state.json` (created by caller before dispatch)
 - `mission_dir`: path to `.mission-NNN/` directory
+- `plan_path`: path to the plan YAML
 - `mode`: `interactive` | `automated` | `yolo` (default: `interactive`)
 - `yolo_safe`: `true` | `false` (default: `false`)
 - `dpo_index`: integer — used to name completion flag
@@ -156,7 +159,7 @@ Dispatch `mission-control:discoverer` via Task. After it returns, loop back to S
   uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/handoff_contract_validator.py" --root . completion \
     --mission-dir {mission_dir} --dpo {dpo_index}
   ```
-  Exit 0: each `block` run has a result file that passes the check. Go on.
+  Exit 0: each `block` run has a result file that passes the check, or the verdict is `NATIVE` (the descriptor names no route, so no plugin was due). Go on.
   Exit 1 or 2: a result is missing or fails the check, and the `ERROR:` lines name the file or the run.
   - Interactive: call `AskUserQuestion`. Show the `ERROR:` lines, and offer 3 answers:
     - **Retry**: run the `dispatch` call again, which starts a new attempt. Then dispatch the provider again and check again.
@@ -252,9 +255,19 @@ When a `validate` checkpoint resolves to `PARTIAL`, append a remediation DPO to 
 ```bash
 uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/lifecycle_runner.py" append-remediation-dpo \
   --plan {plan_path} \
+  --mission-dir {mission_dir} \
   --after-dpo {dpo_index} \
   --unmet-criteria {gap_1} {gap_2} ...
 ```
+
+It prints `{"ok": true, "new_id": M}`. Write the new DPO's descriptor with that id as `{new_id}`:
+
+```bash
+uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/dpo_descriptor.py" materialize \
+  --plan {plan_path} --mission-dir {mission_dir} --dpo {new_id}
+```
+
+The session reads the plan again after this wave, so DPO M goes through Phase A in the next wave.
 
 `append-remediation-dpo` acquires its own advisory lock before mutating plan YAML, so concurrent child `dpo-lifecycle-agent` instances in a wave can each call it safely without coordinating through the wave-orchestrator.
 

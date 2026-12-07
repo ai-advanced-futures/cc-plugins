@@ -9,7 +9,8 @@ Public helpers: atomic_write_text, atomic_write_yaml (PyYAML safe_dump),
 atomic_write_json (indent=2 + sort_keys=False), atomic_write_yaml_roundtrip
 (ruamel round-trip, comment-preserving). Consumed by lib/persistence.py,
 lib/lifecycle_runner.py, lib/synthesizer_checkpoint.py,
-lib/capability_resolver.py, lib/brain_proposals.py, and lib/mission_progress_writer.py.
+lib/capability_resolver.py, lib/brain_proposals.py, lib/dpo_descriptor.py, and
+lib/mission_progress_writer.py.
 
 POSIX-only: os.replace atomicity guarantee is POSIX-specific. Test suite asserts POSIX
 semantics; Windows support is out of scope (matches mission-control CI matrix —

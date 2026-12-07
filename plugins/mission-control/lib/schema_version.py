@@ -8,6 +8,47 @@ lifecycle semantics). NOT tied to plugin release cadence.
 Bumping requires an ADR documenting the behavior delta.
 
 Dispatch map:
+  "3.33.0" or higher → the live session runs Phase A before each wave
+                        (ADR-071). A command body runs in the main session,
+                        and its bare `agent:` key loads no agent file. So
+                        `commands/execute.md` and `skills/execute/SKILL.md`
+                        send the session to Phase A of
+                        `agents/orchestrator.md` before the first dispatch,
+                        in both modes and on resume. Phase A records
+                        `lifecycle_mode` and `lifecycle_dispatch_verified`,
+                        which the wave orchestrator and `write-heartbeat.sh`
+                        check. No new field: the fields and checks are those
+                        of 3.14.0 (ADR-030) and ADR-041. This IS a dispatch
+                        delta: before, no live session wrote these fields, so
+                        the first wave halted.
+                        Same entry, part 2: the per-DPO descriptor. Step 0 of
+                        Phase A runs `dpo_descriptor.py materialize`, the one
+                        writer, which copies the plan entry to
+                        `<dpo folder>/descriptor.yaml`, the one name. Each
+                        script reader exits 1 and names the path when the file
+                        is missing (explain-mode, init-state, handoff
+                        dispatch/completion), and the I-17 gate fails with
+                        `descriptor_missing`. Before, init-state gave every DPO
+                        the full risk policy and the gate was skipped. The
+                        `dpo_type` list of `dpo-descriptor.schema.yaml` is now
+                        `VALID_DPO_TYPES`, the 12 types the planner writes.
+                        `materialize` stops only on a bad id or an `agents`
+                        or skill list a reader cannot use; a type outside the
+                        12 and any other schema problem is a `WARN:` line. A second run
+                        writes the plan entry again (listed in `plan_fields`)
+                        and keeps only the executor's `outputs`, and only for
+                        the same DPO. `append-remediation-dpo` takes
+                        `--mission-dir`, writes the state's `dpos` mapping and
+                        prints `new_id`, under the remediation lock and the
+                        state lock; the lifecycle agent (given
+                        `plan_path`) runs `materialize` for it. After each wave
+                        the session runs `next_wave.py next`, which reads the
+                        plan again. `lib/next_wave.py` builds each wave, the
+                        first wave and each team wave too, and reads
+                        `depends_on` through `lib/plan_entry.py`, the one
+                        reader. A remediation DPO names the DPO it repairs
+                        in `remediates` and does not depend on it; when it has
+                        ended well, the DPOs behind that DPO run.
   "3.32.0" or higher → the dispatch contract in cc-plugins (ADR-067).
                         `agents/dpo-lifecycle-agent.md` runs
                         `lib/handoff_contract_validator.py dispatch` before the
@@ -351,7 +392,8 @@ Dispatch map:
                         of which stage is next AND regardless of synthesis-producing
                         classification; 7 sub-reasons (empty / missing_field /
                         descriptor_malformed / empty_string_path / relative_path /
-                        not_a_file / missing_path). New agents:
+                        not_a_file / missing_path; 3.33.0 adds
+                        descriptor_missing). New agents:
                         synthesis-discipline-stage-agent.md; SynthesisDisciplineDecision
                         enum added to confidence_scorer.py. Cross-plugin federation
                         via Task dispatch (grounded-synthesis v0.3.0). The
@@ -407,14 +449,14 @@ from __future__ import annotations
 import hashlib
 import json
 
-CURRENT_SCHEMA_VERSION = "3.32.0"
+CURRENT_SCHEMA_VERSION = "3.33.0"
 
 # Ordered ascending; dispatch logic iterates to find the matching behavior path.
 KNOWN_VERSIONS: list[str] = [
     "3.12.0", "3.13.0", "3.14.0", "3.14.1", "3.15.0",
     "3.18.0", "3.19.0", "3.20.0", "3.21.0", "3.22.0", "3.23.0", "3.24.0", "3.25.0", "3.25.1",
     "3.25.2", "3.25.3", "3.25.4", "3.26.0", "3.27.0", "3.28.0", "3.29.0",
-    "3.30.0", "3.31.0", "3.32.0",
+    "3.30.0", "3.31.0", "3.32.0", "3.33.0",
 ]
 
 # Files whose modification requires a schema_version bump (or allowlist exemption).
@@ -450,6 +492,9 @@ DISPATCH_SENSITIVE_PATHS: list[str] = [
     # v3.29.0 — workflow stage delegation (ADR-062)
     "plugins/mission-control/commands/execute.md",
     "plugins/mission-control/lib/work_list_probe.py",
+    # v3.33.0 — the next wave and the one reader of `depends_on` (ADR-071, decision 9)
+    "plugins/mission-control/lib/next_wave.py",
+    "plugins/mission-control/lib/plan_entry.py",
     "plugins/mission-control/lib/workflow_eligibility.py",
     "plugins/mission-control/lib/workflow_result_shaping.py",
     # `workflow_staging.py` writes the `strategy`/`spent`/`consumed_at` record

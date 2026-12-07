@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.2.38
+
+- The `mission-control` row of the Brain Studio plugin table names version 3.34.0.
+
 ## 2.2.37
 
 - The general check and `regen --check` read a file with CRLF line ends the same as a file with LF line ends, so a Windows checkout passes `K-links-tsv` and the `K-fresh` of knowledge. Each write of the save code gives LF, also `log.md`, and a write on a CRLF page gives no mixed line ends. The writes of `log.md`, the registry, the walk state, the remote stamp and the change list retry a short file lock. (STORY-182)

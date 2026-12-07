@@ -41,26 +41,20 @@ properties:
   dpo_type:
     type: string
     enum:
-      # ADR-020 12-type taxonomy
-      - research
+      # The 12 types of lib/mission_state.py VALID_DPO_TYPES, of agents/planner.md E1 and of
+      # gate-protocol.yaml dpo_types (ADR-071 part 2). A test pins the three to this list.
+      - implementation
+      - refactor
+      - documentation
+      - deployment
+      - testing
+      - review
+      - analysis
+      - strategy
+      - coordination
+      - simulation
       - design
       - architecture
-      - strategy
-      - build
-      # Router-input extensions (derivation rules reference these)
-      - engineering
-      - development
-      - implementation
-      - delivery
-      - deploy
-      - legal
-      - compliance
-      - regulatory
-      - analysis
-      - synthesis
-      - cataloging
-      - ddd
-      - modeling
     description: >
       DPO type — drives lifecycle_mode derivation in lib/lifecycle_router.py.
       See ADR-026 for the mapping from dpo_type to default mode.
@@ -317,6 +311,15 @@ properties:
         substantively modified by this DPO. Directories are rejected —
         enumerate leaf files individually.
     default: []
+  remediates:
+    # Written by `lifecycle_runner.py append-remediation-dpo` (ADR-071 decision 9): the id of
+    # the DPO this remediation DPO repairs. `lib/next_wave.py` reads it. Optional.
+    type: integer
+  plan_fields:
+    # Written by lib/dpo_descriptor.py materialize (ADR-071 part 2): the keys that came from
+    # the plan entry. A second run writes those again; it keeps only the stage-owned keys.
+    type: array
+    items: { type: string }
   outputs_allowlist:
     # v3.25.0 (ADR-050): per-DPO optional glob list of paths that are recorded
     # by the I-17 write-tracker but should NOT be treated as undeclared writes.

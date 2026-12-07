@@ -132,7 +132,6 @@ def derive_slug_from_objective(objective: str) -> str | None:
        empty, return None.
 
     Returns the slug or None if no valid slug can be derived.
-    Caller: planner-side Python (writes execution-state.yaml DPO descriptors).
     """
     if not objective:
         return None

@@ -301,7 +301,7 @@ dpo_schema:
       enum: ["pending", "in_progress", "completed", "failed"]
       default: "pending"
       description: "Current DPO status"
-    dependencies:
+    depends_on:
       type: array
       items:
         type: integer
@@ -321,6 +321,9 @@ dpo_schema:
       type: string
       enum: [plan, remediation]
       default: plan
+    remediates:
+      type: integer
+      description: "A remediation DPO: the id of the DPO it repairs (ADR-071). Optional."
     # Phase 4: Nested mission support
     nested_mission_id:
       type: string

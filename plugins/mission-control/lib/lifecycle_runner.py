@@ -30,6 +30,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import descriptor_file
 import schema_version as sv  # bare import — runner invoked as python3 lifecycle_runner.py
 import yaml
 from atomic_write import atomic_write_json, atomic_write_yaml_roundtrip
@@ -200,8 +201,6 @@ def _check_dpo_outputs_gate(
         # normal flow continues. The violation itself is surfaced by other
         # ADR-045 enforcement paths (Op 3A canonical-suffix folder gates).
         return None
-    if not (dpo_dir / "descriptor.yaml").is_file():
-        return None
 
     # R1D T2-A fix: parse descriptor.yaml ONCE via _load_dpo_descriptor and
     # share the dict between the honor-system validator AND the tracker arm.
@@ -215,7 +214,8 @@ def _check_dpo_outputs_gate(
     # "descriptor_malformed" reason with error_detail. The double yaml.safe_load
     # only occurs on the malformed path — the common case (parse succeeds) reuses
     # the parsed dict.
-    if descriptor_err == "malformed":
+    # A missing descriptor fails the gate too (ADR-071): the self-parse names the path.
+    if descriptor_err in ("malformed", "missing_file"):
         honor = _validate_dpo_outputs(state, mission_path, dpo_dir)  # legacy self-parse
         descriptor = {}  # for downstream tracker arm — no declared/allowlist
     else:
@@ -483,6 +483,7 @@ class _DPOOutputsValidationResult:
     # Reason taxonomy (one of):
     #   ""                      — ok=True
     #   "empty"                 — outputs is [] or None (M-3)
+    #   "descriptor_missing"    — the DPO folder has no descriptor.yaml (ADR-071)
     #   "missing_field"         — descriptor.yaml has no `outputs` key
     #   "descriptor_malformed"  — descriptor.yaml is not parseable YAML (M-1)
     #   "missing_path"          — at least one listed path does not exist as a file
@@ -506,7 +507,7 @@ def _load_dpo_descriptor(dpo_dir: Path) -> tuple[dict | None, str | None]:
 
     error_reason is one of: None (success), "missing_file", "malformed".
     """
-    descriptor_path = dpo_dir / "descriptor.yaml"
+    descriptor_path = descriptor_file.descriptor_path(dpo_dir)
     if not descriptor_path.is_file():
         return None, "missing_file"
     try:
@@ -540,10 +541,12 @@ def _validate_dpo_outputs(
     itself — preserving the original signature contract for tests that
     call _validate_dpo_outputs directly without going through the gate.
     """
-    descriptor_path = dpo_dir / "descriptor.yaml"
+    descriptor_path = descriptor_file.descriptor_path(dpo_dir)
     if descriptor is None:
         if not descriptor_path.is_file():
-            return _DPOOutputsValidationResult(ok=False, reason="missing_field")
+            return _DPOOutputsValidationResult(
+                ok=False, reason="descriptor_missing", offending_path=str(descriptor_path),
+            )
         # M-1: distinguish YAML parse error from missing-field
         try:
             descriptor = yaml.safe_load(descriptor_path.read_text()) or {}
@@ -740,8 +743,10 @@ def _write_dpo_outputs_combined_abort_signal(
         "guidance": (
             "DPO completed execute but its outputs are either undeclared or "
             "missing on disk. Re-dispatch with explicit instructions to update "
-            "descriptor.yaml::outputs for every file produced (and to set "
-            "outputs_allowlist for transient writes that should not be tracked)."
+            "descriptor.yaml::outputs for every file produced. A transient write "
+            "that should not be tracked needs a glob in outputs_allowlist of the "
+            "DPO's plan entry, which the plan owns. After that plan edit, run "
+            "materialize --dpo N again before the re-dispatch, so descriptor.yaml has it."
         ),
     })
 
@@ -802,10 +807,9 @@ def init_state(
     disc_files = sorted(mission_path.glob("discovery-*.yaml"))
     disc_path = str(disc_files[-1]) if disc_files else None
 
-    try:
-        dpo_desc = json.loads(Path(dpo_descriptor_path).read_text())
-    except Exception:
-        dpo_desc = {}
+    # The descriptor that dpo_descriptor.py materialize wrote. A missing file raises
+    # DescriptorError (ADR-071): a default here gave every DPO the full risk policy.
+    dpo_desc = descriptor_file.load(dpo_descriptor_path)
 
     now = utc_now_iso()
     auto_sd_enabled = _read_auto_synthesis_discipline_flag(mission_dir)   # NEW v3.24.0
@@ -1382,6 +1386,18 @@ def _get_next_stage(current: str) -> str | None:
     return LIFECYCLE_STAGES[next_idx]
 
 
+def _descriptor_path_of(state: dict) -> str | None:
+    """The descriptor a stage reads: `<dpo folder>/descriptor.yaml` when the folder resolves
+    (ADR-071), so a resumed state that stored an old name still points at the written file."""
+    mission_dir, dpo_index = state.get("mission_dir"), state.get("dpo_index")
+    if mission_dir and dpo_index is not None:
+        try:
+            return str(descriptor_file.descriptor_path(resolve_dpo_dir(Path(mission_dir), dpo_index)))
+        except (DPONotFoundError, MultipleDPOFoldersError):
+            pass
+    return state.get("dpo_descriptor_path")
+
+
 def _build_stage_context(state: dict, stage: str) -> dict:
     completed = state.get("completed_stages", [])
     prior = {
@@ -1391,7 +1407,7 @@ def _build_stage_context(state: dict, stage: str) -> dict:
     }
     history = state.get("loop_back_history", [])
     ctx: dict = {
-        "dpo_descriptor": state.get("dpo_descriptor_path"),
+        "dpo_descriptor": _descriptor_path_of(state),
         "mission_dir": state.get("mission_dir"),
         "dpo_index": state.get("dpo_index"),
         "capability_map": state.get("capability_map_path"),
@@ -1452,7 +1468,7 @@ def _resolve_stage_provider(state: dict, stage: str) -> str | None:
 
 def _get_checkpoint_context_files(state: dict, stage: str) -> list[str]:
     files: list[str] = []
-    desc = state.get("dpo_descriptor_path")
+    desc = _descriptor_path_of(state)
     if desc:
         files.append(desc)
     for key in _CHECKPOINT_ARTIFACT_KEYS.get(stage, []):
@@ -1466,67 +1482,98 @@ def _deep_copy(obj: dict) -> dict:
     return json.loads(json.dumps(obj))
 
 
+def _plan_id(dpo: dict):
+    """A plan entry's id as a number. An all-digit string is one, as `dpo_descriptor.py` reads it."""
+    value = dpo.get("id")
+    return int(value) if isinstance(value, str) and value.isdigit() else value
+
+
 def _find_dpo(dpos: list, dpo_id: int) -> dict:
     for d in dpos:
-        if d.get("id") == dpo_id:
+        if _plan_id(d) == dpo_id:
             return d
     raise KeyError(f"DPO {dpo_id} not found")
 
 
 def _next_dpo_id(dpos: list) -> int:
-    return max((d.get("id", 0) for d in dpos), default=0) + 1
+    return max((i for i in (_plan_id(d) for d in dpos) if isinstance(i, int)), default=0) + 1
 
 
-def append_remediation_dpo(plan: Path, after_dpo: int, unmet_criteria: list) -> None:
-    """Append a remediation DPO to plan YAML + execution-state YAML atomically.
+def append_remediation_dpo(plan: Path, after_dpo: int, unmet_criteria: list, mission_dir=None) -> int:
+    """Append a remediation DPO to plan YAML + execution-state YAML. Return its id.
 
-    On crash between the two writes, leaves a .remediation-pending marker so a
-    recovery path can complete the mutation.
+    The new entry names the DPO it repairs in `remediates` and takes that DPO's other
+    `depends_on`. It does not depend on the DPO it repairs: `lib/next_wave.py` lets it run when
+    that DPO ended badly, and lets it decide for the DPOs that depend on that DPO.
+
+    The execution state is `<mission_dir>/execution-state.yaml` (default: the plan's folder).
+    Its `dpos` is the mapping that lifecycle_router.py writes, keyed by the id as a string;
+    an old list is appended to. The lifecycle agents of a wave can append at once, so the
+    whole change (read the plan, choose the id, write the plan, write the state) holds
+    `_acquire_remediation_lock`, and the state is written under `locked_state_write`, the lock
+    its sibling writers hold. On crash between the two writes, leaves a .remediation-pending
+    marker in the mission folder so a recovery path can complete the mutation.
     """
     import ruamel.yaml  # noqa: PLC0415
+    from plan_entry import depends_on  # noqa: PLC0415
+    from state_file_writer import locked_state_write  # noqa: PLC0415
     plan = Path(plan)
+    mission_dir_path = Path(mission_dir) if mission_dir else plan.parent
+    exec_state_path = mission_dir_path / "execution-state.yaml"
     yaml_rt = ruamel.yaml.YAML()
     yaml_rt.preserve_quotes = True
 
-    with plan.open("r") as f:
-        plan_data = yaml_rt.load(f)
-
-    source_dpo = _find_dpo(plan_data["dpos"], after_dpo)
-    new_id = _next_dpo_id(plan_data["dpos"])
-
-    entry = {
-        "id": new_id,
-        "name": f"Remediation — DPO {after_dpo} unmet criteria",
-        "pathway": source_dpo.get("pathway", ""),
-        "outcome": f"Resolve unmet criteria from DPO {after_dpo}",
-        "definition_of_done": list(unmet_criteria),
-        "duration_estimate": source_dpo.get("duration_estimate", "1h"),
-        "risk_score": source_dpo.get("risk_score", 0.5),
-        "dpo_type": source_dpo.get("dpo_type", "build"),
-        "depends_on": [after_dpo],
-        "source": "remediation",
-    }
-
-    plan_data["dpos"].append(entry)
-    atomic_write_yaml_roundtrip(plan, plan_data, yaml_rt)
-
-    exec_state_path = plan.parent / "execution-state.yaml"
-    mission_dir_path = plan.parent
-
+    fd = _acquire_remediation_lock(mission_dir_path)
+    if fd is None:
+        raise TimeoutError(f"another append holds {mission_dir_path / '.remediation-pending.lock'}")
     try:
-        with exec_state_path.open("r") as f:
-            exec_data = yaml_rt.load(f)
-        exec_data["dpos"].append({
+        with plan.open("r") as f:
+            plan_data = yaml_rt.load(f)
+
+        source_dpo = _find_dpo(plan_data["dpos"], after_dpo)
+        new_id = _next_dpo_id(plan_data["dpos"])
+
+        entry = {
             "id": new_id,
-            "status": "pending",
+            "name": f"Remediation — DPO {after_dpo} unmet criteria",
+            "pathway": source_dpo.get("pathway", ""),
+            "outcome": f"Resolve unmet criteria from DPO {after_dpo}",
+            "definition_of_done": list(unmet_criteria),
+            "duration_estimate": source_dpo.get("duration_estimate", "1h"),
+            "risk_score": source_dpo.get("risk_score", 0.5),
+            # It does not wait on the DPO it repairs, which can have ended badly (lib/next_wave.py).
+            "depends_on": [d for d in depends_on(source_dpo)[0] if d != after_dpo],
+            "remediates": after_dpo,
             "source": "remediation",
-        })
-        if "progress" in exec_data and "dpos_total" in exec_data["progress"]:
-            exec_data["progress"]["dpos_total"] += 1
-        atomic_write_yaml_roundtrip(exec_state_path, exec_data, yaml_rt)
-    except Exception:
-        (mission_dir_path / ".remediation-pending").write_text(json.dumps(entry))
-        raise
+        }
+        if source_dpo.get("dpo_type") is not None:
+            entry["dpo_type"] = source_dpo["dpo_type"]
+
+        plan_data["dpos"].append(entry)
+        atomic_write_yaml_roundtrip(plan, plan_data, yaml_rt)
+
+        try:
+            if not exec_state_path.is_file():
+                raise FileNotFoundError(f"no execution state at {exec_state_path}")
+            with locked_state_write(exec_state_path) as exec_data:
+                dpos = exec_data.get("dpos")
+                if isinstance(dpos, list):
+                    dpos.append({"id": new_id, "status": "pending", "source": "remediation"})
+                else:
+                    if dpos is None:
+                        exec_data["dpos"] = dpos = {}
+                    dpos[str(new_id)] = {"status": "pending", "source": "remediation"}
+                progress = exec_data.get("progress")
+                if isinstance(progress, dict) and "dpos_total" in progress:
+                    progress["dpos_total"] += 1
+        except Exception:
+            (mission_dir_path / ".remediation-pending").write_text(json.dumps(entry))
+            raise
+        return new_id
+    finally:
+        # The lock file stays: unlinking it would let a waiter lock a removed file while a
+        # newcomer locks a new one.
+        os.close(fd)
 
 
 def _acquire_remediation_lock(mission_dir: Path, timeout_s: int = 30) -> int | None:
@@ -1535,8 +1582,9 @@ def _acquire_remediation_lock(mission_dir: Path, timeout_s: int = 30) -> int | N
     Returns file descriptor (int) on success. Returns None on Windows
     when lock is held by another process (O_EXCL fallback).
 
-    Stale detection: if lock file mtime > 10 minutes, log WARN and override.
-    Caller MUST call os.close(fd) + os.unlink(lock_path) when done.
+    On POSIX the lock is a `flock`, which the kernel drops when its holder ends, so a lock
+    that this call gets has no other holder. The caller closes the fd and keeps the file:
+    unlinking it would let a waiter lock a removed file while a newcomer locks a new one.
     """
     import time
     lock_path = mission_dir / ".remediation-pending.lock"
@@ -1561,11 +1609,6 @@ def _acquire_remediation_lock(mission_dir: Path, timeout_s: int = 30) -> int | N
     while True:
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            if lock_path.exists():
-                age = time.time() - lock_path.stat().st_mtime
-                if age > stale_threshold_s:
-                    print(f"[lifecycle_runner] WARN: overriding stale lock {lock_path} (age={age:.0f}s)",
-                          file=sys.stderr)
             return fd
         except (BlockingIOError, OSError):
             if time.time() > deadline:
@@ -1660,6 +1703,8 @@ def main() -> None:
                            help="Append a remediation DPO after a given DPO index")
     p_rem.add_argument("--plan", required=True, type=Path,
                        help="Path to the plan YAML file")
+    p_rem.add_argument("--mission-dir", type=Path, default=None,
+                       help="The mission folder, which holds execution-state.yaml (default: the plan's folder)")
     p_rem.add_argument("--after-dpo", required=True, type=int,
                        help="ID of the DPO to append the remediation after")
     p_rem.add_argument("--unmet-criteria", required=True, nargs="+",
@@ -1759,14 +1804,18 @@ def main() -> None:
                 schema_ver = exec_state.get("schema_version")
             except Exception:
                 pass
-        state = init_state(
-            args.dpo_index,
-            args.dpo_descriptor,
-            args.mission_dir,
-            yolo_safe=args.yolo_safe,
-            backfill_from_legacy=args.backfill_from_legacy,
-            schema_version=schema_ver,
-        )
+        try:
+            state = init_state(
+                args.dpo_index,
+                args.dpo_descriptor,
+                args.mission_dir,
+                yolo_safe=args.yolo_safe,
+                backfill_from_legacy=args.backfill_from_legacy,
+                schema_version=schema_ver,
+            )
+        except descriptor_file.DescriptorError as exc:
+            sys.stderr.write(f"ERROR: {exc}\n")
+            sys.exit(1)
         save_state(state, output_path)
         # v3.23.0: atomically remove pending-execute.flag if present (ADR-045
         # engagement boundary). This happens AFTER save_state succeeds — if
@@ -1775,8 +1824,12 @@ def main() -> None:
         print(json.dumps({"ok": True, "state_path": str(output_path)}))
 
     elif args.command == "append-remediation-dpo":
-        append_remediation_dpo(args.plan, args.after_dpo, args.unmet_criteria)
-        print(json.dumps({"ok": True}))
+        try:
+            new_id = append_remediation_dpo(args.plan, args.after_dpo, args.unmet_criteria, args.mission_dir)
+        except (TimeoutError, ValueError) as e:
+            print(f"ERROR: {' '.join(str(e).split())}", file=sys.stderr)
+            sys.exit(1)
+        print(json.dumps({"ok": True, "new_id": new_id}))
 
     elif args.command == "reset-to-stage":
         state_path = Path(args.state)

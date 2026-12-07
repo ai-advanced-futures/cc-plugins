@@ -12,6 +12,7 @@ allowed-tools: Task(*), Read(*), Write(*), Bash(*), AskUserQuestion(*), Skill(*)
 Check for an existing `.mission-NNN/` directory containing `execution-state.yaml`:
 
 - **New execution**: No state file found → proceed to Step 1
+- **Mode**: the run is automated when its arguments hold `automated=true` or its dispatch context holds `automated: true`. Else it is interactive.
 - **Resuming** (`--resume` flag OR continuation session): State file found → read it silently, skip already-completed DPOs, resume from `current_dpo`
 
 **If resuming:** Read `execution-state.yaml` now. Do not re-execute any DPO whose status is `complete`, because its work is already done and recorded. Announce the resume point to the user (e.g., "Resuming from DPO 3 — DPOs 1 and 2 already complete.").
@@ -109,16 +110,40 @@ Read the most recent `.mission-control/discovery-*.yaml` file (sort by timestamp
 - `orchestration_style: worktrees` → show the Worktrees Execution Guide below, then proceed with sequential wave dispatch
 - If no discovery file or no `orchestration_style` field → continue with auto-detect below
 
-**1. Build waves using topological sort of the DPO `depends_on` graph:**
-- Wave 1: All DPOs where `depends_on: []` (or `depends_on` is absent)
-- Wave N: All DPOs whose entire `depends_on` list is fully covered by DPOs in prior waves
-- Continue until all DPOs are assigned to a wave
+**1. Take the first wave from `next_wave.py next`**, the command of the **Next wave** rule below. One rule builds each wave, the first one too.
 
-**2. Dispatch each wave in topological order:**
+**2. Dispatch each wave that `next` gives:**
 
-For each wave in topological order of the DPO graph:
+For each wave:
+- First, run the mode-review checkpoint for each DPO of this wave. Do this before each wave: the first wave, each later wave, and each wave of remediation DPOs. Read the section **Phase A — Per-DPO mode-review checkpoint** of `${CLAUDE_PLUGIN_ROOT}/agents/orchestrator.md` and do its steps. Phase A writes the DPO's descriptor with `dpo_descriptor.py materialize`, records its `lifecycle_mode` with `lifecycle_router.py record-user-override`, and then runs `mark-lifecycle-dispatched`. Without these records, the wave orchestrator halts. In automated mode, follow **YOLO Mode — Decision Agent Delegation** of the same file: `mission-control:decision-agent` answers in place of `AskUserQuestion`, and you record the answer with `--source decision-agent`. On resume, follow the **Resume semantics** paragraph of the same file.
 - If `wave_size == 1`: dispatch `mission-control:dpo-lifecycle-agent` directly.
 - If `wave_size >= 2`: dispatch `mission-control:wave-orchestrator`, which fans out to N concurrent `dpo-lifecycle-agent` instances.
+- After each wave, choose the next wave by the **Next wave** rule below.
+
+**Next wave.** After each wave, run this command. It reads the plan's `dpos` again and the folder of each DPO.
+
+```bash
+uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/next_wave.py" next --plan <plan file> --mission-dir {mission_dir}
+```
+
+On resume, add `--resume` to the first call only. A DPO that the last session dispatched and that has no completion flag was interrupted, so with `--resume` it joins the wave again and is not reported as stuck.
+
+It prints one JSON object. `wave` holds the DPOs of the next wave. `blocked` holds each DPO that cannot run, with the DPOs it waits for (`waits_for`) and a `reason`. `summary` is the Mission Summary DPO. `done` is true when no DPO is left to run. When `done` is true, run **End-of-Mission Synthesis** of `${CLAUDE_PLUGIN_ROOT}/agents/orchestrator.md`. On an `ERROR:` line, for example for two folders of one DPO, stop and show the line. The command applies these rules:
+
+- DPO N has ended when its folder, `dpo-N` or `dpo-N-<slug>`, holds `completion_flags/dpo{N}.done`. A DPO with no folder yet has not ended. It has ended well when it has ended and its folder holds neither `rejected.json` nor `escalated.json`, which the lifecycle agent writes when it rejects or escalates the DPO.
+- A DPO runs when it has not ended and its `depends_on` DPOs have all ended well. A `WARN:` line names an entry that holds the older key in place of `depends_on`: show the line and go on. A DPO is blocked when one of its `depends_on` DPOs has ended but not ended well, or is blocked.
+- A remediation DPO names the DPO it repairs in `remediates`. It does not wait on the DPO it repairs: its `depends_on` holds only the other DPOs that one depended on. When a remediation DPO for DPO A has ended well, each DPO that depends on A counts A as ended well, and until then it waits. When A has more than one remediation DPO, the latest one decides.
+- A DPO is stuck when it was dispatched and its wave ended with no completion flag. Phase A records the dispatch as `dpos.<N>.lifecycle_dispatch_verified` in `execution-state.yaml`. A stuck DPO joins no later wave and is in `blocked` with the reason "no completion flag". To run a stuck DPO again, the Mission Summary DPO too, follow the **Re-dispatch Protocol** of `${CLAUDE_PLUGIN_ROOT}/agents/orchestrator.md`.
+- The Mission Summary DPO is the plan entry whose `objective` holds the words "Mission Summary", else whose `name` or `title` holds them, else the summary that the planner injects with `source: standard_injection`. When no entry matches, `next` prints a `WARN:` line: show it. It is never blocked and does not wait on its own `depends_on`. It is always last: it is the wave only when every other DPO has ended and no DPO is blocked, so a remediation DPO that a lifecycle agent appended during the last planned wave runs before it.
+
+When `stalled` is true, no DPO can run and at least one is blocked. Act at once, because a blocked DPO never starts on its own.
+
+- Interactive: before the Mission Summary DPO runs, tell the person each blocked DPO and its `reason`, then ask with `AskUserQuestion`: add a remediation DPO, run the waiting DPOs anyway, or end the mission. After the first or the second choice, run the `next` command again.
+- Add a remediation DPO: `<A>` is the DPO that did not end well. Run `uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/lifecycle_runner.py" append-remediation-dpo --plan <plan file> --mission-dir {mission_dir} --after-dpo <A> --unmet-criteria <what is missing>`
+- Run the waiting DPOs anyway: run `uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/next_wave.py" run-anyway --plan <plan file> --mission-dir {mission_dir}`
+  It writes `run-anyway.json` in the folder of each DPO that holds the others back. Each DPO that depends on one of them then counts it as ended well, so the question does not come again for the same cause. To go past some of them only, add `--dpo <id>` for each. It does not go past the Mission Summary DPO: when only a stuck summary blocks, it prints an `ERROR:` line, and you re-dispatch the summary by the Re-dispatch Protocol.
+- Automated: do not run them, because the work they need is missing. Append a Timeline line for each blocked DPO to `MISSION-LEDGER.md` with its `reason`, then end the mission.
+- To end the mission, run the DPO that `summary` names, through Phase A as a wave of one, and then **End-of-Mission Synthesis** of `${CLAUDE_PLUGIN_ROOT}/agents/orchestrator.md`, and name the blocked DPOs in the summary you show the person.
 
 **Dispatch context forwarding (required):** Forward `automated`, `permission_mode`, and `destructive_op_policy` from the incoming dispatch context on every lifecycle-agent and wave-orchestrator dispatch. A sub-agent dispatched without these fields defaults to interactive mode and blocks on `AskUserQuestion`, stalling the pipeline.
 
@@ -188,7 +213,7 @@ This section runs once per wave, after Step 1.5 assigns DPOs to waves and before
 
 *Active only when Step 1.5 sets TEAM_MODE.*
 
-Execute each wave of the dependency graph in order. Within each wave, all DPOs run in parallel via dedicated specialist teammates.
+Take each wave, the first one too, from the **Next wave** command above. Within each wave, all DPOs run in parallel via dedicated specialist teammates.
 
 #### Wave Protocol
 
@@ -324,7 +349,7 @@ Note: Teammates inherit the lead's session permission mode. For smooth execution
    ```
    TaskUpdate(taskId: "[task-id]", status: "completed")
    ```
-   Update execution-state.yaml and MISSION-LEDGER.md for each DPO as its task completes (following the After Each DPO Completes protocol below).
+   When a task completes, write the empty file `{mission_dir}/dpo-{N}/completion_flags/dpo{N}.done`, as `dpo-lifecycle-agent` does. When a teammate reports a blocker that ends its DPO, first write `{mission_dir}/dpo-{N}/rejected.json` with its `reason`, as the `reject_dpo` handler does, then the flag. Team mode skips Phase A, so `next` reads only the plan and these two files: it needs no descriptor and no dispatch record. Then update execution-state.yaml and MISSION-LEDGER.md by the After Each DPO Completes protocol below.
 
 5. **Wave checkpoint:** Once all DPOs in the wave are complete, run the standard checkpoint AskUserQuestion (Continue / Revise / Pivot / Abort).
 
@@ -341,7 +366,7 @@ Note: Teammates inherit the lead's session permission mode. For smooth execution
    tmux refresh-client -S 2>/dev/null || true
    ```
 
-6. **Proceed to next wave** — repeat from step 1 for the next wave's DPOs.
+6. **Proceed to next wave** — run the **Next wave** command and repeat from step 1 for the DPOs of its `wave`. When `stalled` is true, follow that rule.
 
 **Swarm Lifecycle Check (before shutting down the team):**
 
@@ -489,6 +514,8 @@ Step 2: [Action — e.g. "Write IAuthService interface to src/auth/interfaces/IA
 
 ## Completion Protocol
 When all steps are verified and the outcome is achieved:
+0. Record each file you wrote or changed. The mission's checks read this list:
+   uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/dpo_descriptor.py" add-outputs --mission-dir [mission_dir] --dpo [N] --plan .mission-control/plans/[plan-id]-plan.yaml --path <file> [--path <file> ...]
 1. TaskUpdate(taskId: "[task-id]", status: "completed")
 2. SendMessage(
      type: "message",
@@ -518,10 +545,10 @@ You selected Git Worktrees execution. Each independent DPO runs in an
 isolated worktree (separate filesystem copy of the repo on its own branch).
 
 Independent DPOs (can run in parallel worktrees):
-  [List Wave 1 DPOs — those with depends_on: []]
+  [List the DPOs of the first `wave` that `next_wave.py next` gives]
 
 Sequential DPOs (must wait for prior waves):
-  [List remaining DPOs with their dependency order]
+  [List the other DPOs; each later wave comes from the **Next wave** rule]
 
 Setup steps:
 1. Create a worktree for each independent DPO:
@@ -641,7 +668,7 @@ When the current DPO **pathway or name contains the keywords "devil" and "advoca
 
 ### Special DPO Handling: Final Deliverable DPO
 
-The last DPO in the plan (`current_dpo == total_dpos`) is the Mission Summary DPO of Mandatory DPO Rule 2 (`skills/dpo-framework/SKILL.md`). It runs through `dpo-lifecycle-agent` like every other DPO, and its outcome is `.mission-NNN/mission-summary.md`. Leave that file to the two writers, because `synthesizer-agent` writes `mission-summary.md` after the last DPO (End-of-Mission Synthesis in `${CLAUDE_PLUGIN_ROOT}/agents/orchestrator.md`, ADR-015), and its file replaces the one the final DPO wrote. When the turn budget is too small to dispatch `synthesizer-agent`, that step writes a stub in its place.
+The Mission Summary DPO of Mandatory DPO Rule 2 (`skills/dpo-framework/SKILL.md`) is the last DPO to run, also when a remediation DPO comes after it in the plan. It runs through `dpo-lifecycle-agent` like every other DPO, and its outcome is `.mission-NNN/mission-summary.md`. Leave that file to the two writers, because `synthesizer-agent` writes `mission-summary.md` after the last DPO (End-of-Mission Synthesis in `${CLAUDE_PLUGIN_ROOT}/agents/orchestrator.md`, ADR-015), and its file replaces the one the final DPO wrote. When the turn budget is too small to dispatch `synthesizer-agent`, that step writes a stub in its place.
 
 ---
 
@@ -677,7 +704,7 @@ The `/mission-control:execute` command orchestrates execution of your plan:
 
 1. **Loads Plan**: Reads the plan YAML from Phase 2
 2. **Initializes State**: Creates execution tracking directory
-3. **Executes DPOs**: Runs each DPO sequentially, respecting dependencies
+3. **Executes DPOs**: Runs each wave that the **Next wave** rule gives
 4. **Executes Steps**: Within each DPO, runs steps and verifies outcomes
 5. **Invokes Plugins**: Calls plugins via commands, skills, or bash
 6. **Manages Checkpoints**: Pauses for user review at milestones

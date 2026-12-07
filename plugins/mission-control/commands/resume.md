@@ -17,9 +17,10 @@ When `.mission-NNN/execution-state.yaml` exists without `dpo-{N}/dpo-lifecycle-s
    > Mission was started with mission-control <3.10.0. Resume is not supported across this architectural break. Start a fresh mission.
 
 2. For DPOs with `status: complete`: treat as lifecycle-complete; do not backfill, because a backfill sets `current_stage = validate` (step 3), which would re-run validate on a complete DPO.
-3. For the `current_dpo` with status `in_progress` or `pending`: call:
+3. For the `current_dpo` with status `in_progress` or `pending`: write its descriptor from the plan, then call `init-state` with the path `materialize` prints. `<dpo folder>` is the folder of that path:
    ```
-   uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/lifecycle_runner.py" init-state --dpo-index <N> --dpo-descriptor <path> --mission-dir <path> --backfill-from-legacy
+   uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/dpo_descriptor.py" materialize --plan <plan file> --mission-dir <path> --dpo <N>
+   uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/lifecycle_runner.py" init-state --dpo-index <N> --dpo-descriptor <printed path> --mission-dir <path> --state <dpo folder>/dpo-lifecycle-state.json --backfill-from-legacy
    ```
    This marks stages `brainstorm → execute` as skipped with rationale `"pre-ADR-023 legacy execution"` and sets `current_stage = validate`. Resume proceeds at `validate`.
 4. For pending DPOs not yet started: no backfill — `init-state` runs normally when they dispatch.
@@ -32,9 +33,9 @@ When `.mission-NNN/.remediation-pending` exists, the previous session crashed be
 
 1. Invoke `lifecycle_runner._acquire_remediation_lock(mission_dir)` → fd.
 2. Read `.remediation-pending` JSON payload (contains the pending exec-state entry).
-3. Append the entry to `execution-state.yaml` (use the same ruamel round-trip helper as `append-remediation-dpo`).
+3. Add `{status: pending, source: remediation}` under `dpos` of `execution-state.yaml`, keyed by the entry's `id` (use the same ruamel round-trip helper as `append-remediation-dpo`).
 4. `os.unlink(.mission-NNN/.remediation-pending)`.
-5. `os.close(fd)`; `os.unlink(.mission-NNN/.remediation-pending.lock)`.
+5. `os.close(fd)`. Keep `.remediation-pending.lock`, because a waiter can hold it.
 
 On `TimeoutError` from lock acquisition: refuse resume with:
 > Another process is reconciling `.remediation-pending`. Wait for it to finish or check for stuck runs.

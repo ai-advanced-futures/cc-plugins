@@ -150,26 +150,20 @@ try:
     # D2e: resolve current DPO agents block.
     # v3.25.1 fix (4th R1-T1-A trap echo): current_dpo in the active mission
     # YAML is an INTEGER (DPO index per mission-state.schema.yaml:19), NOT a
-    # dict. The agents block lives in <dpo_dir>/descriptor.yaml::agents (the
-    # v3.20.0+ planner block). Resolve via dpo_path_resolver.
+    # dict. The agents block lives in <dpo_dir>/descriptor.yaml::agents, an
+    # object of primary/sequential/conditional {ref, ...} entries (ADR-038).
+    # ADR-071: dpo_descriptor.py writes the file; descriptor_file.py flattens the refs. A
+    # missing file leaves no planned agent, and the banner names the path.
     current_dpo_index = mission_state_yaml.get("current_dpo")
     agents = []
+    descriptor_problem = ""
     if isinstance(current_dpo_index, int):
+        import descriptor_file
         try:
-            from dpo_path_resolver import resolve_dpo_dir
-            dpo_dir = resolve_dpo_dir(mission_dir, current_dpo_index)
-            descriptor_path = dpo_dir / "descriptor.yaml"
-            if descriptor_path.is_file():
-                try:
-                    descriptor = yaml.safe_load(descriptor_path.read_text(encoding="utf-8")) or {}
-                    if isinstance(descriptor, dict):
-                        raw_agents = descriptor.get("agents") or []
-                        if isinstance(raw_agents, list):
-                            agents = [a for a in raw_agents if isinstance(a, str)]
-                except (yaml.YAMLError, OSError, UnicodeError):
-                    pass  # fail-open per Theme 1 deviation
-        except Exception:
-            pass  # fail-open per Theme 1 deviation
+            agents = descriptor_file.agent_refs(
+                descriptor_file.load_for_dpo(mission_dir, current_dpo_index))
+        except descriptor_file.DescriptorError as exc:
+            descriptor_problem = str(exc)
 
     # D2f: load validation_gate strengths from mission-config.yaml (reuse v3.25.0 loader).
     from validation_gate_config import load_validation_gate_strengths
@@ -183,7 +177,7 @@ try:
     decision = should_back_stop_dispatch(
         tool_name=tool_name,
         tool_input=tool_input,
-        mission_state={"current_dpo": {"agents": agents}},
+        mission_state={"current_dpo": {"agents": agents, "descriptor_problem": descriptor_problem}},
         gate_strengths=strengths,
         watched_subagent_prefixes=list(_DEFAULT_WATCHED_SUBAGENT_PREFIXES),
         mode=mode,

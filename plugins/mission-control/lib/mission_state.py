@@ -8,6 +8,7 @@ typed data structures with default values.
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional
 
+from plan_entry import depends_on
 from time_utils import utc_now_iso
 
 # Valid DPO types — 12 primary types from gate-protocol.yaml.
@@ -40,7 +41,7 @@ class DPO:
         actual_tokens: Actual token count used
         actual_cost_usd: Actual cost in USD
         deliverable: Path or description of the deliverable artifact
-        dependencies: List of DPO IDs this step depends on (Phase 3)
+        dependencies: List of DPO IDs this step depends on (Phase 3); the key is `depends_on`
     """
 
     id: int
@@ -105,7 +106,7 @@ class DPO:
             actual_tokens=data.get("actual_tokens"),
             actual_cost_usd=data.get("actual_cost_usd"),
             deliverable=data.get("deliverable"),
-            dependencies=data.get("dependencies", []),
+            dependencies=depends_on(data)[0],
             duration_seconds=data.get("duration_seconds"),
             cost_dollars=data.get("cost_dollars"),
             checkpoint_question=data.get("checkpoint_question"),
@@ -123,7 +124,7 @@ class DPO:
             "outcome": self.outcome,
             "duration_estimate": self.duration_estimate,
             "status": self.status,
-            "dependencies": self.dependencies,
+            "depends_on": self.dependencies,
             "dpo_type": self.dpo_type,
             "spec_quality": self.spec_quality,
         }

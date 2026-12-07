@@ -62,6 +62,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import yaml  # noqa: E402
 from jsonschema import Draft7Validator  # noqa: E402
 
+import descriptor_file  # noqa: E402
 from atomic_write import atomic_write_json  # noqa: E402
 from dpo_path_resolver import DPO_FOLDER_NAME_RE  # noqa: E402
 
@@ -81,9 +82,9 @@ TITLE_MAX = 120
 HEAD_LINES = 200  # the lines of an output that the title search reads
 # The schema's rule for an absolute path: POSIX, or a Windows drive and a separator.
 ABSOLUTE = re.compile(r"^(/|[A-Za-z]:[\\/])")
-# The names that the prompts of this plugin give the descriptor of a DPO folder, in the order they are
-# read: the planner writes descriptor.yaml with the outputs; the orchestrator names dpo-descriptor.json.
-DESCRIPTOR_NAMES = ("descriptor.yaml", "dpo-descriptor.yaml", "dpo-descriptor.json")
+# The names of the descriptor of a DPO folder, in the order they are read: the one name that
+# dpo_descriptor.py materialize writes, then the old names of a mission made before it (ADR-071).
+DESCRIPTOR_NAMES = descriptor_file.READ_ORDER
 
 # What the scrub replaces in a title or a description. The evidence path is not scrubbed:
 # it is absolute on purpose, and the queue stays in the mission folder.
@@ -472,9 +473,9 @@ def _dpo_folders(mission_dir: Path):
 def read_descriptor(folder: Path, loader=yaml.SafeLoader):
     """(file, data, problem) for the descriptor of a DPO folder: the first file of DESCRIPTOR_NAMES that
     exists. `problem` is None when the file is read; else it says, in plain words, why there is no data."""
-    path = next((folder / name for name in DESCRIPTOR_NAMES if (folder / name).is_file()), None)
+    path = descriptor_file.existing_file(folder)
     if path is None:
-        return None, None, "it has no descriptor file (%s)" % ", ".join(DESCRIPTOR_NAMES)
+        return None, None, "it has no descriptor file (%s)" % descriptor_file.descriptor_path(folder)
     try:
         text = path.read_text(encoding="utf-8")
         data = json.loads(text) if path.suffix == ".json" else yaml.load(text, Loader=loader)

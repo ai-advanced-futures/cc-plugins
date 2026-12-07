@@ -52,7 +52,7 @@ uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/second_pass_scorer.py" '<dpo_descripto
 DPO descriptor JSON fields: `dpo_index` (int), `dpo_type` (str), `spec_quality` (str),
 `prior_attempt_detected` (bool — read from existing watchlist entry if present, else false),
 `risk_score` (float derived from DPO's `mission_rigor`: `high`→0.8, `standard`→0.4, `minimal`→0.1; default 0.4 if absent or unrecognized), `downstream_dependency_count` (count of
-DPOs whose `dependencies` include this DPO's index), `gate_sequence` (list of gate names),
+DPOs whose `depends_on` include this DPO's index), `gate_sequence` (list of gate names),
 `plugin_skills_to_invoke` (list from DPO).
 
 For any result with `score ≥ 0.65` that is not already recorded in `{mission_dir}/quality-watchlist.yaml`

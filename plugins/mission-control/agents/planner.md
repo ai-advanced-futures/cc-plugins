@@ -200,9 +200,14 @@ Present the summary table only after all three are defined for every DPO.
          - ref: "superpowers:brainstorm"
            plugin: "superpowers"
            type: "skill"
+           rationale: "Primary executor — picks the DI pattern"
        sequential: []
        conditional: []
-     plugin_skills_to_invoke: ["superpowers:brainstorm"]
+     plugin_skills_to_invoke:
+       - skill: "superpowers:brainstorm"
+         stage: execute
+         moment: during_stage
+         rationale: "Primary executor — picks the DI pattern"
      plugins_involved: ["superpowers"]
      stage_execution:
        stage: execute
@@ -402,31 +407,28 @@ Present the summary table only after all three are defined for every DPO.
 1. **Identify Dependencies**
    ```yaml
    DPO 1: Analyze Auth Module
-     dependencies: []
+     depends_on: []
      outputs:
        - architecture_diagram
        - coupling_points_list
        - test_coverage_report
 
    DPO 2: Design DI Architecture
-     dependencies:
-       - DPO 1 (requires architecture_diagram, coupling_points_list)
+     depends_on: [1]  # requires architecture_diagram, coupling_points_list
      outputs:
        - di_pattern_selection
        - interface_definitions
        - container_structure
 
    DPO 3: Implement DI with TDD
-     dependencies:
-       - DPO 2 (requires interface_definitions, container_structure)
+     depends_on: [2]  # requires interface_definitions, container_structure
      outputs:
        - refactored_code
        - unit_tests
        - test_coverage_report
 
    DPO 4: Integration Testing
-     dependencies:
-       - DPO 3 (requires refactored_code, unit_tests)
+     depends_on: [3]  # requires refactored_code, unit_tests
      outputs:
        - integration_tests
        - e2e_tests
@@ -605,7 +607,7 @@ Evaluate triggers from `standard_dpo_injections` in `${CLAUDE_PLUGIN_ROOT}/gate-
 |---|---|
 | Any `implementation` or `refactor` DPO in plan | **DX Audit** (review type) |
 | Any `deployment` or infrastructure DPO in plan | **Deployment Handoff** (deployment type) |
-| Always — append to end of plan | **Summary + ADRs + Release Notes** (documentation type) |
+| Always — append to end of plan | **Summary + ADRs + Release Notes** (documentation type; its `objective` starts with "Mission Summary") |
 
 Label each injected DPO with `source: standard_injection`. The user may remove any during plan review.
 Inject BEFORE presenting the plan so the user sees them and can ask about them.
@@ -757,7 +759,7 @@ This applies to any DPO where `pathway`, `outcome`, or `context` contains market
          stage: "execute"                 # never a delegation candidate
          strategy: "normal"               # `workflow` only with a `workflow:`
                                           # block (see Example DPO Expansion)
-       dependencies: []
+       depends_on: []                     # the ids of the DPOs that must end well first
 
        steps:
          - id: "1.1"
@@ -800,6 +802,31 @@ This applies to any DPO where `pathway`, `outcome`, or `context` contains market
            - "Review grep patterns used"
            - "Expand search to include test files"
            - "Re-run code-explorer with broader scope"
+
+     # DPOs 2 and 3 have the same fields. The last DPO is the summary of E5:
+     - id: 4
+       name: "Summary + ADRs + Release Notes"
+       objective: "Mission Summary: the outcomes, the ADRs and the release notes"  # REQUIRED — next_wave.py finds the summary by it
+       source: "standard_injection"
+       duration: "~0.5 hours"
+       pathway: "Collect the outputs of DPOs 1 to 3 and write the summary"
+       outcome: "The mission summary, its ADRs and its release notes are written"
+       dpo_type: "documentation"
+       spec_quality: "high"
+       agents:
+         primary:
+           - ref: "mission-control:synthesizer-agent"
+             plugin: "mission-control"
+             type: "agent"
+             rationale: "Writes the mission summary from the DPO outputs"
+         sequential: []
+         conditional: []
+       plugin_skills_to_invoke: []
+       plugins_involved: ["mission-control"]
+       stage_execution:
+         stage: "execute"
+         strategy: "normal"
+       depends_on: [1, 2, 3]
 
    execution_config:
      working_directory: "/path/to/project"
@@ -1339,6 +1366,8 @@ Import `derive_mode` from `${CLAUDE_PLUGIN_ROOT}/lib/lifecycle_router.py`. Given
 - `dpo_type ∈ {research, analysis, synthesis, cataloging}` + `spec_quality: high` + `risk_score < 0.3` → `direct_with_discipline`
 - Unknown or default → `full` (safe fallback)
 
+Of the names above, only `implementation`, `design`, `architecture`, `strategy` and `analysis` are among the 12 types of E1. The others are older names that the router still accepts for old plans. Write one of the 12.
+
 ### When to override
 
 Override only when the DPO's nature requires stronger discipline than the derivation provides. Common override cases:
@@ -1352,19 +1381,19 @@ Override only when the DPO's nature requires stronger discipline than the deriva
 ### Emitted fields per DPO
 
 ```yaml
-dpo_index: N
-pathway: ...
-outcome: ...
-dpo_type: <one of the enum values>
-spec_quality: low | medium | high
-risk_score: 0.0–1.0
-lifecycle_mode: <mode>            # omit to accept derivation
+dpo_index: 2
+pathway: "Design DI Architecture"
+outcome: "DI pattern selected, interfaces defined"
+dpo_type: design                  # one of the 12 types of E1
+spec_quality: medium              # low | medium | high
+risk_score: 0.6                   # 0.0–1.0
+lifecycle_mode: full              # omit to accept derivation
 stages:                            # include when lifecycle_mode != derived
-  must: [stage, ...]
-  should: [stage, ...]
-  skip: [stage, ...]
+  must: [spec, plan, execute, validate]
+  should: [simulate]
+  skip: []
   rationale:
-    <stage>: "why this stage is MUST/SHOULD/SKIP for this DPO"
+    simulate: "why this stage is MUST/SHOULD/SKIP for this DPO"
 ```
 
 If you set `lifecycle_mode` but omit `stages`, the runner expands the mode to its default stage contract via `resolve_stages(mode)`.
@@ -1381,19 +1410,17 @@ Every DPO you derive — synthesis-producing or non-synthesis-producing — must
 output-declaration discipline. The DPO `descriptor.yaml::outputs` field is the observability
 primitive mission-control uses to know what each DPO produced.
 
-Two responsibilities:
+`${CLAUDE_PLUGIN_ROOT}/lib/dpo_descriptor.py` writes each DPO's `descriptor.yaml` from your plan entry, with
+`outputs: []`. The executor adds each file with its `add-outputs` command. Your part:
 
-1. **Seed descriptor**: when you write the initial `descriptor.yaml` for a DPO, include
-   `outputs: []` (an empty list). The executor will populate it during execute stage.
+**Embed executor instructions**: every DPO's executor prose (the `instructions:` field
+or equivalent in the DPO descriptor) must include the following verbatim sentence:
 
-2. **Embed executor instructions**: every DPO's executor prose (the `instructions:` field
-   or equivalent in the DPO descriptor) must include the following verbatim sentence:
+> Record every file you produce or modify with `dpo_descriptor.py add-outputs`, not by an edit of `descriptor.yaml`.
 
-   > Update `descriptor.yaml::outputs` to list every file you produce or modify, with absolute paths.
-
-   This list is how mission-control observes your work. If you produce a directory tree
-   (e.g., multiple specs under `docs/specs/`), list each leaf file individually —
-   directories are not valid `outputs` entries.
+This list is how mission-control observes your work. If you produce a directory tree
+(e.g., multiple specs under `docs/specs/`), list each leaf file individually —
+directories are not valid `outputs` entries.
 
 The I-17 honor-system gate (lifecycle_runner) verifies that `outputs` is non-empty AND
 that every listed path is (a) absolute, (b) a file (not a directory), (c) existing on

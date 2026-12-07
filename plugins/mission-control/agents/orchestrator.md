@@ -48,16 +48,23 @@ Check dispatch context for `automated: true` before proceeding. Also check the s
 
 ### Per-DPO Checkpoint → Wave Dispatch (v3.14.0)
 
-For each wave in topological order, execute these phases:
+For each wave that `next_wave.py next` gives (the **Next wave** rule of `commands/execute.md`), execute these phases:
 
 **Phase A — Per-DPO mode-review checkpoint (sequential, runs before wave fan-out):**
 
 For each DPO index N in `wave_dpos`:
 
+0. Write the DPO descriptor from the plan:
+   ```bash
+   uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/dpo_descriptor.py" materialize \
+       --plan <plan file> --mission-dir <mission_dir> --dpo ${N}
+   ```
+   It prints `{"descriptors": [{"dpo_index": N, "path": P}]}`. `<descriptor>` below is P, the DPO's `descriptor.yaml`. Show each `WARN:` line and go on: the file is written. On exit 1 or 2, stop and show the `ERROR:` or usage line: no later step can run without the file.
+
 1. Call `explain-mode`:
    ```bash
    uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/lifecycle_router.py" explain-mode \
-       --dpo-descriptor <mission_dir>/dpo-${N}/dpo-descriptor.json \
+       --dpo-descriptor <descriptor> \
        --mission-dir <mission_dir> \
        --dpo-index ${N}
    ```
@@ -82,6 +89,8 @@ For each DPO index N in `wave_dpos`:
    Example: if `derived_mode=direct` and `ratchet_options=["direct_with_discipline", "abbreviated", "full"]`, the AskUserQuestion presents: `Accept` / `Ratchet to direct_with_discipline` / `Ratchet to abbreviated` / `Ratchet to full` / `Abort mission`.
 
    For `derived_mode=full`, `ratchet_options` is empty — only `Accept` and `Abort mission` appear.
+
+   **Automated mode** (`automated: true`): send the same body and options to `mission-control:decision-agent` in place of `AskUserQuestion`, as **YOLO Mode — Decision Agent Delegation** below says, and record its answer in step 4 with `--source decision-agent`.
 
 3. On `Abort mission` → stop, write mission checkpoint with `status=user_abort`; the last message follows **The last message** (End-of-Mission Synthesis).
 
@@ -121,12 +130,10 @@ For each DPO index N in `wave_dpos`:
    ```bash
    uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/lifecycle_runner.py" init-state \
        --dpo-index ${N} \
-       --dpo-descriptor <mission_dir>/dpo-${N}/dpo-descriptor.json \
+       --dpo-descriptor <descriptor> \
        --mission-dir <mission_dir> \
        --state <mission_dir>/dpo-${N}/dpo-lifecycle-state.json
    ```
-
-   **Note:** For wave_size>=2, wave-orchestrator also runs init-state (per wave-orchestrator.md lines 19-24); the Phase A call here is idempotent because init-state overwrites the state file. Centralizing init-state here ensures wave_size=1 DPOs also get signed state.
 
 7. Call `mark-lifecycle-dispatched` for DPO N (sets `lifecycle_dispatch_verified=true` in `execution-state.yaml`, enabling Phase B dispatch via the `write-heartbeat.sh` Fix 3e guard):
    ```bash
@@ -139,10 +146,10 @@ After all N DPOs in the wave have recorded modes and been marked dispatched, pro
 
 **Phase B — Dispatch:**
 
-- `wave_size == 1` → `Task(subagent_type="mission-control:dpo-lifecycle-agent", ...)` directly with `mission_dir` + `dpo_index` in dispatch context.
+- `wave_size == 1` → `Task(subagent_type="mission-control:dpo-lifecycle-agent", ...)` directly with `mission_dir`, `plan_path` and `dpo_index` in dispatch context.
 - `wave_size >= 2` → `Task(subagent_type="mission-control:wave-orchestrator", ...)` which reads the pre-recorded modes and fans out.
 
-**Resume semantics:** On `/mission-control:resume`, read `execution-state.yaml` per-DPO `lifecycle_mode` fields. For DPOs with `lifecycle_mode` already recorded, skip Phase A's checkpoint; reuse the recorded mode. For DPOs without a recorded mode, run the full Phase A flow.
+**Resume semantics:** On `/mission-control:resume`, read `execution-state.yaml` per-DPO `lifecycle_mode` fields. For DPOs with `lifecycle_mode` already recorded, run step 0 only, then skip the rest of Phase A's checkpoint; reuse the recorded mode. For DPOs without a recorded mode, run the full Phase A flow.
 
 **Announcement pattern** (before every Task dispatch):
 
@@ -150,9 +157,7 @@ After all N DPOs in the wave have recorded modes and been marked dispatched, pro
 → dispatching {subagent_type} [{model_tier}] for DPO {N}
 ```
 
-**YOLO mode:** Replace `AskUserQuestion` in step 2 with a `Task` dispatch to `mission-control:decision-agent` passing the same `explain-mode` output + ratchet options.
-
-Forward dispatch context (`automated`, `permission_mode`, `destructive_op_policy`, `mission_dir`, `dpo_index`) on every dispatch.
+Forward dispatch context (`automated`, `permission_mode`, `destructive_op_policy`, `mission_dir`, `plan_path`, `dpo_index`) on every dispatch.
 
 Mission-scope post-DPO work (mission-adapter, drift-detector, mission checkpoint) is orchestrator-owned.
 
@@ -175,8 +180,9 @@ sequence. **There is no direct DPO execution path.**
    (default: `brainstorm` for a full restart).
 
 2. **Run Phase A** (mode-review checkpoint) for the DPO as if it were being
-   dispatched for the first time. Present the `explain-mode` output and wait for
-   user confirmation.
+   dispatched for the first time, but skip its step 6: `init-state` writes a new
+   state and erases the stage that step 1 set. Present the `explain-mode` output
+   and wait for user confirmation.
 
 3. **Call `mark-lifecycle-dispatched`** after Phase A confirmation:
    ```bash
@@ -383,6 +389,7 @@ Task(
   input={
     "dpo_state_path": ...,
     "mission_dir": ...,
+    "plan_path": ...,
     "automated": ...,
     "permission_mode": ...,
     "dpo_index": <N>
@@ -397,6 +404,7 @@ Task(
   subagent_type="mission-control:wave-orchestrator",
   input={
     "mission_dir": ...,
+    "plan_path": ...,
     "wave_number": <W>,
     "wave_dpos": [...],
     "wave_model_tiers": {<dpo_index>: <model_tier>, ...},
@@ -885,21 +893,7 @@ Check conditions in this order:
 
 When agent teams should be used:
 
-**Step 1: Build dependency graph**
-```python
-import sys
-sys.path.insert(0, '${CLAUDE_PLUGIN_ROOT}/lib')
-from dependency_analyzer import DependencyAnalyzer
-
-analyzer = DependencyAnalyzer(mission_state.dpos)
-graph = analyzer.build_graph()
-waves = analyzer.get_independent_sets()
-
-# Example waves: [[1], [2, 3], [4]]
-# Wave 1: DPO 1
-# Wave 2: DPOs 2 and 3 in parallel
-# Wave 3: DPO 4
-```
+**Step 1: Take the first wave** from the command of **Step 6**: its `wave` holds the DPOs to run now.
 
 **Step 2: Create the Claude Code team**
 
@@ -945,7 +939,9 @@ Success criteria: {dpo.outcome}
 
 Assigned plugin: {plugin}
 
-Execute this DPO fully. When complete, send the lead a message with your outcome summary.
+Execute this DPO fully. Before you report, record each file you wrote or changed:
+uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/dpo_descriptor.py" add-outputs --mission-dir {mission_dir} --dpo {dpo.id} --plan {plan_path} --path <file> [--path <file> ...]
+When complete, send the lead a message with your outcome summary.
   """,
   context={
     "automated": True,
@@ -964,7 +960,7 @@ Claude Code delivers teammate messages automatically, so wait for them instead o
 When you receive a message from a teammate:
 1. Check if it's a completion report (includes DPO outcome)
 2. `TaskUpdate(taskId=..., status="completed")` to mark their task done
-3. Write completion flag: `.mission-NNN/dpo-{N}/completion_flags/dpo{N}.done`
+3. Write the completion flag `.mission-NNN/dpo-{N}/completion_flags/dpo{N}.done`, and first `rejected.json` for a DPO that failed, as team step 4 of `${CLAUDE_PLUGIN_ROOT}/commands/execute.md` says
 4. Check if all wave DPOs are done; if any remain, wait for more messages
 5. When the full wave completes, proceed to Step 7 (checkpoint or next wave)
 
@@ -975,7 +971,13 @@ SendMessage(type="message", recipient="dpo-{N}-executor", content="Please confir
 
 **Step 6: Spawn next wave (after all wave DPOs confirmed complete)**
 
-Identify the next wave from the dependency graph (DPOs whose `depends_on` are all now in `completed_flags`). Repeat Step 4 for the next wave. Continue until all DPOs complete.
+Take the next wave from the command of the **Next wave** rule of `${CLAUDE_PLUGIN_ROOT}/commands/execute.md`:
+
+```bash
+uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/next_wave.py" next --plan <plan file> --mission-dir <mission_dir>
+```
+
+Repeat Step 4 for the DPOs of `wave`. When `stalled` is true, follow that rule. Continue until `done` is true.
 
 **Step 7: Handle checkpoints between waves**
 ```python
@@ -986,21 +988,7 @@ if control_mode == "milestone" or (control_mode == "control" and wave_has_checkp
 
 ### Sequential Fallback Workflow
 
-When agent teams are not enabled or the mission doesn't qualify:
-
-```python
-# Standard Phase 2 sequential execution
-for dpo in mission_state.dpos:
-    plugin = plugin_selector.select(dpo, discovery_results)
-    strategy = invocation_strategy.determine(dpo, plugin)
-
-    if strategy == "skill":
-        Skill(f"{plugin}:{skill_name}")
-    else:
-        agent_id = Task(subagent_type=plugin, ...)
-
-    # Wait for completion before next DPO
-```
+When agent teams are not enabled or the mission doesn't qualify, run each wave as Step 1.5 of `${CLAUDE_PLUGIN_ROOT}/commands/execute.md` says: Phase A, Phase B, then the next wave from its **Next wave** rule.
 
 ### Control Modes in Parallel Execution
 
@@ -1166,6 +1154,9 @@ Execute DPO {dpo.id}: {dpo.pathway}
 
 **Success Criteria:**
 {dpo.verification_criteria}
+
+**Outputs:** record each file you write or change:
+uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/dpo_descriptor.py" add-outputs --mission-dir {mission_dir} --dpo {dpo.id} --plan {plan_path} --path <file> [--path <file> ...]
         """
     )
 
@@ -1753,7 +1744,7 @@ Determine entry point based on state.
 
 ### Phase 2: Execute DPOs Sequentially
 
-**Objective:** Execute each DPO in order, respecting dependencies.
+**Objective:** Execute each DPO of the wave that the **Next wave** rule of `commands/execute.md` gives.
 
 **For Each DPO:**
 
@@ -1771,17 +1762,11 @@ Before beginning work on any DPO step:
    Write(".mission-NNN/.session-grounded",
          yaml.dump({"timestamp": datetime.now(timezone.utc).isoformat(), "dpo_id": current_dpo}))
    ```
-4. Proceed with the dependency check and DPO work.
+4. Proceed with the DPO work.
 
 This checklist is not optional. Skipping it disables drift detection for this session.
 
-1. **Check Dependencies**
-   ```yaml
-   dependencies_check:
-     - Check all required DPOs are completed
-     - Verify all required artifacts exist
-     - If dependencies not met: skip or fail
-   ```
+1. **Dependencies** — `next_wave.py next` put the DPO in the wave, so the DPOs it depends on have ended well.
 
 2. **Update State**
    ```yaml
@@ -2100,6 +2085,8 @@ run_in_background=True; ADR-054 §Out-of-scope gives the reason.
    # Step 2.3: Brainstorm DI Pattern
    Skill("superpowers:brainstorm", "Design dependency injection pattern for authentication module")
    ```
+
+   Record each file the step wrote or changed as an output of the DPO: `uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/dpo_descriptor.py" add-outputs --mission-dir {mission_dir} --dpo {dpo_index} --plan {plan_path} --path <file>`
 
 5. **Log Step Execution**
    ```markdown
@@ -2737,7 +2724,7 @@ All success criteria verified. See execution report for details.
 
 ## Key Principles
 
-1. **Sequential Execution**: DPOs execute in order, respecting dependencies
+1. **Wave Execution**: each wave comes from the **Next wave** rule of `commands/execute.md`
 2. **Verification Always**: Every step outcome is verified before proceeding
 3. **Checkpoint Driven**: User reviews at meaningful milestones
 4. **Progress Transparent**: Real-time tracking of progress, time, and cost
