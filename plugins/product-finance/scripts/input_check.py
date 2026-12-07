@@ -35,6 +35,7 @@ import dataclasses
 import enum
 import json
 import math
+import re
 import sys
 import typing
 from pathlib import Path
@@ -73,25 +74,83 @@ class Problem:
     reason: str
 
 
+CUT = 80
+CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+
+
+def plain(text: str) -> str:
+    """The text with each control character as \\xNN, cut to CUT characters and `...`."""
+    text = CONTROL.sub(lambda m: f"\\x{ord(m.group()):02x}", text)
+    return text if len(text) <= CUT else text[:CUT] + "..."
+
+
 def show(value: Any) -> str:
     """The value as JSON text: 120, -1234567, 100.00004, true, "500M".
 
-    A JSON NaN or Infinity prints as nan or inf.
+    A JSON NaN or Infinity prints as nan or inf. The text goes through `plain`.
     """
     if isinstance(value, float) and value.is_integer():
-        return str(int(value))
+        return plain(str(int(value)))
     if isinstance(value, float):
-        return repr(value)
+        return plain(repr(value))
     if isinstance(value, int) and not isinstance(value, bool):
-        return str(value)
-    return json.dumps(value)
+        return plain(str(value))
+    try:
+        return plain(json.dumps(value))
+    except RecursionError:
+        return plain(_json_head(value, CUT + 1))
+
+
+def _json_head(value: Any, size: int) -> str:
+    """The first `size` characters (or more) of json.dumps(value), with no recursion.
+
+    For a value too deep for json.dumps: the text is the same as its JSON, up to the cut.
+    """
+    out: List[str] = []
+    length = 0
+    todo: List[Any] = [value]
+    while todo and length < size:
+        item = todo.pop()
+        if isinstance(item, _Text):
+            part = item.text
+        elif isinstance(item, list):
+            part = "["
+            todo.append(_Text("]"))
+            for i in range(len(item) - 1, -1, -1):
+                todo.append(item[i])
+                if i:
+                    todo.append(_Text(", "))
+        elif isinstance(item, dict):
+            part = "{"
+            todo.append(_Text("}"))
+            pairs = list(item.items())
+            for i in range(len(pairs) - 1, -1, -1):
+                todo.append(pairs[i][1])
+                todo.append(_Text(json.dumps(str(pairs[i][0])) + ": "))
+                if i:
+                    todo.append(_Text(", "))
+        else:
+            part = json.dumps(item)
+        out.append(part)
+        length += len(part)
+    return "".join(out)
+
+
+@dataclasses.dataclass(frozen=True)
+class _Text:
+    """A piece of JSON text in the work list of `_json_head`."""
+
+    text: str
 
 
 def format_problem(p: Problem) -> str:
     """One line for a problem: `<location>[ = <value>]: <reason>`."""
     where = ""
     for part in p.loc:
-        where += f"[{part}]" if isinstance(part, int) else (f".{part}" if where else part)
+        if isinstance(part, int):
+            where += f"[{part}]"
+        else:
+            where += f".{plain(part)}" if where else plain(part)
     shown = "" if p.value is None else f" = {show(p.value)}"
     return f"{where or 'input'}{shown}: {p.reason}"
 

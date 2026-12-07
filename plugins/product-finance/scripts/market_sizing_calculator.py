@@ -35,7 +35,7 @@ from typing import Any, Dict, List, Optional
 if __package__ in (None, ""):  # run by path: uv run "<plugin root>/scripts/<file>.py"
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # its own package, never the cwd
 
-from scripts.input_check import EXIT_INPUTS, build, check, limits, show  # noqa: E402
+from scripts.input_check import EXIT_INPUTS, build, check, limits, plain, show  # noqa: E402
 from scripts.utils.calculators import calculate_channel_economics  # noqa: E402
 from scripts.utils.enums import MetricHealth  # noqa: E402
 
@@ -422,8 +422,8 @@ def _problem_name(loc: tuple, merged: Dict[str, Any]) -> str:
         entry = segments[loc[1]] if isinstance(segments, list) and loc[1] < len(segments) else None  # noqa: E501
         name = entry.get("segment_name") if isinstance(entry, dict) else None
         label = name if isinstance(name, str) and name.strip() else str(loc[1])
-        return ".".join([f"segments[{label}]", *(str(part) for part in loc[2:])])
-    return ".".join(str(part) for part in loc)
+        return ".".join([f"segments[{plain(label)}]", *(plain(str(part)) for part in loc[2:])])
+    return ".".join(plain(str(part)) for part in loc)
 
 
 def load_assumptions(data: Dict[str, Any]) -> AssumptionsInput:
@@ -487,7 +487,7 @@ def load_assumptions(data: Dict[str, Any]) -> AssumptionsInput:
                 reason = "not a finite number"
             else:
                 reason = "above 100" if value > 100 else "not above 0"
-            problems.append(f"sam_filters.{key} = {show(value)}{where}: {reason}")
+            problems.append(f"sam_filters.{plain(str(key))} = {show(value)}{where}: {reason}")
 
     missing: List[str] = []
     assumptions, found = check(AssumptionsInput, merged)

@@ -35,7 +35,7 @@ from typing import Any, ClassVar, Dict, Optional, Tuple
 if __package__ in (None, ""):  # run by path: uv run "<plugin root>/scripts/<file>.py"
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # its own package, never the cwd
 
-from scripts.input_check import checked_input, limits, read_json_input  # noqa: E402
+from scripts.input_check import checked_input, limits, plain, read_json_input  # noqa: E402
 
 # AIProvider re-exported (not used internally) for tests/consumers importing it here.
 from scripts.utils.enums import AIProvider, MetricHealth  # noqa: E402, F401
@@ -334,7 +334,7 @@ def calculate_ai_costs(data: AICostInput) -> AICostResult:
         cost_trend.append("\nProvider Breakdown:")
         for provider, metrics in provider_breakdown_analysis.items():
             cost_trend.append(
-                f"  - {provider}: ${shown(metrics['cost'], 2):,.2f} "
+                f"  - {plain(provider)}: ${shown(metrics['cost'], 2):,.2f} "
                 f"({shown(metrics['percentage'], 1):.1f}% of total)"
             )
 
@@ -880,7 +880,7 @@ def format_result_as_markdown(result: AIROIResult) -> str:
         lines.append("### Provider Cost Breakdown")
         lines.append("")
         for provider, metrics in result.cost_result.provider_breakdown_analysis.items():
-            lines.append(f"- **{provider}:**")
+            lines.append(f"- **{plain(provider)}:**")
             lines.append(f"  - Cost: ${shown(metrics['cost'], 2):,.2f} ({shown(metrics['percentage'], 1):.1f}% of total)")  # noqa: E501
             lines.append(f"  - Cost per interaction: ${shown(metrics['cost_per_interaction'], 4):.4f}")  # noqa: E501
         lines.append("")

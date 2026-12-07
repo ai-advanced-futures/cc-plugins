@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.16.9
+
+### Fixed
+
+- An input error line of the 4 calculators writes each control character of a value or a key as `\xNN`, and cuts a value of more than 80 characters to 80 characters and `...`. Before, a long refused value gave 1 error line of 200 KB, and a key could hold an ESC character (STORY-328).
+- The error lines of `market_sizing_calculator.py` write each control character of a segment label, a location part and a `sam_filters` key as `\xNN` (STORY-328).
+- The text and markdown lines of `ai_roi_calculator.py` write each control character of a provider name as `\xNN`. The JSON output does not change (STORY-328).
+- `commands/ai-economics.md` says that a person's run has no run folder and writes its files in `.product-finance/` (STORY-328).
+
 ## 0.16.8
 
 ### Fixed
