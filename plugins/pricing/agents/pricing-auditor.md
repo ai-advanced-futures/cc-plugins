@@ -55,7 +55,7 @@ Run each as `uv run "${CLAUDE_PLUGIN_ROOT}/scripts/brain_read.py" <operation> --
 
 ### 3. Run `audit` Skill
 
-Invoke `audit` skill across all features:
+Invoke the Skill tool with `pricing:audit` and `automated: true` across all features:
 - Layer 1 triage (5-dimension AI-era classification)
 - Layer 2 gate where applicable (AI_MULTIPLIER > 5x)
 - Leader/Filler/Killer Ramanujam classification
@@ -65,7 +65,7 @@ Invoke `audit` skill across all features:
 
 ### 4. Run `value-metric` Skill
 
-Validate the current pricing axis:
+Invoke the Skill tool with `pricing:value-metric` and `automated: true` to validate the current pricing axis:
 - Is the current value metric Campbell-approved?
 - Is there a per-user antipattern present?
 - Recommend whether to change the pricing axis
@@ -124,6 +124,8 @@ Structure the report with prioritized actions:
 
 Write `.pricing/audit-report.md` (human-readable).
 Write `.pricing/audit-data.json` (machine-readable, includes all temporal fields).
+
+Write each file with the Write tool. The Write tool makes the `.pricing/` folder when it is not there, so run no `mkdir`: the caller grants have no rule for it, and a run in the default mode refuses it.
 
 ---
 

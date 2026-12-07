@@ -77,7 +77,7 @@ Then announce the path. Path A: "JTBD data found. Activating Path A (pricing fro
 
 ### 3. Socratic Elicitation (Path B only)
 
-Run `price` skill for abbreviated WTP elicitation and outcome description.
+Invoke the Skill tool with `pricing:price` and `automated: true` for abbreviated WTP elicitation and outcome description.
 
 ### 4. Value Metric Check
 
@@ -85,7 +85,7 @@ Determine the right pricing axis before setting the price: do the Campbell check
 
 ### 5. Run `price` Skill
 
-Apply the formula (Path A or B based on branch check in Step 2).
+Invoke the Skill tool with `pricing:price` and `automated: true` to apply the formula (Path A or B based on branch check in Step 2).
 
 When the `price` skill stops at the calculator (its Step 6), stop here too: run no later step, write no file of Steps 7 and 8, and end your reply with its `BLOCKED: pricing calculator` line.
 
@@ -101,7 +101,7 @@ Key outputs:
 
 ### 6. Run `package` Skill
 
-Place the new offering in the tier architecture:
+Invoke the Skill tool with `pricing:package` and `automated: true` to place the new offering in the tier architecture:
 - Which existing tier should it land in?
 - Does it warrant a new tier?
 - What is the freemium gate-type implication?
@@ -276,7 +276,7 @@ A Path B run that rests on every default its path uses (some results shown):
 {
   "schema": "plugin-result/1",
   "plugin": "pricing",
-  "plugin_version": "1.13.13",
+  "plugin_version": "1.13.14",
   "command": "pricing:price",
   "run": {
     "started_at": "2026-10-31T10:00:00Z",
@@ -331,7 +331,7 @@ A Path A run whose jtbd willingness to pay rests on expert estimates, so the pri
 {
   "schema": "plugin-result/1",
   "plugin": "pricing",
-  "plugin_version": "1.13.13",
+  "plugin_version": "1.13.14",
   "command": "pricing:price",
   "run": {
     "started_at": "2026-10-31T11:00:00Z",
@@ -376,7 +376,7 @@ A Path B run whose jtbd willingness to pay had no `period`, so the gate refused 
 {
   "schema": "plugin-result/1",
   "plugin": "pricing",
-  "plugin_version": "1.13.13",
+  "plugin_version": "1.13.14",
   "command": "pricing:price",
   "run": {
     "started_at": "2026-11-02T09:00:00Z",
@@ -420,7 +420,7 @@ A Path C-autonomous run (one result shown):
 {
   "schema": "plugin-result/1",
   "plugin": "pricing",
-  "plugin_version": "1.13.13",
+  "plugin_version": "1.13.14",
   "command": "pricing:price",
   "run": {
     "started_at": "2026-10-31T12:00:00Z",
@@ -464,7 +464,7 @@ A Path C-fully-agentic run whose answers file gave the margin (`settled_by: pers
 {
   "schema": "plugin-result/1",
   "plugin": "pricing",
-  "plugin_version": "1.13.13",
+  "plugin_version": "1.13.14",
   "command": "pricing:price",
   "run": {
     "started_at": "2026-10-31T13:00:00Z",

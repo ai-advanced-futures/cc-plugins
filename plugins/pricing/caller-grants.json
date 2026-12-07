@@ -27,5 +27,15 @@
     "Bash(uv run \"<plugin root>/scripts/telemetry_effective_cost.py*)",
     "Edit(/.pricing/open-questions.json)",
     "Edit(/.pricing/agentic-pricing-strategy.md)"
+  ],
+  "agent_routes": [
+    "Skill(pricing:price)",
+    "Skill(pricing:price *)",
+    "Skill(pricing:package)",
+    "Skill(pricing:package *)",
+    "Skill(pricing:audit)",
+    "Skill(pricing:audit *)",
+    "Skill(pricing:value-metric)",
+    "Skill(pricing:value-metric *)"
   ]
 }

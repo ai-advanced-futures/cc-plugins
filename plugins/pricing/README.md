@@ -235,6 +235,23 @@ Edit(/.pricing/agentic-pricing-strategy.md)
 
 In a `claude -p` run, give these rules with `--allowedTools`. Claude Code applies the `permissions.allow` rules of the `.claude/settings.json` file of a project only after a person accepts the trust dialog for that folder, and a `-p` run shows no trust dialog. Dispatch the agent in the foreground (`run_in_background: false`), because the rules of this list were measured only in that form.
 
+### Grants for a Skill call of the new-offering-pricer or the pricing-auditor agent
+
+The `new-offering-pricer` agent starts the `price` and `package` skills with the Skill tool. The `pricing-auditor` agent starts the `audit` and `value-metric` skills with the Skill tool. Each of the 4 skills has an `allowed-tools` line, so in the default mode Claude Code refuses the Skill call when no rule of the session allows it. The session that starts 1 of the 2 agents must give the first list of this section and these rules. The skill gives the grant of its own scripts, so the list has no script rule. In a `claude -p` run, give these rules with `--allowedTools`. `caller-grants.json` holds the same list as `agent_routes`.
+
+<!-- agent-routes:start -->
+```
+Skill(pricing:price)
+Skill(pricing:price *)
+Skill(pricing:package)
+Skill(pricing:package *)
+Skill(pricing:audit)
+Skill(pricing:audit *)
+Skill(pricing:value-metric)
+Skill(pricing:value-metric *)
+```
+<!-- agent-routes:end -->
+
 ## Development
 
 Run the tests from the plugin folder:

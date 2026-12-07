@@ -4,6 +4,12 @@ All notable changes to the pricing plugin will be documented in this file.
 
 The first heading is the version in `.claude-plugin/plugin.json`. A test checks that they agree.
 
+## 1.13.14
+
+### Fixed
+
+- The `new-offering-pricer` and `pricing-auditor` agents start their skills (`price`, `package`, `audit`, `value-metric`) in the default mode when the caller also gives the new list `agent_routes` of `caller-grants.json` (8 `Skill` rules). The README names the rules. Before, the default mode refused each Skill call of the 2 agents. The `pricing-auditor` runs no `mkdir` before it writes its files (STORY-331).
+
 ## 1.13.13
 
 ### Fixed
