@@ -313,6 +313,8 @@ def open_db(path):
     add_column(con, "items", "work_type", "TEXT")
     add_column(con, "items", "waits_on", "TEXT")  # STORY-460
     add_column(con, "items", "summary", "TEXT")  # STORY-463
+    # The cause of a history row that the close of a landed PR wrote: pr-close or pr-sweep (STORY-510, D-10482).
+    add_column(con, "item_history", "cause", "TEXT")
     # The words of a question, the reason of the recommendation and the channel of the card (STORY-458).
     for column in ("question", "reason", "channel"):
         add_column(con, "asks", column, "TEXT")
@@ -656,6 +658,9 @@ def cmd_item_set(con, a):
         refuse_private_key(con, "item set", "items", a.id)
         refuse_private_key(con, "item set", "sessions", a.session, "--session")
         old = con.execute("SELECT state FROM items WHERE id = ?", (a.id,)).fetchone()
+        kept = a.state == "done" and closed_by_pr(con, a.id, old)
+        if kept:
+            a.state = None  # STORY-510, D-10483: the row keeps merged, and the other flags are written
         write_item(con, a)
         fill_work_types(con)
         record_history(con, a, old["state"] if old else None, old is None)
@@ -663,6 +668,8 @@ def cmd_item_set(con, a):
     except BaseException:
         con.rollback()
         raise
+    if kept:
+        print(f"{plain(a.id)}: merged stays (closed by its PR)", file=sys.stderr)
     report_map(changed, a.id)
 
 
@@ -727,6 +734,106 @@ def write_item(con, a):
               work_type=blank_to_none(a.work_type), work_type_given=a.work_type is not None,
               waits_on=blank_to_none(a.waits_on), waits_on_given=a.waits_on is not None,
               summary=blank_to_none(a.summary), summary_given=a.summary is not None))
+
+
+# --- STORY-510: when a PR lands on main, each open work order of that PR closes in the same step ---
+PR_CLOSE_CAUSES = ("pr-close", "pr-sweep")
+SWEEP_LOCKED = "sweep: the store is locked; no row closed"
+
+
+def closed_by_pr(con, item, old):
+    """True when the row ITEM is merged and the close of its landed PR wrote its last history row (D-10483)."""
+    if old is None or old["state"] != "merged":
+        return False
+    last = con.execute("SELECT cause FROM item_history WHERE item = ? ORDER BY id DESC LIMIT 1", (item,)).fetchone()
+    return last is not None and last["cause"] in PR_CLOSE_CAUSES
+
+
+def landed_rows(con, prs):
+    """The rows that the close of the landed PRs PRS ({PR number as text: landed time}) closes (D-10480), in the order of
+    their ids, as (id, old state, new state). A row closes when it is a work order (not a roadmap row), its pr is a PR of
+    PRS, its state is not in CLOSED_STATES, and no history row gives it an open state after the landed time (a reopen,
+    the row that made it, or another change to an open state). A row with a branch gets merged, another row done."""
+    marks = ", ".join("?" for _ in CLOSED_STATES)
+    out = []
+    for row in con.execute(f"SELECT id, state, pr, branch FROM items WHERE pr IS NOT NULL "
+                           f"AND (state IS NULL OR state NOT IN ({marks})) ORDER BY id", CLOSED_STATES):
+        landed = prs.get(str(row["pr"]))
+        if landed is None or _ROADMAP_ID.fullmatch(row["id"]):
+            continue
+        late = con.execute(f"SELECT 1 FROM item_history WHERE item = ? AND at > ? "
+                           f"AND (new_state IS NULL OR new_state NOT IN ({marks})) LIMIT 1",
+                           [row["id"], landed, *CLOSED_STATES]).fetchone()
+        if late is None:
+            out.append((row["id"], row["state"], "merged" if (row["branch"] or "").strip() else "done"))
+    return out
+
+
+def close_landed(con, prs, at, cause):
+    """Close the rows of the landed PRs PRS at the time AT with the cause CAUSE, and return them (landed_rows). A plain
+    read comes first: only when a row must close, it takes the write lock and finds the rows again under it. Each row
+    gets its new state, updated_at AT and no left_over_at, and 1 history row with the role of the caller (null when the
+    caller is unknown). It prints nothing."""
+    prs = {pr: when for pr, when in prs.items() if when}
+    if not prs or not landed_rows(con, prs):
+        return []
+    con.execute("BEGIN IMMEDIATE")
+    try:
+        rows = landed_rows(con, prs)
+        names = sorted(caller_names(con))
+        found = names and con.execute(f"SELECT role FROM sessions WHERE name IN ({','.join('?' * len(names))}) "
+                                      "ORDER BY name", names).fetchone()
+        role = found["role"] if found else None
+        for item, old, new in rows:
+            con.execute("UPDATE items SET state = ?, updated_at = ?, left_over_at = NULL WHERE id = ?", (new, at, item))
+            con.execute("INSERT INTO item_history (item, old_state, new_state, at, role, cause) VALUES (?, ?, ?, ?, ?, ?)",
+                        (item, old, new, at, role, cause))
+        con.commit()
+    except BaseException:
+        con.rollback()
+        raise
+    return rows
+
+
+def landed_by(landed, at):
+    """{PR number: landed time} of each landed change of LANDED (read_landed) whose time is not after AT."""
+    return {pr: entry[3] for pr, entry in (landed or {}).items() if entry[3] and entry[3] <= at}
+
+
+def sweep_landed(con, landed, at):
+    """The sweep of snapshot_dict (D-10481): close the rows of each PR that landed by AT. When the write lock is refused,
+    close no row, print SWEEP_LOCKED on stderr, and go on."""
+    try:
+        return close_landed(con, landed_by(landed, at), at, "pr-sweep")
+    except sqlite3.OperationalError as error:
+        if "locked" not in str(error) and "busy" not in str(error):
+            raise
+        print(SWEEP_LOCKED, file=sys.stderr)
+        return []
+
+
+def print_closed(rows):
+    for item, old, new in rows:
+        print(f"{plain(item)}: {plain(old if old is not None else 'none')} -> {new}")
+
+
+def cmd_item_close(con, a):
+    """`item close --pr N` (STORY-510, D-10481): close the open work orders of the landed PR N. An exception to the owner
+    guard: it writes the rows of other sessions with no --take-over, and only the rows of landed_rows. Exit 2 when N is
+    not on origin/main."""
+    entry = (read_landed(a.db_path) or {}).get(str(a.pr))
+    if entry is None or not entry[3]:
+        raise UsageError(f"item close: PR {a.pr} is not on origin/main; run git fetch origin main, then try again", 2)
+    rows = close_landed(con, {str(a.pr): entry[3]}, a.at, "pr-close")
+    print_closed(rows)
+    print(f"item close: PR {a.pr}: {len(rows)} rows closed")
+
+
+def cmd_item_sweep(con, a):
+    """`item sweep` (STORY-510): the sweep of the snapshot, with no snapshot."""
+    rows = close_landed(con, landed_by(read_landed(a.db_path), a.at), a.at, "pr-sweep")
+    print_closed(rows)
+    print(f"item sweep: {len(rows)} rows closed")
 
 
 def cmd_item_migrate(con, a):
@@ -5387,6 +5494,7 @@ def snapshot_dict(con, a):
     # wait for git (STORY-519, row 2). A failed git call stops here with exit 1 and no output.
     roadmap = read_selected_roadmap(a.db_path)
     landed = read_landed(a.db_path)  # STORY-520: the landed changes of origin/main, with the same git rules
+    sweep_landed(con, landed, a.at)  # STORY-510: close the open work orders of each PR that landed by --at
     selected = select_period(parsed, a.at, landed)
     # 1 read transaction for each read below (WAL): the sections and the guard show 1 state of the store, also when
     # another session writes while this command runs.
@@ -5856,6 +5964,10 @@ def build_parser():
     sp.add_argument("--id", required=True)
     sp.add_argument("--to", required=True)
     sp.set_defaults(lock_tries=1, locked="item rename: the store is locked by another writer; no change (try again)")
+    sp = leaf(i, "close", cmd_item_close, "close the open work orders of a PR that is on origin/main: merged for a row "
+              "with a branch, else done (STORY-510). It writes the rows of other sessions; exit 2 when the PR is not landed")
+    sp.add_argument("--pr", required=True, type=int)
+    leaf(i, "sweep", cmd_item_sweep, "close the open work orders of each PR on origin/main that landed by --at (STORY-510)")
     sp = leaf(i, "trip", cmd_item_trip, "record a hand-over between two roles")
     sp.add_argument("--id", required=True)
     sp.add_argument("--from", dest="from_role", required=True)

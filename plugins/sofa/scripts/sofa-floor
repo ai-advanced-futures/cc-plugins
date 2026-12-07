@@ -451,8 +451,15 @@ def by_update(orders):
 
 def line_orders(m, stage):
     """The work orders that the line draws in STAGE, in the order of the model, and the number of the others: the
-    merged stage draws the last MERGED_MARKS by update (PR 0); each other stage holds open work orders and draws all."""
+    merged stage draws 1 mark for each PR, the newest work order of the PR by update (STORY-510, D-10484: the close of
+    the PR makes the row of the author merged too), and the last MERGED_MARKS of them by update (PR 0); a work order with
+    no PR keeps its own mark. Each other stage holds open work orders and draws all."""
     here = [o for o in m["orders"] if o["stage"] == stage]
+    if stage == "merged":
+        newest = {}
+        for o in by_update(here):
+            newest.setdefault(("pr", str(o["pr"])) if o.get("pr") else ("id", o["id"]), o["id"])
+        here = [o for o in here if o["id"] in set(newest.values())]
     if stage != "merged" or len(here) <= MERGED_MARKS:
         return here, 0
     keep = {o["id"] for o in by_update(here)[:MERGED_MARKS]}

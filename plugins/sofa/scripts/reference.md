@@ -112,6 +112,7 @@ This file holds the behaviour spec of each script in this folder. `CLAUDE.md` of
 | `clear_wait_h` | 48 (whole number, 1 to 720) |
 
 The fix-rate floor of the policies is `health.fix_rate_red`.
+- `sofa-state item close --pr <n>` and `item sweep` (STORY-510, spec `docs/superpowers/specs/2026-12-05-STORY-510-a-landed-pr-closes-its-open-work-orders-design.md`): a PR on `origin/main` (`read_landed`) closes each open work order whose `pr` is that PR: `merged` for a row with a branch, else `done`. A roadmap row, a `closed` row, and a row with a history row after the landed time to an open state (a reopen, or a row made after the landed time) stay. The write is 1 `BEGIN IMMEDIATE` transaction and adds 1 `item_history` row with the cause `pr-close` (`item close`) or `pr-sweep` (`item sweep` and `snapshot take`); the role is the role of the caller, null when the caller is unknown. `item close` exits 2 when the PR is not on `origin/main`. `snapshot take` sweeps with `--at`; a locked store gives 1 line and no write. A later `item set --state done` on a row that the close made `merged` keeps `merged`. The floor draws 1 merged mark for each PR.
 
 `prices` (PLAN-STORY-667): `checked_at`, `models` and `us_inference_factor` come from `sofa-prices fetch --write`. `prices_max_age_d` is a whole number of days, 1 to 365, default 30; a bad value stops the read in revision 1 and in revision 2. Revision 2 refuses `prices.people` and `prices.weekly_hours`.
 

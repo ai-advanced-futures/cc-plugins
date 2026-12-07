@@ -1,5 +1,16 @@
 # Changelog
 
+## 22.6.136
+
+A landed PR closes its open work orders (STORY-510).
+
+- New `sofa-state item close --pr <n>`: when PR `<n>` is on `origin/main`, it closes each open work order of the PR. A row with a branch goes to `merged`, another row goes to `done`. The history row has the cause `pr-close`. A PR that is not on `origin/main` exits 2 with the fix (`git fetch origin main`).
+- New `sofa-state item sweep`, and `snapshot take` sweeps too: each PR on `origin/main` closes its open work orders, with the cause `pr-sweep`. A reopen, or a row made after the landed time, stays open. A roadmap row stays. A locked store gives 1 line and closes no row.
+- A `done` on a row that the close of its PR made `merged` keeps `merged`, and `item set` says so on stderr.
+- The merger runs `item close --pr <n>` after its own `merged` row. Station Rule 3 and Rule 6 say that the close of a PR can close the row of the author first.
+- The floor draws 1 merged mark for each PR.
+- Stop: an open work order whose PR is on `origin/main` closes at the next `snapshot take`. To keep work on it, set it again with `--reopen`.
+
 ## 22.6.135
 
 A self-logged decision on a risky subject goes to decision-judge before the PR opens (STORY-226, D-10453).
