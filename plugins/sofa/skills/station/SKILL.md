@@ -78,7 +78,7 @@ A loop tick (a `/loop` role) that finds nothing new sends nothing. It runs `sofa
 
 ## Rule 5 — Decisions and blockers
 
-When you cannot continue, send `BLOCKED` to the orchestrator at once, because a workaround hides the cause from the role that can remove it. Give the cause, the work that is done, where the work is (branch, commit, worktree), and 1 tag:
+When you cannot continue, set your work order `blocked` with `--waits-for <the cause>`, and send `BLOCKED` to the orchestrator at once, because a workaround hides the cause from the role that can remove it. Give the cause, the work that is done, where the work is (branch, commit, worktree), and 1 tag:
 
 - `user step`: the user must do an action (a login, a token scope, a payment). Give the exact command. The orchestrator sends it to `chores`.
 - `decision`: someone must choose. Give the facts for a card (section 7): the question, 2 or 3 options with pros and cons, your recommended option, and the result of Rule 2. When 1 work order of yours sends 3 or more cards for 1 subject (for example the items of 1 inventory), that is a card series: write the line `Series: <work order>` on each of these cards, with the ID of your work order. The cards of 1 spec round are not a card series (section 4, "Ask the Rule").

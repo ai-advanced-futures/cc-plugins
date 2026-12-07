@@ -582,6 +582,9 @@ def caller_names(con):
     return {r["name"] for r in con.execute("SELECT name FROM sessions WHERE id = ?", (sid,))}
 
 
+HELD_ITEM_STATES = ("waiting", "blocked")
+
+
 def check_item_set(con, a):
     """The refusals of item set that need the old row. Raise UsageError (exit 2). The caller holds the write lock."""
     old = con.execute("SELECT * FROM items WHERE id = ?", (a.id,)).fetchone()
@@ -608,6 +611,13 @@ def check_item_set(con, a):
     after = a.session if a.session is not None else stored
     if not roadmap and (after or "").strip() == "":
         raise UsageError(f"item {a.id} is a work order with no holder; give --session <your name> (owner rule 4)", 2)
+    # The reason rule (STORY-511, owner rule 7): a work order that goes to waiting or blocked says what it waits for.
+    # A stored text passes; --waits-on alone does not; a write with no --state is not checked.
+    if not roadmap and a.state in HELD_ITEM_STATES:
+        reason = a.waits_for if a.waits_for is not None else (old["waits_for"] if old is not None else None)
+        if (reason or "").strip() == "":
+            raise UsageError(f"item {a.id}: --state {a.state} needs --waits-for <what it waits for> (owner rule 7); "
+                             "no change", 2)
     # The form of --session (security issue 2354): the name form of `session upsert --name`. '' clears a roadmap row.
     if a.session and not _NAME.fullmatch(a.session):
         raise UsageError(f"--session {plain(a.session)} is not a session name (form [a-z0-9][a-z0-9._-]{{0,63}})", 2)
@@ -2985,6 +2995,8 @@ _TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
 _PR = re.compile(r"[0-9]{1,9}")
 # A text of a card in the snapshot (STORY-458): no control character other than a new line or a tab.
 _CARD_TEXT = re.compile(r"[^\x00-\x08\x0b-\x1f\x7f]{1,2000}")
+# The reason of a held work order in the snapshot (STORY-511): 1 line, no control character. hide_card_texts cuts it.
+_WAITS_TEXT = re.compile(r"[^\x00-\x1f\x7f]+")
 _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE)
 _LEVEL, _CONFIDENCE = set(DECISION_LEVELS), set(DECISION_CONFIDENCES)
 _REVERSIBILITY, _VISIBILITY = set(DECISION_REVERSIBILITIES), set(DECISION_VISIBILITIES)
@@ -3001,7 +3013,8 @@ SNAPSHOT_FIELDS: dict[str, tuple[str, dict]] = {
         "id": _ID, "state": _STATE, "pr": _PR, "session": _NAME,
         "picked_up_at": _TIME, "released_at": _TIME, "updated_at": _TIME,
         "left_over_at": _TIME, "stage": set(STAGES), "work_type": set(WORK_TYPES),
-        "waits_on_kind": set(WAITS_KINDS.values()), "waits_on": _ID, "summary": _SUMMARY}),
+        "waits_on_kind": set(WAITS_KINDS.values()), "waits_on": _ID, "summary": _SUMMARY,
+        "waits_for": _WAITS_TEXT}),
     "open_asks": ("SELECT a.*, n.at AS acknowledged_at FROM asks a LEFT JOIN need_acks n ON n.need = a.id "
                   "WHERE a.closed_at IS NULL ORDER BY a.opened_at", {
         "id": _ID, "story": _ID, "priority": _STATE, "opened_at": _TIME, "acknowledged_at": _TIME,
@@ -4762,6 +4775,10 @@ def item_field(r, f, kinds):
         if kind not in WAITS_KINDS:
             return None
         return WAITS_KINDS[kind] if f == "waits_on_kind" else (None if kind == "human" else name)
+    if f == "waits_for":  # STORY-511: only a held work order gives its reason, as 1 line
+        if r["state"] not in HELD_ITEM_STATES or _ROADMAP_ID.fullmatch(r["id"] or ""):
+            return None
+        return " ".join((r["waits_for"] or "").split()) or None
     return r[f]
 
 
@@ -5232,6 +5249,9 @@ def snapshot_strings(snap, sets):
 
 # A path in a text of a card: a word that starts with / or ~/ and holds 1 more / (STORY-458, Done when 3).
 _TEXT_PATH = re.compile(r"(?<![\w.])(?:~|/)[^\s/]*/\S*")
+# A link in a free text (STORY-511): a scheme and ://. It runs before _TEXT_PATH, which leaves the https: of a link.
+_TEXT_LINK = re.compile(r"\b[a-z][a-z0-9+.-]*://\S+", re.IGNORECASE)
+WAITS_FOR_MAX = 120
 HIDDEN = "[hidden]"
 CARD_FIELDS = ["question", "reason"]
 
@@ -5262,6 +5282,12 @@ def hide_card_texts(con, a, snap):
         chore["words"] = hide(chore["words"])  # STORY-459
     for item in snap.get("items") or []:
         item["summary"] = hide(item.get("summary"))  # STORY-463
+        reason = item.get("waits_for")
+        if isinstance(reason, str):  # STORY-511: links, then paths and private values, then the cut
+            new = hide(_TEXT_LINK.sub(HIDDEN, reason))
+            if len(new) > WAITS_FOR_MAX:
+                new = new[:WAITS_FOR_MAX - 1] + "…"
+            item["waits_for"] = new
     return changed
 
 

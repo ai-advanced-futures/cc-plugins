@@ -154,7 +154,7 @@ Only when the target of `sofa-chat show` is `slack` or `teams`. A PR post is not
    - The comment author (`.user.login`) is the team App login (the GitHub account of the machine values in section 1, which `sofa-github check` prints).
    - The `Head:` value is 40 hex characters, before its first 8 characters go into the `Look at` line.
 
-   `BLOCKED` rule: if the `<id>` is not only digits, if a check fails, or if the comment has no `Head:` line or no `Attention:` line, set the row to `blocked`, send `BLOCKED · team` for the reviewer with the comment link and the check that failed, and post nothing.
+   `BLOCKED` rule: if the `<id>` is not only digits, if a check fails, or if the comment has no `Head:` line or no `Attention:` line, set the row to `blocked` with `--waits-for "the reviewer fix of the PR comment"`, send `BLOCKED · team` for the reviewer with the comment link and the check that failed, and post nothing.
 4. Post the title message as a top-level message in the channel (see "With Slack"):
 
    ```

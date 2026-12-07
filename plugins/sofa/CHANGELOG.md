@@ -1,5 +1,15 @@
 # Changelog
 
+## 22.6.133
+
+A held work order names what it waits for (STORY-511).
+
+- `sofa-state item set` refuses `--state waiting` or `--state blocked` on a work order with no `waits_for` after the write: exit 2 with `item <id>: --state <state> needs --waits-for <what it waits for> (owner rule 7); no change`. A stored text passes. A roadmap row and a write with no `--state` are not checked.
+- The snapshot has the field `items[].waits_for` for a work order in `waiting` or `blocked`: 1 line, with each link, path and private value of the guard `[hidden]`, cut to 120 characters. It is null for each other row.
+- The floor shows the reason after what a held work order waits for, for example `waits for a person: the answer of card X`, in the `HELD` list, the station view and the work order view.
+- Station Rule 5, the merger and the chores role text give `--waits-for` with `blocked`.
+- Stop: a session that sets a work order `waiting` or `blocked` with no reason now gets exit 2. Give `--waits-for <text>`.
+
 ## 22.6.132
 
 The merger runs the `Build` command of a PR check with no GitHub credential (STORY-500, issue 2157).

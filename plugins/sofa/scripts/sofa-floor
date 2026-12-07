@@ -521,14 +521,17 @@ def order_summary(rid, summary):
     return rid
 
 
-def waits_words(kind, name):
+def waits_words(kind, name, reason=None):
+    """What a work order waits for: the words of `waits_on`, then `: <reason>` when `waits_for` gives one (STORY-511)."""
     if kind == "station":
-        return f"waits for the {name} station"
-    if kind == "person":
-        return "waits for a person"
-    if kind == "chore":
-        return f"waits for chore {name}"
-    return "waits for nothing"
+        words = f"waits for the {name} station"
+    elif kind == "person":
+        words = "waits for a person"
+    elif kind == "chore":
+        words = f"waits for chore {name}"
+    else:
+        return f"waits for: {reason}" if reason else "waits for nothing"
+    return f"{words}: {reason}" if reason else words
 
 
 def order_facts(o, held_by=False):
@@ -576,7 +579,7 @@ def order_rows(snap):
                      "roadmap": roadmap.group(0) if roadmap else None,
                      "summary": order_summary(rid, item.get("summary")), "work_type": item.get("work_type"),
                      "waits_kind": item.get("waits_on_kind"), "waits_on": item.get("waits_on"),
-                     "waits": waits_words(item.get("waits_on_kind"), item.get("waits_on")),
+                     "waits": waits_words(item.get("waits_on_kind"), item.get("waits_on"), item.get("waits_for")),
                      "pr": item.get("pr"), "updated_at": item.get("updated_at"), "level": level_of(verdict),
                      "reason": REASON_WORDS.get(reason, "") if reason else "",
                      "held": state in HELD_STATES, "open": item.get("stage") in ("open", "on hold"),
@@ -1219,7 +1222,7 @@ def render_text_floor(m, color):
     out += ["", f"HELD ({len(held)})" if held else "HELD: none"]
     for o in held:
         out.append(f"  {text_level(o['level'], color)}  {o['id']} · {o['state']} · at the {o['station'] or 'no station'}"
-                   f" · {o['reason']} · {order_action(o)}")
+                   f" · {o['waits']} · {o['reason']} · {order_action(o)}")
     out += ["", "BAYS"]
     for b in m["bays"]:
         out.append(f"  {text_level(b['level'], color)}  {b['name']} ({b['station']}, {b['state']})"
@@ -1270,7 +1273,7 @@ def render_text_order(m, rid, color):
            f" · session {o['session'] or 'none'}" + (f" · PR {o['pr']}" if o["pr"] else ""),
            f"  updated {show_time(o['updated_at'])}"]
     if o["held"]:
-        out.append(f"  {order_action(o)}")
+        out.append(f"  {o['waits']} · {order_action(o)}")
     return "\n".join(out) + "\n"
 
 
@@ -2678,7 +2681,7 @@ def render_details(m):
                 f'<p>State {e(o["state"])} · stage {e(o["stage"] or "not on the line")} · '
                 f'station {e(o["station"] or "none")} · session {e(o["session"] or "none")}'
                 + (f' · PR {e(o["pr"])}' if o["pr"] else "") + f' · updated {e(show_time(o["updated_at"]))}</p>'
-                + (f'<p>{e(order_action(o))}</p>' if o["held"] else ""))
+                + (f'<p>{e(o["waits"])} · {e(order_action(o))}</p>' if o["held"] else ""))
         parts.append(drawer("order", o["id"], back, f'Back to the {"station" if o["station"] else "floor"}',
                             "Work order", f'Work order {o["id"]}', body))
     return "".join(parts)
