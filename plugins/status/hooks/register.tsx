@@ -354,7 +354,7 @@ export const register: Register = (on, options) => {
     const p = parts(value)
     return (
       <Box>
-        <Svg source={barSvg(p)} alt={`${p.model.text}, context ${Math.floor(p.pct)}% ${p.size}, ${p.cache.text.trim()}`} height={SVG_HEIGHT} />
+        <Svg source={barSvg(p)} alt={`${p.model.text}, context ${Math.floor(p.pct)}% ${p.size}, ${(p.cache.text + p.cache.details).trim()}`} height={SVG_HEIGHT} />
       </Box>
     )
   })

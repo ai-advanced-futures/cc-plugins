@@ -61,18 +61,19 @@ export function formatSpan(ms: number): string {
   return min % 60 ? `${Math.floor(min / 60)}h ${min % 60}m` : `${min / 60}h`
 }
 
-// A pill: white on frost deep blue when cold, dark on aurora red when warm.
-const cold = (text: string): Pill => ({ text: ` ${text} `, color: NORD.n6, bg: NORD.n10 })
-const warm = (text: string): Pill => ({ text: ` ${text} `, color: NORD.n0, bg: NORD.n11 })
+// Only the state label has a background. Details use that color as foreground.
+type CacheRun = Pill & { details: string }
+const cold = (details = ''): CacheRun => ({ text: ' ❄ cold ', color: NORD.n6, bg: NORD.n10, details })
+const warm = (details: string): CacheRun => ({ text: ' ♨ warm ', color: NORD.n0, bg: NORD.n11, details })
 
-export function cacheRun(cache: Cache, now: number): Pill {
-  if (cache.lastAt === undefined) return cold('❄ cold')
+export function cacheRun(cache: Cache, now: number): CacheRun {
+  if (cache.lastAt === undefined) return cold()
   const ttl = cache.fixed ?? cache.learned ?? (cache.plan ? '1h' : '5m')
   const idle = now - cache.lastAt
   const left = TTL_MS[ttl] - idle
-  if (left <= 0) return cold(`❄ cold ${formatSpan(idle)}`)
+  if (left <= 0) return cold(`${formatSpan(idle)} `)
   const hit = cache.hit === undefined ? '' : ` ${cache.hit}%`
-  return warm(`♨ warm ${formatSpan(left)}${hit}`)
+  return warm(`${formatSpan(left)}${hit} `)
 }
 
 // ---- rate limits ----------------------------------------------------------
@@ -236,6 +237,7 @@ export function segments(bar: Bar): Run[] {
     // The prompt cache is part of the context segment.
     { text: ' ' },
     p.cache,
+    ...(p.cache.details ? [{ text: p.cache.details, color: p.cache.bg }] : []),
     ...SEP,
     ...(p.cost ? [{ text: '$ ', color: NORD.n3 }, p.cost] : [{ text: `${GAUGE} `, color: NORD.n3 }, p.quota]),
     ...SEP,
@@ -285,6 +287,14 @@ export function barSvg(p: ReturnType<typeof parts>): string {
   chip({ label: p.model.text, fill: p.model.color })
   chip({ label: `${Math.floor(p.pct)}%/${p.size}`, fill: p.color, pct: p.pct, width: 165 })
   chip({ label: p.cache.text.trim(), fill: p.cache.bg })
+  if (p.cache.details) {
+    const details = p.cache.details.trim()
+    out.push(
+      `<text x="${x - GAP + CH}" y="${mid}" dominant-baseline="central" ${FONT} ` +
+        `fill="${p.cache.bg}">${esc(details)}</text>`,
+    )
+    x += CH + widthOf(details)
+  }
   if (p.cost) chip({ label: `$${p.cost.text}`, fill: p.cost.color })
   else chip({ label: `⏱ ${p.quota.text}`, fill: p.quota.color, pct: p.quotaPct, width: 130 })
   const width = Math.ceil(x - GAP)
