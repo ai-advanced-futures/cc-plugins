@@ -1035,6 +1035,44 @@ def cmd_decision_log(con, a):
                       a.visibility, a.by, a.summary, a.at))
     con.commit()
     print(decision_id)
+    subjects = risky_subjects(a.by, a.summary)
+    if subjects:
+        print(f"sofa-state: decision {decision_id} names a risky subject ({', '.join(subjects)}): if it adds or "
+              "changes that subject or accepts a risk on it, send BLOCKED · decision before the PR opens "
+              "(station Rule 7)", file=sys.stderr)
+
+
+# STORY-226: the subjects of a self-logged decision that go to decision-judge before the PR opens (D-10454).
+# A plain "key" or "token" is not on the list: it gave most of the noise in the store.
+RISKY_SUBJECTS = [
+    ("ADR", [r"\bADRs?\b", r"\bADR-\d+"]),
+    ("tool grant", [r"\b(dis)?allowed-?tools\b", r"\bgrant(s|ed)?\b", r"\bin (its |the )?tools\b",
+                    r"\b(Edit|Write|Bash|Read|WebFetch|WebSearch|Agent|Skill)\([^)]*\)", r"\bmcp__"]),
+    ("permission", [r"\bpermissions?\b"]),
+    ("secret or key", [r"\bsecrets?\b", r"\b(private|secret|api|signing|deploy|ssh|app) keys?\b",
+                       r"\bkey files?\b"]),
+    ("licence", [r"\blicen[cs]es?\b"]),
+    ("security", [r"\bsecurity\b"]),
+]
+
+
+def risky_subjects(by, summary):
+    """The risky subjects that `summary` names. None for a judge row; the architect skips its own ADR (D-10455)."""
+    if by in ("decision-judge", "hitl"):
+        return []
+    return [subject for subject, patterns in RISKY_SUBJECTS
+            if not (subject == "ADR" and by == "architect")
+            and any(re.search(p, summary or "", re.IGNORECASE) for p in patterns)]
+
+
+def cmd_decision_risky(con, a):
+    """Print the risky subjects of 1 decision, the same as the warning of `decision log`, or nothing."""
+    row = con.execute("SELECT decided_by, summary FROM decisions WHERE id = ?", (a.id,)).fetchone()
+    if row is None:
+        raise UsageError(f"no decision with id {a.id}")
+    subjects = risky_subjects(row["decided_by"], row["summary"])
+    if subjects:
+        print(", ".join(subjects))
 
 
 def local_block_end(db_path):
@@ -5847,6 +5885,8 @@ def build_parser():
     sp.add_argument("--from-tags", action="store_true",
                     help="set the floor to the end of the highest block of the local tags sofa-decision-block/<K>")
     sp.add_argument("--set", metavar="N", help="set the floor to N; not below the highest id of the store")
+    sp = leaf(d, "risky", cmd_decision_risky, "print the risky subjects that the summary of a decision names")
+    sp.add_argument("--id", required=True)
     sp = leaf(d, "veto", cmd_decision_veto, "mark a decision as vetoed")
     sp.add_argument("--id", required=True)
     sp = leaf(d, "list", cmd_decision_list, "print decisions")

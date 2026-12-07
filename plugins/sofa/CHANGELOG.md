@@ -1,5 +1,14 @@
 # Changelog
 
+## 22.6.135
+
+A self-logged decision on a risky subject goes to decision-judge before the PR opens (STORY-226, D-10453).
+
+- `sofa-state decision log` prints a warning on stderr when `--summary` names a risky subject: an ADR, a tool grant, a permission, a secret or a key, a licence, or security. The exit code and stdout do not change. `--by decision-judge` and `--by hitl` get no warning, and `--by architect` gets none for an ADR only.
+- New leaf `sofa-state decision risky --id <D-id>`: it prints the risky subjects of a stored row, or nothing.
+- Station Rule 7: on the warning, the role sends 1 `BLOCKED · decision` for its PR before the PR opens, and writes `· judge <D-id>` on the line of the row, or `· cite only: <reason>` when the decision only names the subject.
+- New stop: the reviewer gives `VERDICT: CHANGES` for a line of `## Autonomous decisions` whose row names a risky subject and has no `· judge <D-id>` and no `· cite only: <reason>`. To pass, the author sends the row to decision-judge and adds the judge D-id, or adds a `cite only` reason.
+
 ## 22.6.134
 
 The env keys of a team session are a contract (STORY-423).
