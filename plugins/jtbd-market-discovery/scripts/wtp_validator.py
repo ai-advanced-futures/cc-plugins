@@ -446,7 +446,8 @@ class WTPValidator:
             Dictionary containing:
                 - overall_passed: bool (True if critical layers passed)
                 - layers: dict of results from each layer
-                - validated_wtp_range: tuple (min, max) recommended WTP
+                - validated_wtp_range: tuple (min, max) recommended WTP, or None when the survey
+                  interval and the value-economics interval do not overlap (a warning says so)
                 - confidence: str overall confidence level
                 - recommendation: str summary recommendation
                 - warnings: list of issues found
@@ -493,14 +494,23 @@ class WTPValidator:
         value_result = layers['value_economics']
 
         # Use cleaned data for range, but respect value economics bounds
-        wtp_min = max(
-            outlier_result['clean_median'] * 0.9,  # 10% below median
-            value_result['suggested_wtp_min']  # But not below EVC min
-        )
-        wtp_max = min(
-            outlier_result['clean_median'] * 1.1,  # 10% above median
-            value_result['suggested_wtp_max']  # But not above EVC max
-        )
+        survey_min = outlier_result['clean_median'] * 0.9  # 10% below median
+        survey_max = outlier_result['clean_median'] * 1.1  # 10% above median
+        wtp_min = max(survey_min, value_result['suggested_wtp_min'])  # But not below EVC min
+        wtp_max = min(survey_max, value_result['suggested_wtp_max'])  # But not above EVC max
+        # STORY-237: when the 2 intervals do not overlap there is no range. `not <=` also catches NaN.
+        if not wtp_min <= wtp_max:
+            validated_range = None
+            warnings.append(
+                f"No validated WTP range: the survey interval ${survey_min:.2f}-${survey_max:.2f} "
+                f"(clean median +/-10%) and the value-economics interval "
+                f"${value_result['suggested_wtp_min']:.2f}-${value_result['suggested_wtp_max']:.2f} "
+                f"(10%-30% of EVC) do not overlap"
+            )
+            pricing = "No recommended pricing range: see the warnings"
+        else:
+            validated_range = (float(wtp_min), float(wtp_max))
+            pricing = f"Recommended pricing: ${wtp_min:.2f}-${wtp_max:.2f}"
 
         # Overall confidence
         confidence = layers['confidence_scoring']['confidence_level']
@@ -508,18 +518,18 @@ class WTPValidator:
         # Generate recommendation
         if overall_passed:
             if confidence == 'high':
-                recommendation = f"WTP data is validated with high confidence. Recommended pricing: ${wtp_min:.2f}-${wtp_max:.2f}"
+                recommendation = f"WTP data is validated with high confidence. {pricing}"
             elif confidence == 'medium':
-                recommendation = f"WTP data is validated with medium confidence. Recommended pricing: ${wtp_min:.2f}-${wtp_max:.2f}. Consider additional validation."
+                recommendation = f"WTP data is validated with medium confidence. {pricing}. Consider additional validation."
             else:  # pragma: no cover — low confidence always fails confidence_scoring, making overall_passed False
-                recommendation = f"WTP data has low confidence. Recommended pricing: ${wtp_min:.2f}-${wtp_max:.2f}. Collect more survey responses."
+                recommendation = f"WTP data has low confidence. {pricing}. Collect more survey responses."
         else:
             recommendation = "WTP validation failed critical checks. Review warnings and collect additional data."
 
         return {
             'overall_passed': overall_passed,
             'layers': layers,
-            'validated_wtp_range': (float(wtp_min), float(wtp_max)),
+            'validated_wtp_range': validated_range,
             'confidence': confidence,
             'recommendation': recommendation,
             'warnings': warnings,
@@ -575,7 +585,10 @@ if __name__ == "__main__":  # pragma: no cover
     print(f"Sample Size: {report['sample_size']} respondents")
 
     print("\nValidated WTP Range:")
-    print(f"  ${report['validated_wtp_range'][0]:.2f} - ${report['validated_wtp_range'][1]:.2f} per month")
+    if report['validated_wtp_range'] is None:
+        print("  none (see the warnings)")
+    else:
+        print(f"  ${report['validated_wtp_range'][0]:.2f} - ${report['validated_wtp_range'][1]:.2f} per month")
 
     print(f"\nMedian WTP: ${report['median_wtp']:.2f}")
     print(f"Value Capture: {(report['median_wtp'] / report['evc']):.1%} of EVC")

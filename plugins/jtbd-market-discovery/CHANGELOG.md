@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.12.10
+
+### Fixed
+
+- The WTP check gives no validated range when the survey interval (clean median ±10%) and the value-economics interval (10%-30% of the EVC) do not overlap. `validated_wtp_range` is `null`, 1 warning names the 2 intervals, and the recommendation gives no range. Before, the check gave a range whose low value was more than its high value, for example `[2160, 443]`, also on a check that passed. The summary CSV of `export_wtp_report` has empty `validated_wtp_min` and `validated_wtp_max` cells for such a run (STORY-237, D-10904).
+
 ## 1.12.9
 
 ### Fixed

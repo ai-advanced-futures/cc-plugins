@@ -258,14 +258,15 @@ def export_wtp_report(
 
     out, prefix, stamp = _prepare_output_dir(output_dir, session_id)
 
-    wtp_min, wtp_max = validation_report["validated_wtp_range"]
+    wtp_range = validation_report["validated_wtp_range"]  # None: no range (STORY-237)
+    wtp_min, wtp_max = wtp_range if wtp_range is not None else (None, None)
 
     summary_df = pd.DataFrame([{
         "overall_passed": validation_report["overall_passed"],
         "median_wtp": round(validation_report["median_wtp"], 2),
         "evc": round(validation_report["evc"], 2),
-        "validated_wtp_min": round(wtp_min, 2),
-        "validated_wtp_max": round(wtp_max, 2),
+        "validated_wtp_min": None if wtp_min is None else round(wtp_min, 2),
+        "validated_wtp_max": None if wtp_max is None else round(wtp_max, 2),
         "confidence": validation_report["confidence"],
         "sample_size": validation_report.get("sample_size", ""),
         "recommendation": validation_report.get("recommendation", ""),

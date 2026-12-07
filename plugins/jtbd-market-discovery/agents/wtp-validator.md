@@ -168,7 +168,7 @@ This agent runs no command. The skill that starts it finds the folders, runs `sc
 
 6. **LAYER 3: VAN WESTENDORP ANALYSIS:**
 
-   **With `wtp_results_path`:** read `validation` in the file: it holds the 5-layer validation (`overall_passed`, `validated_wtp_range` and the result of each layer). `monthly_evc` is the monthly EVC the script used. With `segments`, `van_westendorp` of each entry holds the median of each of the 4 answers, `point_of_marginal_cheapness`, `optimal_price_point`, `indifference_price_point`, `point_of_marginal_expensiveness`, `acceptable_range` and `rows`. The script uses the rows that layer 1 keeps and whose 4 answers are in order. When it is null (the survey has no Van Westendorp columns: `van_westendorp_gap` says which), write `van_westendorp: null`. When `acceptable_range` is null, show `range_gap` and give no range. Use these numbers as they are.
+   **With `wtp_results_path`:** read `validation` in the file: it holds the 5-layer validation (`overall_passed`, `validated_wtp_range` and the result of each layer). When `validated_wtp_range` is null, the survey interval and the value-economics interval do not overlap: give no range, because no price is in both intervals, and show the `warnings` line that names the 2 intervals. `monthly_evc` is the monthly EVC the script used. With `segments`, `van_westendorp` of each entry holds the median of each of the 4 answers, `point_of_marginal_cheapness`, `optimal_price_point`, `indifference_price_point`, `point_of_marginal_expensiveness`, `acceptable_range` and `rows`. The script uses the rows that layer 1 keeps and whose 4 answers are in order. When it is null (the survey has no Van Westendorp columns: `van_westendorp_gap` says which), write `van_westendorp: null`. When `acceptable_range` is null, show `range_gap` and give no range. Use these numbers as they are.
 
    The script calculates (a "cheap" curve falls, an "expensive" curve rises):
    - Point of Marginal Cheapness (PMC): the crossing of "too cheap" and "getting expensive"
@@ -507,7 +507,7 @@ A run built on the upstream session, with one answer:
 {
   "schema": "plugin-result/1",
   "plugin": "jtbd-market-discovery",
-  "plugin_version": "1.12.9",
+  "plugin_version": "1.12.10",
   "command": "jtbd-market-discovery:wtp-check",
   "run": {
     "started_at": "2026-10-31T10:00:00Z",
@@ -566,7 +566,7 @@ A run whose upstream entry does not match:
 {
   "schema": "plugin-result/1",
   "plugin": "jtbd-market-discovery",
-  "plugin_version": "1.12.9",
+  "plugin_version": "1.12.10",
   "command": "jtbd-market-discovery:wtp-check",
   "run": {
     "started_at": "2026-10-31T11:00:00Z",
