@@ -438,6 +438,12 @@ def run_forecast(args):
     return sofa_board_forecast.simulate(stories, features, miles, durations, spec_rates, now, rules, outside_extra=held)
 
 
+def link_ids(items):
+    """A function that gives the id of a Plan link: the id of the item whose `path` is the link, else the link as it is."""
+    by_path = {i["path"]: i["id"] for i in items if i.get("path")}
+    return lambda link: by_path.get(link, link)
+
+
 def build_data(cfg, items, prs, desc, reqs, *, now, head, head_time, repo_url, gate=None, gates_doc=None,
                waiting_rows=None, title_default="Board", forecast_memo=None, store_rows=None, repo_files=None, forecast_later=None,
                release=None):
@@ -452,6 +458,14 @@ def build_data(cfg, items, prs, desc, reqs, *, now, head, head_time, repo_url, g
     typ = lambda i: i["fields"].get("type")
     rel = lambda i, t: [r["target"] for r in i.get("relationships", []) if r["type"] == t]
     fc = cfg["forecast"]
+    # Plan writes a link as a bare id or as the path of the item (`/stories/S-1.md`): read both as the id
+    to_id = link_ids(items)
+    items = [dict(i, fields=dict(i["fields"], **{k: to_id(i["fields"][k]) for k in ("milestone", "parent")
+                                                 if i["fields"].get(k)},
+                                 **({"blocked_by": [to_id(b) for b in i["fields"]["blocked_by"]]}
+                                    if i["fields"].get("blocked_by") else {})),
+                  relationships=[dict(r, target=to_id(r["target"])) for r in i.get("relationships", [])])
+             for i in items]
 
     story_prs, feature_spec_prs = collections.defaultdict(list), collections.defaultdict(list)
     kind_of = {i["id"]: i["fields"].get("type") for i in items}

@@ -347,6 +347,15 @@ footer { margin-top: 22px; font-size: 12px; color: var(--muted); max-width: 110c
       (rel.environments === "none" ? " No environment exists yet, so nothing is released." : "");
   }
   /* adapter-math:end */
+  /* lanes:start
+     Pure functions, no page state: tests/test_sofa_board_page.py runs this block in node. */
+  /* The stories of milestone MS that no feature lane of MS shows: no feature, or a feature of another milestone. */
+  function looseStories(ss, features, ms) {
+    var lane = {};
+    features.forEach(function (f) { if (f.milestone === ms) lane[f.id] = true; });
+    return ss.filter(function (s) { return !(s.feature && lane[s.feature]); });
+  }
+  /* lanes:end */
 
   /* ---------- attention ---------- */
   function openWaits() { return D.waiting.filter(function (w) { return w.status === "open"; }); }
@@ -502,6 +511,8 @@ footer { margin-top: 22px; font-size: 12px; color: var(--muted); max-width: 110c
           var r = featureOf(f);
           h += '<div class="lane"><div class="ti">' + esc(f.title) + '</div><div class="sub">' + r.done + "/" + r.ss.length + " done</div></div>" + cells(fs, function (s) { return s.col === "merged" ? "done" : s.col; }, storyCard);
         });
+        var loose = open ? looseStories(ss, D.features, m.id) : [];
+        if (loose.length) h += '<div class="lane"><div class="ti">no feature in this milestone</div><div class="sub">' + loose.filter(isDone).length + "/" + loose.length + " done</div></div>" + cells(loose, function (s) { return s.col === "merged" ? "done" : s.col; }, storyCard);
       } else {
         var fs2 = D.features.filter(function (f) { return f.milestone === m.id; }).map(function (f) { return [f, featureOf(f)]; }).filter(function (p) { return featMatch(p[0], p[1]); });
         if (!fs2.length && (ST.q || ST.attn || ST.hideDone)) return;

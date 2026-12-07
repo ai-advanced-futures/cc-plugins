@@ -1,5 +1,12 @@
 # Changelog
 
+## 22.6.137
+
+The Board reads the Plan links in both forms (PLAN-STORY-836).
+
+- A link of Plan can be a bare id or the path of the item (`/stories/S-1.md`). The Board reads both forms, so each story counts under its milestone and each block reaches the forecast.
+- A story with no feature in its milestone shows in the lane "no feature in this milestone" of the stories view.
+
 ## 22.6.136
 
 A landed PR closes its open work orders (STORY-510).
