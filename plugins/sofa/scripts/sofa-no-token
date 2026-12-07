@@ -1,0 +1,51 @@
+#!/usr/bin/env python3
+"""sofa-no-token: run 1 command with no GitHub credential in its env (STORY-500).
+
+Usage: sofa-no-token '<command>'. It runs `sh -c '<command>'` in the current folder and exits with the exit code of sh.
+`sofa-no-token --list` prints the named list, 1 name for each line.
+The merger runs the copy of the skill folder, never a copy in a PR worktree, because the PR can change that copy.
+Limit (ADR-0008): code of the PR runs as the same user, so it can still read key files, the token cache, the SSH keys
+and the gh config of the person. This script closes the routes of the env only. It prints no value of a variable.
+"""
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+NAMED = ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN", "SOFA_GITHUB_APP", "SOFA_STATE_DB",
+         "SOFA_GITHUB_API", "SOFA_GITHUB_GH", "GIT_ASKPASS", "SSH_ASKPASS", "SSH_AUTH_SOCK")
+PATTERN = re.compile(r"(TOKEN|SECRET|PASSWORD|_KEY|APIKEY|CREDENTIALS)$|^GIT_CONFIG_(COUNT|KEY_\d+|VALUE_\d+|PARAMETERS)$",
+                     re.IGNORECASE)
+SET = {"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1", "GIT_TERMINAL_PROMPT": "0",
+       "GCM_INTERACTIVE": "never", "GIT_SSH_COMMAND": "false"}
+
+
+def stripped(env):
+    out = {k: v for k, v in env.items() if k not in NAMED and not PATTERN.search(k)}
+    parts = out.get("PATH", "").split(os.pathsep)
+    out["PATH"] = os.pathsep.join(p for p in parts if os.path.basename(p.rstrip("/")) != "github-shim")
+    out.update(SET)
+    return out
+
+
+def main(argv):
+    if argv == ["--list"]:
+        print("\n".join(NAMED))
+        return 0
+    if len(argv) != 1:
+        print("usage: sofa-no-token '<command>' | sofa-no-token --list", file=sys.stderr)
+        return 2
+    env = stripped(os.environ)
+    gh_dir = tempfile.mkdtemp(prefix="sofa-no-token-gh.")
+    env["GH_CONFIG_DIR"] = gh_dir
+    try:
+        code = subprocess.run(["sh", "-c", argv[0]], env=env).returncode
+    finally:
+        shutil.rmtree(gh_dir, ignore_errors=True)
+    return 128 - code if code < 0 else code
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

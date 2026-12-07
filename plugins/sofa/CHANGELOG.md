@@ -1,5 +1,13 @@
 # Changelog
 
+## 22.6.132
+
+The merger runs the `Build` command of a PR check with no GitHub credential (STORY-500, issue 2157).
+
+- New script `scripts/sofa-no-token`. It runs 1 command with no token variable, no `GIT_CONFIG_*` value, no `github-shim` on `PATH`, no login of the real `gh`, no git credential helper and no SSH.
+- Step 2 and "Update the branch of a PR" of `references/roles/merger.md` run the `Build` command through it.
+- New stop: a merger check that used the network to GitHub, or a token of the env, now fails. What you change: the author fixes the check so that it runs with no GitHub credential, as in CI.
+
 ## 22.6.131
 
 ### Added
