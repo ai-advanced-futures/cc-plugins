@@ -121,15 +121,17 @@ existing page, use
 
 An Experience page gets one or more `--link describes=<target>`: the Capability
 or the Journey that the screen, the state, or the rule belongs to. A finding of
-the experience lens with no `describes` target is not written — say so and drop
-it, or ask again.
+the experience lens with no `describes` target is not written as a page of any
+type, also not as a `Question` page. Name it in the reply, say that it has no
+`describes` target, and drop it, or ask again for a target. A capability with
+no `addresses` target follows the same rule.
 
 ## Step 6: write the decisions and the open questions
 
 - Each decision of this session becomes a `Decision` page. Add `--link
   about=<target>` for each page that the decision is about.
 - Each open question of this session becomes a `Question` page with
-  `--status draft`.
+  `--status draft`. A finding that Step 5 drops is not an open question.
 
 ## Step 7: update the product summary
 
@@ -143,7 +145,7 @@ Open `docs/product/prd/product.md` and change three things:
 2. The `updated` date of this lens, and the top-level `updated` date. Both
    dates are today, in UTC.
 3. One short paragraph for this lens in the body, which says what the lens
-   now holds.
+   now holds. It does not name a finding that Step 5 drops.
 
 ## Step 8: check the drift of the pages that changed
 

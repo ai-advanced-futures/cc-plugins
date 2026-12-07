@@ -148,7 +148,8 @@ Stop when the "done when" of the lens is met, when the last 2 answers gave no
 new finding, or when the user says to stop.
 
 Summarize the findings of this session in a few bullets. Group them by the
-page type that each finding becomes, so `/product:learn` can write them. Then:
+page type that each finding becomes, so `/product:learn` can write them. A
+finding that the lens drops is in no group. Then:
 
 Ask one question: "Learn these results?" On yes, run `/product:learn` with the
 findings of this session.
@@ -208,7 +209,9 @@ page in `/product:learn`, and the `kind` field records which question it answers
 - Which capabilities remove the worst pain of the journey?
 - For each capability, ask which need, journey, persona, or problem it
   addresses. The answer becomes the `addresses` field. A capability with no
-  answer is not written — say so and drop it, or ask again.
+  `addresses` target is not written as a page of any type, also not as a
+  `Question` page. Name it in the reply, say that it has no `addresses`
+  target, and drop it, or ask again for a target.
 - For each capability: what must the product do? Give behavior, not
   construction.
 - Which capabilities are must-be, which are performance, and which are
@@ -303,7 +306,10 @@ page in `/product:learn`, and the `kind` field records which question it answers
   suggestions"), not by its component. Tell the person that a design token or a
   component goes to a `Convention` page of the system design, and that
   `ux-hci-design` saves it there.
-- Each finding gets a `kind` and 1 or more `describes` targets.
+- Each finding gets a `kind` and 1 or more `describes` targets. A finding of
+  the experience lens with no `describes` target is not written as a page of
+  any type, also not as a `Question` page. Name it in the reply, say that it
+  has no `describes` target, and drop it, or ask again for a target.
 - **Done when**: each Capability and Journey with a screen has its structure,
   its state rules, and its interaction rules, and each finding has a `kind` and
   a `describes` target. For a product with no such user interface: the Decision

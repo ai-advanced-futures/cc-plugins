@@ -1,5 +1,11 @@
 # Changelog
 
+## 6.12.38
+
+### Fixed
+
+- `learn` and `explore` write no page of any type for a finding with no `describes` target (or a capability with no `addresses` target), also no `Question` page, and the product summary does not name it. The reply names the finding and says why it is dropped (STORY-383, D-5177).
+
 ## 6.12.37
 
 ### Fixed
