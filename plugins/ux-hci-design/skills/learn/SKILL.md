@@ -1,7 +1,7 @@
 ---
 description: Saves knowledge into the ux-hci-design graph - it confirms the pages of a run after the person accepts them and saves the behavior results into the PRD and the design tokens into the system design, or it saves a fact that the person gives - through ux_graph.py, then runs both checks and reports. Use for "/ux-hci-design:learn" and the "Learn these results?" offer of the ux-design skill.
 argument-hint: "[RUN ID | a fact]"
-allowed-tools: Read, Skill, AskUserQuestion, Bash(uv run *), Bash(git rev-parse *), Bash(gh api user --jq .login)
+allowed-tools: Read, Skill, AskUserQuestion, Bash(uv run *), Bash(git rev-parse *), Bash(gh api user --jq .login), Bash(gh api user --jq .type)
 ---
 
 # Learn into the ux-hci-design graph
@@ -19,7 +19,7 @@ Run `$U resolve RUN-01`. When it exits 2, stop with: "This repository has no ux-
 
 ## Step 1: the person and the time
 
-Run `gh api user --jq .login`. The output is `<login>`. When the command fails, ask the person for the login. The save code writes the time.
+Run `gh api user --jq .login`. The output is `<login>`. When the command fails, ask the person for the login and go to Step 2. Else run `gh api user --jq .type`. When `<login>` ends in `[bot]`, when the command fails, or when its output is not `User`, stop with: "The GitHub login of this session is a GitHub App or another session, so it cannot confirm a run. Ask a person to run this step in their own session." The save code writes the time.
 
 ## Step 2: a run
 

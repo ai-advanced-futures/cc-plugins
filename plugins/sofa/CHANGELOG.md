@@ -1,5 +1,12 @@
 # Changelog
 
+## 22.6.134
+
+The env keys of a team session are a contract (STORY-423).
+
+- New reference file `references/team-session-env.md`. It names `SOFA_SESSION_NAME`, `SOFA_GITHUB_APP` and `SOFA_STATE_DB`, the code that sets each key, and the readers (today `ux-hci-design` `verify`). A rename or a removal of a key is a change for each reader in the same PR. The repository test `tests/test_team_session_env_keys.py` checks it.
+- What you change: nothing.
+
 ## 22.6.133
 
 A held work order names what it waits for (STORY-511).

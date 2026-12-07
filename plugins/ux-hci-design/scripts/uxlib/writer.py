@@ -1,6 +1,7 @@
 """The save operations of ux-hci-design (standard section 8)."""
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import yaml
@@ -251,9 +252,21 @@ def remove(root, key, actor=None) -> Path:
     return path
 
 
+TEAM_KEYS = ("SOFA_SESSION_NAME", "SOFA_GITHUB_APP", "SOFA_STATE_DB")  # STORY-423, decision 2
+
+
 def _need_person(by) -> None:
+    """Refuse a confirmer that is not a person. A guard against an honest mistake, not a security boundary."""
     if not by or not str(by).startswith("human:") or str(by) == "human:":
         raise UsageError("verify needs --by human:<login>, because only a person confirms a page")
+    login = str(by)[len("human:"):].lower()
+    if login.endswith("[bot]") or login.endswith("-bot"):
+        raise UsageError("verify needs --by human:<login> of a person, and a login that ends in `[bot]` or "
+                         "`-bot` is a GitHub App or a bot account. Ask a person to confirm the page.")
+    for key in TEAM_KEYS:
+        if os.environ.get(key):
+            raise UsageError(f"verify does not run in a team session ({key} is set), because a person confirms "
+                             "a page in their own session. Ask a person to run /ux-hci-design:learn.")
 
 
 def _confirm(root, bundle, pages, by, what) -> list[Path]:

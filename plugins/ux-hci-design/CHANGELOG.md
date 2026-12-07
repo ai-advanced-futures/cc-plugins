@@ -2,6 +2,15 @@
 
 This file records the changes of the ux-hci-design plugin. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/). The version numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 1.10.10 - 2026-12-06
+
+### Security
+
+- `verify` and `verify-run` stop with exit 2 when the login after `human:` ends in `[bot]` or `-bot` (letter case ignored). This also stops a person whose real login ends in `-bot`: such a person cannot confirm a page with these commands. This is a known limit of this release (STORY-423, issue 1839). What you change: a person confirms with the login of their own GitHub account.
+- `verify` and `verify-run` stop with exit 2 in a team session, when `SOFA_SESSION_NAME`, `SOFA_GITHUB_APP` or `SOFA_STATE_DB` is set. What you change: a person runs `/ux-hci-design:learn` in their own session.
+- Step 1 of `learn` also runs `gh api user --jq .type`. It stops before `verify-run` when the login ends in `[bot]` or the type is not `User`. What you change: run `learn` in your own session, logged in to `gh` as a person.
+- The guard stops an honest mistake. It is not a security boundary: a caller that removes the 3 keys, or a resumed team session, can still write `human:<person>`.
+
 ## 1.10.9 - 2026-12-05
 
 ### Fixed
