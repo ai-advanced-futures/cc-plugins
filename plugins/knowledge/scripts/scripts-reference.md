@@ -4,7 +4,7 @@ This file holds the detail of each script in this folder. `CLAUDE.md` of this fo
 
 ## knowledge.py
 
-The code that works across graphs: the registry, links, the remote cache, navigation, the shared page-by-page walk API, the general check, forget, and remote writes. Each module in `knowledgelib/` adds its commands with a `register(sub)` function.
+The code that works across graphs: the registry, links, the remote cache, navigation, the general check, forget, and remote writes. Each module in `knowledgelib/` adds its commands with a `register(sub)` function.
 
 - `brain-root --graph NAME` prints the plugin root of the brain of a graph, after the checks of `knowledgelib/probe.py`: a name and a path of the right form, a pair of `BRAINS`, an install place.
 - `brain-check --graph NAME` runs the `check` of the save code of each named graph after the same checks.
@@ -40,7 +40,7 @@ The local search of the `ask` and `ponder` skills. Standard library only, so the
 
 - Its two commands are `find` (rank pages and passages by their words) and `near` (rank linked pages from the answer nodes).
 - It excludes registry entries with a `repo` field and reports that neither local reader supports remote graphs.
-- Both readers use the same search budgets. Neither applies caller-supplied start nodes or neighbor filters, or falls back to the shared page-by-page walk API.
+- Both readers use the same search budgets. Neither applies caller-supplied start nodes or neighbor filters, or falls back to a page-by-page walk.
 - The parsed-page cache is private temporary data. `KQ_CACHE=off` stops it.
 - `kq.json` beside the script holds search settings.
 

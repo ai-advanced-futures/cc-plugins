@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.2.39
+
+### Removed
+
+- The `walk` subcommand of `knowledge.py` and the `knowledge:neighbor-judge` agent (PLAN-STORY-909, D-10932). `knowledge:ask` and `knowledge:ponder` have not used them since 2.0.0 (ADR-0014). A run of `knowledge.py walk` now exits 2, and an agent call of `knowledge:neighbor-judge` finds no agent. Use `/knowledge:ask`, `/knowledge:ponder`, or `kq.py find` and `kq.py near` in their place.
+
 ## 2.2.38
 
 - The `mission-control` row of the Brain Studio plugin table names version 3.34.0.

@@ -39,10 +39,6 @@ separate, user-approved `knowledge:learn` action. Existing brain callers stay
 unchanged; their start nodes and neighbor filters do not apply to the local
 search. A separate audit covers those callers.
 
-The shared `knowledge.py walk` API and `knowledge:neighbor-judge` agent remain
-available for direct callers. Neither `ask` nor `ponder` uses that page-by-page
-procedure.
-
 ## Evaluations
 
 The committed [synthetic datasets](evals/README.md) contain 50, 120, and 340
@@ -106,7 +102,7 @@ checks, the reports, `forget`, and writes to a remote graph.
 
 | Script | Use |
 |---|---|
-| `scripts/knowledge.py` | `registry`, `fetch`, `resolve`, `show`, `neighbors`, `pages`, `walk`, `check`, `brain-root`, `brain-check`, `forget-plan`, `remote-checkout`, `remote-publish`. |
+| `scripts/knowledge.py` | `registry`, `fetch`, `resolve`, `show`, `neighbors`, `pages`, `check`, `brain-root`, `brain-check`, `forget-plan`, `remote-checkout`, `remote-publish`. |
 | `scripts/knowledge_graph.py` | The save code of the generic graph: `init`, `upgrade`, `move`, `new`, `set`, `body`, `link`, `unlink`, `remove`, `resolve`, `regen`, `check`, `log`. `body KEY --file PATH [--append | --section HEADING | --replace --old-file PATH]` writes the text of a page above its `LINKS` block (`--file -` reads standard input). `--section` replaces only the section of 1 heading line. With `--replace --old-file PATH`, it replaces the 1 place of the old text above the `LINKS` block with the new text. No place, or 2 or more places, exits 2 and changes no byte. `link` adds a `sources` entry with `id`, `resource`, `title`, and `last_modified`, read from the target. `new --slug SLUG` names the page file. A Source page with a `raw/` resource takes the base name of its raw file. |
 | `scripts/kq.py` | The local search of `/knowledge:ask` and `/knowledge:ponder`: `find` (rank the passages, print the 8 best pages) and `near` (rank linked pages near the answer pages). Standard library only: run it with `python3`. `scripts/kq.json` holds its settings. |
 | `scripts/probe-plugin.sh` | Find another plugin. It never takes a plugin from the project folder. Each brain has a copy. With `--project`, it takes the install that Claude Code records for the project first. K-fresh takes only a recorded install or the home install, never a cache folder. The knowledge plugin itself runs no copy: `knowledgelib/probe.py` finds a plugin in the same order in Python, with no `bash` and no `python3` (STORY-180). |

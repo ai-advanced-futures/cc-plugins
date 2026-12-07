@@ -5,8 +5,8 @@
 # ///
 """knowledge.py: the cross-graph code of the knowledge plugin.
 
-The registry, link resolution, the remote cache, navigation, the walk state of
-an ask run, the general check, the forget plan, and remote writes. Each module
+The registry, link resolution, the remote cache, navigation, the general
+check, the forget plan, and remote writes. Each module
 of knowledgelib adds its commands through a register(sub) function.
 
 Exit 0 on success, 1 on a graph data error, a failed check, or a file that cannot be read or written after
@@ -30,9 +30,9 @@ except ImportError:
 
 from knowledgelib import DataError, FileError, UsageError  # noqa: E402
 from knowledgelib import (forget, general_check, line_ends, links, navigate, registry, remote,  # noqa: E402
-                          remote_write, rootpath, walk)
+                          remote_write, rootpath)
 
-REGISTERS = [registry.register, remote.register, links.register, navigate.register, walk.register,
+REGISTERS = [registry.register, remote.register, links.register, navigate.register,
              general_check.register, forget.register, remote_write.register, line_ends.register]
 
 
