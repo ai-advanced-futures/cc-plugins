@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.4
+
+### Changed
+
+- The skill `ask` allows only the skill `knowledge:ask`, not each skill. A load of another skill from `ask` now asks for permission (PLAN-STORY-910).
+
 ## 1.4.3
 
 ### Fixed

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.7
+
+### Changed
+
+- The skill `ask` allows only `vip_graph.py results --root ...` and `git rev-parse --show-toplevel`. `vip_graph.py results` takes `--root` after the subcommand. Another `vip_graph.py` command, for example `ingest` or `--root <root> results`, now asks for permission (PLAN-STORY-910).
+
 ## 1.5.6
 
 ### Fixed

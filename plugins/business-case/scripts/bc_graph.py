@@ -244,6 +244,8 @@ def build_parser() -> argparse.ArgumentParser:
     for name, add, run, help_text in COMMANDS:
         command = sub.add_parser(name, help=help_text)
         add(command)
+        if name == "select":
+            command.add_argument("--root", type=Path, default=argparse.SUPPRESS, help="the project root")
         command.set_defaults(run_command=run)
     return parser
 

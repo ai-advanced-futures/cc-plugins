@@ -1,7 +1,7 @@
 ---
 description: Answers a question about a business case from the business-case graph - what a part of a case says, which evidence a part rests on, what the latest review found, and what the funder decided - and follows links into the jtbd and competitive-intelligence graphs. Use for "/business-case:ask" and "what does the case say about X".
 argument-hint: "<question>"
-allowed-tools: Read, Grep, Glob, Skill(knowledge:ask), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/bc_graph.py --root * select *), Bash(git rev-parse *)
+allowed-tools: Read, Grep, Glob, Skill(knowledge:ask), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/bc_graph.py select *), Bash(git rev-parse --show-toplevel)
 ---
 
 # Ask the business cases
@@ -33,7 +33,7 @@ Run `git rev-parse --show-toplevel` on its own. Its output is `<git root>`. When
 fails, stop with: "This is not a git repository." Use the literal root path in commands.
 Run each command on its own: one command per Bash call, with no pipe (`|`), no `;` and no `&&`.
 Quote paths and values with single quotes, escaping each `'` as `'\''`.
-`uv run ${CLAUDE_PLUGIN_ROOT}/scripts/bc_graph.py --root '<git root>' select --case '<slug, offering, or CASE ID>'` returns one exact Case and its parts.
+`uv run ${CLAUDE_PLUGIN_ROOT}/scripts/bc_graph.py select --case '<slug, offering, or CASE ID>' --root '<git root>'` returns one exact Case and its parts.
 If the case is ambiguous, ask for a unique slug or CASE ID, because rank cannot resolve case identity.
 For a part question, add `--part <part>`. The value is the part of the question: `job`,
 `market`, `competition`, `price`, `gtm`, `finance`, `baseline`, or `strategy`. The query
@@ -42,7 +42,7 @@ Read only those parts as the answer's case evidence. No matching part is a gap.
 
 | Question | Exact check |
 |---|---|
-| What does a part of a case say? | `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/bc_graph.py --root '<git root>' select --case '<case>' --part <part>`. Use the returned source body and status. |
+| What does a part of a case say? | `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/bc_graph.py select --case '<case>' --part <part> --root '<git root>'`. Use the returned source body and status. |
 | Which sources does a part rest on? | Follow the selected Part's `evidence` links, then each Evidence page's `source_results` links into the `jtbd` and `competitive-intelligence` graphs. Verify each Evidence page belongs to the same case. |
 | What did the latest review find? | Read the Case's `latest_review` link. Verify the Review has the same `case` and the highest `report` among that case's Review pages. Read its ItemVerdict and Finding pages. |
 | Which items are still open? | Read all OpenItem pages linked to that Case and their `state`, because ranked search can omit open items. |

@@ -1,7 +1,7 @@
 ---
 description: Answers a question about the value and IP findings of this repository from the value-ip graph - which differentiators survived the debate, which frameworks support each, what the overall verdict and mean score were, which results a run did not produce - and follows links into the other graphs. Use for "/value-ip:ask" and "which differentiators survived".
 argument-hint: "<question>"
-allowed-tools: Read, Skill(knowledge:ask), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/vip_graph.py --root * results *), Bash(git rev-parse *)
+allowed-tools: Read, Skill(knowledge:ask), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/vip_graph.py results *), Bash(git rev-parse --show-toplevel)
 ---
 
 # Ask the value and IP findings
@@ -21,7 +21,7 @@ For the latest run, the list of differentiators of a run, or the verdict of a ru
 Run `git rev-parse --show-toplevel` on its own. Its output is `<git root>`. When that command fails, stop with: "This is not a git repository." Write that path itself in each command.
 Run each command on its own: one command per Bash call, with no pipe (`|`), no `;` and no `&&`. Quote a value with single quotes, and write each `'` in it as `'\''`.
 
-`uv run ${CLAUDE_PLUGIN_ROOT}/scripts/vip_graph.py --root '<git root>' results` prints the latest run as JSON: the Run page, and its differentiators, verdicts and gaps with their status and their `verified` entries. Add `--run '<RUN ID, run_id, or alias>'` for another run. When the question names a subject, read the Run pages of the folder `runs/` of the bundle first, and pick the run whose `subject` matches. When two runs match, say so and ask which one.
+`uv run ${CLAUDE_PLUGIN_ROOT}/scripts/vip_graph.py results --root '<git root>'` prints the latest run as JSON: the Run page, and its differentiators, verdicts and gaps with their status and their `verified` entries. Add `--run '<RUN ID, run_id, or alias>'` for another run. When the question names a subject, read the Run pages of the folder `runs/` of the bundle first, and pick the run whose `subject` matches. When two runs match, say so and ask which one.
 
 | Question | Exact check |
 |---|---|

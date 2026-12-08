@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12.12
+
+### Changed
+
+- The skill `ask` allows only `bc_graph.py select ... --root ...` and `git rev-parse --show-toplevel`. `bc_graph.py select` takes `--root` after the subcommand. Another `bc_graph.py` command, for example `publish` or `--root <root> select`, now asks for permission (PLAN-STORY-910).
+
 ## 0.12.11
 
 ### Fixed

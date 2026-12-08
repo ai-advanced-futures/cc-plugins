@@ -1,6 +1,6 @@
 ---
 description: Answers questions about past architectural decisions from the ADR graph, read-only. Use for "/architecture:ask", "why did we choose X over Y", "remind me why we did X", "is this still true", "did we ever decide X", "what's our stance on X", and fires before an architectural boundary changes so past decisions are read before new ones are made.
-allowed-tools: Read, Grep, Glob, AskUserQuestion, Skill
+allowed-tools: Read, Grep, Glob, AskUserQuestion, Skill(knowledge:ask)
 ---
 
 # ask
