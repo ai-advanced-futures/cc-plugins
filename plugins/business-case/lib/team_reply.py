@@ -83,7 +83,7 @@ def check_reply(case_dir, reply_path, m) -> Path:
     except judge_receipt.ReceiptRefused as exc:
         raise team_files.TeamRefused(f"{rel} is refused: {exc}") from None
     brief = team_files.read_brief(case / team_files.brief_relpath(nnn))
-    if brief.case_dir != str(case) or brief.reply_path != str(case / rel):
+    if not (paths.same_path(brief.case_dir, case) and paths.same_path(brief.reply_path, case / rel)):
         raise team_files.TeamRefused(f"{team_files.brief_relpath(nnn)} names another case folder or reply path than where it sits")
     data = (case / rel).read_bytes()
     if receipt is not None and digest.sha256_hex(data) != receipt.get("sha256"):

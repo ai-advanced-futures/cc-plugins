@@ -174,7 +174,8 @@ def _brief_at(case: Path, nnn: int):
         brief = team_files.read_brief(path)
     except team_files.TeamRefused as exc:
         return None, f"the analyst's brief is refused: {exc}"
-    if brief.case_dir != str(case) or brief.reply_path != str(case / team_files.reply_relpath(nnn)):
+    if not (paths.same_path(brief.case_dir, case)
+            and paths.same_path(brief.reply_path, case / team_files.reply_relpath(nnn))):
         return None, (f"{team_files.brief_relpath(nnn)} names another case folder or reply path than where it "
                       "sits; it authorises no analyst Write and no analyst dispatch")
     return brief, None

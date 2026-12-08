@@ -64,6 +64,13 @@ def _mode(path):
         return None
 
 
+def same_path(text: str, path, flavour=Path) -> bool:
+    """True when the header text `text` names `path`. It compares path values, not strings, so `/` and the
+    separator of the OS are the same (PLAN-STORY-744). It resolves nothing. `flavour` is a test seam: a test
+    gives PureWindowsPath to check the Windows form on each OS."""
+    return flavour(text) == flavour(str(path))
+
+
 def stat_is_file(path) -> bool:
     mode = _mode(path)
     return mode is not None and stat.S_ISREG(mode)

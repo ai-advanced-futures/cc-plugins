@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12.13
+
+### Fixed
+
+- The analyst team accepts a reply on Windows (PLAN-STORY-744).
+
 ## 0.12.12
 
 ### Changed
