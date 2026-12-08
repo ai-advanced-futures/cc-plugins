@@ -259,14 +259,30 @@ def usd(value):
     return "not measured" if value is None else f"${value:,.2f}"
 
 
+def prices_note(cost):
+    """The check date of the price table (PLAN-STORY-670, D-10583): with `stale` the date, its age and the word stale,
+    with `not checked` the words prices not checked, else the date as on main."""
+    state = cost.get("prices_state")
+    if state == "stale":
+        return f"prices checked {cost.get('checked_at')} ({cost.get('prices_age_d')} days, stale)"
+    if state == "not checked":
+        return "prices not checked"
+    return f"prices checked {cost.get('checked_at') or 'never'}"
+
+
+def missing_note(n):
+    """The line of the missing subagent logs (PLAN-STORY-670, D-10584): the cost is then a lower bound."""
+    return f"lower bound: {n} missing subagent log{'s' if n != 1 else ''}"
+
+
 def cost_lines(cost, period):
     """The facts of the cost card for PERIOD (STORY-454): the factory total as tokens + people, the tokens, the split by
     stream, the spend for each landed change, the normal range, the unpriced calls and the estimate label."""
     p = next((x for x in cost.get("periods") or [] if x.get("period") == period), None)
     if p is None or cost.get("state") == "not measured":
         return ["not measured: the line has no cost data"]
-    partial = p.get("unpriced_calls")
-    plus = "+" if partial else ""
+    partial, missing = p.get("unpriced_calls"), p.get("missing_logs")
+    plus = "+" if partial or missing else ""
     facts = [f"factory total {usd(p['total_usd'])}{plus} = tokens {usd(p['tokens_usd'])}{plus} + people "
              f"{usd(p['people_usd'])} ({len(cost.get('people') or [])} people)",
              f"tokens: {p.get('tokens', 0):,}",
@@ -278,7 +294,11 @@ def cost_lines(cost, period):
     if partial:
         facts.append(f"lower bound: {partial} unpriced call{'s' if partial != 1 else ''} "
                      f"({', '.join(cost.get('unpriced_models') or []) or 'no model name'})")
-    facts.append(f"{cost.get('estimate')}; prices checked {cost.get('checked_at') or 'never'}")
+    if missing:
+        facts.append(missing_note(missing))
+    facts.append(f"{cost.get('estimate')}; {prices_note(cost)}")
+    if cost.get("scope"):
+        facts.append(cost["scope"])
     return facts
 
 
@@ -1130,13 +1150,19 @@ def brief_cost(cost, period):
     p = next((x for x in (cost or {}).get("periods") or [] if x.get("period") == period), None)
     if p is None or (cost or {}).get("state") == "not measured":
         return ["- Not measured: the line has no cost data."]
-    plus = "+" if p.get("unpriced_calls") else ""
+    plus = "+" if p.get("unpriced_calls") or p.get("missing_logs") else ""
     out = [f"- Factory total {usd(p['total_usd'])}{plus} = tokens {usd(p['tokens_usd'])}{plus} + people "
            f"{usd(p['people_usd'])}"]
     out.append(f"- Per landed change: {usd(p['usd_per_change'])} ({p['changes_landed']} landed)"
                if p.get("usd_per_change") is not None else "- Per landed change: no change landed")
     if p.get("unpriced_calls"):
         out.append(f"- Lower bound: {p['unpriced_calls']} calls of a model with no price")
+    if p.get("missing_logs"):
+        out.append(f"- {missing_note(p['missing_logs']).capitalize()}")
+    if cost.get("prices_state") in ("stale", "not checked"):
+        out.append(f"- {prices_note(cost).capitalize()}")
+    if cost.get("scope"):
+        out.append(f"- Scope: {cost['scope']}")
     return out
 
 
@@ -2391,7 +2417,7 @@ def render_cost(cost, kpis=None, first="week"):
         days = (kpis or {}).get("selected_days") if period == "selected" else {"day": 1, "week": 7, "month": 30}[period]
         facts = cost_lines(cost, period)
         if p and cost.get("state") != "not measured":
-            plus = "+" if p.get("unpriced_calls") else ""
+            plus = "+" if p.get("unpriced_calls") or p.get("missing_logs") else ""
             per = usd(p["usd_per_change"]) if p.get("usd_per_change") is not None else "no change"
             main = (f'<div class="cost-main"><div><div class="label">Factory: tokens + people</div>'
                     f'<div class="fig-big fig-total">{e(usd(p.get("total_usd")))}{plus}</div><div class="muted" '

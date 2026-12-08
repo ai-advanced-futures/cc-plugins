@@ -1,5 +1,18 @@
 # Changelog
 
+## 22.6.148
+
+The cost of each call uses the price of its mode, and the cost card tells the age of the price table (PLAN-STORY-670).
+
+- `usage scan` keeps `speed` and `inference_geo` of each call. A `fast` call costs `fast_factor` times the price of its model, and a `us` call costs `prices.us_inference_factor` times (default 1.1). A fast call of a model with no `fast_factor`, or an unknown value, is unpriced, never at the standard price.
+- Calls scanned before this version have no `speed` and no `inference_geo`, so they keep the standard global price. Their cost is a lower limit when they were fast or US-only calls.
+- `sofa-prices fetch` reads the fast mode prices and the data residency multiplier of the pricing page. `--write` writes `fast_factor` and `us_inference_factor`.
+- The key `cost` of the snapshot gives `scope`, `prices_state` (`current`, `stale` or `not checked`), `prices_age_d`, `prices_max_age_d` and, for each period, `missing_logs`.
+- `snapshot take` prints a stderr warning for a stale table, for a table with no check date, and for each model with unpriced calls. It still exits 0.
+- The cost card and the brief show the stale or not checked line, the missing subagent logs and the scope.
+- `metrics --sides` counts a call that it cannot price (a fast call of a model with no `fast_factor`, an unknown `speed` or `inference_geo`) as an unpriced call, and a US-only call uses `prices.us_inference_factor`.
+- What you change: update the plugin on each station before you run `sofa-prices fetch --write`. An older `sofa-state` refuses a model with the new key `fast_factor` (`floor check` exits 1, and the snapshot drops the price).
+
 ## 22.6.146
 
 A repeated store step writes 1 time (PLAN-STORY-680). `sofa-state message log` and `item trip` take `--request K`: a second call with K writes nothing, and a call with K and other values exits 2 and writes nothing. The new form `item close --id W --state done|cancelled|waiting --session N --type TYPE --to NAME --subject S` writes the state of W and the message header in 1 transaction. `item close --pr N` works as before. `prune` also removes old request keys. The station rules use `--request <msg_id>` and `item close`.

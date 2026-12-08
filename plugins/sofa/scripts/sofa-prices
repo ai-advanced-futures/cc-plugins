@@ -11,6 +11,12 @@ The page is the Markdown form of the pricing page of the Claude docs. The script
 writes, the cache hits and the output. A model with 2 rows "(for prompts up to N tokens)" and "(for prompts over N
 tokens)" gets `long_context_threshold` N and `long_context_factor` (the over price / the base price, the same for each
 token kind). A failure (no network, no table, a cell that is not a price) exits 1 and writes nothing.
+
+It also reads 2 premiums (PLAN-STORY-670). The table of the section "Fast mode pricing" gives `fast_factor` of each of
+its models: the fast input price / the input price of "Model pricing". The fast output price / the output price must
+give the same factor, else the script stops. The first "<number>x multiplier" of the section "Data residency pricing"
+gives `prices.us_inference_factor`. When a section is not on the page, the script writes no such value and prints 1
+line on stderr.
 """
 import argparse
 import json
@@ -28,11 +34,18 @@ SECTION = "## Model pricing"
 COLUMNS = ["input", "cache_write_5m", "cache_write_1h", "cache_read", "output"]
 HEADERS = ["model", "base input tokens", "5m cache writes", "1h cache writes", "cache hits and refreshes",
            "output tokens"]
-_PRICE = re.compile(r"\$([0-9]+(?:\.[0-9]+)?) / MTok(?:<sup>[^<]*</sup>)?")
+_PRICE = re.compile(r"\$([0-9]+(?:\.[0-9]+)?)(?: USD)? / MTok(?:<sup>[^<]*</sup>)?")
 _NOTE = re.compile(r"\s*\(([^()]|\([^()]*\))*\)\s*$")
 _PROMPTS = re.compile(r"\(for prompts (up to|over) ([0-9][0-9,]*) tokens\)")
 _ID = re.compile(r"claude-[a-z]+(?:-[0-9]+)+")
 TIMEOUT = 30
+# PLAN-STORY-670: the 2 sections of the premiums, and the 2 lines when a section is not on the page.
+FAST_SECTION = "Fast mode pricing"
+FAST_HEADERS = ["model", "input", "output"]
+GEO_SECTION = "Data residency pricing"
+_MULTIPLIER = re.compile(r"([0-9]+(?:\.[0-9]+)?)x multiplier")
+NO_FAST = "no fast mode prices on the page; a fast call is unpriced"
+NO_GEO = "no data residency multiplier on the page; the default 1.1 applies"
 
 
 class PriceError(Exception):
@@ -113,6 +126,59 @@ def parse(page):
     return table
 
 
+def section(page, title):
+    """The text of the section TITLE of PAGE (a heading of any level), up to the next heading, or None."""
+    m = re.search(r"^#{2,6} " + re.escape(title) + r"[ \t]*$", page, re.MULTILINE)
+    if not m:
+        return None
+    rest = page[m.end():]
+    end = re.search(r"^#{1,6} ", rest, re.MULTILINE)
+    return rest[:end.start()] if end else rest
+
+
+def parse_fast(page, table):
+    """Add `fast_factor` to each model of TABLE that the section Fast mode pricing gives. Return False when the page has
+    no such section. A row of a model that TABLE does not have, or with another factor for input and output, stops."""
+    text = section(page, FAST_SECTION)
+    if text is None:
+        return False
+    seen_header, found = False, {}
+    for line in text.splitlines():
+        if not line.startswith("|"):
+            continue
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if not seen_header:
+            if [c.lower() for c in cells] != FAST_HEADERS:
+                raise PriceError("the table of Fast mode pricing has other columns than the script knows")
+            seen_header = True
+            continue
+        if set("".join(cells)) <= set(":- "):
+            continue
+        if len(cells) != len(FAST_HEADERS):
+            raise PriceError("a row of the table of Fast mode pricing has another count of cells")
+        rid = model_id(cells[0])
+        base = table.get(rid)
+        if base is None:
+            raise PriceError(f"the table of Fast mode pricing gives {rid}, which Model pricing does not give")
+        factors = {round(price_of(cells[1]) / base["input"], 4), round(price_of(cells[2]) / base["output"], 4)} \
+            if base["input"] and base["output"] else set()
+        if len(factors) != 1:
+            raise PriceError(f"the fast mode prices of {rid} are not 1 factor of its prices")
+        found[rid] = factors.pop()
+    if not found:
+        raise PriceError("the table of Fast mode pricing has no row")
+    for rid, factor in found.items():
+        table[rid]["fast_factor"] = factor
+    return True
+
+
+def parse_geo(page):
+    """The first "<number>x multiplier" of the section Data residency pricing, or None."""
+    text = section(page, GEO_SECTION)
+    m = _MULTIPLIER.search(text) if text is not None else None
+    return float(m.group(1)) if m else None
+
+
 def main_folder():
     out = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], capture_output=True,
                          text=True, timeout=30)
@@ -121,7 +187,7 @@ def main_folder():
     return os.path.dirname(out.stdout.strip())
 
 
-def write_config(path, table, checked_at):
+def write_config(path, table, checked_at, us_factor=None):
     """Write TABLE and CHECKED_AT into the rule set prices of the floor configuration at PATH, and keep each other key.
     The write is atomic: a reader sees the old file or the new file."""
     try:
@@ -133,6 +199,8 @@ def write_config(path, table, checked_at):
         raise PriceError("the floor configuration has no rule set prices")
     config["prices"]["models"] = table
     config["prices"]["checked_at"] = checked_at
+    if us_factor is not None:
+        config["prices"]["us_inference_factor"] = us_factor
     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(path)), prefix=".sofa-floor-", suffix=".tmp")
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         f.write(json.dumps(config) + "\n")
@@ -142,12 +210,20 @@ def write_config(path, table, checked_at):
 def cmd_fetch(a):
     page = open(a.source, encoding="utf-8").read() if a.source else fetch_page(a.url)
     table = parse(page)
+    has_fast = parse_fast(page, table)
+    us_factor = parse_geo(page)
     checked_at = a.today or datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    print(json.dumps({"checked_at": checked_at, "source": a.source or a.url, "models": table}, indent=2,
-                     sort_keys=True))
+    out = {"checked_at": checked_at, "source": a.source or a.url, "models": table}
+    if us_factor is not None:
+        out["us_inference_factor"] = us_factor
+    print(json.dumps(out, indent=2, sort_keys=True))
+    if not has_fast:
+        print(f"sofa-prices: {NO_FAST}", file=sys.stderr)
+    if us_factor is None:
+        print(f"sofa-prices: {NO_GEO}", file=sys.stderr)
     if a.write:
         path = a.config or os.path.join(main_folder(), ".claude", "sofa-floor.json")
-        write_config(path, table, checked_at)
+        write_config(path, table, checked_at, us_factor)
         print(f"wrote {len(table)} model prices into the rule set prices", file=sys.stderr)
     return 0
 
