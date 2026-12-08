@@ -232,7 +232,9 @@ else
     # and `-4f`, `-6f`, `-nf`, `-df`. The word `--m` is `--mirror` and each of its
     # abbreviations (PLAN-STORY-728). The 2 rules after the loop deny a `-c` value
     # (after any git option) of a `+` refspec in remote.<name>.push and of
-    # remote.<name>.mirror.
+    # remote.<name>.mirror. The 4 rules after them deny each use of the push
+    # plumbing commands `git send-pack` and `git http-push`, directly after `git`
+    # and after a git option (PLAN-STORY-976).
     push_deny=()
     for push in 'git push' 'git -* push'; do
       push_deny+=("Bash($push *--force*)")
@@ -243,6 +245,7 @@ else
       push_deny+=("Bash($push --m*)" "Bash($push * --m*)")
     done
     push_deny+=("Bash(git -* remote.*.push=+*)" "Bash(git -* remote.*.mirror*)")
+    push_deny+=("Bash(git send-pack *)" "Bash(git -* send-pack *)" "Bash(git http-push *)" "Bash(git -* http-push *)")
     settings="$(python3 -I -c '
 import json, sys
 data = json.loads(sys.argv[1] or "{}")

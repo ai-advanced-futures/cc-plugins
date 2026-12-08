@@ -1,5 +1,13 @@
 # Changelog
 
+## 22.6.155
+
+A session that `dispatch.sh` starts, except a merger session, gets 72 deny rules of a forced push, not 68 (PLAN-STORY-976). New stop: each use of `git send-pack` and `git http-push` stops with a permission refusal, directly after `git` and after a git option (for example `git -C <path> send-pack ...`). To pass, push with `git push`. No role runs these commands.
+
+New over-deny: a command that starts with `git` and a git option and has the word `send-pack` or `http-push` and then a space in its text, for example `git -C <path> commit -m "... send-pack ..."`. To pass, run `git commit` with no git option, or write the message in a file or a here-document.
+
+`references/auto-mode.md` names 3 more known-gap classes of the deny rules: the push plumbing commands (closed by the new rules), a git that the command does not start with the bare word `git` (the removed wrappers and a leading assignment are denied; the other forms stay open), and one more git environment variable that carries `-c` values (open).
+
 ## 22.6.154
 
 ### Changed
