@@ -237,7 +237,7 @@ export function segments(bar: Bar): Run[] {
     // The prompt cache is part of the context segment.
     { text: ' ' },
     p.cache,
-    ...(p.cache.details ? [{ text: p.cache.details, color: p.cache.bg }] : []),
+    ...(p.cache.details ? [{ text: ' ' }, { text: p.cache.details, color: p.cache.bg }] : []),
     ...SEP,
     ...(p.cost ? [{ text: '$ ', color: NORD.n3 }, p.cost] : [{ text: `${GAUGE} `, color: NORD.n3 }, p.quota]),
     ...SEP,

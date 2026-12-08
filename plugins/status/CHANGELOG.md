@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.3
+
+- The terminal bar leaves one space with no background between the cache state label and its time and hit rate.
+
 ## 0.3.2
 
 - Only the cache state label (`♨ warm` or `❄ cold`) has a filled background. The time and hit rate use that background color as their text color, with no fill, in both the terminal and desktop bar.
