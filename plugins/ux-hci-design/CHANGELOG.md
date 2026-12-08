@@ -2,6 +2,13 @@
 
 This file records the changes of the ux-hci-design plugin. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/). The version numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 1.10.11 - 2026-12-07
+
+### Changed
+
+- ux-design, learn and setup give each command of `ux_graph.py` in full, so they work in zsh and with a git root that has a space (PLAN-STORY-891).
+- The brain hook now runs after each save command of these skills. When a page of the UX brain has an error, the save command reports it with the page and the rule. Correct the page, then run the command again.
+
 ## 1.10.10 - 2026-12-06
 
 ### Security
