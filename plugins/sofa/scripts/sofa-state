@@ -122,6 +122,11 @@ CREATE TABLE IF NOT EXISTS merge_lease (
 CREATE TABLE IF NOT EXISTS merge_lease_holders (
     holder_pid INTEGER, holder_start TEXT, station TEXT, generation INTEGER, taken_at TEXT,
     UNIQUE(holder_pid, holder_start));
+-- PLAN-STORY-680, ADR-0043: the request ledger. 1 row for each step that a caller gave a --request key. key is the
+-- first 16 hex digits of the SHA-256 of the command, a NUL byte and the caller key; the raw key is never stored.
+-- fingerprint is the SHA-256 of the command and its values. No output is kept.
+CREATE TABLE IF NOT EXISTS request_keys (
+    key TEXT PRIMARY KEY, command TEXT NOT NULL, fingerprint TEXT NOT NULL, at TEXT NOT NULL);
 """
 
 INTERACTION_KINDS = ["ask", "answer", "veto", "request", "defect"]
@@ -631,6 +636,22 @@ def cmd_item_set(con, a):
     """Insert or update an item. Omitted flags keep the old value. '' clears --pr, --branch, --worktree,
     --waits-for, and --session of a roadmap row. '' for --id, --state, or --session of a work order exits 2. '' for
     --type gives the row the work type of the rules of STORY-461, so no row stays with no work type."""
+    check_item_forms(a)
+    # 1 write transaction: the reads and the write are 1 step. A refusal rolls back and writes nothing.
+    con.execute("BEGIN IMMEDIATE")
+    try:
+        kept, changed = apply_item_set(con, a)
+        con.commit()
+    except BaseException:
+        con.rollback()
+        raise
+    if kept:
+        print(f"{plain(a.id)}: merged stays (closed by its PR)", file=sys.stderr)
+    report_map(changed, a.id)
+
+
+def check_item_forms(a):
+    """The checks of item set that do not read the store."""
     if not _ID.fullmatch(a.id):
         raise UsageError(f"item id {plain(a.id)} is not in the form [A-Za-z0-9][A-Za-z0-9._:-]{{0,79}}", 2)
     if a.state is not None and a.state not in ITEM_STATES:
@@ -645,34 +666,30 @@ def cmd_item_set(con, a):
         raise UsageError(WAITS_ON_ERROR, 2)
     if a.summary and not _SUMMARY.fullmatch(a.summary):
         raise UsageError(SUMMARY_ERROR, 2)
-    # 1 write transaction: the reads and the write are 1 step. A refusal rolls back and writes nothing.
-    con.execute("BEGIN IMMEDIATE")
-    try:
-        _, _, _, changed = map_old_states(con, False)
-        fill_work_types(con)
-        # Row 19 of STORY-503: after the map and before the guards of check_item_set, so a key that the operator took
-        # out gets the message of row 19, not a guard message (D-7358).
-        refuse_retired(con, a, "items", a.id, "--id")
-        refuse_retired(con, a, "sessions", a.session, "--session")
-        check_item_set(con, a)
-        check_waits_on(con, a.waits_on)
-        refuse_login_in_keys(con, "item set", a.waits_on)
-        refuse_private_key(con, "item set", "items", a.id)
-        refuse_private_key(con, "item set", "sessions", a.session, "--session")
-        old = con.execute("SELECT state FROM items WHERE id = ?", (a.id,)).fetchone()
-        kept = a.state == "done" and closed_by_pr(con, a.id, old)
-        if kept:
-            a.state = None  # STORY-510, D-10483: the row keeps merged, and the other flags are written
-        write_item(con, a)
-        fill_work_types(con)
-        record_history(con, a, old["state"] if old else None, old is None)
-        con.commit()
-    except BaseException:
-        con.rollback()
-        raise
+
+
+def apply_item_set(con, a):
+    """The checks and the write of item set. The caller checked the forms and holds the write lock. Return (kept,
+    changed): kept is True when the row stays merged (STORY-510), changed is the rows that the map changed."""
+    _, _, _, changed = map_old_states(con, False)
+    fill_work_types(con)
+    # Row 19 of STORY-503: after the map and before the guards of check_item_set, so a key that the operator took
+    # out gets the message of row 19, not a guard message (D-7358).
+    refuse_retired(con, a, "items", a.id, "--id")
+    refuse_retired(con, a, "sessions", a.session, "--session")
+    check_item_set(con, a)
+    check_waits_on(con, a.waits_on)
+    refuse_login_in_keys(con, "item set", a.waits_on)
+    refuse_private_key(con, "item set", "items", a.id)
+    refuse_private_key(con, "item set", "sessions", a.session, "--session")
+    old = con.execute("SELECT state FROM items WHERE id = ?", (a.id,)).fetchone()
+    kept = a.state == "done" and closed_by_pr(con, a.id, old)
     if kept:
-        print(f"{plain(a.id)}: merged stays (closed by its PR)", file=sys.stderr)
-    report_map(changed, a.id)
+        a.state = None  # STORY-510, D-10483: the row keeps merged, and the other flags are written
+    write_item(con, a)
+    fill_work_types(con)
+    record_history(con, a, old["state"] if old else None, old is None)
+    return kept, changed
 
 
 def check_waits_on(con, value):
@@ -819,7 +836,61 @@ def print_closed(rows):
         print(f"{plain(item)}: {plain(old if old is not None else 'none')} -> {new}")
 
 
+CLOSE_STATES = ("done", "cancelled", "waiting")
+CLOSE_FLAGS = ("id", "state", "session", "msg_type", "to_name", "subject")
+# The open states that start a round of item close (PLAN-STORY-680): each open state but waiting.
+ROUND_STATES = tuple(s for s in OPEN_STATES if s != "waiting")
+
+
 def cmd_item_close(con, a):
+    """`item close --pr N` closes the rows of a landed PR (close_pr). `item close --id W ...` (PLAN-STORY-680) does
+    the item set of W and the message log of its header in 1 transaction, with 1 request key."""
+    if a.pr is not None:
+        given = [f for f in CLOSE_FLAGS + ("waits_for", "request") if getattr(a, f) is not None]
+        if given:
+            raise UsageError("item close: --pr closes the rows of a PR; give no other flag", 2)
+        return close_pr(con, a)
+    missing = [f for f in CLOSE_FLAGS if getattr(a, f) is None]
+    if missing:
+        flags = {"msg_type": "--type", "to_name": "--to"}
+        raise UsageError("item close: give --pr N, or --id, --state, --session, --type, --to and --subject; missing: "
+                         + ", ".join(flags.get(f, "--" + f.replace("_", "-")) for f in missing), 2)
+    if a.state not in CLOSE_STATES:
+        raise UsageError(f"item close: --state {plain(a.state)} is not 1 of: {', '.join(CLOSE_STATES)}", 2)
+    item = argparse.Namespace(id=a.id, state=a.state, pr=None, branch=None, worktree=None, waits_for=a.waits_for,
+                              session=a.session, reopen=False, work_type=None, waits_on=None, summary=None,
+                              take_over=False, at=a.at, db=getattr(a, "db", None))
+    check_item_forms(item)
+    if a.request is not None:
+        check_request_key(a.request)
+    con.execute("BEGIN IMMEDIATE")
+    result = {}
+    try:
+        key = a.request
+        if key is None:
+            marks = ", ".join("?" for _ in ROUND_STATES)
+            rounds = con.execute(f"SELECT COUNT(*) FROM item_history WHERE item = ? AND new_state IN ({marks})",
+                                 (a.id, *ROUND_STATES)).fetchone()[0]
+            key = f"{a.id}\0{a.msg_type}\0{rounds}"
+
+        def write():
+            result["set"] = apply_item_set(con, item)
+            con.execute("INSERT INTO messages (type, from_name, to_name, subject, at) VALUES (?, ?, ?, ?, ?)",
+                        (a.msg_type, a.session, a.to_name, a.subject, a.at))
+        with_request(con, a, "item close", key,
+                     [a.id, a.state, a.waits_for, a.session, a.msg_type, a.to_name, a.subject], write)
+        con.commit()
+    except BaseException:
+        con.rollback()
+        raise
+    if result:
+        kept, changed = result["set"]
+        if kept:
+            print(f"{plain(a.id)}: merged stays (closed by its PR)", file=sys.stderr)
+        report_map(changed, a.id)
+
+
+def close_pr(con, a):
     """`item close --pr N` (STORY-510, D-10481): close the open work orders of the landed PR N. An exception to the owner
     guard: it writes the rows of other sessions with no --take-over, and only the rows of landed_rows. Exit 2 when N is
     not on origin/main."""
@@ -887,22 +958,67 @@ def cmd_item_list(con, a):
 
 
 def cmd_item_trip(con, a):
-    """Record one hand-over of an item between two roles."""
+    """Record one hand-over of an item between two roles. With --request K, a second call with K writes nothing."""
+    if a.request is not None:
+        check_request_key(a.request)
     con.execute("BEGIN IMMEDIATE")  # T1: the check and the write under 1 write lock
-    refuse_retired(con, a, "items", a.id, "--id")
-    refuse_private_key(con, "item trip", "items", a.id, "--id")
-    con.execute("INSERT INTO trips (item, from_role, to_role, at) VALUES (?, ?, ?, ?)",
-                (a.id, a.from_role, a.to_role, a.at))
-    con.commit()
+    try:
+        refuse_retired(con, a, "items", a.id, "--id")
+        refuse_private_key(con, "item trip", "items", a.id, "--id")
+        with_request(con, a, "item trip", a.request, [a.id, a.from_role, a.to_role], lambda: con.execute(
+            "INSERT INTO trips (item, from_role, to_role, at) VALUES (?, ?, ?, ?)",
+            (a.id, a.from_role, a.to_role, a.at)))
+        con.commit()
+    except BaseException:
+        con.rollback()
+        raise
+
+
+# --- the request ledger (PLAN-STORY-680, ADR-0043) ---
+# A step with --request K writes 1 time. The ledger keeps the digest of the command and K, and the digest of the values
+# of the step. A second call with the same K and the same values writes nothing and exits 0; with other values it
+# writes nothing and exits 2. The steps print nothing on a success, so the ledger keeps no output.
+REQUEST_KEY_MAX = 128
+
+
+def check_request_key(key):
+    """Exit 2 unless KEY has 1 to 128 characters and no control character."""
+    if not 1 <= len(key) <= REQUEST_KEY_MAX or any(ord(c) < 32 or ord(c) == 127 for c in key):
+        raise UsageError(f"--request takes 1 to {REQUEST_KEY_MAX} characters with no control character", 2)
+
+
+def with_request(con, a, command, key, values, write):
+    """Run WRITE 1 time for KEY (no KEY: each time). The caller holds the write lock and commits."""
+    if key is None:
+        write()
+        return
+    digest = hashlib.sha256(f"{command}\0{key}".encode()).hexdigest()[:16]
+    fingerprint = hashlib.sha256(json.dumps([command, values]).encode()).hexdigest()
+    row = con.execute("SELECT fingerprint FROM request_keys WHERE key = ?", (digest,)).fetchone()
+    if row is None:
+        write()
+        con.execute("INSERT INTO request_keys (key, command, fingerprint, at) VALUES (?, ?, ?, ?)",
+                    (digest, command, fingerprint, a.at))
+    elif row[0] != fingerprint:
+        raise UsageError(f"the request {digest[:8]} was used for another step; nothing written.", 2)
 
 
 # --- messages ---
 
 def cmd_message_log(con, a):
-    """Record the header of a message. The body is never stored."""
-    con.execute("INSERT INTO messages (type, from_name, to_name, subject, at) VALUES (?, ?, ?, ?, ?)",
-                (a.type, a.from_name, a.to_name, a.subject, a.at))
-    con.commit()
+    """Record the header of a message. The body is never stored. With --request K, a second call with K writes
+    nothing."""
+    if a.request is not None:
+        check_request_key(a.request)
+    con.execute("BEGIN IMMEDIATE")
+    try:
+        with_request(con, a, "message log", a.request, [a.type, a.from_name, a.to_name, a.subject], lambda: con.execute(
+            "INSERT INTO messages (type, from_name, to_name, subject, at) VALUES (?, ?, ?, ?, ?)",
+            (a.type, a.from_name, a.to_name, a.subject, a.at)))
+        con.commit()
+    except BaseException:
+        con.rollback()
+        raise
 
 
 # --- decisions ---
@@ -2772,12 +2888,13 @@ def cmd_report(con, a):
 
 
 def cmd_prune(con, a):
-    """Remove heartbeats and messages older than N days, and gate results older than 14 days."""
+    """Remove heartbeats, messages and request keys older than N days, and gate results older than 14 days."""
     limit = (parse_iso(a.at) - timedelta(days=a.days)).strftime("%Y-%m-%dT%H:%M:%SZ")
     gate_limit = (parse_iso(a.at) - timedelta(days=GATE_KEEP_DAYS)).strftime("%Y-%m-%dT%H:%M:%SZ")
     with con:
         con.execute("DELETE FROM heartbeats WHERE at < ?", (limit,))
         con.execute("DELETE FROM messages WHERE at < ?", (limit,))
+        con.execute("DELETE FROM request_keys WHERE at < ?", (limit,))
         con.execute("DELETE FROM gate_results WHERE started_at < ?", (gate_limit,))
 
 
@@ -5963,14 +6080,27 @@ def build_parser():
     sp.add_argument("--id", required=True)
     sp.add_argument("--to", required=True)
     sp.set_defaults(lock_tries=1, locked="item rename: the store is locked by another writer; no change (try again)")
-    sp = leaf(i, "close", cmd_item_close, "close the open work orders of a PR that is on origin/main: merged for a row "
-              "with a branch, else done (STORY-510). It writes the rows of other sessions; exit 2 when the PR is not landed")
-    sp.add_argument("--pr", required=True, type=int)
+    sp = leaf(i, "close", cmd_item_close, "with --pr N: close the open work orders of a PR that is on origin/main: "
+              "merged for a row with a branch, else done (STORY-510); it writes the rows of other sessions; exit 2 when "
+              "the PR is not landed. With --id: set the work order to done, cancelled or waiting and log the header of "
+              "its message in 1 transaction (PLAN-STORY-680); a second call in the same round writes nothing")
+    sp.add_argument("--pr", type=int)
+    sp.add_argument("--id")
+    sp.add_argument("--state", help="done, cancelled or waiting")
+    sp.add_argument("--waits-for", dest="waits_for")
+    sp.add_argument("--session", help="your name; also the --from of the message")
+    sp.add_argument("--type", dest="msg_type", help="the type of the message")
+    sp.add_argument("--to", dest="to_name")
+    sp.add_argument("--subject")
+    sp.add_argument("--request", help="the key of the step; with no --request, the work order, the type and the round")
     leaf(i, "sweep", cmd_item_sweep, "close the open work orders of each PR on origin/main that landed by --at (STORY-510)")
+    request_help = ("a key of this step (1 to 128 characters; the msg_id of the message): a second call with the key "
+                    "writes nothing (PLAN-STORY-680)")
     sp = leaf(i, "trip", cmd_item_trip, "record a hand-over between two roles")
     sp.add_argument("--id", required=True)
     sp.add_argument("--from", dest="from_role", required=True)
     sp.add_argument("--to", dest="to_role", required=True)
+    sp.add_argument("--request", help=request_help)
 
     m = group("message", "message headers")
     sp = leaf(m, "log", cmd_message_log, "record a message header (never the body)")
@@ -5978,6 +6108,7 @@ def build_parser():
     sp.add_argument("--from", dest="from_name", required=True)
     sp.add_argument("--to", dest="to_name", required=True)
     sp.add_argument("--subject", required=True)
+    sp.add_argument("--request", help=request_help)
 
     d = group("decision", "decisions per story")
     sp = leaf(d, "log", cmd_decision_log, "record a decision and print its id")
@@ -6150,7 +6281,7 @@ def build_parser():
         if name == "get":
             sp.add_argument("--json", action="store_true")
 
-    sp = leaf(top, "prune", cmd_prune, "remove heartbeats and messages older than N days, and gate results older "
+    sp = leaf(top, "prune", cmd_prune, "remove heartbeats, messages and request keys older than N days, and gate results older "
               "than 14 days")
     sp.add_argument("--days", required=True, type=int)
     return p

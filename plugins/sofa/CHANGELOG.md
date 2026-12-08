@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.6.146
+
+A repeated store step writes 1 time (PLAN-STORY-680). `sofa-state message log` and `item trip` take `--request K`: a second call with K writes nothing, and a call with K and other values exits 2 and writes nothing. The new form `item close --id W --state done|cancelled|waiting --session N --type TYPE --to NAME --subject S` writes the state of W and the message header in 1 transaction. `item close --pr N` works as before. `prune` also removes old request keys. The station rules use `--request <msg_id>` and `item close`.
+
 ## 22.6.144
 
 `sofa-state decision floor --from-tags` is removed (exit 2), with its local git read of the old block tags (PLAN-STORY-679). To keep the ids of a store of sofa 11 above its old blocks, run `sofa-state decision floor --set N`, with N the end of the highest block (1000K + 999). No decision id changes, and no key or tag is deleted.
