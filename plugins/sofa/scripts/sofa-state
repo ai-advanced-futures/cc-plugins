@@ -940,24 +940,18 @@ def store_numbers(con):
             if (m := DECISION_ID_RE.fullmatch(row[0] or ""))]
 
 
-# The floor (the key decision.floor, a whole number): the next id is above it. A store of sofa 11 and before shared
-# its ids with a second machine through blocks of 1000 ids (block 0 is D-001 to D-999, block K is D-<1000K+1> to
-# D-<1000K+999>, each with a tag refs/tags/sofa-decision-block/<K>). The ids of the other machine are not in this
-# store, so `decision floor --from-tags` sets the floor to the end of the highest block of the local tags.
+# The floor (the key decision.floor, a whole number) is the lowest next id for a store whose older ids are not in it.
 FLOOR_RE = re.compile(r"[0-9]{1,9}")
-BLOCK_TAG_RE = re.compile(r"sofa-decision-block/([0-9]{1,6})")
 FLOOR_RULE = "the key decision.floor is not a whole number of 1 to 9 digits; set it with decision floor --set"
 
 
-def stored_floor(con, strict=True):
-    """The floor of the store: 0 with no key. A value that is no number raises (STRICT), so no id repeats."""
+def stored_floor(con):
+    """The floor of the store: 0 with no key. A value that is no number raises, so no id repeats."""
     row = con.execute("SELECT value FROM kv WHERE key = 'decision.floor'").fetchone()
     if row is None:
         return 0
     if not FLOOR_RE.fullmatch(row[0] or ""):
-        if strict:
-            raise UsageError(f"{FLOOR_RULE}; no decision written.")
-        return 0
+        raise UsageError(f"{FLOOR_RULE}; no decision written.")
     return int(row[0])
 
 
@@ -1184,22 +1178,8 @@ def cmd_decision_risky(con, a):
         print(", ".join(subjects))
 
 
-def local_block_end(db_path):
-    """The last id number of the highest block that a local tag sofa-decision-block/<K> names, or None with no such
-    tag. It runs 1 `git tag -l` in the folder of the store (else the current folder): no fetch, no network."""
-    sofa = os.path.dirname(os.path.realpath(db_path))
-    repo = os.path.dirname(sofa) if os.path.basename(sofa) == ".sofa" else os.getcwd()
-    rc, out, err = run_git(repo, ["tag", "-l", "sofa-decision-block/*"])
-    if rc != 0:
-        raise UsageError(f"cannot read the local tags: {git_reason(err, rc)}; no floor written.")
-    blocks = [int(m.group(1)) for line in out.splitlines() if (m := BLOCK_TAG_RE.fullmatch(line.strip()))]
-    return 1000 * max(blocks) + 999 if blocks else None
-
-
 def cmd_decision_floor(con, a):
-    """Print the floor and the next id. --from-tags and --set write the floor first."""
-    if a.from_tags and a.set is not None:
-        raise UsageError("give --from-tags or --set, not the 2", code=2)
+    """Print the floor and the next id. --set writes the floor first."""
     con.execute("BEGIN IMMEDIATE")
     highest = max(store_numbers(con), default=0)
     floor = None
@@ -1210,12 +1190,6 @@ def cmd_decision_floor(con, a):
         if floor < highest:
             raise UsageError(f"--set {floor} is below the highest id of the store (D-{highest:03d}); "
                              "no floor written.", code=2)
-    elif a.from_tags:
-        end = local_block_end(a.db_path)
-        if end is None:
-            raise UsageError("no local tag sofa-decision-block/<number>; no floor written.")
-        # A second run does not lower a floor.
-        floor = max(end, stored_floor(con, strict=False))
     if floor is not None:
         con.execute("INSERT INTO kv (key, value) VALUES ('decision.floor', ?) "
                     "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (str(floor),))
@@ -6019,8 +5993,6 @@ def build_parser():
     sp.add_argument("--by", required=True, help="who decided, for example decision-judge or hitl")
     sp.add_argument("--summary", required=True)
     sp = leaf(d, "floor", cmd_decision_floor, "print the floor of the decision ids and the next id")
-    sp.add_argument("--from-tags", action="store_true",
-                    help="set the floor to the end of the highest block of the local tags sofa-decision-block/<K>")
     sp.add_argument("--set", metavar="N", help="set the floor to N; not below the highest id of the store")
     sp = leaf(d, "risky", cmd_decision_risky, "print the risky subjects that the summary of a decision names")
     sp.add_argument("--id", required=True)

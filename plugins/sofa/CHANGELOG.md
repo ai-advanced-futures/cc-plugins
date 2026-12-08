@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.6.144
+
+`sofa-state decision floor --from-tags` is removed (exit 2), with its local git read of the old block tags (PLAN-STORY-679). To keep the ids of a store of sofa 11 above its old blocks, run `sofa-state decision floor --set N`, with N the end of the highest block (1000K + 999). No decision id changes, and no key or tag is deleted.
+
 ## 22.6.143
 
 After `/sofa:board live artifact stop`, the next live artifact gets the first Board at once (PLAN-STORY-881).
