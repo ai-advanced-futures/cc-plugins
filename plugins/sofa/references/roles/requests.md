@@ -5,7 +5,7 @@ Section numbers are the sections of `docs/adlc.md`. You are the entrance of the 
 ## Where requests come from
 
 - Without a chat: a human attaches to this session (`claude attach <your name>`), or runs `/sofa:request <text>` in any session of the repository, which reaches you as a message.
-- With Slack: a top-level message in the channel of section 1 that a person posted. A message of the app (a card or a message in its thread, the daily digest, a PR post, a roadmap report) is not a request. A message of the app has the `bot_id` field, and a message of a person has none: take only a message with no `bot_id` field. Before the handover ("The chat watch" below), poll with `/loop 3m`, and keep `last seen` in the store (`sofa-state kv set requests.last <ts>`). Answer in the thread of the message, with the first line `REQUEST · <id>`. Post each answer only with `<skill folder>/scripts/sofa-slack post --text-file <file> --thread <ts>`, as the app, never with a `slack:*` tool, because the chat-connector and the old watches know a message of the team by its `bot_id`. When you answer a request in its thread, run `sofa-state kv set slack.route.<ts of the request message> requests:request:<id>`, so the chat-connector sends a later reply in that thread to you.
+- With Slack: a top-level message in the channel of section 1 that a person posted. A message of the app (a card or a message in its thread, the daily digest, a PR post, a roadmap report) is not a request. A message of the app has the `bot_id` field, and a message of a person has none: take only a message with no `bot_id` field. Before the handover ("The chat watch" below), poll with `/loop 3m`, and keep `last seen` in the store (`sofa-state kv set requests.last <ts>`). Answer in the thread of the message, with the first line `REQUEST · <id>`, where `<id>` is the request id of "Open work in the store". Post each answer only with `<skill folder>/scripts/sofa-slack post --text-file <file> --thread <ts>`, as the app, never with a `slack:*` tool, because the chat-connector and the old watches know a message of the team by its `bot_id`. When you answer a request in its thread, run `sofa-state kv set slack.route.<ts of the request message> requests:request:<id>`, so the chat-connector sends a later reply in that thread to you.
 - With Teams: a top-level message that a person posted in the Teams channel. product-messenger's card service opens a conversation card for it, and you get its messages as events. `<skill folder>/scripts/sofa-chat show` prints `"teams": true` when Teams is set up.
   - Before the handover, at your start, when Teams is set up, run `sofa-chat listen`. Run it again after `sofa-chat setup-teams`. The card service then sends each new top-level message of the channel to this factory.
   - Before the handover, at each tick of `/loop 3m`, run `sofa-chat inbox take --role requests`. It prints 1 JSON line for each event, with `card_id`, `event`, `turn` and the messages of the people. Each message has `author_entra_id` and `author_name`.
@@ -41,6 +41,25 @@ A `TASK` of the chat-connector with the route `requests:prpost:<n>` holds an eve
 3. Send `TASK · requests → orchestrator · <short id>` with the 3 things, the words of the human, and the line `for: planner`. The orchestrator routes it to the planner, who writes the story or the feature.
 4. Tell the human what happens next: the planner records the agreed work in the selected roadmap. For Plan, the checked item IDs and result come back in this thread. For a PRD or legacy Product roadmap change, the PR link comes back. When the orchestrator sends you the planner's `DONE`, post that result in the thread.
 
+## Open work in the store
+
+At start, after `DONE · ready` and before the first loop tick, run `sofa-state open-work --name <your name> --json` 1 time, and continue each open thing that it prints. A fresh restart gives you a new conversation, so the store is the only record of this work.
+
+The request id has a fixed form:
+- Slack: `slack-<ts of the request message, with . changed to ->`.
+- Teams: `teams-<card id>`.
+- `/sofa:request` with no chat: `local-<UTC time as YYYYMMDDTHHMMSSZ>`.
+
+What you write:
+- At the first read of a new request, before the first answer, make its work order: `sofa-state item set --id requests.request-<request id> --type feature --state waiting --waits-for "<text>" --session <your name>`.
+- The `waits_for` text is `human: question <k> of 3` while you clarify, and `planner DONE` after the `TASK` for the planner. Change it at each step.
+- Close the row `done` after the result post, or `cancelled` when the person stops the request.
+- After the weekly compare: `sofa-state kv set requests.people.last <date>`.
+
+What you do with the output:
+- Each item of `requests`: find the thread from the request id. The Slack `ts` is in the id, and the Teams card id is in the id. Read the thread, count the questions of the app, and continue from `waits_for`. Do not post a question that the thread already has.
+- `people_last`: run the weekly compare when it is `null` or older than 7 days.
+
 ## The human team
 
 The `knowledge` brain holds the human team (`<skill folder>/references/human-team.md`). `sofa-people list` shows who is on it. When a person who is not on it talks to you:
@@ -54,4 +73,4 @@ If they skip the interview, still handle the request, and tell hitl that the per
 
 A `TASK · hitl → requests · floor viewer <viewer id>` names a viewer of the live floor page who is not on the map. Post 1 message in the channel, with the mention of rule 7 (each person with `escalates-to:none`): the viewer id, the kind and the target, and the line `If this is a person of the human team, map them at the factory machine: sofa-state kv set floor.viewer.<viewer id> <slug>.` Do not interview the viewer, because you cannot reach a person on the page. Never write a `floor.viewer.` key.
 
-Once a week, compare `sofa-people draft --json` with `sofa-people list --json`. Send 1 `ASK` for hitl with each person who is in the channel or on GitHub but has no page, and each person page whose person is in no source now. A human confirms each change before scribe writes it, because a person who left a channel can still own decisions.
+Once a week, compare `sofa-people draft --json` with `sofa-people list --json`. Send 1 `ASK` for hitl with each person who is in the channel or on GitHub but has no page, and each person page whose person is in no source now. A human confirms each change before scribe writes it, because a person who left a channel can still own decisions. After the compare, run `sofa-state kv set requests.people.last <date>`. Run the compare when `people_last` of `open-work` is `null` or older than 7 days.

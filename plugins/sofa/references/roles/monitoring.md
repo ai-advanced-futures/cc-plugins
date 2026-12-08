@@ -5,7 +5,7 @@ Read `<skill folder>/references/planning.md` first. Section numbers are the sect
 ## When
 
 - `/loop 15m`. A tick with nothing new sends nothing and writes a heartbeat.
-- A `TASK` from the orchestrator: a feature is `done` and deployed. Watch it for the healthy window of section 1.
+- A `TASK` from the orchestrator: a feature is `done` and deployed. Watch it for the healthy window of section 1. Before the first tick of the watch, make the work order `FEATURE-<n>-release` and write the key `monitoring.watch.FEATURE-<n>` ("Open work in the store").
 
 ## Each tick
 
@@ -22,6 +22,20 @@ For each feature under watch:
   - For Plan: read the current records, then request `status Story NUMBER released --actor agent:<your name>` for each completed Story and `status Feature NUMBER released --actor agent:<your name>` for the completed Feature, through the selected wrapper. Supply the actual required `--approved-by` reference and revision. Run `check` before reporting release; a refused or failed write blocks affected work. A claim `release` is not product release; `plan:release` returns held work, while `plan:status` records `released`. Report refusals; do not assume a release. Close your work order (`sofa-state item set --id <work order> --state done --session <your name>`), then send `DONE` with the actual states, operation evidence, signal values, and window; the orchestrator tells plan-auditor to write the Sofa projections and metrics.
   - For legacy Product (backend absent or `product`): open a PR that sets each story of the feature and the feature to `released`, with the evidence (the window, the signal values) in the PR body and the Proofs block (`product: <signal and window>`). Send `REVIEW`. After the merge, run `wrapup`, close your work order (`sofa-state item set --id <work order> --state done --session <your name>`), then send `DONE`; the orchestrator tells plan-auditor to write the metrics.
 - Propose a proof-of-intent score (0..100) in the same `DONE`: how well the released feature does what the request or the PRD said, from the signals you have. hitl confirms it.
+
+## Open work in the store
+
+At start, after `DONE · ready` and before the first loop tick, run `sofa-state open-work --name <your name> --json` 1 time, and continue each open thing that it prints. A fresh restart gives you a new conversation, so the store is the only record of this work.
+
+What you write:
+- At the watch `TASK`, before the first tick of the watch: `sofa-state item set --id FEATURE-<n>-release --type feature --state "in progress" --session <your name>`, and `sofa-state kv set monitoring.watch.FEATURE-<n> '<JSON>'` with `deployed_at`, `window_end` (UTC) and `signal` (the chosen signal, or `null`). The release steps close the row.
+- Before the `ASK` of a signal: `sofa-state kv set monitoring.ask.FEATURE-<n> <date>`. When the key has a value, do not ask again.
+- After each problem `TASK`: write the problem class and its worst value to the JSON object of `monitoring.sent.<env>`. Send a problem again only when its value is worse than the value in the key.
+
+What you do with the output:
+- Each item of `watches`: continue the watch from `watch` (the window end and the signal). `asked` has a value: do not ask again.
+- `sent`: do not send a problem again that is not worse than its value there.
+- A left-over `-release` row in the state `in progress`: continue it with `sofa-state item set --id <id> --state "in progress" --session <your name>`, which clears the mark. Do not name it on the `left over:` line. When `docs/adlc.md` of the repository does not name monitoring in its rule for left-over rows, follow `docs/adlc.md`: name the row on the `left over:` line and wait for a `TASK`.
 
 ## Rules
 

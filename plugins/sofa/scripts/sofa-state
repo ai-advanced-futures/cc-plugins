@@ -2353,6 +2353,93 @@ def cmd_kv_get(con, a):
     print(row["value"])
 
 
+# --- open work (STORY-490) ---
+
+_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+def _cols(con, table):
+    """The column names of a table (a read-only store of an earlier version can miss a column)."""
+    return {r[1] for r in con.execute(f"PRAGMA table_info({table})")}
+
+
+def _kv_prefix(con, prefix):
+    """Each (key, value) whose key starts with prefix, in key order."""
+    return con.execute("SELECT key, value FROM kv WHERE substr(key, 1, ?) = ? ORDER BY key",
+                       (len(prefix), prefix)).fetchall()
+
+
+def _kv_one(con, key):
+    row = con.execute("SELECT value FROM kv WHERE key = ?", (key,)).fetchone()
+    return None if row is None else row["value"]
+
+
+def _json_or_text(value):
+    if value is None:
+        return None
+    try:
+        return json.loads(value)
+    except ValueError:
+        return value
+
+
+def cmd_open_work(con, a):
+    """Print the open work of 1 session, from the role of its sessions row (STORY-490 decisions 2 and 3). A fresh
+    session runs it 1 time at start. Read only: it opens no write transaction."""
+    row = None if con is None else con.execute("SELECT role FROM sessions WHERE name = ?", (a.name,)).fetchone()
+    if row is None:
+        raise UsageError(f"no session {a.name}")
+    role = row["role"]
+    lo = "left_over_at" if "left_over_at" in _cols(con, "items") else "NULL AS left_over_at"
+    items = [dict(r) for r in con.execute(
+        f"SELECT id, state, waits_for, {lo} FROM items WHERE session = ? AND (state IS NULL OR state NOT IN "
+        f"({', '.join('?' for _ in CLOSED_STATES)})) ORDER BY id", (a.name, *CLOSED_STATES))]
+    out = {"name": a.name, "role": role, "items": items}
+    if role == "hitl":
+        threads = {v: k[len("hitl.thread."):] for k, v in _kv_prefix(con, "hitl.thread.")}
+        options = _kv_prefix(con, "hitl.option.")
+        chan = "channel" if "channel" in _cols(con, "asks") else "NULL AS channel"
+        cards = []
+        for r in con.execute(f"SELECT id, {chan} FROM asks WHERE closed_at IS NULL ORDER BY opened_at, id"):
+            ts = threads.get(r["id"])
+            cards.append({
+                "id": r["id"], "channel": r["channel"], "thread": ts,
+                "options": con.execute("SELECT COUNT(*) FROM ask_options WHERE ask = ?", (r["id"],)).fetchone()[0],
+                "options_posted": sum(1 for _, v in options if (v or "").startswith(r["id"] + ":")),
+                "last_read": None if ts is None else _kv_one(con, f"hitl.{ts}"),
+                "interjected": None if ts is None else _kv_one(con, f"hitl.interject.{ts}")})
+        out["cards"] = cards
+        routes = [v or "" for _, v in _kv_prefix(con, "slack.route.")]
+
+        def last(kind, extra=()):
+            dates = [v[len(kind):] for v in routes if v.startswith(kind) and _DATE.fullmatch(v[len(kind):])]
+            dates += [v for v in extra if v and _DATE.fullmatch(v)]
+            return max(dates) if dates else None
+        out["digest_last"] = last("hitl:digest:", [v for _, v in _kv_prefix(con, "hitl.digest.")])
+        out["followup_last"] = last("hitl:followup:")
+    elif role == "requests":
+        pre = "requests.request-"
+        out["requests"] = [{"id": i["id"], "request": i["id"][len(pre):], "waits_for": i["waits_for"]}
+                           for i in items if i["id"].startswith(pre)]
+        out["people_last"] = _kv_one(con, "requests.people.last")
+    elif role == "monitoring":
+        watches = []
+        for i in items:
+            if not i["id"].endswith("-release"):
+                continue
+            feature = i["id"][:-len("-release")]
+            watches.append({"id": i["id"], "feature": feature,
+                            "watch": _json_or_text(_kv_one(con, f"monitoring.watch.{feature}")),
+                            "asked": _kv_one(con, f"monitoring.ask.{feature}")})
+        out["watches"] = watches
+        out["sent"] = {k[len("monitoring.sent."):]: _json_or_text(v) for k, v in _kv_prefix(con, "monitoring.sent.")}
+    if a.json:
+        print(json.dumps(out))
+        return
+    for key, value in out.items():
+        print(f"{key}: {value if isinstance(value, str) or value is None else json.dumps(value)}")
+
+
 # --- metrics, report, prune ---
 
 def story_metrics(con, story):
@@ -6325,6 +6412,12 @@ def build_parser():
     sp.add_argument("key")
     sp = leaf(v, "list", cmd_kv_list, "print key and value (tab between) for each key with a prefix")
     sp.add_argument("--prefix", required=True)
+
+    sp = leaf(top, "open-work", cmd_open_work, "print the open work of 1 session from the role of its sessions row "
+              "(items; hitl cards, digest and follow-up; requests; monitoring watches); read only, exit 1 for no session")
+    sp.add_argument("--name", required=True)
+    sp.add_argument("--json", action="store_true")
+    sp.set_defaults(read_only=True)
 
     sp = leaf(top, "metrics", cmd_metrics, "print the metrics of one story")
     sp.add_argument("--story", required=True)

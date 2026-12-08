@@ -1,5 +1,11 @@
 # Changelog
 
+## 22.6.154
+
+### Changed
+
+- hitl, requests and monitoring keep their open work in the state store, and a fresh session continues it: the new read `sofa-state open-work` (STORY-490). Each of the 3 role files has the section "Open work in the store": the interjection key of hitl, the work order `requests.request-<request id>` and the key `requests.people.last` of requests, and the work order `FEATURE-<n>-release` and the keys `monitoring.watch.`, `monitoring.ask.` and `monitoring.sent.` of monitoring. Station step 3 lets monitoring continue its own left-over `-release` rows.
+
 ## 22.6.153
 
 `metrics --sides` counts the code-quality and verifier checks of a side, and puts a job that names 2 PRs in no side (PLAN-STORY-773, PLAN-STORY-774).
