@@ -16,6 +16,7 @@ import io
 import json
 import os
 import re
+import secrets
 import shlex
 import signal
 import subprocess
@@ -87,20 +88,48 @@ def rel(root, path) -> str:
     return Path(path).resolve().relative_to(Path(root).resolve()).as_posix()
 
 
+LOG_DIR = "log"
+
+
 def log(c, operation, text, who) -> None:
-    path = c.dir / "log.md"
-    lines = path.read_text("utf-8").splitlines() if path.is_file() else ["# Log"]
+    """Write 1 entry file `log/<YYYY-MM-DD>/<HHMMSS>-<4 hex>.md` (PLAN-STORY-928, ADR-0041).
+
+    `log.md` is frozen and gets no line, so 2 branches that each write an entry make 2 file
+    names, and git merges them with no conflict."""
+    if c.archive is not None and c.archive.resolve() == (c.dir / LOG_DIR).resolve():
+        raise UsageError(f"archive_dir is {LOG_DIR!r}: the log entry files and the archived ADRs "
+                         f"cannot share 1 folder; rename archive_dir in .claude/adr.json")
     now = stamp()
-    entry = f"* **{operation}**: {' '.join(text.split())}, by {who}, at {now}"
-    heading = f"## {now[:10]}"
-    if heading in lines:
-        at = lines.index(heading) + 1
-        while at < len(lines) and lines[at].startswith("* "):
-            at += 1
-        lines.insert(at, entry)
-    else:
-        lines[1:1] = ["", heading, entry]
-    path.write_text("\n".join(lines).rstrip("\n") + "\n", encoding="utf-8")
+    entry = f"* **{operation}**: {' '.join(text.split())}, by {who}, at {now}\n"
+    day = c.dir / LOG_DIR / now[:10]
+    day.mkdir(parents=True, exist_ok=True)
+    clock = now[11:19].replace(":", "")
+    while True:
+        try:
+            with (day / f"{clock}-{secrets.token_hex(2)}.md").open("x", encoding="utf-8", newline="\n") as handle:
+                handle.write(entry)
+            return
+        except FileExistsError:
+            continue
+
+
+def log_entries(c) -> list[tuple[str, str]]:
+    """Each entry as (date, line), newest first: the entry files, then the lines of `log.md`."""
+    found: list[tuple[str, str]] = []
+    base = c.dir / LOG_DIR
+    files = sorted((p for p in base.glob("*/*.md") if p.is_file()),
+                   key=lambda p: (p.parent.name, p.name), reverse=True) if base.is_dir() else []
+    for path in files:
+        found.extend((path.parent.name, line) for line in path.read_text("utf-8").splitlines() if line.strip())
+    path = c.dir / "log.md"
+    if path.is_file():
+        day = ""
+        for line in path.read_text("utf-8").splitlines():
+            if line.startswith("## "):
+                day = line[3:].strip()
+            elif line.startswith("* "):
+                found.append((day, line))
+    return found
 
 
 def manifest_fields(c) -> dict:
@@ -475,6 +504,7 @@ def cmd_init(args) -> int:
     if not c.dir.is_dir():
         raise UsageError(f"{c.dir} does not exist. Run /architecture:setup first.")
     if not (c.dir / "log.md").exists():
+        (c.dir / "log.md").write_text("# Log\n", encoding="utf-8")
         log(c, "Setup", f"made the bundle {rel(args.root, c.dir)}", actor(args))
     regen_write(args.root)
     write_manifest(c)
@@ -934,10 +964,41 @@ def cmd_check(args) -> int:
 
 
 def cmd_log(args) -> int:
+    if args.operation is None:
+        entries = log_entries(corpus(args.root))
+        if args.since:
+            entries = [e for e in entries if e[0] >= args.since]
+        if args.limit is not None:
+            entries = entries[:args.limit]
+        out: list[str] = []
+        day: str | None = None
+        for date, line in entries:
+            if date != day:
+                out.extend(([""] if out else []) + [f"## {date}"])
+                day = date
+            out.append(line)
+        sys.stdout.write("\n".join(out) + ("\n" if out else ""))
+        return 0
+    if args.text is None:
+        raise UsageError("log OPERATION needs a TEXT; give no OPERATION to list the log")
+    if args.since or args.limit is not None:
+        raise UsageError("--since and --limit work only with no OPERATION")
     if args.operation not in OPERATIONS:
         raise UsageError(f"{args.operation!r} is not an operation: use {', '.join(OPERATIONS)}")
     log(corpus(args.root), args.operation, args.text, actor(args))
     return 0
+
+
+def _day(value):
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+        raise argparse.ArgumentTypeError(f"not a date YYYY-MM-DD: {value!r}")
+    return value
+
+
+def _positive(value):
+    if not value.isdigit() or int(value) < 1:
+        raise argparse.ArgumentTypeError(f"not a whole number of 1 or more: {value!r}")
+    return int(value)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -995,9 +1056,12 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("check")
     p.add_argument("--strict", action="store_true")
     p.set_defaults(run=cmd_check)
-    p = sub.add_parser("log")
-    p.add_argument("operation")
-    p.add_argument("text")
+    p = sub.add_parser("log", help="list the log entries, newest first; with OPERATION TEXT, "
+                                   "write 1 entry file in log/")
+    p.add_argument("operation", nargs="?")
+    p.add_argument("text", nargs="?")
+    p.add_argument("--since", type=_day, metavar="YYYY-MM-DD")
+    p.add_argument("--limit", type=_positive, metavar="N")
     p.add_argument("--by")
     p.set_defaults(run=cmd_log)
     return parser

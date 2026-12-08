@@ -155,7 +155,7 @@ Explorer does not claim to recover missing session history.
 |---|---|---|
 | `plugin` (the default) | the plugin scripts | the plugin lint |
 | `plugin+repo` | the vendored copy in `scripts/adr/` | the vendored lint, and 1 `vendored-drift` warning when the vendored copy differs from the plugin copy |
-| `repo` | only `index.md`, `links.tsv`, the archive index and `log.md` | no lint: 1 `gate-mode-repo` warning, exit 0 |
+| `repo` | only `index.md`, `links.tsv`, the archive index, `log.md` and the `log/` folder | no lint: 1 `gate-mode-repo` warning, exit 0 |
 
 - A config with `gate.deterministic: true` and no `gate.mode` is `plugin+repo`. Each other config
   with no mode is `plugin`. Another value stops each command with exit 2.
@@ -165,8 +165,8 @@ Explorer does not claim to recover missing session history.
 - In `repo`, the repository tool owns the register block, the LINKS blocks and their check. Name
   its command in `gate.command` (`--gate-command`). The plugin adds an empty LINKS block to an ADR
   page with links; the tool fills it. The tool keeps the register frontmatter, `index.md`,
-  `links.tsv`, the archive index, `log.md`, `manifest.md` and the LINKS markers as the plugin
-  wrote them.
+  `links.tsv`, the archive index, `log.md`, the `log/` folder, `manifest.md` and the LINKS markers
+  as the plugin wrote them.
 - `--strict` has 1 exception: in `repo`, `adr.py check --strict` exits 0 with its `gate-mode-repo`
   line, so a CI job that runs it does not fail.
 
@@ -227,7 +227,11 @@ their ordering, and inline comments.
 `adr_index.py`, `adr_lint.py`, and `adr_migrate.py` from `templates/verbatim/scripts`, so it runs
 the same code as the CI copy and the hook below. `upgrade` brings an old corpus to the brain
 standard: it moves `status` to `lifecycle`, adds a `generated` stamp to each ADR that has none,
-writes `log.md`, and writes `manifest.md`. The manifest sets the ADR limit of the `K-size` rule
+writes `log.md` when it is missing, and writes `manifest.md`. Each log entry is 1 file
+`log/<YYYY-MM-DD>/<HHMMSS>-<4 hex>.md`, so 2 open PRs do not conflict in the log, and `log.md`
+keeps only the older entries (PLAN-STORY-928). A skill reads the log only with `adr.py log`, which
+lists the entries of `log/` and of `log.md`, newest first (`--since YYYY-MM-DD`, `--limit N`;
+ADR-0041, decision 4). The manifest sets the ADR limit of the `K-size` rule
 to 150 lines and 3500 words. It also names the relationship fields in
 `relative_links`, so `knowledge.py neighbors` gives the edges between ADRs. An existing corpus gets it with `/architecture:migrate` (or
 `adr.py upgrade`).

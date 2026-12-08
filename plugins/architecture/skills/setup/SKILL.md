@@ -184,7 +184,7 @@ After the scaffold step (and after an adoption), run:
 uv run ${CLAUDE_PLUGIN_ROOT}/scripts/adr.py --root "$(git rev-parse --show-toplevel)" init
 ```
 
-It writes `log.md`, runs `adr_index.py --write --nav` (navigation is always
+It writes `log.md` when it is missing, writes the Setup entry as 1 file in `log/`, runs `adr_index.py --write --nav` (navigation is always
 on), and then writes `manifest.md` and the registry entry `adr`.
 
 ## Migrate mode

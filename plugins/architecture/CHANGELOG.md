@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.4.5
+
+### Changed
+
+- Each adr log entry is 1 file `log/<YYYY-MM-DD>/<HHMMSS>-<4 hex>.md` in the ADR folder, so 2 open PRs that write to the adr brain do not conflict in `log.md`. `log.md` keeps its older entries and gets no new line. `adr.py log` with no operation lists the entries of `log/` and of `log.md`, newest first, with `--since` and `--limit`. `adr.py log` exits 2 when `archive_dir` is `log` (PLAN-STORY-928).
+- Update knowledge to 2.2.29 or newer before architecture, then reload each session. An older knowledge plugin gives errors on an ADR folder with a `log/` folder. In `repo` gate mode, the repository tool keeps the `log/` folder as the plugin writes it.
+
 ## 1.4.4
 
 ### Changed
