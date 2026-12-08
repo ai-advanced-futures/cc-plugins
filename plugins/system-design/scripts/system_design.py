@@ -11,13 +11,14 @@ on success, 1 on a data error, a failed check, or a stale file, 2 on wrong input
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 from pathlib import Path
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from sdlib import DataError, UsageError, check, migrate, regen, writer  # noqa: E402
+from sdlib import DataError, UsageError, check, logbook, migrate, regen, writer  # noqa: E402
 from sdlib.bundle import DEFAULT_DIR, shown  # noqa: E402
 from sdlib.issues import report  # noqa: E402
 
@@ -51,6 +52,18 @@ def cmd_init(args) -> int:
 
 
 def cmd_log(args) -> int:
+    if args.operation is None:
+        found = logbook.entries(writer.bundle_dir(args.root) / "log.md")
+        if args.since:
+            found = [e for e in found if e[0] >= args.since]
+        if args.limit is not None:
+            found = found[:args.limit]
+        sys.stdout.write(logbook.render(found))
+        return 0
+    if args.text is None:
+        raise UsageError("log OPERATION needs a TEXT; give no OPERATION to list the log")
+    if args.since or args.limit is not None:
+        raise UsageError("--since and --limit work only with no OPERATION")
     writer.log(args.root, args.operation, args.text, args.by)
     return 0
 
@@ -61,9 +74,24 @@ def add_init(parser) -> None:
     parser.add_argument("--by", help="the actor")
 
 
+def _day(value):
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+        raise argparse.ArgumentTypeError(f"not a date YYYY-MM-DD: {value!r}")
+    return value
+
+
+def _positive(value):
+    if not value.isdigit() or int(value) < 1:
+        raise argparse.ArgumentTypeError(f"not a whole number of 1 or more: {value!r}")
+    return int(value)
+
+
 def add_log(parser) -> None:
-    parser.add_argument("operation", help="Setup, Learn, Settle, Forget, Upgrade, Migrate, or Report")
-    parser.add_argument("text")
+    parser.add_argument("operation", nargs="?",
+                        help="Setup, Learn, Settle, Forget, Upgrade, Migrate, or Report; omit it to list the log")
+    parser.add_argument("text", nargs="?")
+    parser.add_argument("--since", type=_day, metavar="YYYY-MM-DD", help="list only the entries of this day or later")
+    parser.add_argument("--limit", type=_positive, metavar="N", help="list only the N newest entries")
     parser.add_argument("--by", help="the actor")
 
 
@@ -158,7 +186,7 @@ COMMANDS = [
     ("resolve", add_key, cmd_resolve, "print the path of a page"),
     ("regen", add_regen, cmd_regen, "write the indexes, the LINKS blocks, links.tsv, and the system.md blocks"),
     ("check", add_check, cmd_check, "run the brain check of system-design"),
-    ("log", add_log, cmd_log, "write one log.md entry"),
+    ("log", add_log, cmd_log, "list the log entries, newest first; with OPERATION TEXT, write 1 entry file in log/"),
 ]
 
 

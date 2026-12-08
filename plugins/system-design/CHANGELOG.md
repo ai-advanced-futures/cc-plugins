@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.16
+
+### Changed
+
+- Each system-design log entry is 1 file `log/<YYYY-MM-DD>/<HHMMSS>-<4 hex>.md` in the bundle, so 2 open PRs that write to the bundle do not conflict in `log.md`. `log.md` keeps its older entries and gets no new line. `system_design.py log` with no operation lists the entries of `log/` and of `log.md`, newest first, with `--since` and `--limit` (PLAN-STORY-926).
+- Update knowledge to 2.2.29 or newer before system-design, then reload each session. An older knowledge plugin gives errors on a bundle with a `log/` folder.
+
 ## 0.4.15
 
 ### Fixed

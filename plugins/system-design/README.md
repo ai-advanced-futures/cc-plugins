@@ -38,7 +38,8 @@ retain regeneration and both checks. Compound commands retain the write-check pa
 | `resolve KEY` | Print the path of a page. |
 | `regen [--check]` | Write the indexes, the LINKS blocks, `links.tsv`, and the blocks of `system.md`. |
 | `check [--strict]` | Run the brain check: E1 to E17, W1 to W8, and X1 to X7. |
-| `log OPERATION TEXT` | Write one `log.md` entry. |
+| `log OPERATION TEXT` | Write 1 entry file `log/<YYYY-MM-DD>/<HHMMSS>-<4 hex>.md`, so 2 open PRs do not conflict in the log. `log.md` keeps only the older entries. |
+| `log [--since YYYY-MM-DD] [--limit N]` | List the entries of `log/` and of `log.md`, newest first. A skill reads the log only with this command (ADR-0041, decision 4). |
 
 ## Tests
 

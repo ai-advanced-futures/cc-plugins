@@ -73,6 +73,8 @@ def page_files(directory) -> list[Path]:
             continue
         if len(rel.parts) == 1 and path.name in ("log.md", "manifest.md"):
             continue
+        if rel.parts[0] == "log" and len(rel.parts) > 1:  # the log entry files (PLAN-STORY-926)
+            continue
         out.append(path)
     return sorted(out)
 

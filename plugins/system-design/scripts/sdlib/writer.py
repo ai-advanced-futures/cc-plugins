@@ -48,6 +48,8 @@ def init(root, directory=DEFAULT_DIR, title="System design", actor=None) -> Path
              "status": "draft", "area": slug, "area_state": "open", "anchor": schema.anchors()[slug],
              "generated": when}, f"\n# {name}\n"))
     registry_add(root, GRAPH, directory)
+    if not (folder / "log.md").exists():
+        (folder / "log.md").write_text(logbook.HEADER + "\n", encoding="utf-8", newline="\n")
     logbook.append(folder / "log.md", "Setup", f"made the bundle {directory}", actor or schema.plugin_actor())
     regen.write(root, folder)
     manifest.write(folder, manifest.fields())
