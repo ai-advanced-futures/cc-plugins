@@ -16,7 +16,7 @@ from .ids import resolve
 from .lock import write_lock
 from .new_page import create_locked
 from .page import load_page, write_page
-from .regen import collect
+from .regen import collect, write_locked
 from .statecmd import apply_change as change_state, stored_state
 from .textsafe import escape_controls, fold_single_line
 from .tree import bundle_dir
@@ -58,7 +58,9 @@ def pull(root: Path, snapshot: dict, login: str, adopt: bool = False,
     """Take the lock, then pull (`_pull`). The snapshot comes from the caller,
     so the pull makes no network call while it holds the lock (STORY-441)."""
     with write_lock(root):
-        return _pull(root, snapshot, login, adopt, now)
+        report = _pull(root, snapshot, login, adopt, now)
+        write_locked(root)
+    return report
 
 
 def _pull(root: Path, snapshot: dict, login: str, adopt: bool = False,

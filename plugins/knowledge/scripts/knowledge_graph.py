@@ -18,7 +18,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from knowledgelib import DataError, FileError, UsageError, changes, graph_check, graph_ops, graph_regen, graph_upgrade, rootpath  # noqa: E402
+from knowledgelib import DataError, FileError, UsageError, graph_check, graph_ops, graph_regen, graph_upgrade, rootpath  # noqa: E402
 from knowledgelib.graph import DEFAULT_DIR  # noqa: E402
 from knowledgelib.issues import report  # noqa: E402
 from knowledgelib.okf import shown  # noqa: E402
@@ -251,8 +251,6 @@ def main(argv=None) -> int:
     except (DataError, FileError) as error:
         print(f"ERROR: {error}", file=sys.stderr)
         return 1
-    finally:
-        changes.flush(args.root)
 
 
 if __name__ == "__main__":

@@ -119,10 +119,9 @@ After each change of the knowledge graph, the hook runs
 `knowledge_graph.py regen`, then `knowledge_graph.py check`, then
 `knowledge.py check --graph knowledge --cache-only`.
 
-The hook runs these steps only when a file of the graph changed. It finds the
-changed files in the change list that `knowledge_graph.py` writes
-(`<git dir>/knowledge-changed`), and in the file of an `Edit` or a `Write`.
-After a command that changed no file, the hook gives no output. When a command leaves no list (for example, `git` failed), the hook checks everything and shows every warning, as it did before the list.
+The hook runs only after a `Write` or an `Edit` of a file of the graph. A Bash
+command starts no step, because each write command of `knowledge_graph.py`
+regenerates the graph itself (ADR-0028).
 
 The hook shows each line of a page that changed: each `ERROR`, `WARN`, and
 `SKIP` line of that page. For the other pages, it shows 1 line for each rule
@@ -131,9 +130,6 @@ and level with the count, for example
 example a `SKIP` line of a missing plugin, shows 1 time in a session. The hook
 exits 2 only for an error on a changed page, or when a check fails as a step.
 An error on a page that did not change is a count line.
-
-`KNOWLEDGE_NO_CHANGE_LIST=1` stops `knowledge_graph.py` from writing the change
-list.
 
 ## Tests
 
@@ -157,7 +153,7 @@ Each command hook of this plugin has a switch, an environment variable.
 
 | Switch | Events and matchers | What stops at `0` |
 |---|---|---|
-| `CC_PLUGINS_KNOWLEDGE_KNOWLEDGE_HOOK_ENABLED` | PostToolUse `Write\|Edit\|Bash` | The graph check and the regen after a write to a knowledge graph. |
+| `CC_PLUGINS_KNOWLEDGE_KNOWLEDGE_HOOK_ENABLED` | PostToolUse `Write\|Edit` | The graph check and the regen after a write to a knowledge graph. |
 
 Only the value `0` turns a hook off. Each other value, and no value, keeps it on.
 

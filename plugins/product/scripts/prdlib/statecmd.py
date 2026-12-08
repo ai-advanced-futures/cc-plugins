@@ -16,7 +16,7 @@ from .links import posix
 from .lock import write_lock
 from .logbook import append_entry, state_line
 from .page import load_page, write_page
-from .regen import COMPUTED_STATES, collect, computed_state
+from .regen import COMPUTED_STATES, collect, computed_state, write_locked
 from .registry import DELIVERED_STATES, STATES, WORK_ITEMS
 from .textsafe import escape_controls
 from .tree import bundle_dir
@@ -105,8 +105,10 @@ def change(root: Path, identifier: str, wanted: str, actor: str,
            approved_by: str | None = None) -> str:
     """The CLI path: take the lock, then apply the change."""
     with write_lock(root):
-        return apply_change(root, identifier, wanted, actor, now=now,
-                            tree=tree, approved_by=approved_by)
+        result = apply_change(root, identifier, wanted, actor, now=now,
+                              tree=tree, approved_by=approved_by)
+        write_locked(root)
+    return result
 
 
 def apply_change(root: Path, identifier: str, wanted: str, actor: str,

@@ -117,7 +117,7 @@ not from the output:
 ## The hook
 
 `hooks/brain-hook.sh` runs after a Write or an Edit of a file inside the `prd` or `roadmap`
-bundle, and after a Bash command that runs `prd.py`. A quoted text that names it is not a run. The hook runs three steps, in this order:
+bundle. A Bash command starts no step, because each write command of `prd.py` regenerates the bundles itself. The hook runs three steps, in this order:
 `prd.py regen`, `prd.py check`, then the general check of the `knowledge` plugin.
 The hook shows each `ERROR`, `WARN` and `SKIP` line of a page that changed. For the other pages,
 it shows 1 line for each rule and level with the count, for example
@@ -580,7 +580,7 @@ Each command hook of this plugin has a switch, an environment variable.
 
 | Switch | Events and matchers | What stops at `0` |
 |---|---|---|
-| `CC_PLUGINS_PRODUCT_BRAIN_HOOK_ENABLED` | PostToolUse `Write\|Edit\|Bash` | The graph check and the regen after a write to the graph of the plugin. |
+| `CC_PLUGINS_PRODUCT_BRAIN_HOOK_ENABLED` | PostToolUse `Write\|Edit` | The graph check and the regen after a write to the graph of the plugin. |
 
 Only the value `0` turns a hook off. Each other value, and no value, keeps it on.
 

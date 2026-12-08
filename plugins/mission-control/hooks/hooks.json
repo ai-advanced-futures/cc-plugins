@@ -43,7 +43,7 @@
         ]
       },
       {
-        "matcher": "Write|Edit|Bash",
+        "matcher": "Write|Edit",
         "hooks": [
           {"type": "command", "command": "[ \"${CC_PLUGINS_MISSION_CONTROL_BRAIN_HOOK_ENABLED:-1}\" = 0 ] || \"${CLAUDE_PLUGIN_ROOT}/hooks/brain-hook.sh\""}
         ]

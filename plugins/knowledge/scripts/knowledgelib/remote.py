@@ -59,7 +59,7 @@ def ensure_cache(repo: str, refresh: bool = False) -> Path:
         git("reset", "--hard", "--quiet", "FETCH_HEAD", cwd=clone)
     else:
         return clone
-    okf.write_text(clone / ".git" / STAMP, str(int(time.time())), note=False)
+    okf.write_text(clone / ".git" / STAMP, str(int(time.time())))
     return clone
 
 

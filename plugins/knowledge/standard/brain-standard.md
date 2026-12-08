@@ -237,13 +237,13 @@ it reports the problem and the reason (section 10).
   a finding. The exit codes are `0` (clean, or warnings only without
   `--strict`), `1` (an error, or a warning with `--strict`), and `2` (a usage
   or a configuration error).
-- Each brain has one PostToolUse hook on `Write|Edit|Bash`. For a file in its
-  bundle, or for a Bash command that runs its save script, the hook runs
-  `regen`, then the brain check, then the general check on that bundle with
-  `--cache-only`. A command that only names the save script, for example a
-  `grep`, does not start the steps. For a Bash command, the root is the git
-  root of the `cwd` of the hook input, so a session in a worktree checks that
-  worktree. When that root has no bundle of the brain, the hook does nothing. Claude Code runs the hooks of one event in parallel, so one
+- Each brain has one PostToolUse hook on `Write|Edit`. For a Write or an Edit
+  of a file in its bundle, the hook runs `regen`, then the brain check, then
+  the general check on that bundle with `--cache-only`. A Bash command starts
+  no step (ADR-0028): each write command of the save script regenerates its
+  own output, and CI and the learn skill check a page that a shell command
+  changes. When the git root of the file has no bundle of the brain, the hook
+  does nothing. Claude Code runs the hooks of one event in parallel, so one
   hook does the three steps in this order. A hook can skip its steps when no
   file of its bundle changed. It can give only the lines of the changed pages:
   each `ERROR` and `WARN` line of a changed file, and each `SKIP` line whose

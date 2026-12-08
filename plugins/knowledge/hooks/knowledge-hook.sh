@@ -1,42 +1,23 @@
 #!/usr/bin/env bash
 # knowledge-hook.sh: the PostToolUse hook of the knowledge plugin (standard section 9).
 #
-# For a Write or an Edit of a file in the knowledge graph, or for a Bash
-# command that runs knowledge_graph.py, run three steps in this order:
+# For a Write or an Edit of a file in the knowledge graph, run three steps in
+# this order:
 #   1. knowledge_graph.py regen
 #   2. knowledge_graph.py check                            (the brain check)
 #   3. knowledge.py check --graph knowledge --cache-only   (the general check)
 # Claude Code runs the hooks of one event in parallel, so one hook does the
 # three steps. Any other tool call ends the hook at once, with no Python start.
+# A Bash command starts no step: each write command of knowledge_graph.py
+# regenerates the graph itself (ADR-0028), and CI and the learn skill check a
+# page that a shell command changes.
 #
-# A Bash command runs knowledge_graph.py when the script is in command position:
-# at the start of the command, after ; & | ( $( or a new line, or after
-# variable assignments and uv run, python, python3, bash, env, or exec. A
-# command that only names the script (grep, sed, cat, a PR text) does nothing,
-# and text in quotes is not a command (see strip_quoted). The hook also drops
-# each heredoc body and each # comment (a # at the start of a word, up to the end
-# of the line).
-# Known limits. The hook does nothing for these, though each one runs the script:
-# a script path in quotes, a script that a variable holds
-# (G="uv run .../knowledge_graph.py"; $G new ...), a command in "$(...)" inside
-# double quotes, and a script that a heredoc body feeds to a shell. An apostrophe
-# outside quotes opens a span, so the text up to the next apostrophe is not scanned.
-#
-# The hook runs the steps only when a file of the graph changed. The changed
-# files are the files in the change list of knowledge_graph.py
-# (<git dir>/knowledge-changed, one path for each line), and the file of an Edit
-# or a Write. The hook takes the list with one mv, so a second hook run never
-# reads it twice. A list with no changed file ends the hook with no output.
-# When a Bash command leaves no list (a run that could not write it), the hook
-# checks everything and shows every warning, as it did before the list.
-# The hook keeps each line of a changed page (ERROR, WARN, and a SKIP line whose
-# message starts with a page path), and gives 1 count line for each rule and
-# level of the other pages. A line that names no page shows 1 time in a session
+# The changed page is the file of the Write or the Edit. The hook keeps each
+# line of the changed page (ERROR, WARN, and a SKIP line whose message starts
+# with a page path), and gives 1 count line for each rule and level of the
+# other pages. A line that names no page shows 1 time in a session
 # (<git dir>/knowledge-hook-shown, by the session_id of the hook input).
 # Both checks run each time.
-# The root of a Bash command is the git root of the session folder (the cwd of
-# the hook input), so a session in a worktree checks that worktree. An input
-# with no cwd uses CLAUDE_PROJECT_DIR.
 #
 #   no line after the filter          exit 0, no output
 #   no error on a changed page        exit 0, the lines as additionalContext
@@ -96,90 +77,13 @@ pick_runner() {
   return 1
 }
 
-# The awk program of strip_quoted. It reads the command one time, from left to
-# right, so the time is linear in the length of the command (a loop in bash is
-# not: ${s:i:1} costs O(i)). At each position, the first quote mark opens a span,
-# and the same mark closes it. A backslash hides the next character, except
-# inside single quotes. So an apostrophe inside a double-quoted text does not
-# open a span. Do not use 2 passes (first '...', then "..."): the first pass
-# would take that apostrophe. The program also drops the body of each heredoc
-# (<<WORD, <<-WORD, <<'WORD', <<"WORD"), because a body is text and not a command.
-# It also stops a line at a # that starts a word, as a shell does.
-# "\047" is an apostrophe, because this text is inside single quotes.
-STRIP_AWK='
-function heredoc(   rest, word) {
-  rest = substr(line, i + 2, 200)
-  if (!match(rest, "^-?[ \t]*[\"\047\\\\]?[A-Za-z_][A-Za-z0-9_]*")) return 0
-  word = substr(rest, 1, RLENGTH)
-  nd++; dash[nd] = (substr(word, 1, 1) == "-")
-  sub("^-?[ \t]*[\"\047\\\\]?", "", word); delim[nd] = word
-  i += 2 + RLENGTH
-  if (substr(line, i, 1) == "\047" || substr(line, i, 1) == "\"") i++
-  return 1
-}
-{
-  line = $0; len = length(line); i = 1; nd = 0
-  while (i <= len) {
-    c = substr(line, i, 1)
-    if (q != "") {
-      if (c == "\\" && q == "\"") { i += 2; continue }
-      if (c == q) q = ""
-    } else if (c == "\\") {
-      printf "%s", substr(line, i, 2); i += 2; continue
-    } else if (c == "#" && (i == 1 || substr(line, i - 1, 1) ~ /[ \t;&|(]/)) {
-      break
-    } else if (c == "\047" || c == "\"") {
-      q = c
-    } else if (c == "<" && substr(line, i, 2) == "<<" && substr(line, i + 2, 1) != "<" && heredoc()) {
-      continue
-    } else {
-      printf "%s", c
-    }
-    i++
-  }
-  printf "\n"
-  for (k = 1; k <= nd; k++)
-    while ((getline body) > 0) {
-      if (dash[k]) sub(/^\t+/, "", body)
-      if (body == delim[k]) break
-    }
-}'
-
-# Print the Bash command $1 with each quoted span and each heredoc body removed.
-strip_quoted() {
-  printf '%s' "$1" | LC_ALL=C awk "$STRIP_AWK"
-}
-
-# Exit 0 when the Bash command $1 runs the save script.
-SAVE_SCRIPT=knowledge_graph.py
-runs_save_script() {
-  case "$1" in *"$SAVE_SCRIPT"*) ;; *) return 1 ;; esac # the common case: no quote scan
-  local script="${SAVE_SCRIPT//./\\.}"
-  local assign='([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*'
-  local launcher='((uv[[:space:]]+run|python3?|bash|env|exec)([[:space:]]+-[^[:space:]]+)*[[:space:]]+)*'
-  # One command for each line: split at ; & | ( and the new line, then match each
-  # line at its start. Each step is linear in the length of the command (one big
-  # regex with a search from each position is not). grep reads all its input, so
-  # pipefail sees no SIGPIPE.
-  strip_quoted "$1" | tr ';&|(' '\n\n\n\n' |
-    LC_ALL=C grep -E "^[[:space:]]*${assign}${launcher}[^[:space:]]*${script}([[:space:])]|\$)" >/dev/null
-}
-
 input="$(cat)"
 tool="$(printf '%s' "$input" | json_get '.tool_name' 'd.get("tool_name")')"
 plugin_root="${CLAUDE_PLUGIN_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 save="$plugin_root/scripts/knowledge_graph.py"
 general="$plugin_root/scripts/knowledge.py"
 
-changed=""
 case "$tool" in
-  Bash)
-    command="$(printf '%s' "$input" | json_get '.tool_input.command' 'd.get("tool_input", {}).get("command")')"
-    runs_save_script "$command" || exit 0
-    cwd="$(printf '%s' "$input" | json_get '.cwd' 'd.get("cwd")')"
-    root="$(git -C "${cwd:-${CLAUDE_PROJECT_DIR:-$PWD}}" rev-parse --show-toplevel 2>/dev/null)" || exit 0
-    [ -f "$root/.claude/knowledge.json" ] || exit 0
-    ;;
   Write|Edit)
     path="$(printf '%s' "$input" | json_get '.tool_input.file_path' 'd.get("tool_input", {}).get("file_path")')"
     [ -n "$path" ] || exit 0
@@ -193,24 +97,9 @@ esac
 bundle="$(json_get '.graphs.knowledge.path' 'd.get("graphs", {}).get("knowledge", {}).get("path")' < "$root/.claude/knowledge.json")"
 [ -n "$bundle" ] || exit 0
 bundle_dir="$(cd "$root/$bundle" 2>/dev/null && pwd -P)" || exit 0
-if [ "$tool" != Bash ]; then
-  case "$dir/" in "$bundle_dir/"*) ;; *) exit 0 ;; esac
-  changed="${dir#"$root"}/$(basename "$path")"
-  changed="${changed#/}"
-fi
-
-# Take the change list. After the mv, no other hook run can read it.
-list="$(git -C "$root" rev-parse --absolute-git-dir 2>/dev/null)/knowledge-changed"
-took_list=0
-if [ -f "$list" ] && mv "$list" "$list.$$" 2>/dev/null; then
-  took_list=1
-  changed="$(printf '%s\n%s\n' "$changed" "$(cat "$list.$$")")"
-  rm -f "$list.$$"
-fi
-changed="$(printf '%s\n' "$changed" | sed '/^$/d')"
-# A list with no changed file means that the command changed nothing.
-# No list at all means that no run wrote one, so check everything.
-if [ -z "$changed" ] && [ "$took_list" = 1 ]; then exit 0; fi
+case "$dir/" in "$bundle_dir/"*) ;; *) exit 0 ;; esac
+changed="${dir#"$root"}/$(basename "$path")"
+changed="${changed#/}"
 
 if ! pick_runner "${KNOWLEDGE_PYTHON:-}"; then
   printf '{"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": "%s"}}\n' \
@@ -219,8 +108,6 @@ if ! pick_runner "${KNOWLEDGE_PYTHON:-}"; then
 fi
 run() { "${runner[@]}" "$@"; }
 
-# No step of the hook writes a list, so a list never holds the writes of the hook.
-export KNOWLEDGE_NO_CHANGE_LIST=1
 if ! out="$(run "$save" --root "$root" regen 2>&1)"; then
   printf 'knowledge hook: knowledge_graph.py regen failed:\n%s\n' "$out" >&2
   exit 2
@@ -247,18 +134,15 @@ failed_step "the general check (knowledge.py check)" "$general_rc" "$general_out
 # when the page did not change. A SKIP line names a page when its message
 # starts with a path that has a /. A line that names no page shows one time in
 # a session: the file <git dir>/knowledge-hook-shown keeps the lines that this
-# session saw. With no change list after a Bash command, each page counts as
-# changed, as before the list.
+# session saw.
 git_dir="$(git -C "$root" rev-parse --absolute-git-dir 2>/dev/null)"
 shown_file="$git_dir/knowledge-hook-shown"
 session="$(printf '%s' "$input" | json_get '.session_id' 'd.get("session_id")')"
-all=0
-if [ -z "$changed" ]; then all=1; fi
 changed_file="$(mktemp)"; new_shown="$(mktemp)"
 trap 'rm -f "$changed_file" "$new_shown"' EXIT
 printf '%s\n' "$changed" > "$changed_file"
 filtered="$(printf '%s\n%s\n' "$brain" "$general_out" | LC_ALL=C awk -F '\t' \
-  -v all="$all" -v session="$session" -v changed_file="$changed_file" \
+  -v session="$session" -v changed_file="$changed_file" \
   -v shown_file="$shown_file" -v new_shown="$new_shown" '
 BEGIN {
   while ((getline l < changed_file) > 0) if (l != "") changed[l] = 1
@@ -270,7 +154,7 @@ BEGIN {
   word["ERROR"] = "errors"; word["WARN"] = "warnings"; word["SKIP"] = "SKIP lines"
 }
 function page_line(level, page, rule) {
-  if (all || (page in changed)) { print "K " $0; if (level == "ERROR") print "E"; return }
+  if (page in changed) { print "K " $0; if (level == "ERROR") print "E"; return }
   count[level " " rule]++
 }
 function no_page_line() {

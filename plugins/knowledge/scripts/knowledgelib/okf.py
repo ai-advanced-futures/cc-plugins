@@ -13,7 +13,7 @@ from pathlib import Path
 
 import yaml
 
-from knowledgelib import FileError, changes
+from knowledgelib import FileError
 
 FRONTMATTER_RE = re.compile(r"\A---\r?\n(.*?)\r?\n---[ \t]*(?:\r?\n|\Z)", re.DOTALL)
 LINKS_START = "<!-- LINKS:START (generated, do not edit) -->"
@@ -88,10 +88,9 @@ def read_text(path) -> str:
     return _retry(path, "reading", read)
 
 
-def write_text(path, text, note=True) -> None:
+def write_text(path, text) -> None:
     """Write text to a temporary file in the same folder, then put it at path with os.replace, so a write
-    that fails leaves the old file. A symbolic link keeps its place: the write goes to its target.
-    note=False keeps the path out of the change list, for a file that is not a graph file."""
+    that fails leaves the old file. A symbolic link keeps its place: the write goes to its target."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     target = path.resolve() if path.is_symlink() else path
@@ -112,13 +111,11 @@ def write_text(path, text, note=True) -> None:
                     pass
 
     _retry(path, "writing", write)
-    if note:
-        changes.note(path)
 
 
 def create_text(path, text) -> bool:
     """Make the new file path with text (mode x, LF line ends), and retry a short lock. Return False and
-    write nothing when path exists. No change list note."""
+    write nothing when path exists."""
 
     def create():
         try:
@@ -132,7 +129,7 @@ def create_text(path, text) -> bool:
 
 
 def append_text(path, text) -> None:
-    """Add text at the end of path with LF line ends, and retry a short lock. No change list note."""
+    """Add text at the end of path with LF line ends, and retry a short lock."""
 
     def append():
         with open(path, "a", encoding="utf-8", newline="\n") as handle:

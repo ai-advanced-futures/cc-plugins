@@ -7,7 +7,7 @@ from pathlib import Path, PurePosixPath
 
 import yaml
 
-from knowledgelib import DataError, FileError, UsageError, changes, graph_regen, links, logbook, manifest, okf, registry
+from knowledgelib import DataError, FileError, UsageError, graph_regen, links, logbook, manifest, okf, registry
 from knowledgelib.graph import (DEFAULT_DIR, GRAPH, LINK_FIELDS, MANIFEST_BODY, OPERATIONS, SLUG_RE, TYPES,
                                 bundle_dir, manifest_fields, plugin_actor, stamp, validate)
 
@@ -315,7 +315,6 @@ def remove(root, key, actor=None) -> Path:
     bundle = bundle_dir(root)
     path = okf.bundle_path(bundle, file)
     file.unlink()
-    changes.note(file)
     manifest.retire(bundle, file.stem)
     _log(bundle, "Forget", f"removed {path}", actor or plugin_actor())
     regen(root, done=f"the page {okf.shown(root, file)} is removed")

@@ -8,7 +8,7 @@ allowed-tools: Read, Skill, Bash(git rev-parse *), Bash(uv run ${CLAUDE_PLUGIN_R
 # Set up the business-case graph
 
 Run `git rev-parse --show-toplevel` on its own. Its output is `<git root>`. When that command fails, stop with: "This is not a git repository." Write that path itself in each command, and not a command or a variable, because Claude Code cannot check such a command before it runs, and it then asks the person or refuses the command.
-`S` is `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/bc_graph.py --root "<git root>"`. Write the script path with no quotes, because the hook of this plugin runs the checks only after a command that has the script path outside quotes.
+`S` is `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/bc_graph.py --root "<git root>"`.
 
 ## Step 1: make or upgrade the bundle
 

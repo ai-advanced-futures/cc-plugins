@@ -13,7 +13,7 @@ from __future__ import annotations
 import secrets
 from pathlib import Path
 
-from knowledgelib import changes, okf
+from knowledgelib import okf
 
 HEADER = "# Log"
 ENTRY_DIR = "log"
@@ -33,7 +33,6 @@ def append(path, line, when) -> Path:
     while True:
         target = day / f"{clock}-{secrets.token_hex(2)}.md"
         if okf.create_text(target, line + "\n"):
-            changes.note(target)
             return target
 
 

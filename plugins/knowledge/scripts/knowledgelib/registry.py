@@ -94,7 +94,7 @@ def add(root, name, path, repo=None) -> bool:
         return False
     data["graphs"][name] = entry
     file = registry_file(root)
-    okf.write_text(file, json.dumps(data, indent=2) + "\n", note=False)
+    okf.write_text(file, json.dumps(data, indent=2) + "\n")
     return True
 
 

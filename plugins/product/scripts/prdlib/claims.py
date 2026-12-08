@@ -14,7 +14,7 @@ from .links import posix
 from .lock import write_lock
 from .logbook import append_entry, entry_line, timestamp
 from .page import load_page, write_page
-from .regen import collect
+from .regen import collect, write_locked
 from .registry import WORK_ITEMS
 from .statecmd import apply_change, require_actor
 from .textsafe import escape_controls
@@ -131,6 +131,7 @@ def claim(root: Path, identifier: str | list[str], actor: str,
                  f"claimed until {page.frontmatter['claim']['lease_expires_at']}",
                  actor, now)
             taken.append(page.path)
+        write_locked(root)
     return taken
 
 
@@ -198,6 +199,7 @@ def release(root: Path, identifier: str, actor: str,
             raise DataError(
                 f"{escape_controls(path.stem)} has no claim to release")
         release_page(root, page, actor, now)
+        write_locked(root)
     return path
 
 
@@ -225,4 +227,5 @@ def expire(root: Path, actor: str, now: datetime | None = None) -> list[Path]:
                 continue
             release_page(root, page, actor, now, tree)
             released.append(path)
+        write_locked(root)
     return released

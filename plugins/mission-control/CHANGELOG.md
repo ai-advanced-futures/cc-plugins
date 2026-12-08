@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.34.1
+
+### Changed
+
+- The hook no longer runs after a Bash command. A save-script run regenerates the graph itself. A page that a shell command changes (for example `sed`), or that a save-script run changes, gets no hook check. CI and the learn skill check it. The matcher of the hook is `Write|Edit` (ADR-0028, PLAN-STORY-810). Update mission-control, then reload each session.
+
 ## 3.34.0
 
 - `/mission-control:execute` runs the mode-review checkpoint (Phase A) before each wave, in both modes and on resume. Before, the first wave always halted (ADR-071).

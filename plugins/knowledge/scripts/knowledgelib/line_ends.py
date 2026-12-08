@@ -47,12 +47,12 @@ def cmd_eol(args) -> int:
             print(f"{ATTRIBUTES} has no line {line}")
         return 1 if files or lines else 0
     for file in files:
-        okf.write_text(file, okf.read_text(file), note=False)
+        okf.write_text(file, okf.read_text(file))
         print(f"rewrote {shown(root, file)} with LF line ends")
     if lines:
         if text and not text.endswith("\n"):
             text += "\n"
-        okf.write_text(attributes, text + "".join(line + "\n" for line in lines), note=False)
+        okf.write_text(attributes, text + "".join(line + "\n" for line in lines))
         for line in lines:
             print(f"added to {ATTRIBUTES}: {line}")
     return 0

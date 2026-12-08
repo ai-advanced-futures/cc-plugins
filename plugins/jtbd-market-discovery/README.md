@@ -2,7 +2,7 @@
 
 Find market opportunities with Jobs To Be Done (JTBD) and numbers. The plugin guides you from one job statement to ranked opportunities, customer segments and a validated price.
 
-**Version:** 1.12.11
+**Version:** 1.12.12
 **Author:** ai-advanced-futures
 **License:** MIT (see `NOTICE`)
 
@@ -345,7 +345,7 @@ Each command hook of this plugin has a switch, an environment variable.
 
 | Switch | Events and matchers | What stops at `0` |
 |---|---|---|
-| `CC_PLUGINS_JTBD_MARKET_DISCOVERY_BRAIN_HOOK_ENABLED` | PostToolUse `Write\|Edit\|Bash` | The graph check and the regen after a write to the graph of the plugin. |
+| `CC_PLUGINS_JTBD_MARKET_DISCOVERY_BRAIN_HOOK_ENABLED` | PostToolUse `Write\|Edit` | The graph check and the regen after a write to the graph of the plugin. |
 
 Only the value `0` turns a hook off. Each other value, and no value, keeps it on.
 

@@ -31,15 +31,6 @@ The log:
 - `knowledge_graph.py log [--since YYYY-MM-DD] [--limit N]` lists the entries of `log/` and `log.md`, newest first. `log OPERATION TEXT` writes 1 entry file and prints its path.
 - The rule `K-log-entry` checks the path and the line form of each entry file.
 
-The change list:
-
-- `knowledgelib/changes.py` notes each file that `new`, `set`, `body`, `link`, `unlink`, `remove`, `regen`, `log`, and `upgrade` write or delete.
-- At the end of each run, `knowledge_graph.py` appends the paths (relative to the git root, one for each line) to `<git dir>/knowledge-changed`. The hook takes that file.
-- A run that changed no file makes the list empty, so a missing list means that no run wrote one.
-- `KNOWLEDGE_NO_CHANGE_LIST=1` turns the list off. Outside a git repository there is no list and no error.
-- When the list cannot be written, `knowledge_graph.py` prints one `WARN` line on stderr, and the exit code does not change.
-- `knowledge.py` writes no list.
-
 ## kq.py
 
 The local search of the `ask` and `ponder` skills. Standard library only, so the skills run it with `python3`. It writes no graph file.

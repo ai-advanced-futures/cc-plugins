@@ -235,7 +235,7 @@ Each command hook of this plugin has a switch, an environment variable.
 |---|---|---|
 | `CC_PLUGINS_BUSINESS_CASE_JUDGE_GUARD_ENABLED` | PreToolUse `Write\|Edit\|MultiEdit\|NotebookEdit`<br>PreToolUse `Agent\|Task`<br>PostToolUse `Write` | The independent-review guard: the file-tool block of the case folders, the brief check of the independent reviewer, and the receipt of a Write of the independent reviewer. |
 | `CC_PLUGINS_BUSINESS_CASE_RUNNER_GUARD_ENABLED` | PreToolUse `Bash`<br>PreToolUse `Write\|Edit`<br>PreToolUse `Read`<br>PreToolUse `Skill`<br>PostToolUse `Bash` | The runner guard: the allow decisions for the calls of a build run. |
-| `CC_PLUGINS_BUSINESS_CASE_BRAIN_HOOK_ENABLED` | PostToolUse `Write\|Edit\|Bash` | The graph check and the regen after a write to the graph of the plugin. |
+| `CC_PLUGINS_BUSINESS_CASE_BRAIN_HOOK_ENABLED` | PostToolUse `Write\|Edit` | The graph check and the regen after a write to the graph of the plugin. |
 
 Only the value `0` turns a hook off. Each other value, and no value, keeps it on.
 

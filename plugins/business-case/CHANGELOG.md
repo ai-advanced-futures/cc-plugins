@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12.14
+
+### Changed
+
+- The hook no longer runs after a Bash command. A save-script run regenerates the graph itself. A page that a shell command changes (for example `sed`), or that a save-script run changes, gets no hook check. CI and the learn skill check it. The matcher of the hook is `Write|Edit` (ADR-0028, PLAN-STORY-810). Update business-case, then reload each session.
+
 ## 0.12.13
 
 ### Fixed

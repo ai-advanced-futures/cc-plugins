@@ -91,9 +91,12 @@ def create(root: Path, type_name: str, title: str, description: str,
     trace target, of a link target and of the parent is inside the lock, so
     the page is not made from a copy that another writer changed
     (STORY-441)."""
+    from . import regen
     with write_lock(root):
-        return create_locked(root, type_name, title, description, status,
+        path = create_locked(root, type_name, title, description, status,
                              body, traces, links, sets, actor, notes)
+        regen.write_locked(root)
+    return path
 
 
 def create_locked(root: Path, type_name: str, title: str, description: str,

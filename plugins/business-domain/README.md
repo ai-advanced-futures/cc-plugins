@@ -11,12 +11,9 @@ The domain knowledge comes from `ddd-design` 0.2.0 (MIT). See `NOTICE`.
 The bundle is a graph on the brain standard of the `knowledge` plugin, a dependency of this
 plugin: it has a manifest, a registry entry, and the same output contract as each other brain.
 
-`ask` requires knowledge 2.0.0 or later. A single known read query, including
-`regen --check`, leaves the brain hook without extra checks. Other Bash calls run
-checks only, including compound and unrecognized commands, when a file of the
-bundle changed since the last hook run. The Bash hook never
-repairs generated files. Commands that change the graph regenerate their own
-output; direct Write/Edit events retain automatic regeneration and both checks.
+`ask` requires knowledge 2.0.0 or later. The hook runs only after a Write or an
+Edit of a bundle file. A Bash command starts no step: each write command of
+`ddd.py` regenerates its own output (ADR-0028).
 
 ## Commands
 
@@ -57,14 +54,6 @@ A command that answers from the bundle or writes it stops with exit 1 at a page 
 After a direct Write or Edit of a bundle file, the hook runs `ddd.py regen`,
 `ddd.py check`, then the general check of the `knowledge` plugin.
 
-For a Bash command that runs `ddd.py`, the hook runs the read-only `regen --check`
-and the two checks instead, but only when a file of the bundle is newer than the
-stamp of the last hook run (`<git dir>/ddd-hook-stamp`). With no stamp, each page
-counts as changed. A known single read can exit before these steps. Compound and
-unrecognized calls cannot select the writing regeneration path. On stale generated
-files, the hook reports each `STALE:` line, prints a repair command that requires
-separate approval, and exits 2 without changing files.
-When `regen --check` stops at a page or a folder that it cannot read, the hook reports a failed check and exits 2.
 
 The hook shows each line of a page that changed: each `ERROR`, `WARN`, and `SKIP`
 line of that page. For the other pages, it shows 1 line for each rule and level
@@ -107,7 +96,7 @@ Each command hook of this plugin has a switch, an environment variable.
 
 | Switch | Events and matchers | What stops at `0` |
 |---|---|---|
-| `CC_PLUGINS_BUSINESS_DOMAIN_REGEN_HOOK_ENABLED` | PostToolUse `Write\|Edit\|Bash` | The regen of the domain bundle after a write to it. |
+| `CC_PLUGINS_BUSINESS_DOMAIN_REGEN_HOOK_ENABLED` | PostToolUse `Write\|Edit` | The regen of the domain bundle after a write to it. |
 
 Only the value `0` turns a hook off. Each other value, and no value, keeps it on.
 

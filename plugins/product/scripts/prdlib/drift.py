@@ -13,7 +13,7 @@ from .hashing import GENERATED_BLOCK_RE, body_hash
 from .ids import resolve
 from .lock import write_lock
 from .page import load_page, split_frontmatter, write_page
-from .regen import read_tree, require_readable
+from .regen import read_tree, require_readable, write_locked
 from .textsafe import escape_controls
 from .tree import bundle_dir
 
@@ -106,13 +106,17 @@ def scan_and_flag(root: Path, ids: list[str] | None = None
     (STORY-441). Gives `(found, changed)`."""
     with write_lock(root):
         found = scan(root, ids)
-        return found, _flag(root, found)
+        changed = _flag(root, found)
+        write_locked(root)
+    return found, changed
 
 
 def write_flags(root: Path, found: list[tuple[Path, str]]) -> list[Path]:
     """Add each drifted target to the `drifted` field of its work item."""
     with write_lock(root):
-        return _flag(root, found)
+        changed = _flag(root, found)
+        write_locked(root)
+    return changed
 
 
 def _flag(root: Path, found: list[tuple[Path, str]]) -> list[Path]:
@@ -155,6 +159,7 @@ def accept(root: Path, identifier: str, target: str, actor: str) -> Path:
         if not page.frontmatter["drifted"]:
             del page.frontmatter["drifted"]
         write_page(page)
+        write_locked(root)
     return path
 
 

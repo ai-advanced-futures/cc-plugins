@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.2.41
+
+### Changed
+
+- The hook no longer runs after a Bash command. A save-script run regenerates the graph itself. A page that a shell command changes (for example `sed`), or that a save-script run changes, gets no hook check. CI and the learn skill check it. The matcher of the hook is `Write|Edit` (ADR-0028, PLAN-STORY-810). The change list `<git dir>/knowledge-changed` and the switch `KNOWLEDGE_NO_CHANGE_LIST` are removed, because no reader is left. Update knowledge, then reload each session.
+
 ## 2.2.40
 
 ### Changed
