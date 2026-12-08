@@ -92,80 +92,31 @@ For each competitor relationship:
 
 ## Output Format
 
-Generate `forces-analysis.json`:
+Write `forces-analysis.json` to `data_dir` with the Write tool. Its shape is the schema file `${CLAUDE_PLUGIN_ROOT}/schemas/forces-analysis.json`: read that file first. In each item of a competitor, write `competitor_id` and `competitor`.
+
+No data: when no list of the schema gets an item from the data, write no `forces-analysis.json` and no summary file. Do not write a file with empty lists, because the ingest gives NO PAGE for a file with no item. End with the line `NO DATA: forces-analysis: <reason>`.
 
 ```json
 {
-  "analysis_perspective": "customers_switching_to_competitor_a",
-  "forces": {
-    "push": {
-      "strength": "high",
-      "factors": [
-        {
-          "factor": "Slow report generation",
-          "strength": "high",
-          "linked_job_step": "step-3",
-          "evidence": "Cited in 60% of churn interviews",
-          "confidence": "high"
-        }
-      ],
-      "total_score": 8
-    },
-    "pull": {
-      "strength": "high",
-      "factors": [
-        {
-          "factor": "AI-powered automation",
-          "strength": "high",
-          "linked_job_step": "step-3",
-          "evidence": "Key differentiator in their messaging",
-          "confidence": "medium"
-        }
-      ],
-      "total_score": 7
-    },
-    "anxiety": {
-      "strength": "medium",
-      "factors": [
-        {
-          "factor": "Data migration complexity",
-          "strength": "high",
-          "mitigation": "They offer free migration service",
-          "confidence": "high"
-        },
-        {
-          "factor": "Learning curve",
-          "strength": "low",
-          "mitigation": "Similar UX patterns",
-          "confidence": "medium"
-        }
-      ],
-      "total_score": 4
-    },
-    "habit": {
-      "strength": "medium",
-      "factors": [
-        {
-          "factor": "Existing workflow integration",
-          "strength": "medium",
-          "evidence": "Customers have built processes around current tool",
-          "confidence": "high"
-        }
-      ],
-      "total_score": 4
-    }
-  },
-  "net_switching_pressure": {
-    "score": 7,
-    "interpretation": "Strong pressure to switch",
-    "formula": "(8 + 7) - (4 + 4) = 7"
-  },
-  "key_battlegrounds": [
+  "competitors": [
     {
-      "force": "push",
-      "factor": "Report generation speed",
-      "your_action": "Close performance gap",
-      "their_action": "Amplify in messaging"
+      "competitor_id": "comp-001",
+      "competitor": "Competitor A",
+      "forces": {
+        "push": [
+          "Buyers of Invoice Flow lack built-in payments"
+        ],
+        "pull": [
+          "f-002: payments come with capture at no extra price"
+        ],
+        "anxiety": [
+          "Fear of losing the ledger links after a move"
+        ],
+        "habit": [
+          "The team already uses the Acme Rival approval screens"
+        ]
+      },
+      "net_force": "moderate_switch"
     }
   ]
 }

@@ -64,7 +64,7 @@ You run in the main conversation, so you ask the person. You read each lens skil
    - In a plugin run, check the `run_id`. When it holds a `'`, it is not a plain name: do not put it in a command, because a `'` ends the quotes and the shell runs the rest of the value. Else run `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/result_name.py run-id '<run_id>'` on its own. When the `run_id` holds a `'` or the command exits 2, continue with no `run_id`, as a person's run does. The session folder is the one of a person's run, the result file has no `run.run_id` and no `-<run_id>` in its name, and it records the gap `{"kind": "risk", "label": "run_id", "why": "the run_id of the plugin-run block is not a plain name, or is a name that the plugin uses in .competitive-intelligence/; the run used none"}`. The answers file and the `automated` rule stay. A halt writes this gap too. When the command exits 3, the `run_id` passed the check, but its session folder exists, because an earlier run used this `run_id`: write nothing in that folder. Do not do the rest of step 0 and do not do steps 1 to 7. Do step 8 with no result and this halt gap: `{"kind": "risk", "label": "run_id", "why": "the session folder .competitive-intelligence/<run_id>/ exists: an earlier run used this run_id, and a run never writes over it"}`. The `run_id` goes in `run.run_id` and in the file name. Then do step 9 with no path, because the session folder is the folder of an earlier run.
    - The session folder `{session}` is the `run_id` in a plugin run with a `run_id` that passed the check above, and `started_at` written as `YYYYMMDDTHHMMSSZ` in a person's run. In a person's run, `run_id` is absent, whatever the session folder is called.
    - Every lens skill this skill follows gets `session_id` = `{session}` and `data_dir` = `.competitive-intelligence/{session}/` under the git root.
-   - In a plugin run, write `session.json` in that folder: `session_id`, `mode`, `started_at`, `run_id` and `case`, `lenses_complete: []` and `lens_failures: {}`. Record each finished lens in `lenses_complete`, and each lens that did not run in `lens_failures` with the reason.
+   - In a plugin run, write `session.json` in that folder: `session_id`, `mode`, `started_at`, `run_id` and `case`, `lenses_complete: []` and `lens_failures: {}`. Record each finished lens in `lenses_complete`, and each lens that did not run in `lens_failures` with the reason. The keys of both are the lens names `jtbd-performance`, `forces-analysis`, `economic-value`, `strategic-positioning`, `technology-disruption` and `loss-churn`.
 
 1. ORIENT:
    - Find the earlier runs: run `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/ci_graph.py --root <git root> pages Run` on its own. Each Run page names the files of its run in `file_meta`. Take the newest Run page (the latest `finished_at`) whose `file_meta` names `competitive-ecosystem.json`. The RUN ID of a Run page is the file name of the page with no `.md`, for example `RUN-01`.
@@ -93,41 +93,43 @@ You run in the main conversation, so you ask the person. You read each lens skil
 
    For each lens, read its skill file and follow it in this session. Do not dispatch an agent for a lens.
 
+   Each lens that runs writes its data file to the session folder before the next lens starts: A `jtbd-analysis.json`, B `forces-analysis.json`, C `value-analysis.json`, D `strategic-analysis.json`, E `technology-disruption.json` and F `loss-churn-analysis.json`. `analysis-{competitor}.json` does not replace a lens file. A lens that does not run writes no file, and has a `lens_failures` entry. A lens with no data writes no file, ends with `NO DATA: <lens>: <reason>`, and has a `lens_failures` entry with that reason.
+
    A. JTBD Performance Lens:
       - Read and follow: `${CLAUDE_PLUGIN_ROOT}/skills/lenses-jtbd-performance/SKILL.md`
       - Compare job step performance: Your product vs Competitor
-      - Output: Performance gaps, strengths, weaknesses
+      - Output: `jtbd-analysis.json`: performance gaps, strengths, weaknesses
 
    B. Forces Analysis Lens:
       - Read and follow: `${CLAUDE_PLUGIN_ROOT}/skills/lenses-forces-analysis/SKILL.md`
       - Assess: Push/Pull/Anxiety/Habit for switching TO competitor
       - Assess: Push/Pull/Anxiety/Habit for switching FROM competitor
-      - Output: Switching dynamics
+      - Output: `forces-analysis.json`: switching dynamics
 
    C. Economic Value Lens:
       - Read and follow: `${CLAUDE_PLUGIN_ROOT}/skills/lenses-economic-value/SKILL.md`
       - Calculate: Their value proposition (Time/Error/Revenue/Risk)
       - Compare: Value-to-price ratio vs your offering
-      - Output: Economic comparison
+      - Output: `value-analysis.json`: economic comparison
 
    D. Strategic Positioning Lens:
       - Read and follow: `${CLAUDE_PLUGIN_ROOT}/skills/lenses-strategic-positioning/SKILL.md`
       - Analyze: Business model, target market, moats
       - Identify: Strategic vulnerabilities
-      - Output: Positioning assessment
+      - Output: `strategic-analysis.json`: positioning assessment
 
    E. Technology Disruption Lens:
       - Read and follow: `${CLAUDE_PLUGIN_ROOT}/skills/lenses-technology-disruption/SKILL.md`
       - Assess: Their AI/tech capabilities and risks
       - Compare: Disruption posture vs your offering
-      - Output: Technology assessment
+      - Output: `technology-disruption.json`: technology assessment
 
    F. Loss/Churn Lens (if data available):
       - Read and follow: `${CLAUDE_PLUGIN_ROOT}/skills/lenses-loss-churn/SKILL.md`
       - Read: the files named in `available_data`, when there are any
       - Analyze: Deals lost to this competitor
       - Analyze: Customers churned to this competitor
-      - Output: Reality check on other findings
+      - Output: `loss-churn-analysis.json`: reality check on other findings
 
    If a lens fails or writes no output, try it again one time. If it fails again, ask: "The [lens] lens failed twice. Retry, Skip or Cancel?" Skip leaves the lens out and goes on. Cancel stops the analysis. In a plugin run, ask nothing: skip the lens.
 
@@ -170,11 +172,13 @@ You run in the main conversation, so you ask the person. You read each lens skil
    When AskUserQuestion is not available [q: none], go on to step 7.
 
 7. GENERATE OUTPUTS:
+   - The data file of each lens that ran (step 3), already written: `jtbd-analysis.json`, `forces-analysis.json`, `value-analysis.json`, `strategic-analysis.json`, `technology-disruption.json` and `loss-churn-analysis.json`
    - .competitive-intelligence/{session}/analysis-{competitor}.json
    - .competitive-intelligence/{session}/swot-{competitor}.json
    - .competitive-intelligence/{session}/recommendations-{competitor}.json
    - In `recommendations-{competitor}.json`, write `competitor` at the top level, and the lists of `schemas/recommendations.json`: `strategic_recommendations` (each item: `recommendation`, `rationale`, `priority`, `confidence`, `evidence`), `tactical_actions` (each item: `action`, `timeline`) and `monitoring_recommendations` (each item: `what_to_monitor`, `frequency`, `rationale`).
    - In `analysis-{competitor}.json`, record each lens that did not run in `lens_failures`, as `{"<lens>": "<reason>"}`.
+   - The `<lens>` keys of `lens_failures` are the lens names `jtbd-performance`, `forces-analysis`, `economic-value`, `strategic-positioning`, `technology-disruption` and `loss-churn`.
    - `{competitor}` in each file name is the name of the competitor in lowercase, with 1 `-` for each run of other characters (`Acme Rival` gives `acme-rival`).
    - At the top level of `analysis-{competitor}.json` and of `swot-{competitor}.json`, write `competitor`, the name of the competitor. When the ecosystem mapping gives the competitor an `id`, also write `competitor_id`, that id. Ingest uses them to link the pages of the files to the competitor.
 
@@ -191,7 +195,8 @@ You run in the main conversation, so you ask the person. You read each lens skil
 
 ## Output Artifacts
 
-- `.competitive-intelligence/{session}/analysis-{competitor}.json` - Full lens outputs
+- `.competitive-intelligence/{session}/<lens file>` - The data file of each lens that ran: `jtbd-analysis.json`, `forces-analysis.json`, `value-analysis.json`, `strategic-analysis.json`, `technology-disruption.json` and `loss-churn-analysis.json`
+- `.competitive-intelligence/{session}/analysis-{competitor}.json` - The lens results of the competitor
 - `.competitive-intelligence/{session}/swot-{competitor}.json` - Competitor SWOT
 - `.competitive-intelligence/{session}/recommendations-{competitor}.json` - Actions
 - `.competitive-intelligence/{session}/result.json` - The result file, a state file of the session

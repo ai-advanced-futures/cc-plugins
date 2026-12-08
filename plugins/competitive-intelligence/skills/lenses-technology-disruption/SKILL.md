@@ -146,69 +146,36 @@ How exposed are competitors?
 
 ## Output Format
 
-Generate `technology-disruption.json`:
+Write `technology-disruption.json` to `data_dir` with the Write tool. Its shape is the schema file `${CLAUDE_PLUGIN_ROOT}/schemas/technology-disruption.json`: read that file first. In each item of a competitor, write `competitor_id` and `competitor`.
+
+No data: when no list of the schema gets an item from the data, write no `technology-disruption.json` and no summary file. Do not write a file with empty lists, because the ingest gives NO PAGE for a file with no item. End with the line `NO DATA: technology-disruption: <reason>`.
 
 ```json
 {
-  "overall_assessment": {
-    "disruption_risk": "medium-high",
-    "timeline": "12-24 months",
-    "confidence": "medium"
-  },
-  "job_step_analysis": [
-    {
-      "step_id": "step-3",
-      "description": "Generate report",
-      "disruption_assessment": {
-        "capability_maturity": "current",
-        "economic_feasibility": "medium",
-        "adoption_barriers": "low",
-        "timing": "now"
-      },
-      "risk_level": "high",
-      "ai_alternative": "Claude/GPT-4 with templates",
-      "quality_comparison": "80% of dedicated tool quality",
-      "confidence": "high"
-    }
-  ],
-  "feature_analysis": {
-    "commoditizing": [
+  "disruption_assessment": {
+    "job_replaceability": "partial",
+    "feature_commoditization": [
       {
-        "feature": "Basic report generation",
-        "timeline": "now",
-        "impact": "table stakes, no longer differentiating"
+        "feature": "Invoice capture (Acme Rival, Ledger Lite)",
+        "risk_level": "high",
+        "timeline": "near_term"
       }
     ],
-    "defensible": [
-      {
-        "feature": "Compliance workflow orchestration",
-        "reason": "Requires deep domain expertise + integrations",
-        "timeline": "3+ years protected"
-      }
-    ]
-  },
-  "competitive_exposure": {
-    "your_product": {
-      "exposure": "medium",
-      "at_risk_revenue": "30%",
-      "defensible_revenue": "70%"
+    "diy_enablement": {
+      "enabled": true,
+      "capabilities": [
+        "AI assistants read invoices from pasted files"
+      ]
     },
-    "competitor_a": {
-      "exposure": "high",
-      "at_risk_revenue": "50%",
-      "defensible_revenue": "50%"
-    }
+    "overall_risk": "medium"
   },
-  "strategic_recommendations": [
+  "ai_platforms": [
     {
-      "recommendation": "Invest in workflow orchestration, not content generation",
-      "rationale": "Content generation commoditizing, orchestration remains defensible",
-      "confidence": "high"
-    },
-    {
-      "recommendation": "Integrate AI capabilities rather than compete",
-      "rationale": "Augment with AI rather than replace",
-      "confidence": "medium"
+      "platform": "General AI assistants",
+      "capabilities": [
+        "Read invoices"
+      ],
+      "threat_level": "medium"
     }
   ]
 }

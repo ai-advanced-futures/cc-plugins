@@ -125,88 +125,43 @@ What does actual customer behavior tell us?
 
 ## Output Format
 
-Generate `loss-churn-analysis.json`:
+Write `loss-churn-analysis.json` to `data_dir` with the Write tool. Its shape is the schema file `${CLAUDE_PLUGIN_ROOT}/schemas/loss-churn-analysis.json`: read that file first. In each item of a competitor, write `competitor_id` and `competitor`.
+
+No data: when no list of the schema gets an item from the data, write no `loss-churn-analysis.json` and no summary file. Do not write a file with empty lists or with `analysis_available: false`, because the ingest gives NO PAGE for a file with no item. End with the line `NO DATA: loss-churn: <reason>`.
 
 ```json
 {
-  "data_availability": {
-    "competitive_losses": true,
-    "non_competitive_losses": true,
-    "competitive_churn": true,
-    "non_competitive_churn": false,
-    "data_period": "last 12 months",
-    "total_records": 87,
-    "confidence": "high"
-  },
-  "loss_analysis": {
-    "by_competitor": {
-      "competitor_a": {
-        "count": 23,
-        "percentage": 45,
-        "reasons": [
-          {"reason": "Speed/performance", "count": 12, "percentage": 52},
-          {"reason": "AI features", "count": 7, "percentage": 30},
-          {"reason": "Price", "count": 4, "percentage": 17}
-        ],
-        "segments": ["enterprise", "mid-market"],
-        "avg_deal_size": 45000,
-        "trend": "increasing"
-      }
-    },
-    "top_loss_reasons_overall": [
-      {"reason": "Speed/performance", "count": 25, "to_competitors": ["competitor_a", "competitor_c"]},
-      {"reason": "Enterprise features", "count": 15, "to_competitors": ["competitor_b"]}
-    ],
-    "non_competitive_losses": {
-      "no_decision": 18,
-      "built_internal": 5,
-      "budget_timing": 12
+  "analysis_available": true,
+  "win_loss_patterns": [
+    {
+      "competitor_id": "comp-001",
+      "competitor": "Competitor A",
+      "losses_to_competitor": 12,
+      "wins_from_competitor": 18,
+      "common_reasons_lost": [
+        "Bundled payments"
+      ],
+      "common_reasons_won": [
+        "Fast set up"
+      ]
     }
-  },
-  "churn_analysis": {
-    "by_destination": {
-      "competitor_a": {
-        "count": 8,
-        "avg_tenure_months": 18,
-        "trigger": "Competitor feature launch",
-        "reasons": ["Needed AI capabilities", "Outgrew our solution"]
-      }
-    },
-    "churn_rate": "8% annual",
-    "competitive_churn_rate": "5% annual"
-  },
-  "cross_validation": {
-    "validated_findings": [
+  ],
+  "churn_patterns": {
+    "total_churn_analyzed": 20,
+    "churn_to_competitors": [
       {
-        "lens": "jtbd_performance",
-        "finding": "Competitor A leads on job step 3 (speed)",
-        "validation": "52% of losses cite speed as reason",
-        "confidence_adjustment": "high → confirmed high"
-      }
-    ],
-    "contradicted_findings": [
-      {
-        "lens": "forces_analysis",
-        "finding": "High switching anxiety is barrier",
-        "contradiction": "Only 3% cite migration concerns",
-        "confidence_adjustment": "high → low",
-        "investigation_needed": true
-      }
-    ],
-    "unvalidated_findings": [
-      {
-        "lens": "technology_disruption",
-        "finding": "AI platforms are significant threat",
-        "data_gap": "No losses to AI platforms yet",
-        "note": "May be leading indicator, not yet in loss data"
+        "competitor_id": "comp-001",
+        "competitor": "Competitor A",
+        "churn_count": 6,
+        "reasons": [
+          "Payments in one tool"
+        ]
       }
     ]
   },
-  "insights": {
-    "key_insight": "Speed on job step 3 is the dominant loss driver - validated by 52% of competitive losses",
-    "surprising_finding": "Switching anxiety is much lower than assumed - not a significant barrier",
-    "recommended_investigation": "Why aren't AI platforms appearing in loss data yet? Early stage or not a real threat?"
-  }
+  "insights": [
+    "Bundled payments cause 58 percent of the losses to Acme Rival."
+  ]
 }
 ```
 

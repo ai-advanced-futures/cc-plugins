@@ -85,83 +85,35 @@ Compare total value to pricing:
 
 ## Output Format
 
-Generate `value-analysis.json`:
+Write `value-analysis.json` to `data_dir` with the Write tool. Its shape is the schema file `${CLAUDE_PLUGIN_ROOT}/schemas/value-analysis.json`: read that file first. In each item of a competitor, write `competitor_id` and `competitor`.
+
+No data: when no list of the schema gets an item from the data, write no `value-analysis.json` and no summary file. Do not write a file with empty lists, because the ingest gives NO PAGE for a file with no item. End with the line `NO DATA: economic-value: <reason>`.
 
 ```json
 {
-  "value_calculation": {
-    "your_product": {
-      "time_savings": {
-        "monthly_value": 2400,
-        "calculation": "10 hours × $240/hour",
-        "confidence": "high",
-        "job_steps": ["step-2", "step-4"]
+  "competitors": [
+    {
+      "competitor_id": "comp-001",
+      "competitor": "Competitor A",
+      "value_drivers": {
+        "time_savings": {
+          "hours_saved": 400,
+          "value_per_hour": 45,
+          "annual_value": 18000
+        },
+        "error_reduction": {
+          "error_rate_reduction": 0.03,
+          "cost_per_error": 35,
+          "annual_value": 12600
+        },
+        "revenue_impact": {
+          "revenue_increase": 5000,
+          "annual_value": 5000
+        }
       },
-      "error_reduction": {
-        "monthly_value": 800,
-        "calculation": "4 errors × $200/error",
-        "confidence": "medium",
-        "job_steps": ["step-3", "step-5"]
-      },
-      "revenue_impact": {
-        "monthly_value": 1500,
-        "calculation": "3% conversion increase × $50k pipeline",
-        "confidence": "low",
-        "assumptions": ["Pipeline size", "Conversion attribution"]
-      },
-      "risk_reduction": {
-        "monthly_value": 500,
-        "calculation": "5% compliance risk reduction × $10k potential fine",
-        "confidence": "medium"
-      },
-      "total_monthly_value": 5200,
-      "annual_value": 62400
-    },
-    "competitor_a": {
-      "time_savings": {
-        "monthly_value": 3000,
-        "calculation": "12.5 hours × $240/hour",
-        "confidence": "medium"
-      },
-      "total_monthly_value": 5800,
-      "annual_value": 69600
+      "total_annual_value": 35600
     }
-  },
-  "pricing_comparison": {
-    "your_product": {
-      "monthly_price": 500,
-      "annual_price": 6000
-    },
-    "competitor_a": {
-      "monthly_price": 800,
-      "annual_price": 9600
-    }
-  },
-  "value_to_price": {
-    "your_product": {
-      "ratio": 10.4,
-      "interpretation": "10.4x value vs price"
-    },
-    "competitor_a": {
-      "ratio": 7.25,
-      "interpretation": "7.25x value vs price"
-    }
-  },
-  "roi_comparison": {
-    "your_product": {
-      "annual_roi": "940%",
-      "calculation": "(62400 - 6000) / 6000"
-    },
-    "competitor_a": {
-      "annual_roi": "625%",
-      "calculation": "(69600 - 9600) / 9600"
-    }
-  },
-  "summary": {
-    "highest_absolute_value": "competitor_a",
-    "best_value_to_price": "your_product",
-    "recommendation": "Position on value efficiency, not absolute capability"
-  }
+  ]
 }
 ```
 

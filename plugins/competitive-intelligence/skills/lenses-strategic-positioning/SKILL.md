@@ -107,86 +107,30 @@ For each competitor:
 
 ## Output Format
 
-Generate `strategic-analysis.json`:
+Write `strategic-analysis.json` to `data_dir` with the Write tool. Its shape is the schema file `${CLAUDE_PLUGIN_ROOT}/schemas/strategic-analysis.json`: read that file first. In each item of a competitor, write `competitor_id` and `competitor`.
+
+No data: when no list of the schema gets an item from the data, write no `strategic-analysis.json` and no summary file. Do not write a file with empty lists, because the ingest gives NO PAGE for a file with no item. End with the line `NO DATA: strategic-positioning: <reason>`.
 
 ```json
 {
-  "competitors": {
-    "competitor_a": {
-      "business_model": {
-        "revenue_model": "subscription",
-        "pricing_strategy": "premium",
-        "pricing_range": "$500-2000/month",
-        "go_to_market": "sales-led",
-        "confidence": "high"
-      },
-      "target_market": {
-        "company_size": "enterprise",
-        "industries": ["financial services", "healthcare"],
-        "use_cases": ["compliance reporting", "analytics"],
-        "geographic": "north_america",
-        "confidence": "high"
-      },
-      "moats": {
-        "network_effects": {
-          "score": 2,
-          "evidence": "Limited user-to-user value",
-          "confidence": "medium"
-        },
-        "switching_costs": {
-          "score": 4,
-          "evidence": "Deep integrations, data lock-in",
-          "confidence": "high"
-        },
-        "scale_economies": {
-          "score": 3,
-          "evidence": "Some fixed cost leverage",
-          "confidence": "medium"
-        },
-        "brand": {
-          "score": 4,
-          "evidence": "Strong enterprise reputation",
-          "confidence": "high"
-        },
-        "total_moat_score": 13
-      },
-      "vulnerabilities": [
+  "competitors": [
+    {
+      "competitor_id": "comp-001",
+      "competitor": "Competitor A",
+      "business_model": "Per-seat subscription with a usage fee for payments",
+      "positioning": "An all-in-one payables suite for mid-size finance teams",
+      "moats": [
         {
-          "type": "execution",
-          "description": "Slow product iteration, 6-month release cycles",
-          "exploitability": "high",
-          "confidence": "medium"
-        },
-        {
-          "type": "market",
-          "description": "Over-indexed on enterprise, missing SMB growth",
-          "exploitability": "medium",
-          "confidence": "high"
+          "type": "switching_costs",
+          "strength": "strong",
+          "description": "Payment and ledger links make a move costly (f-002)"
         }
       ],
-      "strategic_intent": {
-        "theory_of_winning": "Become default enterprise standard through deep integration",
-        "current_investments": ["AI features", "Partner ecosystem"],
-        "likely_next_moves": ["SMB tier launch", "Acquisition for AI capability"],
-        "confidence": "medium"
-      }
+      "vulnerabilities": [
+        "A long roll out time"
+      ]
     }
-  },
-  "positioning_map": {
-    "x_axis": "target_market_breadth",
-    "y_axis": "solution_depth",
-    "positions": {
-      "your_product": {"x": 0.6, "y": 0.7},
-      "competitor_a": {"x": 0.3, "y": 0.9},
-      "competitor_b": {"x": 0.8, "y": 0.4}
-    },
-    "white_space": ["high breadth + high depth"]
-  },
-  "summary": {
-    "strongest_moat": {"competitor": "competitor_a", "moat": "switching_costs"},
-    "biggest_vulnerability": {"competitor": "competitor_a", "vulnerability": "slow iteration"},
-    "strategic_opportunity": "Win in mid-market where Competitor A is weak"
-  }
+  ]
 }
 ```
 

@@ -41,6 +41,11 @@ REC_LISTS = (("strategic_recommendations", "strategic", "recommendation", "strat
              ("tactical_actions", "tactical", "action", "tactical"),
              ("monitoring_recommendations", "monitoring", "what_to_monitor", "monitoring"),
              ("recommendations", "tactical", "action", "recommendation"))
+# The lists of gaps.json: the one list `gaps` of the gatherer, and a list for each level, which a live run wrote
+# (STORY-220). An item of a level list with no `type` takes the level as its gap_type.
+GAP_LISTS = (("gaps", None), ("critical", "critical"), ("important", "important"), ("nice_to_have", "nice_to_have"))
+
+
 def lens_ident(item):
     """The ident of the lens page of an item: its competitor_id, else its folded competitor name (STORY-285)."""
     if isinstance(item.get("competitor_id"), str) and item["competitor_id"]:
@@ -50,9 +55,6 @@ def lens_ident(item):
     return None
 
 
-# The lists of gaps.json: the one list `gaps` of the gatherer, and a list for each level, which a live run wrote
-# (STORY-220). An item of a level list with no `type` takes the level as its gap_type.
-GAP_LISTS = (("gaps", None), ("critical", "critical"), ("important", "important"), ("nice_to_have", "nice_to_have"))
 FINDING_ID = re.compile(r"\bf-\d+\b")
 PLACEHOLDER_MARKET = "Unnamed market"
 # A shared page (MERGED_KEYS) keeps the value of the newest run for each field (STORY-185).
@@ -615,10 +617,10 @@ class Ingest:
             if len(found) > 1:
                 raise DataError(f"{name}: competitor id {cid!r} is in {len(found)} analysis files "
                                 f"({', '.join(sorted(f[0] for f in found))})")
-            if found:
-                data = found[0][1]
-                given = data.get("competitor")
-                return self.comp_by_id(cid, given if isinstance(given, str) and given.strip() else None)
+            given = found[0][1].get("competitor") if found else None
+            if isinstance(given, str) and given.strip():
+                return self.comp_by_id(cid, given)
+            # An analysis file with no name goes on to step 3, the name of the item.
         if named:
             if fold(named) in self.names:
                 return self.pages[self.names[fold(named)]]

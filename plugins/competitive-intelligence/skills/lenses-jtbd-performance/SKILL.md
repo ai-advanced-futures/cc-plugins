@@ -70,47 +70,40 @@ Map job steps to specific features/capabilities:
 
 ## Output Format
 
-Generate `jtbd-analysis.json`:
+Write `jtbd-analysis.json` to `data_dir` with the Write tool. Its shape is the schema file `${CLAUDE_PLUGIN_ROOT}/schemas/jtbd-analysis.json`: read that file first. In each item of a competitor, write `competitor_id` and `competitor`.
+
+No data: when no list of the schema gets an item from the data, write no `jtbd-analysis.json` and no summary file. Do not write a file with empty lists, because the ingest gives NO PAGE for a file with no item. End with the line `NO DATA: jtbd-performance: <reason>`.
+
+Own offering: `competitor_performance` holds only the competitors of the run. Do not put the own offering in it, because the ingest stops on an id that is not a competitor of the run. Write the own scores and the gaps to each competitor in `jtbd-summary.json`.
 
 ```json
 {
-  "job_statement": "Help [customer] accomplish [outcome] when [situation]",
+  "job_statement": "Get each supplier invoice approved and paid correctly and on time",
   "job_steps": [
     {
-      "id": "step-1",
-      "phase": "understand",
-      "description": "Define reporting requirements",
-      "scores": {
-        "your_product": {"speed": 4, "accuracy": 4},
-        "competitor_a": {"speed": 5, "accuracy": 4},
-        "competitor_b": {"speed": 3, "accuracy": 3}
-      },
-      "gaps": {
-        "competitor_a": {"speed": -1, "accuracy": 0, "significance": "moderate"},
-        "competitor_b": {"speed": 1, "accuracy": 1, "significance": "significant"}
-      },
-      "feature_mapping": {
-        "your_product": ["Template library", "Requirements wizard"],
-        "competitor_a": ["AI auto-detection"],
-        "competitor_b": ["Manual forms"]
-      },
-      "confidence": "high"
+      "step_number": 1,
+      "step_name": "Capture the invoice",
+      "needs": [
+        "Read the invoice fields with few errors"
+      ]
     }
   ],
-  "summary": {
-    "you_lead": ["step-2", "step-4", "step-6"],
-    "they_lead": {
-      "competitor_a": ["step-1", "step-3"],
-      "competitor_b": []
-    },
-    "parity": ["step-5"],
-    "biggest_gap": {
-      "step": "step-3",
-      "competitor": "competitor_a",
-      "gap": 2,
-      "dimension": "speed"
+  "competitor_performance": [
+    {
+      "competitor_id": "comp-001",
+      "competitor": "Competitor A",
+      "overall_score": 7.5,
+      "step_scores": [
+        {
+          "step_number": 1,
+          "score": 8.5,
+          "gaps": [
+            "f-001: a new capture feature, few reviews yet"
+          ]
+        }
+      ]
     }
-  }
+  ]
 }
 ```
 

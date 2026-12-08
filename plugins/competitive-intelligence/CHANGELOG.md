@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.12.19
+
+### Fixed
+
+- Each of the 6 lens skills writes its file (`jtbd-analysis.json`, `forces-analysis.json`, `value-analysis.json`, `strategic-analysis.json`, `technology-disruption.json`, `loss-churn-analysis.json`) to `data_dir` in the shape of its schema, with `competitor_id` and `competitor` in each item of a competitor. The example of each skill validates against its schema (STORY-365).
+- The analyze skill names the 6 lens files in step 3, step 7 and the output artifacts, and the 6 keys of `lenses_complete` and `lens_failures` (STORY-365).
+- A lens item whose `analysis-*.json` has the id but no name goes on to the name of the item. Before, the ingest did not try the name.
+
 ## 1.12.18
 
 ### Fixed

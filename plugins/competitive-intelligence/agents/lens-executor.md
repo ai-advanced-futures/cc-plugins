@@ -68,7 +68,7 @@ Orchestrate the 6 analytical lenses in dependency order, enable cascading insigh
 
    **How to run one lens:** Read the lens skill file. Follow its body with {session_id, data_dir}. The lens is done when the skill writes its output files and ends with its "DONE: lens-..." line.
 
-   **Failure rule:** A lens fails when it returns an error or writes no output file. Run a failed lens again one time with the same inputs. When it fails the second time, set the lens to `skipped`. Write the reason in session.json `lens_failures.{lens_name}`. Go on with the next lens. A skipped lens is not fatal. Do not ask the person.
+   **Failure rule:** A lens fails when it returns an error or writes no output file. Run a failed lens again one time with the same inputs. When it fails the second time, set the lens to `skipped`. Write the reason in session.json `lens_failures.{lens_name}`. The keys of `lenses_complete` and `lens_failures` are `jtbd-performance`, `forces-analysis`, `economic-value`, `strategic-positioning`, `technology-disruption` and `loss-churn` (D-10836). Go on with the next lens. A skipped lens is not fatal. Do not ask the person. A lens that ends with `NO DATA: <lens>: <reason>` writes no file: set it to `skipped` at once with that reason in `lens_failures`, and do not run it again.
 
    Run the layers one after the other. Run the lenses of one layer one after the other.
 
@@ -76,7 +76,7 @@ Orchestrate the 6 analytical lenses in dependency order, enable cascading insigh
 
    Run: `${CLAUDE_PLUGIN_ROOT}/skills/lenses-jtbd-performance/SKILL.md`
    The lens is done when you write its line `DONE: lens-jtbd`.
-   Update session.json lenses_complete: add "jtbd" if successful
+   Update session.json lenses_complete: add "jtbd-performance" if successful
 
    **Layer 2 (Forces, then Economic Value, after JTBD):**
 
@@ -84,7 +84,7 @@ Orchestrate the 6 analytical lenses in dependency order, enable cascading insigh
      A: `${CLAUDE_PLUGIN_ROOT}/skills/lenses-forces-analysis/SKILL.md`
      B: `${CLAUDE_PLUGIN_ROOT}/skills/lenses-economic-value/SKILL.md`
    Each lens is done when you write its line: `DONE: lens-forces` and `DONE: lens-economic-value`.
-   Update session.json lenses_complete: add the names of the lenses that completed
+   Update session.json lenses_complete: add "forces-analysis" and "economic-value" for the lenses that completed
 
    **Layer 3 (Strategic, then Technology):**
 
@@ -92,7 +92,7 @@ Orchestrate the 6 analytical lenses in dependency order, enable cascading insigh
      A: `${CLAUDE_PLUGIN_ROOT}/skills/lenses-strategic-positioning/SKILL.md`
      B: `${CLAUDE_PLUGIN_ROOT}/skills/lenses-technology-disruption/SKILL.md`
    Each lens is done when you write its line: `DONE: lens-strategic` and `DONE: lens-technology`.
-   Update session.json lenses_complete: add the names of the lenses that completed
+   Update session.json lenses_complete: add "strategic-positioning" and "technology-disruption" for the lenses that completed
 
    **Layer 4 (Loss/Churn validates all, runs last):**
 
