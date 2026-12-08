@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The checks of `dispatch.sh --resume` (PLAN-STORY-721).
 
-    sofa_resume.py check --session <full session id> --name <store name> [--settle SECONDS] [--limit SECONDS]
+    sofa_resume.py check --session <full session id> --name <store name> [--settle SECONDS] [--limit SECONDS] [--need-app]
     sofa_resume.py stop --id <short id> [--limit SECONDS]
     sofa_resume.py stop-older --name <store name> [--settle SECONDS] [--limit SECONDS]
 
@@ -10,8 +10,18 @@ with a new id, with no --settings and in auto mode. So `check` passes only a ses
 that `claude agents --json --all` shows with no pid in 2 reads, SETTLE seconds apart.
 `stop` stops a copy that Claude Code started all the same.
 
+With --need-app (STORY-386: the state store has the GitHub App values), `check` also
+reads the saved options of the stopped session: the job file
+<jobs dir>/<job id>/state.json, where <job id> is the `id` of the row and <jobs dir> is
+$DISPATCH_JOBS_DIR, else $CLAUDE_CONFIG_DIR/jobs, else ~/.claude/jobs. The file must
+be a JSON object whose sessionId or resumeSessionId is the session. The saved settings
+are the JSON object after the first `--settings` of its respawnFlags list. A resume
+keeps them, so the session has the App env only when their env.SOFA_GITHUB_APP is "1".
+A file or a value that cannot be read is not a yes. No line prints a value of the file.
+
 Exit codes of `check`: 0 the session is stopped; 3 the session runs (a pid in a
-read); 4 the state cannot be read, or no row has the id; 2 a bad argument.
+read); 4 the state cannot be read, or no row has the id; 6 with --need-app, the saved
+settings have no App env or cannot be read; 2 a bad argument.
 Exit codes of `stop`: the exit code of `claude stop`, 4 when it did not end.
 
 `stop-older` (PLAN-STORY-768) runs at each fresh start of `dispatch.sh`. It reads the
@@ -114,6 +124,62 @@ def refuse(row, name):
     return 3
 
 
+def jobs_dir():
+    """The folder of the job files of Claude Code (STORY-386, decision 2)."""
+    if os.environ.get("DISPATCH_JOBS_DIR"):
+        return os.environ["DISPATCH_JOBS_DIR"]
+    if os.environ.get("CLAUDE_CONFIG_DIR"):
+        return os.path.join(os.environ["CLAUDE_CONFIG_DIR"], "jobs")
+    return os.path.join(os.path.expanduser("~"), ".claude", "jobs")
+
+
+def app_env(row, session):
+    """None when the saved settings of the session have the App env, else the reason words."""
+    unread = "has saved settings that cannot be read ({})".format
+    path = os.path.join(jobs_dir(), row["id"], "state.json")
+    if not os.path.isfile(path):
+        return unread("no job file")
+    try:
+        with open(path, encoding="utf-8") as handle:
+            text = handle.read()
+    except (OSError, UnicodeDecodeError):
+        return unread("the job file cannot be opened")
+    try:
+        job = json.loads(text)
+    except ValueError:
+        return unread("the job file is not JSON")
+    if not isinstance(job, dict):
+        return unread("the job file is not a JSON object")
+    if session not in (job.get("sessionId"), job.get("resumeSessionId")):
+        return unread("the job file is not the file of this session")
+    flags = job.get("respawnFlags")
+    if not isinstance(flags, list):
+        return unread("no respawnFlags list")
+    if "--settings" not in flags:
+        return unread("no --settings in respawnFlags")
+    at = flags.index("--settings") + 1
+    if at >= len(flags) or not isinstance(flags[at], str):
+        return unread("no value after --settings")
+    try:
+        settings = json.loads(flags[at])
+    except ValueError:
+        return unread("the --settings value is not JSON")
+    if not isinstance(settings, dict):
+        return unread("the --settings value is not a JSON object")
+    env = settings.get("env")
+    if isinstance(env, dict) and env.get("SOFA_GITHUB_APP") == "1":
+        return None
+    return "has no App env in its saved settings"
+
+
+def refuse_app(row, name, reason):
+    print(f"dispatch.sh: session {row['id']} ({name}) {reason}. No resume: the state store has the "
+          f"GitHub App values, and a resumed session keeps the settings of its first start, so its "
+          f"git and gh would act as the person. Give the session a fresh start: dispatch.sh with no "
+          f"--resume (or sofa:start for the team).", file=sys.stderr)
+    return 6
+
+
 def check(args):
     if not FULL_ID.fullmatch(args.session):
         print("dispatch.sh: --resume needs the full session id (the sessionId of claude agents --json, "
@@ -131,6 +197,10 @@ def check(args):
         print(f"dispatch.sh: cannot read the state of session {args.session}: {why}. No resume: "
               f"a state that cannot be read is not a stopped session.", file=sys.stderr)
         return 4
+    if args.need_app:
+        reason = app_env(row, args.session)
+        if reason:
+            return refuse_app(row, args.name, reason)
     return 0
 
 
@@ -262,6 +332,7 @@ def main(argv=None):
     one.add_argument("--name", required=True)
     one.add_argument("--settle", type=seconds, default=2.0)
     one.add_argument("--limit", type=seconds, default=30.0)
+    one.add_argument("--need-app", action="store_true")
     two = sub.add_parser("stop")
     two.add_argument("--id", required=True)
     two.add_argument("--limit", type=seconds, default=30.0)

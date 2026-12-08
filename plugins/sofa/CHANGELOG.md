@@ -1,5 +1,13 @@
 # Changelog
 
+## 22.6.139
+
+`dispatch.sh --resume` refuses a session with no App env when the store has the GitHub App values (STORY-386).
+
+- On a resume, `dispatch.sh` runs `sofa-github settings` for its exit code. With App values, `sofa_resume.py check --need-app` reads the saved settings of the session in its Claude Code job file (`~/.claude/jobs/<job id>/state.json`).
+- Stop: `dispatch.sh --resume` exits 6 and starts no session when the store has the App values and the saved settings of the session have no App env or cannot be read. What you change: give the session a fresh start (`dispatch.sh` with no `--resume`, or `sofa:start` for the team).
+- Stop: `dispatch.sh --resume` exits 2 when `sofa-github settings` fails (a broken App setup), also when the session still runs, as a fresh start does. What you change: fix the App setup with `/sofa:setup` step 5.5.
+
 ## 22.6.138
 
 `sofa-board live-data` keeps the PRs that it read (PLAN-STORY-878).

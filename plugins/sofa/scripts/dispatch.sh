@@ -37,6 +37,9 @@
 # Each session that is not the merger also gets permissions.deny rules for a
 # forced push (PLAN-STORY-713), so it gets a --settings value also with no App
 # values and no output style. A resume gets no new value.
+# On a resume, dispatch.sh runs `sofa-github settings` only for its exit code, and
+# `sofa_resume.py check --need-app` refuses a session with no App env in its saved
+# settings when the store has App values (STORY-386).
 #
 # The value always holds env.SOFA_SESSION_NAME=<session name> on a fresh start: the mod reads it
 # at session.start (the classic.* hooks do not run under managed settings).
@@ -46,7 +49,9 @@
 # the session of --resume still runs (no session started, or the copy stopped),
 # 4 when the state of the session of --resume cannot be read, 5 when a live
 # session of the name still runs after the stop, a stop failed, or the state
-# cannot be read (no session started).
+# cannot be read (no session started), 6 when the store has the GitHub App values
+# and the saved settings of the session of --resume have no App env or cannot be
+# read (no session started, STORY-386).
 set -euo pipefail
 
 usage='usage: dispatch.sh --adlc <path to docs/adlc.md> --role <role> [--n <number>] (--prompt-file <file> | --prompt <text>) [--resume <session id>] [--cwd <main folder>] [--dry-run]'
@@ -134,34 +139,39 @@ IFS=$'\037' read -r model effort compact style <<<"$row"
 name="$prefix-$role"
 [ -z "$n" ] || name="$name-$n"
 
+# The App values of the store: on a fresh start the --settings value; on a resume
+# only the exit code (STORY-386), because a resume passes no --settings.
+settings=""
+[ -n "$resume" ] || [ -z "$style" ] || settings="{\"outputStyle\":\"$style\"}"
+github_cmd="${DISPATCH_SOFA_GITHUB:-$(cd "$(dirname "$0")" && pwd)/sofa-github}"
+github_err="$(mktemp)"
+github_rc=0
+github_json="$( (cd "$cwd" 2>/dev/null || true; "$github_cmd" settings --output-style "$style") 2>"$github_err")" || github_rc=$?
+case "$github_rc" in
+  0) [ -n "$resume" ] || settings="$github_json" ;;
+  3) ;;
+  *) github_msg="$(cat "$github_err")"; rm -f "$github_err"
+     # A resume never printed the text of sofa-github: it can hold a private value.
+     [ -z "$resume" ] || fail "the GitHub App setup of the team is broken (sofa-github exit $github_rc); run sofa-github settings to see the cause"
+     fail "the GitHub App setup of the team is broken (sofa-github exit $github_rc): ${github_msg:-no message}" ;;
+esac
+rm -f "$github_err"
+
 # PLAN-STORY-721: resume only a stopped session, also on --dry-run.
+# STORY-386: with App values, also only a session whose saved settings have the App env.
 resume_helper="$(cd "$(dirname "$0")" && pwd)/sofa_resume.py"
 if [ -n "$resume" ]; then
+  need_app=()
+  [ "$github_rc" -ne 0 ] || need_app=(--need-app)
   resume_rc=0
-  python3 "$resume_helper" check --session "$resume" --name "$name" --settle "${DISPATCH_RESUME_SETTLE:-2}" --limit "${DISPATCH_RESUME_LIMIT:-30}" || resume_rc=$?
+  python3 "$resume_helper" check --session "$resume" --name "$name" --settle "${DISPATCH_RESUME_SETTLE:-2}" --limit "${DISPATCH_RESUME_LIMIT:-30}" ${need_app[@]+"${need_app[@]}"} || resume_rc=$?
   [ "$resume_rc" -eq 0 ] || exit "$resume_rc"
-fi
-
-settings=""
-if [ -z "$resume" ]; then
-  [ -z "$style" ] || settings="{\"outputStyle\":\"$style\"}"
-  github_cmd="${DISPATCH_SOFA_GITHUB:-$(cd "$(dirname "$0")" && pwd)/sofa-github}"
-  github_err="$(mktemp)"
-  github_rc=0
-  github_json="$( (cd "$cwd" 2>/dev/null || true; "$github_cmd" settings --output-style "$style") 2>"$github_err")" || github_rc=$?
-  case "$github_rc" in
-    0) settings="$github_json" ;;
-    3) ;;
-    *) github_msg="$(cat "$github_err")"; rm -f "$github_err"; fail "the GitHub App setup of the team is broken (sofa-github exit $github_rc): ${github_msg:-no message}" ;;
-  esac
-  rm -f "$github_err"
 fi
 
 # App settings apply to Plan validation, not to the inherited identity of a resume.
 plan_helper="$(cd "$(dirname "$0")" && pwd)/sofa_plan.py"
 plan_options=(--repo "$cwd" --adlc "$adlc" --settings "$settings")
 if [ -n "$resume" ]; then
-  github_cmd="${DISPATCH_SOFA_GITHUB:-$(cd "$(dirname "$0")" && pwd)/sofa-github}"
   plan_options+=(--validation-helper "$github_cmd" --output-style "$style")
 fi
 plan_settings="$(python3 "$plan_helper" "${plan_options[@]}")" || fail "the roadmap selection is not ready"
