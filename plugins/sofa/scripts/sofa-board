@@ -404,7 +404,7 @@ def cmd_serve(a):
     live = sofa_board_serve.Live(cfg, Src(a, root, profile, cfg),
                                  guard=lambda data: sofa_board.private_found(data, guard_values(root)),
                                  forecast_in_background=True)
-    live.tick()  # the first build runs the forecast in the tick: there is no last forecast yet
+    live.tick()  # the first build publishes the data at once; the worker runs the first forecast
     if live.data is None:
         raise BoardError("the first read failed: %s" % live.error)
     from http.server import ThreadingHTTPServer

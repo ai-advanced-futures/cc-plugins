@@ -599,6 +599,10 @@ def build_data(cfg, items, prs, desc, reqs, *, now, head, head_time, repo_url, g
             # the last forecast now, the new one later (serve runs it in its worker)
             forecast = dict(list(forecast_memo.values())[-1], startedAt=now.isoformat())
             forecast_later(memo_key, args)
+        elif memo_key is not None and forecast_later is not None:
+            # the first build (PLAN-STORY-839): the data now, the first forecast from the worker
+            forecast = {"enabled": False, "pending": True, "reason": "the forecast is running"}
+            forecast_later(memo_key, args)
         else:
             forecast = run_forecast(args)
             if memo_key is not None:

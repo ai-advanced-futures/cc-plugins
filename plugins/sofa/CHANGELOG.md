@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.6.149
+
+`sofa-board serve` shows its first page at once on a large roadmap, and the forecast follows when its run ends (PLAN-STORY-839). Until then the forecast part of the page says that the forecast is running. A Plan change reaches the open page while a forecast runs.
+
 ## 22.6.148
 
 The cost of each call uses the price of its mode, and the cost card tells the age of the price table (PLAN-STORY-670).
