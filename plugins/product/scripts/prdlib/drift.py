@@ -111,16 +111,9 @@ def scan_and_flag(root: Path, ids: list[str] | None = None
     return found, changed
 
 
-def write_flags(root: Path, found: list[tuple[Path, str]]) -> list[Path]:
-    """Add each drifted target to the `drifted` field of its work item."""
-    with write_lock(root):
-        changed = _flag(root, found)
-        write_locked(root)
-    return changed
-
-
 def _flag(root: Path, found: list[tuple[Path, str]]) -> list[Path]:
-    """`write_flags` with the lock held by the caller."""
+    """Add each drifted target to the `drifted` field of its work item. The
+    caller holds the lock."""
     changed = []
     by_item = {}
     for path, target in found:
