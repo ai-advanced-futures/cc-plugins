@@ -125,3 +125,21 @@ def save_memo(path, memo):
         os.replace(tmp, path)
     except OSError:
         pass
+
+
+def load_prs(path, good):
+    """The PR nodes that an earlier run saved at PATH, or an empty list. A file that is missing, not JSON, or not a list
+    of nodes that GOOD accepts gives an empty list, so the run does a full read: the file is only a cache."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            nodes = json.load(f)
+    except (OSError, ValueError):
+        return []
+    if not isinstance(nodes, list) or not all(isinstance(n, dict) and good(n) for n in nodes):
+        return []
+    return nodes
+
+
+def save_prs(path, nodes):
+    """Save the PR nodes through a temporary file (mode 600). A failure is not an error: the next run does a full read."""
+    save_memo(path, list(nodes))

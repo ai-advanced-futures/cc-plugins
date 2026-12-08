@@ -1,5 +1,12 @@
 # Changelog
 
+## 22.6.138
+
+`sofa-board live-data` keeps the PRs that it read (PLAN-STORY-878).
+
+- `live-data` keeps the PRs that it read in `.sofa/board-live-prs.json` (mode 600), so a later run reads only the changed PRs (about 1.4 seconds, not about 13 seconds, on this repository).
+- The file is only a cache: a missing or bad file gives a full read, and a failed read does not change the file.
+
 ## 22.6.137
 
 The Board reads the Plan links in both forms (PLAN-STORY-836).

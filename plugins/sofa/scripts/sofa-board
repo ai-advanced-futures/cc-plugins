@@ -157,18 +157,39 @@ def pr_records(nodes):
 
 
 class Pulls:
-    """The PRs that `serve` keeps between reads: a full read first, then only the changed PRs."""
+    """The PRs that a run keeps between reads: a full read first, then only the changed PRs. `serve` keeps them in memory.
+    With PATH (`live-data`), the PRs also stay in that file between runs (PLAN-STORY-878)."""
 
-    def __init__(self):
-        self.by_number, self.since = {}, None
+    def __init__(self, path=None):
+        self.path, self.by_number = path, {}
+        if path:
+            self.by_number = {n["number"]: n for n in sofa_board_live.load_prs(path, good_pr_node)}
+        self.set_since()
+
+    def set_since(self):
+        self.since = None
+        if self.by_number:
+            self.since = max(self.by_number.values(), key=lambda n: sofa_board.parse_ts(n["updatedAt"]))["updatedAt"]
 
     def read(self, root):
         nodes = read_all_prs(root) if self.since is None else read_changed_prs(root, self.since)
         for n in nodes:  # only after each page was read: a failed page raised, and nothing kept changed
             self.by_number[n["number"]] = n
-        if self.by_number:
-            self.since = max(self.by_number.values(), key=lambda n: sofa_board.parse_ts(n["updatedAt"]))["updatedAt"]
+        self.set_since()
+        if self.path:
+            sofa_board_live.save_prs(self.path, self.by_number.values())
         return pr_records(self.by_number.values())
+
+
+def good_pr_node(n):
+    """A kept node has each key of PR_FIELDS, an integer number and an update time that parse_ts reads."""
+    if not all(k in n for k in PR_FIELDS) or type(n["number"]) is not int or not isinstance(n.get("updatedAt"), str):
+        return False
+    try:
+        sofa_board.parse_ts(n["updatedAt"])
+    except ValueError:
+        return False
+    return True
 
 
 def fetch_github(root, cfg, now, prs=None):
@@ -422,14 +443,17 @@ def cmd_live_stop(a):
 
 def cmd_live_data(a):
     """`live-data --out DIR [--since CHANGE] [--since-at TIME]`: `data.json` and the state of the live artifact. It prints the
-    change digest. It writes nothing and exits 3 when the content is the content of SINCE and the last write is young."""
+    change digest. It writes nothing and exits 3 when the content is the content of SINCE and the last write is young.
+    It keeps the PRs that it read in .sofa/board-live-prs.json, so the next run reads only the changed PRs."""
     if a.cache:
         raise BoardError("live-data reads Plan and GitHub live; it takes no --cache")
     if not a.out:
         raise BoardError("live-data needs --out DIR")
     root, profile = find_root(a)
     cfg = sofa_board.read_config(root)
-    live = sofa_board_serve.Live(cfg, Src(a, root, profile, cfg),
+    src = Src(a, root, profile, cfg)
+    src.pulls = Pulls(os.path.join(root, ".sofa", "board-live-prs.json"))
+    live = sofa_board_serve.Live(cfg, src,
                                  guard=lambda data: sofa_board.private_found(data, guard_values(root)))
     memo_path = os.path.join(root, ".sofa", "board-live-memo.json")
     live.memo.update(sofa_board_live.load_memo(memo_path))
