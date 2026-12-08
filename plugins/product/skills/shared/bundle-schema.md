@@ -64,7 +64,9 @@ Rules for each page:
 3. `status` is the page lifecycle: `draft`, `stable`, or `deprecated`. The work status of a roadmap
    item is `state`.
 4. The body starts with `# <ID>: <title>`. The page text follows. `product.md` and `closed.md` have
-   no ID, so their heading is the title only.
+   no ID, so their heading is the title only. `prd.py set <ID> title=<new title>` writes the title
+   field and the `# <ID>: <new title>` heading in 1 write. Never edit the heading by hand. The
+   warning `W11` of `prd.py check` reports a page whose heading and title field differ.
 5. The script writes the `LINKS` block. It shows each stored relationship and each derived one.
    Never edit the block, because `prd.py regen` writes it and overwrites a hand edit.
 6. A link in the frontmatter is bundle-relative and starts with `/`, as in `/needs/NEED-02.md`.

@@ -1,5 +1,12 @@
 # Changelog
 
+## 6.12.39
+
+### Changed
+
+- `prd.py set` of a title also writes the `# <ID>: <title>` heading. The new warning `W11` reports a page whose heading and title differ. The partial-scan label `W1-W10` becomes `W1-W11` (STORY-483).
+- New stop: `prd.py set` refuses an empty or null title, and a title with a line break or a control character (exit 2). Give a title of 1 line of text.
+
 ## 6.12.38
 
 ### Fixed

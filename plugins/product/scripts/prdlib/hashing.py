@@ -12,7 +12,7 @@ GENERATED_BLOCK_RE = re.compile(
 HASH_LENGTH = 6
 
 
-def _is_id_heading(line: str, page_id: str) -> bool:
+def is_id_heading(line: str, page_id: str) -> bool:
     """True for `# <ID>` and for `# <ID>: <title>`, and for nothing else.
 
     The spec removes that one line, so a person can tune a title for routing
@@ -29,7 +29,7 @@ def normalize(body: str, page_id: str | None = None) -> str:
     lines = text.split("\n")
     while lines and not lines[0].strip():
         lines.pop(0)
-    if page_id and lines and _is_id_heading(lines[0], page_id):
+    if page_id and lines and is_id_heading(lines[0], page_id):
         lines.pop(0)
     return re.sub(r"\s+", " ", "\n".join(lines)).strip()
 

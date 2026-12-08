@@ -8,6 +8,7 @@ from pathlib import Path
 import yaml
 
 from . import DataError, UsageError, ids, logbook, regen
+from .hashing import is_id_heading
 from .graph import check_targets
 from .lock import write_lock
 from .new_page import REFUSED_SET_FIELDS
@@ -85,10 +86,37 @@ def set_fields(root, key, pairs, actor=None) -> Path:
             name, value = parse_pair(item)
             if name in PROTECTED:
                 raise UsageError(f"set does not change {name}: use prd.py state, prd.py drift, or ask a person")
+            if name == "title":
+                _check_title(value)
             frontmatter[name] = value
             written.append(name)
+        if "title" in written:
+            page.body = _with_heading(page.body, page.path.stem, frontmatter["title"])
         return ("Set", ", ".join(dict.fromkeys(written))), written
     return _save(root, key, change, actor)
+
+
+def _check_title(value) -> None:
+    """A title is 1 line of text, so the ID heading stays 1 line (STORY-483)."""
+    if not isinstance(value, str) or not value.strip():
+        raise UsageError("the title must be a non-empty line of text")
+    bad = first_bad_character(value)
+    if bad:
+        raise UsageError(f"the title must be one line, it holds the character {bad}")
+
+
+def _with_heading(body: str, page_id: str, title: str) -> str:
+    """The body with its ID heading written as `# <ID>: <title>`. A body whose
+    first non-empty line is not an ID heading does not change (STORY-483)."""
+    lines = body.split("\n")
+    for index, line in enumerate(lines):
+        if not line.strip():
+            continue
+        if is_id_heading(line, page_id):
+            lines[index] = f"# {page_id}: {title}"
+            return "\n".join(lines)
+        return body
+    return body
 
 
 def link(root, key, field, target, actor=None, remove=False) -> Path:

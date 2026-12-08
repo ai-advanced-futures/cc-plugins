@@ -22,6 +22,7 @@ from .page import load_page, normalise, safe_load, split_frontmatter
 from .registry import BY_DIRECTORY, CLOSED_STATES, DELIVERED_STATES, TYPES, \
     WORK_ITEMS
 from .schema import path_problems, validate_frontmatter
+from .hashing import is_id_heading
 from .textsafe import escape_controls
 from .times import parse_time
 from .tree import BUNDLES, bundle_dir, iter_pages
@@ -253,8 +254,29 @@ def check_child_limit(root: Path, pages: dict) -> list[Issue]:
             if count > MAX_SUB_ISSUES and page_id in paths]
 
 
+def heading_difference(page_id: str, title, text: str) -> str | None:
+    """W11: the text of the finding when the `# <ID>: <text>` heading and the
+    `title` field differ, else None (STORY-483). `text` can hold the
+    frontmatter, so the heading is the first non-empty line after it."""
+    if not isinstance(title, str):
+        return None
+    _head, body = split_frontmatter(text)
+    for line in body.split("\n"):
+        if not line.strip():
+            continue
+        if not is_id_heading(line, page_id) or ":" not in line:
+            return None
+        heading = line.split(":", 1)[1].strip()
+        if heading == title.strip():
+            return None
+        return (f'the heading says "{escape_controls(heading)}" and the title '
+                f'field says "{escape_controls(title)}". Run prd.py set '
+                f'{page_id} title=<title> to write both.')
+    return None
+
+
 def check_warnings(root: Path, pages: dict) -> list[Issue]:
-    """W2 to W10. Each one is advice. Only --strict makes it an error."""
+    """W2 to W11. Each one is advice. Only --strict makes it an error."""
     issues = []
     counts, item_paths = _work_item_children(pages)
     children = {}
@@ -264,9 +286,12 @@ def check_warnings(root: Path, pages: dict) -> list[Issue]:
             children.setdefault(parent, []).append(frontmatter)
 
     now = datetime.now(timezone.utc)
-    for path, (bundle, frontmatter, _text) in pages.items():
+    for path, (bundle, frontmatter, text) in pages.items():
         rel = _relative(root, path)
         type_name = frontmatter.get("type")
+        difference = heading_difference(path.stem, frontmatter.get("title"), text)
+        if difference:
+            issues.append(Issue(rel, 1, WARN, "W11", difference))
 
         count = counts.get(path.stem, 0)
         if item_paths.get(path.stem) == path \
@@ -418,7 +443,7 @@ def check_entries(root: Path, base: Path) -> list[Issue]:
 WHOLE_GRAPH_RULES = {
     "E4-E8": check_graph,
     "E9": check_runs_unchanged,
-    "W1-W10": check_warnings,
+    "W1-W11": check_warnings,
     "E10": check_generated,
     "E11": check_child_limit,
 }
