@@ -1,5 +1,10 @@
 # Changelog
 
+## 22.6.151
+
+- `/sofa:setup` asks whether to keep an embedded Plan store or configure local server mode, including on a ready repository. It checks the prerequisites, asks before the move, and verifies the selected store afterward. An existing server store keeps its form. Legacy Product and publication-only setup stay unchanged.
+- Choosing server mode needs a stopped team, dolt 2.2.0, `lsof`, disk space for the move, and a trusted operator machine. Declining keeps embedded mode and changes no store.
+
 ## 22.6.149
 
 `sofa-board serve` shows its first page at once on a large roadmap, and the forecast follows when its run ends (PLAN-STORY-839). Until then the forecast part of the page says that the forecast is running. A Plan change reaches the open page while a forecast runs.

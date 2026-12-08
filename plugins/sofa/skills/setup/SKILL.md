@@ -8,7 +8,7 @@ metadata:
 
 # setup — make the repository ready for sofa
 
-Run it any time. Fix missing or wrong readiness items after agreement. Also offer the optional GitHub publication setting (step 5.6), even on a ready repository. Keeping the current setting changes nothing. Do step 3.5 (the PR flow) and step 4.5 (the auto mode rules) in each run, because no readiness item reports them.
+Do step 3.5 (the PR flow) and step 4.5 (the auto mode rules) in each run, because no readiness item reports them.
 
 Use `AskUserQuestion` for every interactive setup question and confirmation,
 including the human-team interview. Keep secrets in the local credential
@@ -17,7 +17,7 @@ separate asynchronous question channels.
 
 ## Step 1 — Check
 
-Run the `sofa:readiness` skill. Keep its table. If all items are `ok`, tell the user and go to step 5.6. For a publication-only request, limit the work to its prerequisites, step 5.6, and the report.
+Run the `sofa:readiness` skill. Keep its table. If all items are `ok`, tell the user, offer the Plan store form of step 2.4, then go to step 5.6. For a publication-only request, limit the work to its prerequisites, step 5.6, and the report.
 
 ## Step 2 — Fix 1 item at a time
 
@@ -39,6 +39,10 @@ Read `<skill folder>/references/planning.md`. For a repository with no factory, 
 Keep any existing GitHub Project and its bindings. Publication is optional and configured in step 5.6, after App setup; it is not a prerequisite for local Plan work. Do not use Product writers on reconstructed files or a raw `bd` command, because these routes bypass the checks of Plan. Product `explore` and `review` remain PRD tools.
 
 An existing factory with no backend row stays legacy Product. A `product` row also stays legacy. Do not convert it as a missing-item fix, because a conversion needs the approval of the user and a stopped team (`references/planning.md`, "Conversion of a legacy Product factory").
+
+### Plan store form (any time)
+
+For selected Plan, follow "Plan server setup" in `<skill folder>/references/planning.md`, even when readiness is all `ok`. Offer the server form after the selected profile is available through `sofa-plan`. For a first setup, return here after step 3 lands the backend and profile rows. Keep legacy Product unchanged. Keep 1 result line for step 7: the form that the checks prove, a declined change, or a blocked change with its cause.
 
 ### A Plan profile that is still shared
 
@@ -254,4 +258,4 @@ The person who starts the team needs a person page with the tag `github:<login>`
 
 ## Step 7 — Report
 
-Run `sofa:readiness` again and show the table. List the items the user skipped. Show the 1 PR flow line of step 3.5. When the item `cross-session-inbound` is not `ok`, name it and step 5.10. Report publication separately as disabled, ready, verified, partial, failed, or blocked, using the command evidence. Ready means configured, not a verified live publication.
+Run `sofa:readiness` again and show the table. List the items the user skipped. Show the Plan store result line of step 2.4 and the 1 PR flow line of step 3.5. When the item `cross-session-inbound` is not `ok`, name it and step 5.10. Report publication separately as disabled, ready, verified, partial, failed, or blocked, using the command evidence. Ready means configured, not a verified live publication.

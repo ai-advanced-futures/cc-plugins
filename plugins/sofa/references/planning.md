@@ -77,6 +77,26 @@ Restore on a new machine, with no team live on it (`commands/handoff.md`):
 
 An error that names `unshare` means that the backup is older than the conversion to a local store. In step 2, the `plan:setup` skill runs `unshare` after the user approves. In step 3, run `<skill folder>/scripts/sofa-plan --repo <main folder> unshare`, then do step 3 again. If a step refuses or stops for another cause, stop the restore and show the error.
 
+## Plan server setup
+
+This is an optional part of `/sofa:setup`, for selected Plan only. Read `describe --json` with the Sofa prefix and use `store.form`, not a profile field or an environment variable. With `server`, keep the form, run `server status`, `list`, and `check`, and report the checked result. Do not run `server move` again. With an unknown form or a failed read, stop this part and show the cause.
+
+With `embedded`, ask with `AskUserQuestion`: "Do you want to run Plan in local server mode?" Offer "Keep embedded (Recommended)" and "Set up local server". Explain the trade-off: embedded needs no server process; server lets reads and writes continue while a backup push runs. Both forms keep 1 store on 1 machine. Keeping embedded changes nothing. If the question tool is unavailable or gives no answer, change nothing and report the choice as pending. A publication-only setup does not ask this question.
+
+After the user selects server, follow "Move to the server form" in the installed Plan `references/single-factory.md`. Use that reference for the required program versions, disk space, machine trust, move effects, and recovery. Check those prerequisites and explain them before a change. For a missing program, use the approved, pinned program-install path of setup step 2. Do not replace another version without agreement. With no supported install path, show the exact missing prerequisite and wait.
+
+The user must confirm the machine trust conditions of Plan. If they cannot, keep embedded and report the blocked change. The team must be stopped: when it is running, ask the user to run `/sofa:stop` and wait for its completion. A paused team is not a stopped team. Save the record IDs from `list`, show the move command and its effects, then ask for confirmation. Keep the same profile and store; do not add a server-mode profile key or edit tracked metadata. Do not read, show, or commit `plan-server.password`.
+
+After confirmation, run the move with the selected profile through the wrapper:
+
+```bash
+$ SOFA_PLAN_TIMEOUT=7200 <skill folder>/scripts/sofa-plan --repo <main folder> server move --timeout 1800
+```
+
+Allow at least 7200 seconds for the wrapper; use a background shell call when the shell tool has a shorter foreground limit. If the call stops or refuses, keep the team stopped, show the cause, and follow only the recovery that the installed Plan documents. Do not repeat the move blindly or report server mode from its exit code alone.
+
+Verify with `describe --json`, `server status`, `list`, and `check` through the same wrapper. The result needs `store.form: server`, a running server, the same record IDs as before the move, and 0 check errors. Report a failed backup separately: a completed move stays in server form even when its backup fails. Keep the team stopped until the checks pass; ask before restarting it. The next Plan store command starts the server after a reboot; no separate service configuration is needed.
+
 ## One-time unshare
 
 Plan 0.3.0 has no shared mode. A profile of an earlier Plan can have a `sharing` block. Readiness then gives `roadmap-backend` as `wrong` with "the Plan profile is still shared". Do these in order:
