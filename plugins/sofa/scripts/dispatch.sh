@@ -229,7 +229,10 @@ else
     # each git option (`-C`, `-c`, `--git-dir`, `--no-pager`, `-P` ...). Each
     # group of short options with `f` is a word of the list: `-f` first (also
     # `-fu`), each group of 2 or 3 of `u`, `v`, `q` and `f` that ends with `f`,
-    # and `-4f`, `-6f`, `-nf`, `-df`.
+    # and `-4f`, `-6f`, `-nf`, `-df`. The word `--m` is `--mirror` and each of its
+    # abbreviations (PLAN-STORY-728). The 2 rules after the loop deny a `-c` value
+    # (after any git option) of a `+` refspec in remote.<name>.push and of
+    # remote.<name>.mirror.
     push_deny=()
     for push in 'git push' 'git -* push'; do
       push_deny+=("Bash($push *--force*)")
@@ -237,7 +240,9 @@ else
         push_deny+=("Bash($push $flag*)" "Bash($push * $flag*)")
       done
       push_deny+=("Bash($push +*)" "Bash($push * +*)")
+      push_deny+=("Bash($push --m*)" "Bash($push * --m*)")
     done
+    push_deny+=("Bash(git -* remote.*.push=+*)" "Bash(git -* remote.*.mirror*)")
     settings="$(python3 -I -c '
 import json, sys
 data = json.loads(sys.argv[1] or "{}")

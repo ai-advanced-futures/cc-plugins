@@ -1,5 +1,20 @@
 # Changelog
 
+## 22.6.152
+
+A session that `dispatch.sh` starts, except a merger session, gets 68 deny rules of a forced push, not 62 (PLAN-STORY-728, security issue 3271). These forms now stop with a permission refusal:
+
+- `git push --mirror` and each abbreviation (`--mirr`, `--m`), also after other words and after a git option. To push a branch, name it: `git push origin <branch>`.
+- A `+` refspec in a git option value of `remote.<name>.push`, for example `git -c remote.origin.push=+<ref> push origin`, also after `git -C <path>`.
+- A git option value of `remote.<name>.mirror`, for example `git -c remote.origin.mirror=true push origin`.
+
+2 new over-denies, each with the form that passes:
+
+- A command that starts with `git` and a git option and has ` push ` and then ` --m` in its text, for example `git -C <path> commit -m "... push --mirror ..."`. Write the message in a file or a here-document, or run `git commit` with no git option.
+- A command that starts with `git` and a git option and has `remote.<name>.mirror` or `remote.<name>.push=+` in its text, for example `git -C <path> config --get remote.<name>.mirror`. Run `git config` or `git commit` with no git option from the folder of the repository, or write the message in a file or a here-document.
+
+An alias (`git -c alias.p='push -f' p ...`) stays a gap. `references/auto-mode.md` names the other gaps.
+
 ## 22.6.151
 
 - `/sofa:setup` asks whether to keep an embedded Plan store or configure local server mode, including on a ready repository. It checks the prerequisites, asks before the move, and verifies the selected store afterward. An existing server store keeps its form. Legacy Product and publication-only setup stay unchanged.
