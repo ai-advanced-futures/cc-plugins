@@ -2406,8 +2406,10 @@ _SIDE_ORDER = re.compile(r"-(dev|build)(?:-[0-9]+)?")
 _SIDE_MODES = {"dev": "developer", "build": "line"}
 _DEV_ORDER = re.compile(r".+-dev(?:-[0-9]+)?")
 # The first word after `PR-<n>-` of a work order that is a part of the build: the 4 checks and the merge. Each other
-# word (scenarios, post, a follow-up) is work after the build, and its cost is not a cost of the build.
-_REVIEW_WORDS = ("review", "verify", "quality", "security", "merge")
+# word (scenarios, post, a follow-up) is work after the build, and its cost is not a cost of the build. The match is a
+# prefix match, so `reviewer` is `review`. Rule 6 of the station skill gives the same words (D-10801, D-10802); a test
+# ties the 2 lists. `domain-review` and `cq-review` stay `after` (D-10803).
+_REVIEW_WORDS = ("review", "verify", "verifier", "quality", "code-quality", "security", "merge")
 _AUDIT_VALUE = re.compile(r"([0-9]{1,6}) ([0-9]{1,6})")
 # An audit work order of the developer trial: `PR-<n>-audit`, `PR-<n>-audit-<role>`, or with 2 PR numbers
 # (`PR-<line>-<developer>-audit-<role>`). An audit reads the PRs of both sides, so its cost is a cost of the pair
@@ -2566,13 +2568,14 @@ def job_phase(job, story, mode, prs):
     the job is not of that side. The job of a call is the subject of the last TASK of its station at the time of the
     call (STORY-520). A job that starts with a build work order of the side is `build`. A job that names exactly 1 PR,
     a PR of the side, is `build` when it names a fix, `review` when the word after the PR number is a review word or
-    `recheck`, and `after` for each other word. A job that names 2 PRs, or an audit, is of no side."""
+    `recheck`, and `after` for each other word. A job that names 2 PRs, or an audit, is of no side. The PRs of a job
+    are those of job_prs, so a number joined to a PR number (`PR-41-42-merge`, `PR-41-and-42-merge`) is a PR too."""
     if not job:
         return None
     m = _SIDE_ORDER.match(job[len(story):]) if job.startswith(story + "-") else None
     if m:
         return "build" if _SIDE_MODES[m.group(1)] == mode else None
-    named = set(_JOB_PR.findall(job))
+    named = job_prs(job)
     if len(named) != 1 or not named & set(prs):
         return None
     if _FIX.search(job):
@@ -3796,6 +3799,25 @@ AREA_OTHER, ROLE_OTHER, FIX_STREAM = "product", "operations", "quality"
 _FIX = re.compile(r"(?<![a-z])(fix|fixes|fixed|bug|bugs|bugfix|hotfix)(?![a-z])", re.IGNORECASE)
 # A PR in any form of the subject of a job (Done when 2): `PR 2237`, `PR-2237`, `PR2237`, `#2237`.
 _JOB_PR = re.compile(r"(?:(?<![A-Za-z0-9])PR[ -]?|#)([0-9]{1,9})(?![0-9])", re.IGNORECASE)
+# A number joined to a PR number of a job: a joiner (`-`, or `and`, `&`, `+`, `,` or `/` with spaces or `-` around it),
+# an optional `PR` or `#`, and a number that a letter or a digit does not follow (PLAN-STORY-774, D-10804). So
+# `PR-3428-813a69f9` names only PR 3428, because `813a69f9` is a commit.
+_JOIN_PR = re.compile(r"(?:[\s-]+and[\s-]+|[\s-]*[&+,/][\s-]*|-)(?:PR[ -]?|#)?([0-9]{1,9})(?![A-Za-z0-9])",
+                      re.IGNORECASE)
+
+
+def job_prs(job):
+    """The set of the PR numbers that JOB names: each number of _JOB_PR, and each number that follows such a number
+    through 1 or more joiners of _JOIN_PR (D-10804). Only job_phase reads it (D-10805). Limit: `PR-41-2` reads as
+    PRs 41 and 2."""
+    named = set()
+    for m in _JOB_PR.finditer(job or ""):
+        named.add(m.group(1))
+        pos = m.end()
+        while (j := _JOIN_PR.match(job, pos)):
+            named.add(j.group(1))
+            pos = j.end()
+    return named
 _JOB_ITEM = re.compile(r"(?<![A-Za-z0-9])((?:PLAN-)?(?:STORY|FEATURE)-[0-9]+)(?![0-9])")
 # A landed change: the subject of a commit of origin/main, `type(scope)!: text (#N)` (the squash form of GitHub).
 _LANDED = re.compile(r"([a-z]+)(?:\(([^)]*)\))?!?: .*\(#([0-9]{1,9})\)\s*")

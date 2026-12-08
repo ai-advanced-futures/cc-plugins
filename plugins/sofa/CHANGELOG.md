@@ -1,5 +1,13 @@
 # Changelog
 
+## 22.6.153
+
+`metrics --sides` counts the code-quality and verifier checks of a side, and puts a job that names 2 PRs in no side (PLAN-STORY-773, PLAN-STORY-774).
+
+- A `PR-<n>-code-quality` or `PR-<n>-verifier` work order of a PR of a side is now a review work order: its calls count in `usd` and `calls`, and an open one holds the end of the side. The end of a closed side with such a work order can now come later.
+- Rule 6 of the station skill names the kind word of each check of a PR: `review`, `verify`, `verifier`, `quality`, `code-quality`, `security`, `merge`. The domain review of a spec PR uses `domain-review`. A test ties the rule to the list of `sofa-state`.
+- A job that names 2 or more PRs (`PR-41-42-merge`, `PR-41-and-42-merge`, `PR 41 and 42 review`) now goes to no side, as the 21.1.0 entry says. Before, its calls went to the phase `after` of the side of the first PR.
+
 ## 22.6.152
 
 A session that `dispatch.sh` starts, except a merger session, gets 68 deny rules of a forced push, not 62 (PLAN-STORY-728, security issue 3271). These forms now stop with a permission refusal:
