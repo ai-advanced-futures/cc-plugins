@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.12.18
+
+### Fixed
+
+- The ingest reads the lens files `jtbd-analysis.json`, `forces-analysis.json`, `value-analysis.json`, `strategic-analysis.json` and `loss-churn-analysis.json` in the schema shape in an analyze run. A lens item finds its competitor by the id of the run, then by the 1 `analysis-*.json` with that `competitor_id`, then by the name of 1 Competitor page. A lens item never makes a Competitor page. Before, a lens file in the schema shape stopped the analyze ingest with `unknown competitor id` (STORY-285).
+- A lens item with an unknown id and no known name still stops the ingest. The message now also names the name of the item.
+- The synthesizer writes `recommendations.json` in the schema lists (`strategic_recommendations`, `tactical_actions`, `monitoring_recommendations`), so the ingest makes its Recommendation pages. `key_questions_answered` moves to `synthesis-summary.json` (STORY-285).
+
 ## 1.12.17
 
 ### Fixed

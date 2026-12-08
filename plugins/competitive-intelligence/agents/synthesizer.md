@@ -200,22 +200,32 @@ When the loss/churn lens (lens_loss_churn) returns retention_risk = HIGH with co
      }
    }
 
-   Create recommendations.json:
+   Write recommendations.json to `data_dir` with the Write tool. Its shape is the schema file
+   `${CLAUDE_PLUGIN_ROOT}/schemas/recommendations.json`: read that file first. The file has only the 3 lists
+   `strategic_recommendations`, `tactical_actions` and `monitoring_recommendations`, because the schema allows no
+   other key. Put the high, medium and low groups of step 4 into the `confidence` of each strategic item:
    {
-     "generated_at": "...",
-     "context": "feature_decision",
-     "recommendations": {
-       "high_confidence": [...],
-       "medium_confidence": [...],
-       "low_confidence": [...]
-     },
-     "key_questions_answered": {
-       "should_we_build": true,
-       "rationale": "...",
-       "minimum_viable": "...",
-       "competitive_risk": "..."
-     }
+     "strategic_recommendations": [
+       {
+         "recommendation": "Close the speed gap on job step 3",
+         "rationale": "JTBD shows a 2-point gap to Competitor A, and loss/churn cites speed in 40% of losses",
+         "priority": "high",
+         "confidence": "high",
+         "evidence": ["jtbd-analysis.json", "loss-churn-analysis.json"],
+         "estimated_impact": "Reduce the loss rate by 15-20%",
+         "timeline": "short_term"
+       }
+     ],
+     "tactical_actions": [
+       {"action": "Add the speed result to the battle card", "timeline": "immediate"}
+     ],
+     "monitoring_recommendations": [
+       {"what_to_monitor": "Competitor A release notes", "frequency": "monthly", "rationale": "Speed is the main pull force"}
+     ]
    }
+
+   Write `key_questions_answered` (`should_we_build`, `rationale`, `minimum_viable`, `competitive_risk`) into
+   synthesis-summary.json (FINAL STEPS), not into recommendations.json.
 
 ---
 
@@ -227,17 +237,23 @@ Write synthesis-summary.json to `data_dir` (from dispatch context — equals `.c
   "completed_at": "{ISO 8601 timestamp}",
   "headline": "{analysis_mode} — {high_confidence_count} high-confidence recommendations, synthesis confidence {HIGH|MEDIUM|LOW}",
   "key_items": [
-    "Top recommendation: {recommendations.high_confidence[0].recommendation from recommendations.json}",
+    "Top recommendation: {the recommendation of the first item of strategic_recommendations with the highest priority, from recommendations.json}",
     "Top opportunity: {your_swot.opportunities[0] from swot-analysis.json}",
     "Top threat: {your_swot.threats[0] from swot-analysis.json}",
     "Synthesis confidence: {computed synthesis_confidence level}",
     "Loss/churn override: {active|inactive — from lens-analysis-summary.json}"
   ],
   "counts": {
-    "high_confidence_recs": "{count from recommendations.json}",
-    "medium_confidence_recs": "{count from recommendations.json}",
-    "low_confidence_recs": "{count from recommendations.json}",
+    "high_confidence_recs": "{count of the items of the 3 lists of recommendations.json with confidence high}",
+    "medium_confidence_recs": "{count of the items of the 3 lists of recommendations.json with confidence medium}",
+    "low_confidence_recs": "{count of the items of the 3 lists of recommendations.json with confidence low}",
     "competitors_swotted": "{count of competitors in swot-analysis.json}"
+  },
+  "key_questions_answered": {
+    "should_we_build": true,
+    "rationale": "...",
+    "minimum_viable": "...",
+    "competitive_risk": "..."
   },
   "warnings": [],
   "data_file": "swot-analysis.json"

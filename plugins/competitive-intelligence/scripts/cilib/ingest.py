@@ -41,6 +41,15 @@ REC_LISTS = (("strategic_recommendations", "strategic", "recommendation", "strat
              ("tactical_actions", "tactical", "action", "tactical"),
              ("monitoring_recommendations", "monitoring", "what_to_monitor", "monitoring"),
              ("recommendations", "tactical", "action", "recommendation"))
+def lens_ident(item):
+    """The ident of the lens page of an item: its competitor_id, else its folded competitor name (STORY-285)."""
+    if isinstance(item.get("competitor_id"), str) and item["competitor_id"]:
+        return item["competitor_id"]
+    if isinstance(item.get("competitor"), str) and item["competitor"].strip():
+        return fold(item["competitor"])
+    return None
+
+
 # The lists of gaps.json: the one list `gaps` of the gatherer, and a list for each level, which a live run wrote
 # (STORY-220). An item of a level list with no `type` takes the level as its gap_type.
 GAP_LISTS = (("gaps", None), ("critical", "critical"), ("important", "important"), ("nice_to_have", "nice_to_have"))
@@ -576,10 +585,10 @@ class Ingest:
             skel = dict(data)
 
             def one(item, i):
-                if not isinstance(item, dict) or "competitor_id" not in item:
+                if not isinstance(item, dict) or lens_ident(item) is None:
                     return item
-                comp = self.comp_by_id(item["competitor_id"])
-                page = self.lens_page(lens, comp, name, NO, item["competitor_id"])
+                comp = self.lens_competitor(name, item)
+                page = self.lens_page(lens, comp, name, NO, lens_ident(item))
                 page.fm.setdefault("record", {})[name] = extra(name, item, comp, page) if extra else item
                 return self.mark(page)
 
@@ -588,6 +597,39 @@ class Ingest:
 
         return handler
 
+    def lens_competitor(self, name, item):
+        """The competitor of a lens item (STORY-285, D-10833), in this order: the id of the run, the 1 analysis-*.json
+        of the run with that competitor_id, then 1 Competitor page of the run or the graph with the name of the item.
+        A lens item never makes a Competitor page. 2 or more analysis files with the id stop the ingest (D-902)."""
+        cid = item.get("competitor_id") if isinstance(item.get("competitor_id"), str) and item["competitor_id"] else None
+        named = item.get("competitor") if isinstance(item.get("competitor"), str) and item["competitor"].strip() else None
+        if cid in self.cids:
+            return self.pages[self.cids[cid]]
+        if cid:
+            found = []
+            for path in self.files:
+                if fnmatch.fnmatch(path.name, "analysis-*.json"):
+                    data = read_json(path)
+                    if isinstance(data, dict) and data.get("competitor_id") == cid:
+                        found.append((path.name, data))
+            if len(found) > 1:
+                raise DataError(f"{name}: competitor id {cid!r} is in {len(found)} analysis files "
+                                f"({', '.join(sorted(f[0] for f in found))})")
+            if found:
+                data = found[0][1]
+                given = data.get("competitor")
+                return self.comp_by_id(cid, given if isinstance(given, str) and given.strip() else None)
+        if named:
+            if fold(named) in self.names:
+                return self.pages[self.names[fold(named)]]
+            if any(p.type == "Competitor" and fold(p.fm.get("name")) == fold(named) for p in self.pages.values()):
+                return self.competitor(named)
+        text = (f"unknown competitor id {cid!r}: no competitor of the run has this id" if cid
+                else f"{name}: no competitor of the run has the name {named!r}")
+        if named and cid:
+            text += f", and no competitor of the graph has the name {named!r}"
+        raise DataError(text)
+
     def moats(self, name, item, comp, lens_page):
         out = dict(item)
 
@@ -595,7 +637,7 @@ class Ingest:
             if not isinstance(m, dict):
                 return m
             title = m.get("name") or m.get("type") or m.get("description") or f"Moat {i + 1}"
-            page = self.upsert("Moat", title, m.get("description") or title, file=name, item=m, ident=f"{item['competitor_id']}-{i + 1}",
+            page = self.upsert("Moat", title, m.get("description") or title, file=name, item=m, ident=f"{lens_ident(item)}-{i + 1}",
                                links={"competitor": self.ref(comp), "lens_result": self.ref(lens_page)})
             return self.mark(page)
 
