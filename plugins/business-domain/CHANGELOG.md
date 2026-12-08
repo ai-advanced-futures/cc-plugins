@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.0.20
+
+### Changed
+
+- Each log entry is 1 file in `log/<YYYY-MM-DD>/<HHMMSS>-<4 hex>.md`, so 2 open PRs that write to the bundle do not conflict in the log. `log.md` holds the older entries, and no code adds a line to it (PLAN-STORY-924).
+- `ddd.py log` with no operation prints the entries of `log/` and of `log.md`, newest first, with `--since` and `--limit`.
+
+### Upgrade
+
+- Update knowledge to 2.2.29 or newer before business-domain, then reload each session. An older knowledge plugin gives errors on a bundle with a `log/` folder.
+
 ## 2.0.19
 
 ### Fixed

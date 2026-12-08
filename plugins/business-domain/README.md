@@ -41,7 +41,8 @@ Run it from the repository root. The skills run it for you.
 | `check [--strict]` | The domain linter: rules E1 to E12 and W1 to W6, W8, and W9. |
 | `merge <FROM> <INTO> [--by <actor>]` | Points each edge to FROM at INTO, and deprecates FROM. |
 | `resolve <ID or alias>` | Prints the path of a page. |
-| `log <Setup\|Apply\|Merge> <text> [--by <actor>]` | Adds one line to `log.md`. |
+| `log [--since YYYY-MM-DD] [--limit N]` | Prints the log entries, newest first: the entry files of `log/`, then the older entries of `log.md`. |
+| `log <Setup\|Apply\|Merge> <text> [--by <actor>]` | Writes 1 entry file in `log/<YYYY-MM-DD>/`. Each entry is 1 file, so 2 open PRs do not conflict in the log. `log.md` holds the older entries and gets no new line. |
 | `set <ID or alias> <key=value>... [--by <actor>]` | Changes fields of a page. It does not change `type`, `generated`, or `protected`. When `description` changes, it also changes the paragraph that repeats the old description. |
 | `link <ID or alias> <field> <target> [--by <actor>]` | Adds a typed edge to a page. |
 | `unlink <ID or alias> <field> <target> [--by <actor>]` | Removes a typed edge from a page. |
@@ -76,8 +77,8 @@ a step fails. Stale navigation is a failed step: `regen --check` exits 1 with no
 change of the other.
 
 The CLI operations `init`, `upgrade`, `new`, `set`, `link`, `unlink`, `remove`,
-`merge`, and writing `regen` already regenerate their output. `log` only appends
-to the log and does not repair existing drift. This keeps write checks without
+`merge`, and writing `regen` already regenerate their output. `log` only writes
+an entry file and does not repair existing drift. This keeps write checks without
 making a read command repair the graph.
 
 The hook does not detect a quoted script path, a script path held in a variable,

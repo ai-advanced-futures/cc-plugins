@@ -95,7 +95,35 @@ def cmd_resolve(args) -> int:
     return 0
 
 
+def _day(value: str) -> str:
+    from datetime import date
+    try:
+        return date.fromisoformat(value).isoformat()
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"not a date YYYY-MM-DD: {value!r}")
+
+
+def _positive(value: str) -> int:
+    if not value.isdigit() or int(value) < 1:
+        raise argparse.ArgumentTypeError(f"not a whole number of 1 or more: {value!r}")
+    return int(value)
+
+
 def cmd_log(args) -> int:
+    # PLAN-STORY-924: with no OPERATION, list the entries of `log/` and of
+    # `log.md`, newest first. With OPERATION TEXT, write 1 entry file.
+    if args.operation is None:
+        entries = logbook.read_entries(bundle_dir(args.root))
+        if args.since:
+            entries = [e for e in entries if e[0] >= args.since]
+        if args.limit is not None:
+            entries = entries[:args.limit]
+        sys.stdout.write(logbook.render(entries))
+        return 0
+    if args.text is None:
+        raise UsageError("log OPERATION needs a TEXT; give no OPERATION to list the log")
+    if args.since or args.limit is not None:
+        raise UsageError("--since and --limit work only with no OPERATION")
     operation = args.operation.capitalize()
     if operation not in logbook.OPERATIONS:
         raise UsageError(f"the log operation is one of "
@@ -103,8 +131,8 @@ def cmd_log(args) -> int:
     with write_lock(args.root):
         log = bundle_dir(args.root) / "log.md"
         when = logbook.now()
-        logbook.append(log, logbook.entry(operation, args.text, args.by, when), when)
-    _show(args.root, [log])
+        written = logbook.append(log, logbook.entry(operation, args.text, args.by, when), when)
+    _show(args.root, [written])
     return 0
 
 
@@ -153,9 +181,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("key", metavar="ID_OR_ALIAS")
     p.set_defaults(func=cmd_resolve)
 
-    p = sub.add_parser("log", parents=[common], help="add one line to log.md")
-    p.add_argument("operation", help="Setup, Apply, or Merge")
-    p.add_argument("text")
+    p = sub.add_parser("log", parents=[common],
+                       help="list the log entries, newest first; with OPERATION TEXT, "
+                            "write 1 entry file in log/")
+    p.add_argument("operation", nargs="?", help="Setup, Apply, or Merge")
+    p.add_argument("text", nargs="?")
+    p.add_argument("--since", type=_day, metavar="YYYY-MM-DD")
+    p.add_argument("--limit", type=_positive, metavar="N")
     p.add_argument("--by", default=None, help="the actor, as in human:<login>")
     p.set_defaults(func=cmd_log)
 

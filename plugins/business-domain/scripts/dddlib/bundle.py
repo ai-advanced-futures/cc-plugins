@@ -1,7 +1,8 @@
 """Read the bundle: each page that parses, and each file that does not.
 
 A page file is each `.md` file below the bundle directory, except each
-`index.md` and the bundle-root `log.md` and `manifest.md`.
+`index.md`, the bundle-root `log.md` and `manifest.md`, and each file in the
+bundle-root `log/` folder (1 log entry for each file, PLAN-STORY-924).
 """
 import os
 import re
@@ -48,6 +49,8 @@ def page_files(directory: Path, unreadable=None) -> list:
         if path.name == "index.md":
             continue
         if path.parent == directory and path.name in ("log.md", "manifest.md"):
+            continue
+        if path.relative_to(directory).parts[0] == "log":
             continue
         out.append(path)
     return sorted(out, key=lambda p: (str(p.parent), sort_key(p.stem)))

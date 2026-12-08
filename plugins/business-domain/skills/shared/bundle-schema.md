@@ -21,7 +21,8 @@ user to run `/business-domain:setup` and stops.
 | Path | Type |
 |---|---|
 | `index.md` | the bundle index. Its frontmatter holds `okf_version` only |
-| `log.md` | the log. Setup, Apply, and Merge entries, newest date first |
+| `log.md` | the older entries of the log, newest date first. No code adds a line to it |
+| `log/` | the log: 1 file for each write, in `log/<YYYY-MM-DD>/<HHMMSS>-<4 hex>.md`, with no frontmatter. It is not a page. A skill reads the log only with `ddd.py log` (ADR-0041, decision 4) |
 | `links.tsv` | the full edge list |
 | `contexts/` | Context |
 | `relationships/` | Relationship |

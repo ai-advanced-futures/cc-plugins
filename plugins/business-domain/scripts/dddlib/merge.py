@@ -93,10 +93,9 @@ def merge(root: Path, source_key: str, into_key: str, actor: str) -> list:
     written.append(source_path)
 
     when = logbook.now()
-    logbook.append(bundle.dir / "log.md", logbook.entry(
+    written.append(logbook.append(bundle.dir / "log.md", logbook.entry(
         "Merge", f"{source.id} ({source.title}) into {into.id} ({into.title})",
-        actor, when), when)
-    written.append(bundle.dir / "log.md")
+        actor, when), when))
     for path in regen.write(root):
         if path not in written:
             written.append(path)

@@ -27,10 +27,11 @@ def init(root: Path, directory: str | None) -> list:
     bundle.mkdir(parents=True, exist_ok=True)
     log = bundle / "log.md"
     if not log.exists():
-        when = logbook.now()
-        logbook.append(log, logbook.entry(
-            "Setup", f"made the bundle {directory}", plugin_actor(), when), when)
+        log.write_text(logbook.HEADER + "\n", encoding="utf-8", newline="\n")
         written.append(log)
+        when = logbook.now()
+        written.append(logbook.append(log, logbook.entry(
+            "Setup", f"made the bundle {directory}", plugin_actor(), when), when))
     for path in regen.write(root):
         if path not in written:
             written.append(path)
