@@ -1,5 +1,14 @@
 # Changelog
 
+## 22.6.142
+
+`sofa-state interaction void` refuses 2 more kinds of `--reason` (PLAN-STORY-623).
+
+- A reason with more than 200 characters after the strip exits 2 with `--reason has more than 200 characters`, and writes no row.
+- A reason that holds a value of the snapshot guard (a session id, a path, a person login or a machine value, in any letter case) exits 2 with the kind of the value, never the value, and writes no row.
+- What you do after a refusal: write a shorter reason, with other words and no private value, and run the command again.
+- The help of `--reason` gives the limit and says that the reason holds no personal value and no token.
+
 ## 22.6.140
 
 HITL cards use the Context-first layout, with code blocks for Slack options.

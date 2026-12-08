@@ -128,6 +128,8 @@ INTERACTION_KINDS = ["ask", "answer", "veto", "request", "defect"]
 # STORY-525: the role that can void a row of any logger, the largest row id (SQLite INTEGER), and the SQL text that
 # each reader of `interactions` that counts rows adds, so that it skips a voided row.
 VOID_AUDITOR = "plan-auditor"
+# The most characters of a void reason after the strip (PLAN-STORY-623, D-10813).
+VOID_REASON_MAX = 200
 ROW_ID_MAX = 2 ** 63 - 1
 NOT_VOIDED = " AND id NOT IN (SELECT interaction FROM interaction_voids)"
 # The states of an item row (a work order or a roadmap row). STORY-502, D-7200, D-7212.
@@ -1851,12 +1853,24 @@ def cmd_interaction_list(con, a):
 
 def cmd_interaction_void(con, a):
     """Add 1 void row for 1 interaction (STORY-525). The first row is not changed. The checks run in this order:
-    the reason (2), the caller (2), the row (1), the logger (2), an earlier void (1). The checks and the write run
-    under 1 write lock, so 2 voids of the same row cannot both pass check 5. A consistency guard, not a security
-    boundary: a call with no known caller is not stopped."""
+    an empty reason (2), a reason over VOID_REASON_MAX characters (2), a reason with a value of private_values (2)
+    (PLAN-STORY-623), the caller (2), the row (1), the logger (2), an earlier void (1). The 3 reason checks read no
+    row of interactions and run before BEGIN IMMEDIATE, so the git call of private_values never holds the write lock.
+    The other checks and the write run under 1 write lock, so 2 voids of the same row cannot both pass the last
+    check. A consistency guard, not a security boundary: a call with no known caller is not stopped."""
     reason = a.reason.strip()
     if not reason:
         raise UsageError("interaction void: --reason is empty; no change", 2)
+    if len(reason) > VOID_REASON_MAX:
+        raise UsageError(f"interaction void: --reason has more than {VOID_REASON_MAX} characters; no change", 2)
+    try:
+        kinds = private_kinds(private_values(con, a.db_path, git_timeout()), reason)
+    except GitTimeout as e:
+        raise GitTimeout(f"interaction void: {e}; no change") from None
+    except UsageError as e:
+        raise UsageError(f"interaction void: {e}; no change", e.code) from None
+    if kinds:
+        raise UsageError(f"interaction void: --reason holds {', '.join(kinds)} of the snapshot guard; no change", 2)
     names = caller_names(con)
     if names:
         roles = {r["role"] for r in con.execute(
@@ -5603,6 +5617,17 @@ def holds_private(values, text):
     return any(v.casefold() in folded for _, v in values)
 
 
+def private_kinds(values, text):
+    """The kinds of VALUES (the list of `private_values`) that TEXT holds, in the order of the list, each 1 time. The
+    test is the casefold test of holds_private (PLAN-STORY-623)."""
+    folded = text.casefold()
+    kinds = []
+    for kind, v in values:
+        if kind not in kinds and v.casefold() in folded:
+            kinds.append(kind)
+    return kinds
+
+
 def retired_key(table, key):
     """The kv key that records KEY of TABLE as taken out: the sha256 of the casefolded key, so the store keeps no old
     key, and the match is in any letter case, as the match of the guard."""
@@ -6038,7 +6063,9 @@ def build_parser():
               "a station voids its own rows, and plan-auditor voids any row; a call with no known caller is not stopped)")
     sp.add_argument("--id", required=True, type=row_id)
     sp.add_argument("--by", required=True)
-    sp.add_argument("--reason", required=True)
+    sp.add_argument("--reason", required=True,
+                    help=f"at most {VOID_REASON_MAX} characters after the strip; no personal value (a session id, a path, "
+                         "a person login, a machine value) and no token")
 
     u = group("usage", "tokens per session per item")
     sp = leaf(u, "set", cmd_usage_set, "set the token count")
