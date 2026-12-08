@@ -116,6 +116,21 @@ def write_text(path, text, note=True) -> None:
         changes.note(path)
 
 
+def create_text(path, text) -> bool:
+    """Make the new file path with text (mode x, LF line ends), and retry a short lock. Return False and
+    write nothing when path exists. No change list note."""
+
+    def create():
+        try:
+            with open(path, "x", encoding="utf-8", newline="") as handle:
+                handle.write(text)
+        except FileExistsError:
+            return False
+        return True
+
+    return _retry(path, "writing", create)
+
+
 def append_text(path, text) -> None:
     """Add text at the end of path with LF line ends, and retry a short lock. No change list note."""
 

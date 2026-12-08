@@ -97,8 +97,34 @@ def cmd_resolve(args) -> int:
 
 
 def cmd_log(args) -> int:
-    graph_ops.log(args.root, args.operation, args.text, args.by)
+    if args.operation is None:
+        print(graph_ops.read_log(args.root, args.since, args.limit), end="")
+        return 0
+    if args.text is None:
+        raise UsageError("log OPERATION needs a TEXT; give no OPERATION to list the log")
+    if args.since is not None or args.limit is not None:
+        raise UsageError("--since and --limit only list the log; give no OPERATION")
+    print(shown(args.root, graph_ops.log(args.root, args.operation, args.text, args.by)))
     return 0
+
+
+def _day(value):
+    from datetime import date
+    try:
+        date.fromisoformat(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{value!r} is not a YYYY-MM-DD date") from None
+    return value
+
+
+def _positive(value):
+    try:
+        number = int(value)
+    except ValueError:
+        number = 0
+    if number < 1:
+        raise argparse.ArgumentTypeError(f"{value!r} is not a whole number of 1 or more")
+    return number
 
 
 def add_init(parser):
@@ -148,8 +174,10 @@ def add_key(parser):
 
 
 def add_log(parser):
-    parser.add_argument("operation", help="Setup, Learn, Forget, Upgrade, or Report")
-    parser.add_argument("text")
+    parser.add_argument("operation", nargs="?", help="Setup, Learn, Forget, Upgrade, or Report")
+    parser.add_argument("text", nargs="?")
+    parser.add_argument("--since", type=_day, metavar="YYYY-MM-DD", help="list only the entries of this day and later")
+    parser.add_argument("--limit", type=_positive, metavar="N", help="list only the N newest entries")
     parser.add_argument("--by", help="the actor")
 
 
@@ -197,7 +225,7 @@ COMMANDS = [
     ("resolve", add_key, cmd_resolve, "print the path of a page"),
     ("regen", add_regen, cmd_regen, "write the indexes, the LINKS blocks, and links.tsv"),
     ("check", add_check, cmd_check, "run the brain check of the generic graph"),
-    ("log", add_log, cmd_log, "write one log.md entry"),
+    ("log", add_log, cmd_log, "list the log entries, newest first; with OPERATION TEXT, write 1 entry file in log/"),
 ]
 
 

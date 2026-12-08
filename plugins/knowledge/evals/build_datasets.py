@@ -21,9 +21,9 @@ TYPE_FOLDERS = {"Source": "sources", "Entity": "entities", "Concept": "concepts"
 
 def load_save_code():
     """Load the graph writer only for builds; checks use the standard library."""
-    global graph, graph_check, graph_ops, graph_regen, okf
+    global graph, graph_check, graph_ops, graph_regen, logbook, okf
     sys.path.insert(0, str(SCRIPTS))
-    from knowledgelib import graph, graph_check, graph_ops, graph_regen, okf
+    from knowledgelib import graph, graph_check, graph_ops, graph_regen, logbook, okf
 
 
 DATASETS = Path(__file__).resolve().parent / "datasets"
@@ -249,11 +249,13 @@ def build_dataset(destination, dataset):
     root = destination / "workspace"
     root.mkdir(parents=True, exist_ok=True)
     questions, all_paths = [], []
+    names = iter(range(1 << 16))  # the same log entry file names on each build
     # These are the library entrypoints used by knowledge_graph.py. Suppress only its
     # automatic full-graph regen while writing; validation and page writes still run.
     with (patch.object(graph, "datetime", FixedClock),
           patch.object(graph, "plugin_version", return_value=GRAPH_VERSION),
-          patch.object(graph_ops, "regen", return_value=[])):
+          patch.object(graph_ops, "regen", return_value=[]),
+          patch.object(logbook.secrets, "token_hex", side_effect=lambda n: f"{next(names):0{2 * n}x}")):
         graph_ops.init(root, actor=ACTOR)
         for number in range(spec["questions"]):
             pages, question = case_data(dataset, spec, number)

@@ -5,6 +5,7 @@ import argparse
 import re
 import subprocess
 import sys
+from datetime import date
 from pathlib import Path
 
 from knowledgelib import DataError, UsageError, cite_check, line_ends, links, manifest, okf, probe, registry
@@ -13,7 +14,7 @@ from knowledgelib.okf import shown
 
 RULES = {
     "K-registry": "ERROR", "K-manifest": "WARN, ERROR", "K-root-index": "ERROR",
-    "K-dir-index": "ERROR", "K-log": "ERROR", "K-links-tsv": "ERROR", "K-okf": "ERROR",
+    "K-dir-index": "ERROR", "K-log": "ERROR", "K-log-entry": "ERROR", "K-links-tsv": "ERROR", "K-okf": "ERROR",
     "K-fields": "ERROR", "K-provenance": "ERROR", "K-id": "ERROR", "K-links-block": "ERROR",
     "K-fresh": "ERROR, SKIP", "K-link": "ERROR, SKIP", "K-remote-link": "WARN, SKIP",
     "K-unknown-graph": "WARN", "K-size": "WARN", "K-cite": "WARN", "K-eol": "WARN",
@@ -21,6 +22,10 @@ RULES = {
 ACTOR_RE = re.compile(r"^(human:[A-Za-z0-9._-]+|process:[A-Za-z0-9._-]+|[A-Za-z0-9._-]+/[A-Za-z0-9._-]+)$")
 TIME_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$")
 DATE_HEADING_RE = re.compile(r"^## (\d{4}-\d{2}-\d{2})\s*$")
+# K-log-entry (PLAN-STORY-925, ADR-0041): the entry files in log/ of each bundle. Same form as E13 of product.
+ENTRY_PATH_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})/(\d{2})(\d{2})(\d{2})-[0-9a-f]{4}\.md$")
+ENTRY_LINE_RE = re.compile(r"^\* \*\*[A-Z][A-Za-z]*\*\*: .+, by .+, "
+                           r"at \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z( \(pulled from GitHub\))?$")
 STATUSES = ("draft", "stable", "deprecated")
 MAX_LINES, MAX_WORDS = 100, 600
 
@@ -40,6 +45,47 @@ def stamp_problem(value) -> str | None:
     if not TIME_RE.match(str(value["at"])):
         return f"at {value['at']!r} is not a time with a UTC offset"
     return None
+
+
+def _entry_path_ok(relative) -> bool:
+    match = ENTRY_PATH_RE.match(relative)
+    if not match:
+        return False
+    try:
+        date.fromisoformat(match.group(1))
+    except ValueError:
+        return False
+    hour, minute, second = (int(match.group(n)) for n in (2, 3, 4))
+    return hour < 24 and minute < 60 and second < 60
+
+
+def check_log_entries(root, bundle) -> list[Issue]:
+    """K-log-entry: each file in log/ is at log/<YYYY-MM-DD>/<HHMMSS>-<4 hex>.md, with no frontmatter,
+    no empty line, and only lines in the entry form. A bundle with no log/ folder gives no finding."""
+    folder = bundle / "log"
+    if not folder.is_dir():
+        return []
+    issues = []
+    for path in sorted(folder.rglob("*")):
+        if not path.is_file():
+            continue
+        where = shown(root, path)
+        if not _entry_path_ok(path.relative_to(folder).as_posix()):
+            issues.append(Issue(ERROR, "K-log-entry", "an entry file is at log/<YYYY-MM-DD>/<HHMMSS>-<4 hex>.md", where))
+            continue
+        lines = okf.read_text(path).splitlines()
+        if not lines:
+            issues.append(Issue(ERROR, "K-log-entry", "the entry file is empty", where))
+        for number, line in enumerate(lines, 1):
+            if number == 1 and line.strip() == "---":
+                issues.append(Issue(ERROR, "K-log-entry", "an entry file has no frontmatter", where, 1))
+                break
+            if not line.strip():
+                issues.append(Issue(ERROR, "K-log-entry", "an entry file has no empty line", where, number))
+            elif not ENTRY_LINE_RE.match(line):
+                issues.append(Issue(ERROR, "K-log-entry",
+                                    "the line is not * **<Operation>**: <text>, by <actor>, at <time>", where, number))
+    return issues
 
 
 def check_structure(root, bundle) -> list[Issue]:
@@ -75,6 +121,7 @@ def check_structure(root, bundle) -> list[Issue]:
         for (earlier, _), (later, number) in zip(dates, dates[1:]):
             if later > earlier:
                 issues.append(Issue(ERROR, "K-log", f"{later} comes after {earlier}: write the newest date first", shown(root, log), number))
+    issues += check_log_entries(root, bundle)
     tsv = bundle / "links.tsv"
     if not tsv.is_file():
         issues.append(Issue(ERROR, "K-links-tsv", "the bundle has no links.tsv", shown(root, tsv)))

@@ -41,7 +41,7 @@ each Bash call.
 1. Read `container` in `.claude/wiki.json`. The bundle is `<container>bundle/`.
 2. Run `uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge_graph.py" --root "<git root>" upgrade`. It back-fills `generated`, adds `log.md`, runs `regen`,
    writes `manifest.md` and the registry entry `knowledge`, and writes one
-   Upgrade entry in `log.md`. When it exits 1 or 2, stop and show the output.
+   Upgrade entry in the log (`log/`). When it exits 1 or 2, stop and show the output.
 3. Show this list and ask one question: "Delete these old files?"
    - `.claude/wiki.json`
    - `<container>scripts/check_okf.py`, `<container>scripts/check_links.py`,

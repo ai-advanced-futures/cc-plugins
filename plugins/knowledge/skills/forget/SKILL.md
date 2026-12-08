@@ -89,7 +89,7 @@ the folder name of its bundle. A
 wrong graph name: give the name again from `.claude/knowledge.json`.
 Never report success while it returns `CHECKS: FAILED`, because a failed
 check means that a page or a link is now broken. Each `remove` already
-writes the page ID to `retired_ids` and a Forget entry to `log.md`. No new
+writes the page ID to `retired_ids` and a Forget entry in the log (`log/`). No new
 page gets that ID.
 
 ## Step 6: report

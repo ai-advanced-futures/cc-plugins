@@ -12,8 +12,11 @@ The subject of this graph is {{SUBJECT}}. It follows the brain standard of the
   source.
 - The bundle has five page folders: `sources/`, `entities/`, `concepts/`,
   `synthesis/`, and `open-questions/`. A page name is a lowercase slug.
-- `manifest.md`, `log.md`, each `index.md`, each `LINKS` block, and
-  `links.tsv` are generated. Do not edit them.
+- `manifest.md`, `log.md`, each file in `log/`, each `index.md`, each
+  `LINKS` block, and `links.tsv` are generated. Do not edit them. Only the
+  save code writes them.
+- Each write adds 1 entry file in `log/`. Read the log with
+  `knowledge_graph.py log`.
 
 ## Actors
 

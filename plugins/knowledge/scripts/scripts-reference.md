@@ -25,6 +25,12 @@ A short file lock:
 - `okf.write_text` writes a temporary file `.<name>.<pid>.tmp` in the same folder and puts it in place with `os.replace`, so a failed write keeps the old file.
 - After the last try, a page write says that the page was not saved. Regen says which page is saved or removed and gives the regen command. Exit 1.
 
+The log:
+
+- Each write makes 1 entry file `log/<YYYY-MM-DD>/<HHMMSS>-<4 hex>.md` next to `log.md` (ADR-0041). The file holds 1 entry line. `log.md` keeps the older entries, and no code appends to it.
+- `knowledge_graph.py log [--since YYYY-MM-DD] [--limit N]` lists the entries of `log/` and `log.md`, newest first. `log OPERATION TEXT` writes 1 entry file and prints its path.
+- The rule `K-log-entry` checks the path and the line form of each entry file.
+
 The change list:
 
 - `knowledgelib/changes.py` notes each file that `new`, `set`, `body`, `link`, `unlink`, `remove`, `regen`, `log`, and `upgrade` write or delete.

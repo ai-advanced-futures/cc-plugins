@@ -215,6 +215,7 @@ it reports the problem and the reason (section 10).
 | `K-root-index` | ERROR | The root `index.md` exists and its frontmatter holds `okf_version` only. |
 | `K-dir-index` | ERROR | A directory `index.md` has no frontmatter. |
 | `K-log` | ERROR | `log.md` exists, has no frontmatter, and has `## YYYY-MM-DD` headings, newest first. |
+| `K-log-entry` | ERROR | Each file in `log/` is at `log/<YYYY-MM-DD>/<HHMMSS>-<4 hex>.md`, is not empty, has no frontmatter and no empty line, and each line has the form `* **<Operation>**: <text>, by <actor>, at <time>`. A bundle with no `log/` folder gives no finding. |
 | `K-links-tsv` | ERROR | `links.tsv` exists and starts with `source`, `relation`, `target`. |
 | `K-okf` | ERROR | Each page has frontmatter that parses as a mapping with a `type`. |
 | `K-fields` | ERROR | Each page has `title`, a one-line `description`, an OKF `status` when present, and a boolean `protected` when present. |

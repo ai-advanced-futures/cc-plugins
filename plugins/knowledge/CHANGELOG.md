@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.2.40
+
+### Changed
+
+- Each write of the generic graph makes 1 entry file in `log/` (`log/<YYYY-MM-DD>/<HHMMSS>-<4 hex>.md`, ADR-0041, PLAN-STORY-925). `log.md` keeps the older entries, and no write changes it. So 2 open PRs that each write an entry do not conflict in `log.md`. `knowledge_graph.py log` with no OPERATION lists the log, newest first (`--since`, `--limit`). The new rule `K-log-entry` checks the entry files of each bundle. Update knowledge, then reload each session.
+
 ## 2.2.39
 
 ### Removed

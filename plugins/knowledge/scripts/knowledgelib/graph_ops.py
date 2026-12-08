@@ -28,9 +28,9 @@ def slugify(title) -> str:
     return slug
 
 
-def _log(bundle, operation, text, actor) -> None:
+def _log(bundle, operation, text, actor) -> Path:
     when = stamp()
-    logbook.append(bundle / "log.md", logbook.entry(operation, text, actor, when), when[:10])
+    return logbook.append(bundle / "log.md", logbook.entry(operation, text, actor, when), when)
 
 
 def init(root, directory=DEFAULT_DIR, actor=None) -> Path:
@@ -43,6 +43,7 @@ def init(root, directory=DEFAULT_DIR, actor=None) -> Path:
     for folder in TYPES.values():
         (bundle / folder).mkdir(parents=True, exist_ok=True)
     registry.add(root, GRAPH, directory)
+    okf.write_text(bundle / "log.md", logbook.HEADER + "\n")
     _log(bundle, "Setup", f"made the bundle {directory}", actor or plugin_actor())
     graph_regen.write(root, bundle)
     manifest.write(bundle, manifest_fields(), MANIFEST_BODY)
@@ -430,7 +431,18 @@ def _undo_move(root, old, new, moved, created, agents_text, registered) -> list[
     return left
 
 
-def log(root, operation, text, actor=None) -> None:
+def log(root, operation, text, actor=None) -> Path:
+    """Write 1 entry file in log/ and return its path."""
     if operation not in OPERATIONS:
         raise UsageError(f"{operation!r} is not an operation: use {', '.join(OPERATIONS)}")
-    _log(bundle_dir(root), operation, text, actor or plugin_actor())
+    return _log(bundle_dir(root), operation, text, actor or plugin_actor())
+
+
+def read_log(root, since=None, limit=None) -> str:
+    """The entries of log/ and log.md, newest first, under ## YYYY-MM-DD headings."""
+    entries = logbook.read_entries(bundle_dir(root))
+    if since:
+        entries = [item for item in entries if item[0] >= since]
+    if limit is not None:
+        entries = entries[:limit]
+    return logbook.render(entries)

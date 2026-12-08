@@ -86,5 +86,5 @@ def upgrade(root, directory=None) -> list[str]:
     if changes:
         when = stamp()
         logbook.append(log, logbook.entry("Upgrade", f"brought {directory} to the brain standard "
-                                          f"({len(changes)} changes)", ACTOR, when), when[:10])
+                                          f"({len(changes)} changes)", ACTOR, when), when)
     return changes
