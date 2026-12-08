@@ -1,5 +1,14 @@
 # Changelog
 
+## 22.6.140
+
+HITL cards use the Context-first layout, with code blocks for Slack options.
+
+- The default card has a sender/topic header, quoted context with facts and verified links, the question, a rule scope when needed, and options with pros and cons.
+- Each Slack option is 1 message with a literal code block around its name, description, pros, and cons. Bold markup stays outside the code block. Context links stay clickable, and the recommended option keeps its mark.
+- Owner mentions, the answer line, reactions, and closure rules stay unchanged. Other channels keep their own rendering.
+- Template version 25 adds migration guidance for existing factories. It keeps repository overrides and reports layout differences.
+
 ## 22.6.139
 
 `dispatch.sh --resume` refuses a session with no App env when the store has the GitHub App values (STORY-386).

@@ -4,6 +4,17 @@ The `sofa:start` skill reads this file when `docs/adlc.md` has a lower `sofa-tem
 
 The floor configuration `.claude/sofa-floor.json` has its own revision, not a step of this file. To move it from revision 1 to revision 2 (sofa 22.6.131, PLAN-STORY-667): first update the sofa plugin on each station of the factory, because an older plugin stops on a revision 2 file. Then run `sofa-state floor migrate --write` in a worktree, and merge the file in a PR.
 
+## 24 → 25
+
+HITL cards use a Context-first layout. Each Slack option is a code block. This step changes only section 7 and section 9, and starts no session.
+
+1. Section 7, the card parts: replace the old default title → question → `Related:` context → options list with the template header → `Context:` → question → decides block → options list. Keep an existing Context-first layout. Keep repository rules and show any difference from the template; do not replace the whole section.
+2. Section 7, the Slack thread: add the template instructions for the context and option messages. Keep the `Context:` and `This answer decides:` blocks outside code blocks, with verified clickable links. Put each whole option in its own code block, with no bold markup. Keep the top message, owner mentions, quote message, answer line, and answer rules unchanged. Keep an explicit repository layout override and show the difference instead of replacing it.
+3. Section 7: add the template `Links` rule when it has none. Add the Slack exceptions of the `Options` and `Pros and cons` rules, and the example with literal code fences. Replace old unfenced Slack option examples, but keep Markdown card examples for other channels. Do not add an example or a rule that is already there.
+4. Check `docs/adlc/roles/hitl.md`, when it exists, for a layout override. Keep its repository rules and show any difference from the template, because the repository role wins over the plugin role. Do not change its notifications, answer rules, or watch behavior.
+5. Section 9: add the row `Migrated to sofa template version 25; Context-first HITL cards and Slack option code blocks`.
+6. Set `<!-- sofa-template-version: 25 -->`.
+
 ## 23 → 24
 
 The planner writes each Plan criterion. This step changes only section 3 and section 9, and starts no session.

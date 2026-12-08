@@ -1,6 +1,6 @@
 # ADLC — Agent Development Life Cycle
 
-<!-- sofa-template-version: 24 -->
+<!-- sofa-template-version: 25 -->
 
 This file defines the agent team for this repository.
 The `sofa:start` skill reads this file to start the team.
@@ -356,46 +356,65 @@ Types:
 
 A card has these parts, in this order:
 
-1. The title: the topic of the question in a few plain words.
-2. The question, in 1 sentence.
-3. The context: the line `Related: <background in plain words>`, only when there is useful background. For a rule card only (section 4, "Ask the Rule"), also the line `This answer decides:` and at most 5 lines below it.
-4. The options: 2 or 3 options. Each option has a short bold name, 1 line of description, and 1 or 2 pros and 1 or 2 cons.
+1. The header: `from <role> → "<title>"`. The title tells the topic of the question in a few plain words.
+2. The context block, only when the `ASK` gives context or links: the line `Context:`, then a quote (each line starts with `> `). Explain what the decision needs, then give the main facts as bullets. Explain each project idea in a few words. Link the story and its PR when they exist (rule "Links"). Do not make context from the options or the question.
+3. The question, in 1 sentence.
+4. The decides block, for a rule card only (section 4, "Ask the Rule"): the line `This answer decides:` and at most 5 lines below it.
+5. The options: 2 or 3 options. Each option has a short bold name, 1 line of description, and 1 or 2 pros and 1 or 2 cons.
 
 The card has no ID. These lines stay in the `ASK` message and the state store, and hitl keeps them out of the text that a human sees: the question ID, the routing line (the priority, the area, the owner names), the `Judge: <level>, <confidence>, <reversibility>, <visibility>, band <band>` line of `decision-judge`, and each line that tells why the question goes to a human.
 
 In Slack, hitl posts the card as a thread (`<skill folder>/references/roles/hitl.md`, "With Slack"):
 
 1. The top message in the channel: the title in bold, the question, and the mention of the owner. Nothing more.
-2. In the thread: the context, when the card has one.
+2. In the thread: the `Context:` block only when the `ASK` gives context or links, then the `This answer decides:` block for a rule card. Omit this message when neither block applies. Keep both blocks outside code blocks, so their links stay clickable. In Slack a link is `<url|plain title>`.
 3. In the thread: the quote message, the question again as a quote, and the answer line `React with ✅ on the option that you choose, or reply with ✅, decided or confirmed.`
-4. In the thread: 1 short message for each option. A ✅ reaction of a person of the human team on 1 option message is the answer.
+4. In the thread: 1 short message for each option. Put the whole option in 1 code block: a line with 3 backticks before the name and a line with 3 backticks after the cons. Include the name, description, pros, and cons. Use no bold markup inside the code block. Keep `[recommended]` at the end of the description line. A ✅ reaction of a person of the human team on 1 option message is the answer.
 
 A read at the start of a Slack watch is never its base, because a person can give a reaction before that read. The first check of each watch reports each reaction on an option message of an open card as new, and before each start of a watch hitl reads the current reactions and replies of each open card (`<skill folder>/references/roles/hitl.md`, "With Slack").
 
-Example of the option messages (markdown source):
+Example of the card before Slack formatting (markdown source):
 
 ```markdown
-**Only the output code:** print "(standard input)" for a result from standard input, with a unit test now. [recommended]
-- **Pros:** ✅
+from specifier → "The label for standard input"
+
+Context:
+> The search command shows where each result comes from. Standard input is text that another command sends to the search. Its results need the label "(standard input)".
+> - The search reads files, but cannot read standard input yet.
+> - A later story adds standard input and a test of the full command.
+
+What do we build for the "(standard input)" label?
+
+- **Only the output code:** print "(standard input)" for a result from standard input, with a unit test. [recommended]
+  - **Pros:** ✅
+    - This work stays small
+  - **Cons:** ❌
+    - Only the later end-to-end test fully proves the label
+- **The full standard input search:** read standard input and print the label, with an end-to-end test.
+  - **Pros:** ✅
+    - The label is fully proven
+  - **Cons:** ❌
+    - This work gets much larger
+```
+
+Example of 1 Slack option message, including the literal code fences:
+
+````
+```
+Only the output code: print "(standard input)" for a result from standard input, with a unit test. [recommended]
+Pros: ✅
   - This work stays small
-  - The standard input code is not written 2 times
-- **Cons:** ❌
+Cons: ❌
   - Only the later end-to-end test fully proves the label
 ```
-
-```markdown
-**The full standard input search now:** read standard input and print the label, with an end-to-end test.
-- **Pros:** ✅
-  - The label is fully proven now
-- **Cons:** ❌
-  - This work gets much larger
-```
+````
 
 Rules:
 - Plain words: Write the title, the question, the context and the options in plain English. Do not use IDs of features, stories, decisions, constraints or criteria, also not in the title. Say what the item does in plain words.
+- Links: Use verified, clickable links for each story or PR that the context names, with plain titles. Get the URL from the selected roadmap backend or GitHub. When no issue URL exists, link a verified spec or related PR and name the missing issue. When no source URL is available for a source that the context names, say so; do not invent a URL.
 - Question IDs: Hitl keeps the question ID for itself. It uses the ID in the `ANSWER` message and in the store, but not in the card.
-- Options: Start each option with a short bold name and a colon, then 1 line of description, with no number in front. Do not use tables, because tables do not show correctly on a mobile screen or in Slack.
-- Pros and cons: Write `**Pros:** ✅` and `**Cons:** ❌`. Give each option 1 or 2 pros and 1 or 2 cons, each on its own indented bullet.
+- Options: Start each option with a short bold name and a colon, then 1 line of description, with no number in front. In a Slack code block, use a plain name instead. Do not use tables, because tables do not show correctly on a mobile screen or in Slack.
+- Pros and cons: Write `**Pros:** ✅` and `**Cons:** ❌`. In a Slack code block, write `Pros: ✅` and `Cons: ❌` with no `*`. Give each option 1 or 2 pros and 1 or 2 cons, each on its own indented bullet.
 - Recommended option: Put the text `[recommended]` at the end of the description line of the option. This is the only place of the recommendation: the card has no `Judge:` line and no other line that recommends an option.
 - Emojis: In the card text, use only ✅ and ❌, and only on the Pros and Cons lines and in the answer line of the quote message.
 - Number of options: Use 2 or 3 options.
@@ -444,4 +463,4 @@ Each start prompt names the store name of its session. The orchestrator writes i
 
 | Date | Change | Why |
 |---|---|---|
-| `<date>` | Created from the sofa template version 24 | Team setup for `<repo>` |
+| `<date>` | Created from the sofa template version 25 | Team setup for `<repo>` |
