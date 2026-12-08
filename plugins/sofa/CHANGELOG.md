@@ -1,5 +1,12 @@
 # Changelog
 
+## 22.6.143
+
+After `/sofa:board live artifact stop`, the next live artifact gets the first Board at once (PLAN-STORY-881).
+
+- `live artifact stop` clears `board.live.url`, then `board.live.versions`. Before, the saved versions stayed, so the first `board-writer` tick could write nothing for up to 30 minutes when the Board did not change.
+- `board-writer` runs `live-data` with no `--since` when `board.live.versions` is empty or not set.
+
 ## 22.6.142
 
 `sofa-state interaction void` refuses 2 more kinds of `--reason` (PLAN-STORY-623).

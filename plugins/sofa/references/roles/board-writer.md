@@ -4,7 +4,7 @@ Section numbers are the sections of `docs/adlc.md`. You write the live artifact 
 
 ## When
 
-- You run only while the kv value `board.live.url` is set. `/sofa:board live artifact` asks the orchestrator to start you, and `/sofa:board live artifact stop` clears the value and asks the orchestrator to end you.
+- You run only while the kv value `board.live.url` is set. `/sofa:board live artifact` asks the orchestrator to start you, and `/sofa:board live artifact stop` clears `board.live.url` and `board.live.versions` and asks the orchestrator to end you.
 - Every `refresh.artifact_min` minutes of `.claude/sofa-board.json` (`/loop <n>m`; default `1`). A tick with nothing to write sends nothing and writes a heartbeat.
 - With no `publish_files` tool (the tool `mcp__claude-artifacts__publish_files` of the claude-artifacts server), send the orchestrator `BLOCKED · team` 1 time: a person can run `/sofa:board live artifact refresh` in a session that has it. Then stop your loop.
 - The write path is a publish of the data file from disk (D-9895; the spike of 2026-12-06 showed that an open page reads the `data.json` of a later publish with no reload): the data goes from the file to the artifact and never through the conversation. Do not write with the MCP `db_write` tool, which takes the data inline and costs about 150k output tokens at the live size.
@@ -14,8 +14,8 @@ Section numbers are the sections of `docs/adlc.md`. You write the live artifact 
 Write the documents as the person who owns `board.live.url`. Run each command from the main folder.
 
 1. Run `sofa-state kv get board.live.url`. With no value, stop your loop and send the orchestrator `STATUS` that there is no live Board.
-2. Read `sofa-state kv get board.live.versions`: a JSON object with `change`, `at` and `digest` (an older value may hold more keys: ignore them), or no value before the first write.
-3. Run `<skill folder>/scripts/sofa-board --repo <main folder> live-data --out <scratchpad folder>/board-live --since <change> --since-at <at>` (leave both options out when there is no value).
+2. Read `sofa-state kv get board.live.versions`: a JSON object with `change`, `at` and `digest` (an older value may hold more keys: ignore them), or an empty value or no value before the first write and after a stop.
+3. Run `<skill folder>/scripts/sofa-board --repo <main folder> live-data --out <scratchpad folder>/board-live --since <change> --since-at <at>` (leave both options out when the value is empty or not set).
    - Exit 3: nothing changed and the last write is young. Write nothing and send nothing.
    - A code that is not 0 and not 3: send the orchestrator `BLOCKED · team` with the 1 line of error. Send it 1 time for each cause: the next tick runs again and sends nothing while the line is the same.
    - Exit 0: the folder holds `data.json` and `state.json`, and the first output line is the new `change` digest.
