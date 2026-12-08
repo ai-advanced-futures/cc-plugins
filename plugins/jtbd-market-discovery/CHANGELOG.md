@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.12.11
+
+### Fixed
+
+- The usage example of `scripts/wtp_validator.py` and the WTP example of `skills/phase-8-segmentation/segmentation-methods.md` accept a null `validated_wtp_range`. Before, the first failed with a `TypeError` and the second printed `$None` (STORY-237 follow-up).
+
 ## 1.12.10
 
 ### Fixed

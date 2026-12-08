@@ -17,7 +17,11 @@ Usage:
 
     validator = WTPValidator(wtp_data, evc=11500, benchmarks={'comp1': 50, 'comp2': 70})
     report = validator.validate_all_layers()
-    print(f"Validated WTP Range: ${report['validated_wtp_range'][0]}-${report['validated_wtp_range'][1]}")
+    wtp_range = report['validated_wtp_range']  # None when the 2 intervals do not overlap
+    if wtp_range is None:
+        print("No validated WTP range: see report['warnings']")
+    else:
+        print(f"Validated WTP Range: ${wtp_range[0]}-${wtp_range[1]}")
 """
 
 from typing import Dict, List, Optional

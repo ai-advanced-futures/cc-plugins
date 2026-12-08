@@ -325,8 +325,14 @@ result = validator.validate_all_layers(
     segments=segment_wtp_data
 )
 
-if result['overall_passed']:
-    print(f"✅ WTP validated: ${result['validated_wtp_range']}")
+wtp_range = result['validated_wtp_range']
+if wtp_range is None:
+    # The survey interval and the value-economics interval do not overlap.
+    print(f"❌ No validated WTP range: {result['recommendation']}")
+    print(result['warnings'])
+elif result['overall_passed']:
+    low, high = wtp_range
+    print(f"✅ WTP validated: ${low:.2f}-${high:.2f}")
     print(f"Confidence: {result['confidence']}")
 else:
     print(f"❌ WTP validation failed: {result['recommendation']}")
