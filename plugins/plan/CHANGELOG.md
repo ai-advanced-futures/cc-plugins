@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.17.33
+
+### Fixed
+
+- `migrate --apply` gives the title of each source record the 1 stored form of PLAN-STORY-957 before its first store write, and compares the store with that form. Since 0.17.22, the import refused each Product roadmap with 1 title that has 2 inner spaces, an end space, a tab or a newline (`import comparison failed; workspace remains inactive`). The source pages do not change (PLAN-STORY-997).
+- A source title longer than 500 characters with no word end now refuses the import before any store write, so the workspace gets no `import_state`.
+- What you change: nothing. Run again a `migrate --apply` that this error refused.
 ## 0.17.32
 
 ### Fixed

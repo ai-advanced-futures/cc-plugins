@@ -26,9 +26,18 @@ def preview(data, workspace=None):
             "mappings": mappings, "warnings": data["warnings"], "source_changed": False, "github_bindings": "inert"}
 
 
+def _titled(record):
+    record = copy.deepcopy(record)
+    if isinstance(record.get("fields", {}).get("title"), str):
+        record["fields"]["title"] = model.normalize_title(record["fields"]["title"])
+    return record
+
+
 def apply(workspace, data, expected_fingerprint=None):
     if expected_fingerprint and data["fingerprint"] != expected_fingerprint:
         raise PlanError("source changed since preview; no import started")
+    # Give each title the 1 stored form before any store write (PLAN-STORY-997).
+    source = [_titled(record) for record in data["records"]]
     with workspace.lock():
         control = workspace.control()
         checkpoint = control.get("import_state")
@@ -37,7 +46,7 @@ def apply(workspace, data, expected_fingerprint=None):
             raise PlanError("workspace already has another import snapshot; use a separate inactive workspace")
         if existing and not checkpoint:
             raise PlanError("migration requires an empty Plan workspace; existing work was not overwritten")
-        expected = {record["id"]: content(record) for record in data["records"]}
+        expected = {record["id"]: content(record) for record in source}
         target_ids = {workspace.native_id(identifier) for identifier in expected}
         owned_ids = {record["native_id"] for record in existing}
         native_by_id = {issue["id"]: issue for issue in workspace.backend.issues()}
@@ -66,7 +75,7 @@ def apply(workspace, data, expected_fingerprint=None):
         workspace.save_control(control)
         records = []
         existing_by_id = {record["id"]: record for record in existing}
-        for original in data["records"]:
+        for original in source:
             record = copy.deepcopy(original)
             record.update(schema_version=1, workspace_id=workspace.id,
                           native_id=workspace.native_id(record["id"]), import_fingerprint=data["fingerprint"])
