@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.2.42
+
+### Fixed
+
+- A page write makes its temporary file with a name that no one can guess, and it stops with an error when the page or its folder is a link to a place outside the graph root (STORY-215, issue 814). Before, a link at the page or at the temporary name could change a file outside the graph.
+
 ## 2.2.41
 
 ### Changed

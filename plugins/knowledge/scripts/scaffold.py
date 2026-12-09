@@ -14,7 +14,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import claude_md_router  # noqa: E402
-from knowledgelib import UsageError, graph_ops, registry  # noqa: E402
+from knowledgelib import UsageError, graph_ops, okf, registry  # noqa: E402
 from knowledgelib.graph import TYPES  # noqa: E402
 
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
@@ -67,6 +67,7 @@ def main() -> int:
     ap.add_argument("--dry-run", action="store_true", help="print the manifest, write nothing")
     args = ap.parse_args()
     target = Path(args.target).resolve()
+    okf.confine(target)
     if not target.is_dir():
         print(f"ERROR: --target '{target}' is not a directory", file=sys.stderr)
         return 1

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import re
+import shlex
 from pathlib import Path, PurePosixPath
 
 import yaml
@@ -65,7 +66,7 @@ def regen(root, done=None) -> list[Path]:
     except FileError as error:
         head = f"{done}, but " if done else ""
         raise DataError(f"{head}regen of {okf.shown(root, error.path)} failed: {error.reason}. "
-                        f'Run: knowledge_graph.py --root "{root}" regen') from error
+                        f"Run: knowledge_graph.py --root {shlex.quote(str(root))} regen") from error
 
 
 def _write_page(root, file, frontmatter, body) -> None:

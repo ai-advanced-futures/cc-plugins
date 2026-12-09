@@ -7,6 +7,7 @@ import errno
 import os
 import re
 import shutil
+import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -88,20 +89,58 @@ def read_text(path) -> str:
     return _retry(path, "reading", read)
 
 
+_ROOT: tuple[Path, Path] | None = None  # (the root as given, made absolute; the resolved root)
+_UMASK: int | None = None
+
+
+def confine(root) -> None:
+    """Set the graph root of this run (STORY-215). write_text writes through a link only inside it."""
+    global _ROOT
+    _ROOT = (Path(root).absolute(), Path(root).resolve())
+
+
+def _new_mode() -> int:
+    """The mode of a new page: 0o666 less the umask, read one time (os.umask can only be read by a set)."""
+    global _UMASK
+    if _UMASK is None:
+        _UMASK = os.umask(0o022)
+        os.umask(_UMASK)
+    return 0o666 & ~_UMASK
+
+
+def _refused(path, line) -> FileError:
+    """A FileError for a write that write_text refuses before it starts: 1 line that names the page as given."""
+    error = FileError(path, "writing", OSError(line.format(path)), 1)
+    error.reason = line.format(path)
+    error.args = (error.reason,)
+    return error
+
+
 def write_text(path, text) -> None:
-    """Write text to a temporary file in the same folder, then put it at path with os.replace, so a write
-    that fails leaves the old file. A symbolic link keeps its place: the write goes to its target."""
+    """Write text to a temporary file with a name that no one can guess, in the folder of the page, then put
+    it at path with os.replace, so a write that fails leaves the old file. A link inside the graph root keeps
+    its place, and the write goes to its target. A page under the root that resolves to a place outside the
+    root stops with FileError (STORY-215). A path that is not under the root (the code gives it) is written."""
     path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    target = path.resolve() if path.is_symlink() else path
-    temp = target.with_name(f".{target.name}.{os.getpid()}.tmp")
+    if _ROOT is None:
+        raise _refused(path, "no graph root is set for this run, so the page {} is not written")
+    given, real = _ROOT
+    target = path.resolve()
+    absolute = path.absolute()
+    if (absolute.is_relative_to(given) or absolute.is_relative_to(real)) and not target.is_relative_to(real):
+        raise _refused(path, "the page {} is a link to a place outside the graph root, so it is not written")
+    target.parent.mkdir(parents=True, exist_ok=True)
 
     def write():
+        fd, name = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.", suffix=".tmp")
+        temp = Path(name)
         try:
-            with open(temp, "w", encoding="utf-8", newline="") as handle:
+            with os.fdopen(fd, "w", encoding="utf-8", newline="") as handle:
                 handle.write(text)
             if target.exists():
                 shutil.copymode(target, temp)
+            else:
+                os.chmod(temp, _new_mode())
             os.replace(temp, target)
         finally:
             if os.path.lexists(temp):

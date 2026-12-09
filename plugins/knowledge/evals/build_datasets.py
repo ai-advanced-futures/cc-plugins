@@ -248,6 +248,7 @@ def build_dataset(destination, dataset):
         raise ValueError(f"{destination} is not empty; build into an empty folder")
     root = destination / "workspace"
     root.mkdir(parents=True, exist_ok=True)
+    okf.confine(root)
     questions, all_paths = [], []
     names = iter(range(1 << 16))  # the same log entry file names on each build
     # These are the library entrypoints used by knowledge_graph.py. Suppress only its

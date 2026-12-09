@@ -28,7 +28,7 @@ except ImportError:
           "or install pyyaml and jsonschema.", file=sys.stderr)
     sys.exit(2)
 
-from knowledgelib import DataError, FileError, UsageError  # noqa: E402
+from knowledgelib import DataError, FileError, UsageError, okf  # noqa: E402
 from knowledgelib import (forget, general_check, line_ends, links, navigate, registry, remote,  # noqa: E402
                           remote_write, rootpath)
 
@@ -48,6 +48,7 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     args.root = rootpath.resolve(args.root)
+    okf.confine(args.root)
     try:
         return args.run(args)
     except UsageError as error:
