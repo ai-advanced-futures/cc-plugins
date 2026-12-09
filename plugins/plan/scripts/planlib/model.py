@@ -113,6 +113,26 @@ def record_type(record: dict) -> str:
     return record["fields"]["type"]
 
 
+TITLE_LIMIT = 500  # bd update refuses a longer title
+
+
+def normalize_title(title):
+    """The one stored form of a title: no end whitespace, each inner run of whitespace is 1 space.
+
+    A title longer than TITLE_LIMIT is cut at the last word end at or before the limit.
+    With no word end to cut at, raise before any store write (PLAN-STORY-957).
+    """
+    if not isinstance(title, str):
+        return title
+    text = " ".join(title.split())
+    if len(text) <= TITLE_LIMIT:
+        return text
+    cut = text.rfind(" ", 0, TITLE_LIMIT + 1)
+    if cut <= 0:
+        raise PlanError(f"title is longer than {TITLE_LIMIT} characters and has no word end to cut at")
+    return text[:cut]
+
+
 def reference_id(value: str) -> str:
     if not isinstance(value, str) or not value or any(ord(c) < 32 for c in value):
         raise PlanError("a reference must be nonempty text without control characters")

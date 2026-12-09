@@ -685,6 +685,13 @@ def _backup_ref(address: str, cwd: Path, env: dict, limit: float) -> tuple[str, 
     return commit, pushed_at
 
 
+def _normalize_title(record: dict) -> None:
+    """Give the record the one stored title form before a write, so Beads and Plan hold equal text."""
+    fields = record.get("fields")
+    if isinstance(fields, dict) and "title" in fields:
+        fields["title"] = model.normalize_title(fields["title"])
+
+
 class Workspace:
     def __init__(self, profile: Path, binary: str = "bd", actor: str = "agent:plan", *,
                  operation: str = "operation", request_id: str | None = None, named_actor: str | None = None):
@@ -2036,6 +2043,9 @@ class Workspace:
         data = copy.deepcopy(record)
         data.pop("native_id", None)
         data.pop("heal", None)
+        if "title" in data.get("fields", {}):
+            data["fields"]["title"] = model.normalize_title(data["fields"]["title"])
+            record = {**record, "fields": {**record["fields"], "title": data["fields"]["title"]}}
         data["schema_version"] = 1
         data["workspace_id"] = self.id
         return {"id": record.get("native_id") or self.native_id(record["id"]), **self.projection(record),
@@ -2062,6 +2072,7 @@ class Workspace:
         candidate = copy.deepcopy(record)
         if heal := candidate.pop("heal", None):
             candidate.setdefault("events", []).append(self.heal_event({"heal": heal}))
+        _normalize_title(candidate)
         candidate["revision"] = record.get("revision", 0) + 1
         candidate["pending"] = event
         candidate["schema_version"] = 1
@@ -2097,6 +2108,7 @@ class Workspace:
         actual = unchanged if unchanged is not None else self.backend.dependencies(record["native_id"])
         self.check_edges(record, records, actual)
         finished = copy.deepcopy(record)
+        _normalize_title(finished)
         event = finished.pop("pending", None)
         if event:
             finished.setdefault("events", []).append(event)

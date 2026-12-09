@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.17.30
+
+### Fixed
+
+- Each write gives a title 1 form before Plan saves it: Plan removes the whitespace at the 2 ends and changes each inner run of whitespace (also a tab and a newline) to 1 space. Plan writes the same text to Beads and to the Plan metadata, so a title with an end space no longer stops the workspace with "Beads read-back of title did not match". A title longer than 500 characters is cut at the last word end. With no word end in the first 500 characters, the write refuses and writes nothing (PLAN-STORY-957).
+- What you change: nothing. A record with a title of the old form gets the new form at its next write. `recover` of a `pending` record with an end-space title now passes.
+
 ## 0.17.29
 
 ### Fixed
