@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.17.41
+
+### Added
+
+- `github preview --item ID` and `github apply --item ID [--overwrite KEY]` publish 1 item with 1 issue read, no board read (PLAN-STORY-987).
+
+### Changed
+
+- Each apply compares each key, except the state, the close reason and the Status, with the value that it published last. A value that a person changed on GitHub is a board change: the apply reports it in `board_changes` and does not write it. The full apply keeps the old `pushed_hash` of an item with a board change.
+- What you change: read `board_changes` in the apply result. To write the Plan value over a board change, run `github apply --item ID --overwrite KEY`.
+
 ## 0.17.40
 
 ### Changed

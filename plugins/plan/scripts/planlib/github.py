@@ -120,6 +120,40 @@ ISSUES = '''query PlanIssues($owner:String!, $name:String!, $after:String, $firs
 }'''
 
 
+
+def _chain(depth):
+    """The `parent` chain of the `ITEM` query: each level gives its node, number, repository and sub-issue count."""
+    chain = ""
+    for _ in range(depth):
+        chain = "parent { id number repository { nameWithOwner } subIssues { totalCount } " + chain + "}"
+    return chain
+
+
+# 1 issue by number and its card, with no board read (PLAN-STORY-987, decision 2). `hasIssue` false reads only the labels
+# and the issue types of the repository, for a create.
+ITEM = '''query PlanItem($owner:String!, $name:String!, $number:Int!, $hasIssue:Boolean!) {
+ repository(owner:$owner,name:$name) {
+  labels(first:100) { totalCount nodes { name } }
+  issueTypes(first:20) { totalCount nodes { id name } }
+  issue(number:$number) @include(if:$hasIssue) {
+   id number url title body state stateReason viewerCanUpdate viewerCanType author { login __typename }
+   issueType { id name } milestone { number }
+   labels(first:100) { totalCount nodes { name } }
+   assignees(first:100) { totalCount nodes { login } }
+   blockedBy(first:100) { totalCount nodes { id } }
+   subIssues { totalCount }
+   ''' + _chain(8) + '''
+   projectItems(first:20) { totalCount nodes { id project { id number }
+    fieldValues(first:100) { totalCount nodes {
+     ... on ProjectV2ItemFieldSingleSelectValue { name field { ... on ProjectV2FieldCommon { name } } }
+     ... on ProjectV2ItemFieldDateValue { date field { ... on ProjectV2FieldCommon { name } } }
+    } }
+   } }
+  }
+ }
+}'''
+
+
 @dataclass
 class Completed:
     returncode: int
@@ -474,23 +508,44 @@ class Gh:
             raise PlanError("GitHub Project items read is incomplete")
         by_issue = {}
         for card in cards:
-            values = card.get("fieldValues") or {}
-            if not isinstance(values.get("nodes"), list) or values.get("totalCount") != len(values["nodes"]):
-                raise PlanError("GitHub Project item field values are incomplete")
+            value = _card(card)
             content = card.get("content") or {}
             number = content.get("number")
             if type(number) is not int or (content.get("repository") or {}).get("nameWithOwner") != config["repo"]:
                 continue
             if number in by_issue:
                 raise PlanError("GitHub Project has duplicate cards for one issue")
-            value = {"id": card["id"], "Status": None}
-            for node in values["nodes"]:
-                field = (node.get("field") or {}).get("name")
-                if field is None:
-                    continue
-                value[field] = node.get("name") if "name" in node else node.get("date")
             by_issue[number] = value
         return by_issue
+
+    def item(self, config, number, project_id):
+        """Read 1 issue by its number with the `ITEM` query (PLAN-STORY-987, decision 2): no board read. Give (issue or None,
+        repository labels, issue types). With number None, read only the labels and the issue types."""
+        owner, name = config["repo"].split("/")
+        data = self.graphql(ITEM, owner=owner, name=name, number=number or 0, hasIssue=number is not None).get("repository") or {}
+        labels = [x["name"] for x in _nodes(data.get("labels"), "repository labels")]
+        types = {x["name"]: x["id"] for x in _nodes(data.get("issueTypes"), "issue types")}
+        issue = data.get("issue")
+        if not number or not issue:
+            return None, labels, types
+        cards = [x for x in _nodes(issue.get("projectItems"), "issue Project items") if (x.get("project") or {}).get("id") == project_id]
+        if len(cards) > 1:
+            raise PlanError("GitHub Project has duplicate cards for one issue")
+        chain, node = [], issue.get("parent")
+        while node:
+            chain.append({"id": node.get("id"), "number": node.get("number"),
+                          "repo": (node.get("repository") or {}).get("nameWithOwner"),
+                          "children": (node.get("subIssues") or {}).get("totalCount")})
+            node = node.get("parent")
+        normalized = {key: value for key, value in issue.items() if key not in ("projectItems", "subIssues")}
+        normalized.update({"labels": [x["name"] for x in _nodes(issue.get("labels"), "issue labels")],
+                           "assignees": [x["login"] for x in _nodes(issue.get("assignees"), "issue assignees")],
+                           "blocked_by": [x["id"] for x in _nodes(issue.get("blockedBy"), "issue blockers")],
+                           "children": (issue.get("subIssues") or {}).get("totalCount"),
+                           "parent": (issue.get("parent") or {}).get("id"), "chain": chain,
+                           "milestone": (issue.get("milestone") or {}).get("number"),
+                           "card": _card(cards[0]) if cards else None, "author": _author(issue)})
+        return normalized, labels, types
 
     def _rights(self, config):
         """The `PlanRights` query and its checks: give the login, the repository and the Project."""
@@ -538,13 +593,7 @@ class Gh:
             raise PlanError("GitHub issue pagination exceeds the supported page limit")
         if len(issues) != total or len({x["id"] for x in issues}) != len(issues):
             raise PlanError("GitHub issues read is incomplete or has duplicate identities")
-        fields = _nodes(project.get("fields"), "Project fields")
-        field_map = {}
-        for field in fields:
-            if field["name"] in field_map:
-                raise PlanError("GitHub Project has duplicate field names")
-            field_map[field["name"]] = {"id": field["id"], "type": field["dataType"],
-                                        "options": {x["name"]: x["id"] for x in field.get("options") or []}}
+        field_map = _field_map(project)
         by_issue = self._cards(config)
         normalized = []
         for issue in issues:
@@ -611,6 +660,30 @@ class Gh:
         result = self.update(config, issue, {"type": type_name})
         if not isinstance(result, dict) or (result.get("type") or {}).get("name") != type_name:
             raise PlanError("GitHub did not confirm the native issue type; push access is required")
+
+
+def _card(card):
+    """The field values of 1 Project item, with the exact field names."""
+    values = card.get("fieldValues") or {}
+    if not isinstance(values.get("nodes"), list) or values.get("totalCount") != len(values["nodes"]):
+        raise PlanError("GitHub Project item field values are incomplete")
+    value = {"id": card["id"], "Status": None}
+    for node in values["nodes"]:
+        field = (node.get("field") or {}).get("name")
+        if field is None:
+            continue
+        value[field] = node.get("name") if "name" in node else node.get("date")
+    return value
+
+
+def _field_map(project):
+    field_map = {}
+    for field in _nodes(project.get("fields"), "Project fields"):
+        if field["name"] in field_map:
+            raise PlanError("GitHub Project has duplicate field names")
+        field_map[field["name"]] = {"id": field["id"], "type": field["dataType"],
+                                    "options": {x["name"]: x["id"] for x in field.get("options") or []}}
+    return field_map
 
 
 def _project(records):
@@ -1614,74 +1687,87 @@ def _selection(workspace, records, snapshot, config):
 
 def _desired(workspace, records, selected, found, snapshot, config, display):
     records = model.Records(records)
+    criteria_by_item = _criteria(records)
+    desired = {record["id"]: _wanted(workspace, records, record, found, snapshot, config, display, criteria_by_item)
+               for record in selected}
+    return _hierarchy(desired, found, snapshot)
+
+
+def _criteria(records):
     criteria_by_item = {}
     for record in records:
         fields = record["fields"]
         if fields["type"] == "AcceptanceCriterion" and fields.get("item"):
             item = model.resolve(records, fields["item"])["id"]
             criteria_by_item.setdefault(item, []).append((record["id"], fields.get("title", record["id"])))
-    desired = {}
-    for record in selected:
-        fields, identifier = record["fields"], record["id"]
-        issue = found[identifier]
-        milestone = fields["type"] == "Milestone"
-        if fields.get("protected"):
-            raise PlanError(f"{identifier}: protected work cannot be published automatically")
-        if milestone:
-            with _naming(record):
-                desired[identifier] = {"title": display.title(record), "description": _body(workspace, record, display, (issue or {}).get("description") or ""),
-                                       "due_on": fields.get("target_date") + "T00:00:00Z" if fields.get("target_date") else None}
-            continue
-        if issue and issue.get("viewerCanUpdate") is not True:
-            raise PlanError(f"{identifier}: GitHub does not permit issue updates")
-        state = model.effective_state(record, records) or "backlog"
-        option = state.replace("_", " ").capitalize()
-        status = snapshot["fields"].get("Status") or {}
-        if option not in status.get("options", {}):
-            raise PlanError(f"{identifier}: Project Status lacks the {option} option")
-        board = {"Status": option}
-        managed_dates = (fields.get("github") or {}).get("plan_dates") or []
-        for key, name in DATES.items():
-            if fields.get(key) is not None or name in managed_dates:
-                field = snapshot["fields"].get(name) or {}
-                if field.get("type") != "DATE":
-                    raise PlanError(f"{identifier}: Project date field {name} is missing or unsupported")
-                board[name] = fields.get(key)
-        parent = model.resolve(records, fields["parent"])["id"] if fields.get("parent") else None
-        if parent and parent not in found:
-            raise PlanError(f"{identifier}: issue parent is not publishable work")
-        blockers = [model.resolve(records, x)["id"] for x in fields.get("blocked_by") or []]
-        if any(x not in found or model.resolve(records, x)["fields"]["type"] not in WORK for x in blockers):
-            raise PlanError(f"{identifier}: a blocker is not publishable work")
-        milestone_id = model.resolve(records, fields["milestone"])["id"] if fields.get("milestone") else None
-        owner = fields.get("owner")
-        if owner:
-            model.require_actor(owner)
-            if owner.startswith("human:") and not LOGIN.fullmatch(owner[6:]):
-                raise PlanError(f"{identifier}: owner has no GitHub human login; assignment cannot be omitted")
-        labels = set((issue or {}).get("labels") or [])
-        previous = set((fields.get("github") or {}).get("plan_labels") or [])
-        wanted = set(fields.get("tags") or [])
-        if config["type_mode"] == "labels":
-            wanted.add("type:" + fields["type"].lower())
-            foreign = {x for x in labels if x.startswith("type:")} - wanted
-            if foreign:
-                raise PlanError(f"{identifier}: live type labels conflict with Plan")
-            if issue and fields.get("github", {}).get("pushed_hash") and "type:" + fields["type"].lower() not in labels:
-                raise PlanError(f"{identifier}: a published type label was removed")
-        elif fields["type"] not in snapshot["issue_types"] or (issue and issue.get("viewerCanType") is not True):
-            raise PlanError(f"{identifier}: configured native issue type is unavailable or cannot be assigned")
-        if wanted - set(snapshot["labels"]):
-            raise PlanError(f"{identifier}: required labels are missing in GitHub; configure them before publication")
-        criteria = sorted(criteria_by_item.get(identifier, []))
+    return criteria_by_item
+
+
+def _wanted(workspace, records, record, found, snapshot, config, display, criteria_by_item):
+    """The wanted value of 1 publishable record (PLAN-STORY-987, the per-record part of `_desired`)."""
+    fields, identifier = record["fields"], record["id"]
+    issue = found[identifier]
+    milestone = fields["type"] == "Milestone"
+    if fields.get("protected"):
+        raise PlanError(f"{identifier}: protected work cannot be published automatically")
+    if milestone:
         with _naming(record):
-            title = display.title(record)
-        payload = {"title": title, "body": _body(workspace, record, display, (issue or {}).get("body") or "", criteria),
-                   "state": "closed" if state in CLOSED else "open",
-                   "state_reason": "not_planned" if state == "cancelled" else "completed" if state in CLOSED else "reopened",
-                   "assignees": [owner[6:]] if owner and owner.startswith("human:") else [], "labels": sorted((labels - previous) | wanted)}
-        desired[identifier] = {"issue": payload, "board": board, "parent": parent, "blockers": sorted(blockers),
-                               "milestone": milestone_id, "type": fields["type"], "managed_labels": sorted(wanted)}
+            return {"title": display.title(record), "description": _body(workspace, record, display, (issue or {}).get("description") or ""),
+                    "due_on": fields.get("target_date") + "T00:00:00Z" if fields.get("target_date") else None}
+    if issue and issue.get("viewerCanUpdate") is not True:
+        raise PlanError(f"{identifier}: GitHub does not permit issue updates")
+    state = model.effective_state(record, records) or "backlog"
+    option = state.replace("_", " ").capitalize()
+    status = snapshot["fields"].get("Status") or {}
+    if option not in status.get("options", {}):
+        raise PlanError(f"{identifier}: Project Status lacks the {option} option")
+    board = {"Status": option}
+    managed_dates = (fields.get("github") or {}).get("plan_dates") or []
+    for key, name in DATES.items():
+        if fields.get(key) is not None or name in managed_dates:
+            field = snapshot["fields"].get(name) or {}
+            if field.get("type") != "DATE":
+                raise PlanError(f"{identifier}: Project date field {name} is missing or unsupported")
+            board[name] = fields.get(key)
+    parent = model.resolve(records, fields["parent"])["id"] if fields.get("parent") else None
+    if parent and parent not in found:
+        raise PlanError(f"{identifier}: issue parent is not publishable work")
+    blockers = [model.resolve(records, x)["id"] for x in fields.get("blocked_by") or []]
+    if any(x not in found or model.resolve(records, x)["fields"]["type"] not in WORK for x in blockers):
+        raise PlanError(f"{identifier}: a blocker is not publishable work")
+    milestone_id = model.resolve(records, fields["milestone"])["id"] if fields.get("milestone") else None
+    owner = fields.get("owner")
+    if owner:
+        model.require_actor(owner)
+        if owner.startswith("human:") and not LOGIN.fullmatch(owner[6:]):
+            raise PlanError(f"{identifier}: owner has no GitHub human login; assignment cannot be omitted")
+    labels = set((issue or {}).get("labels") or [])
+    previous = set((fields.get("github") or {}).get("plan_labels") or [])
+    wanted = set(fields.get("tags") or [])
+    if config["type_mode"] == "labels":
+        wanted.add("type:" + fields["type"].lower())
+        foreign = {x for x in labels if x.startswith("type:")} - wanted
+        if foreign:
+            raise PlanError(f"{identifier}: live type labels conflict with Plan")
+        if issue and fields.get("github", {}).get("pushed_hash") and "type:" + fields["type"].lower() not in labels:
+            raise PlanError(f"{identifier}: a published type label was removed")
+    elif fields["type"] not in snapshot["issue_types"] or (issue and issue.get("viewerCanType") is not True):
+        raise PlanError(f"{identifier}: configured native issue type is unavailable or cannot be assigned")
+    if wanted - set(snapshot["labels"]):
+        raise PlanError(f"{identifier}: required labels are missing in GitHub; configure them before publication")
+    criteria = sorted(criteria_by_item.get(identifier, []))
+    with _naming(record):
+        title = display.title(record)
+    payload = {"title": title, "body": _body(workspace, record, display, (issue or {}).get("body") or "", criteria),
+               "state": "closed" if state in CLOSED else "open",
+               "state_reason": "not_planned" if state == "cancelled" else "completed" if state in CLOSED else "reopened",
+               "assignees": [owner[6:]] if owner and owner.startswith("human:") else [], "labels": sorted((labels - previous) | wanted)}
+    return {"issue": payload, "board": board, "parent": parent, "blockers": sorted(blockers),
+            "milestone": milestone_id, "type": fields["type"], "managed_labels": sorted(wanted)}
+
+
+def _hierarchy(desired, found, snapshot):
+    """The board tail of `_desired`: the sub-issue limit, no cycle, the depth and the cross-repository graph check."""
     nodes = {identifier: (issue["id"] if issue else "plan:" + identifier)
              for identifier, issue in found.items() if identifier in desired and "parent" in desired[identifier]}
     parents = {issue["id"]: issue.get("parent") for issue in snapshot["issues"]}
@@ -1765,6 +1851,48 @@ def _view(record, issue, wanted, found, snapshot, config):
         rows.append(("type", (issue.get("issueType") or {}).get("id"), snapshot["issue_types"][wanted["type"]]))
     rows.append(("Project", bool(card), True))
     return rows + [(key, (card or {}).get(key), value) for key, value in wanted["board"].items()]
+
+
+COMPARED = frozenset({"title", "body", "assignees", "labels", "milestone", "parent", "blockers", "type", "Project", *DATES.values()})
+
+
+def _section(workspace, record, body):
+    """The managed section of a body, from the start marker to the end marker, both included; None with no section."""
+    marker = _marker(workspace, record)
+    start, end = marker.replace(" -->", ":start -->"), marker.replace(" -->", ":end -->")
+    if start not in body or end not in body:
+        return None
+    return start + body.partition(start)[2].partition(end)[0] + end
+
+
+def _compared(workspace, record, key, seen, issue, wanted):
+    """The value of 1 key that the `published` digest holds (PLAN-STORY-987, decision 4)."""
+    if key == "body":
+        return _section(workspace, record, issue.get("body") or "")
+    if key == "labels":
+        managed = set((record["fields"].get("github") or {}).get("plan_labels") or []) | set(wanted["managed_labels"])
+        return sorted(x for x in issue.get("labels") or [] if x in managed)
+    return seen
+
+
+def _board_keys(workspace, record, issue, wanted, found, snapshot, config, overwrite=()):
+    """The keys of 1 item with a board change (decision 5, case d): a published digest, a board value that is not that digest,
+    and a board value that is not the wanted value. A key in `overwrite` is not a board change. A body with no full managed
+    section is not a board change: a create writes the marker body first, so Plan writes its section again."""
+    published = (record["fields"].get("github") or {}).get("published") or {}
+    if not issue or not published or record["fields"]["type"] == "Milestone":
+        return []
+    return [key for key, seen, want in _view(record, issue, wanted, found, snapshot, config)
+            if key in COMPARED and key in published and key not in overwrite and seen != want
+            and not (key == "body" and _section(workspace, record, issue.get("body") or "") is None)
+            and model.digest(_compared(workspace, record, key, seen, issue, wanted)) != published[key]]
+
+
+def _published(workspace, record, issue, wanted, found, snapshot, config, board):
+    """The `published` map of a check read: the digest of each compared key, and the old digest of each board-change key."""
+    old = (record["fields"].get("github") or {}).get("published") or {}
+    return {key: old[key] if key in board else model.digest(_compared(workspace, record, key, seen, issue, wanted))
+            for key, seen, _want in _view(record, issue, wanted, found, snapshot, config) if key in COMPARED}
 
 
 def _failure(record, key):
@@ -1866,8 +1994,14 @@ def _preview(workspace, client=None, local=None):
                 {"id": r["id"], "action": ("update" if changes else "check") if found[r["id"]] else "create",
                  "number": (found[r["id"]] or {}).get("number"), "changes": changes}
                 for r in selected
-                for changes in [_changes(r, found[r["id"]], desired[r["id"]], found, snapshot, config)]],
+                for changes in [_marked(_changes(r, found[r["id"]], desired[r["id"]], found, snapshot, config),
+                                        _board_keys(workspace, r, found[r["id"]], desired[r["id"]], found, snapshot, config))]],
             "warnings": ["GitHub changes cannot be atomic with the Plan store; incomplete publication blocks success"]}
+
+
+def _marked(changes, board):
+    """A board-change key of the preview gives `board: true` with no value (PLAN-STORY-987, decision 6)."""
+    return {key: {"board": True} if key in board else value for key, value in changes.items()}
 
 
 class _Guard:
@@ -2123,17 +2257,18 @@ def _prior_create(client, workspace, config, record, active, started):
         raise PlanError(f"{record['id']}: a prior create has an unknown outcome; inspect GitHub before recovery ({failure})") from None
 
 
-def _board(client, snapshot, card, wanted, new):
-    """Write the board values of 1 card. A new card gets each value that is not null; an old card gets each difference."""
+def _board(client, snapshot, card, wanted, new, skip=()):
+    """Write the board values of 1 card. A new card gets each value that is not null; an old card gets each difference.
+    A key in `skip` (a board change, PLAN-STORY-987) gets no write."""
     for name, value in wanted["board"].items():
-        if (value is None) if new else (card.get(name) == value):
+        if name in skip or ((value is None) if new else (card.get(name) == value)):
             continue
         field = snapshot["fields"][name]
         typed = ({"singleSelectOptionId": field["options"][value]} if name == "Status" else {"date": value}) if value is not None else None
         client.field(snapshot["project_id"], card["id"], field["id"], typed)
 
 
-QUEUE_KEYS = ("project_item_id", "plan_labels", "plan_dates", "pushed_hash")  # the keys that the check read adds to a binding
+QUEUE_KEYS = ("project_item_id", "plan_labels", "plan_dates", "pushed_hash", "published")  # the keys that the check read adds to a binding
 
 
 def _queue_ready(local, fingerprint):
@@ -2175,7 +2310,7 @@ def _queue_part(workspace, client, local, fingerprint, writer, pace, max_writes=
         while entries:
             entry = entries[0]
             current = model.resolve(records, entry["id"])
-            binding = {**(current["fields"].get("github") or {}), **{key: entry[key] for key in QUEUE_KEYS}}
+            binding = {**(current["fields"].get("github") or {}), **{key: entry[key] for key in QUEUE_KEYS if key in entry}}
             if binding != current["fields"].get("github"):
                 # A queue part ends at its write limit (D-11169): each binding counts as 1 write, and the first binding of
                 # the call always starts.
@@ -2288,19 +2423,25 @@ def _apply(workspace, fingerprint, writer, client, part, max_writes):
                   and "bindings" in last and last["bindings"] == bindings)
         if fingerprint != expected and not replay:
             raise PlanError("publication fingerprint changed; preview again before writing")
-        if replay and any(_changes(r, found[r["id"]], desired[r["id"]], found, snapshot, config) for r in selected):
+        # A board-change key stays unwritten after a complete publication, so it is no change for a replay (PLAN-STORY-987).
+        if replay and any(set(_changes(r, found[r["id"]], desired[r["id"]], found, snapshot, config))
+                          - set(_board_keys(workspace, r, found[r["id"]], desired[r["id"]], found, snapshot, config))
+                          for r in selected):
             raise PlanError("GitHub changed after publication; preview again before writing")
         active = {"fingerprint": fingerprint, "source": source, "revisions": revisions, "bindings": bindings, "pending_creates": [],
                   "source_revision": last["source_revision"] if replay else model.digest(revisions)}
         _checkpoint(workspace, publication, active, pacer.times())
     active.setdefault("refused_creates", [])
     active.setdefault("pending_at", {})
+    # A key that an earlier part wrote and did not check is our own write, not a board change (PLAN-STORY-987, decision 5).
+    rewrite = {identifier: set(keys) for identifier, keys in (active.get("unverified") or {}).items()}
     _check_earlier(workspace, publication, active, selected, found, desired, snapshot, config, pacer)
     before = active.get("progress") or {}
     changed = {r["id"] for r in selected if not found[r["id"]] or _changes(r, found[r["id"]], desired[r["id"]], found, snapshot, config)}
     finished, deferred, made = set(), [], False
     rebound = False  # the record loop saved a binding, so the records differ from the start read (PLAN-STORY-766, decision 1 A)
     due, bound = None, 0  # the bindings that the check found due (None before it), and the bindings of this call
+    boards = None  # the board-change keys of each item, after the identities are durable (PLAN-STORY-987)
 
     def progress():
         return {"writes": before.get("writes", 0) + pacer.sent, "bindings": before.get("bindings", 0) + bound,
@@ -2326,9 +2467,14 @@ def _apply(workspace, fingerprint, writer, client, part, max_writes):
                   "writes": pacer.sent, "items_left": len(changed - finished) + creates_left + (bindings_left or 0),
                   "creates_left": creates_left, "bindings_left": bindings_left,
                   "stopped": stopped, "next_at": next_at}
+        if boards is not None:
+            result["board_changes"] = board_changes()
         if failure:
             result["github_error"] = failure.summary()
         return result
+
+    def board_changes():
+        return [{"id": identifier, "key": key} for identifier in sorted(boards or {}) for key in sorted(boards[identifier])]
 
     pacer.on_batch = save
     error, succeeded = None, False
@@ -2399,7 +2545,11 @@ def _apply(workspace, fingerprint, writer, client, part, max_writes):
                 raise PlanError("a created identity cannot be read back; inspect before retry")
             desired = _desired(workspace, records, selected, found, snapshot, config, display)
         # The values before the writes. An item is saved in `unverified` only when all its writes were sent (PLAN-STORY-676).
-        written = {r["id"]: _written(r, found[r["id"]], desired[r["id"]], found, snapshot, config) for r in selected}
+        # The keys with a board change get no write, no check and no new digest (PLAN-STORY-987, decision 6).
+        boards = {r["id"]: set(_board_keys(workspace, r, found[r["id"]], desired[r["id"]], found, snapshot, config,
+                                         rewrite.get(r["id"], ()))) for r in selected}
+        written = {r["id"]: {key: value for key, value in _written(r, found[r["id"]], desired[r["id"]], found, snapshot, config).items()
+                             if key not in boards[r["id"]]} for r in selected}
 
         def sent(identifier):
             finished.add(identifier)
@@ -2412,10 +2562,12 @@ def _apply(workspace, fingerprint, writer, client, part, max_writes):
             identifier = record["id"]
             issue, wanted = found[identifier], desired[identifier]
             parent = found[wanted["parent"]]["id"] if wanted["parent"] else None
-            if issue.get("parent") and issue["parent"] != parent:
+            if issue.get("parent") and issue["parent"] != parent and "parent" not in boards[identifier]:
                 client.relation("removeSubIssue", issue["parent"], issue["id"])
                 issue["parent"] = None
             blockers = {found[x]["id"] for x in wanted["blockers"]}
+            if "blockers" in boards[identifier]:
+                continue
             for blocker in sorted(set(issue.get("blocked_by") or []) - blockers):
                 client.relation("removeBlockedBy", issue["id"], blocker)
                 issue["blocked_by"].remove(blocker)
@@ -2433,8 +2585,9 @@ def _apply(workspace, fingerprint, writer, client, part, max_writes):
             payload = copy.deepcopy(wanted["issue"])
             payload["milestone"] = found[wanted["milestone"]]["number"] if wanted["milestone"] else None
             patch = {}
+            board = boards[identifier]
             for key, value in payload.items():
-                if key == "state_reason":
+                if key == "state_reason" or key in board:
                     continue
                 if _comparable(key, issue.get(key)) != _comparable(key, value):
                     patch[key] = value
@@ -2444,15 +2597,19 @@ def _apply(workspace, fingerprint, writer, client, part, max_writes):
                 patch["state_reason"] = payload["state_reason"]
             if patch:
                 client.update(config, issue, patch)
-            if config["type_mode"] == "issue_types" and (issue.get("issueType") or {}).get("id") != snapshot["issue_types"][wanted["type"]]:
+            if (config["type_mode"] == "issue_types" and "type" not in board
+                    and (issue.get("issueType") or {}).get("id") != snapshot["issue_types"][wanted["type"]]):
                 client.issue_type(config, issue, wanted["type"])
             parent = found[wanted["parent"]]["id"] if wanted["parent"] else None
-            if parent and issue.get("parent") != parent:
+            if parent and issue.get("parent") != parent and "parent" not in board:
                 client.relation("addSubIssue", parent, issue["id"])
             blockers = {found[x]["id"] for x in wanted["blockers"]}
-            for blocker in sorted(blockers - set(issue.get("blocked_by") or [])):
+            for blocker in sorted(blockers - set(issue.get("blocked_by") or [])) if "blockers" not in board else ():
                 client.relation("addBlockedBy", issue["id"], blocker)
             card, new = issue.get("card"), False
+            if "Project" in board:
+                sent(identifier)
+                continue
             if not card:
                 try:
                     card, new = {"id": client.card(snapshot["project_id"], issue["id"])}, True
@@ -2461,7 +2618,7 @@ def _apply(workspace, fingerprint, writer, client, part, max_writes):
                         raise
                     deferred.append(identifier)  # A board workflow can add it before this mutation.
                     continue
-            _board(client, snapshot, card, wanted, new)
+            _board(client, snapshot, card, wanted, new, board)
             sent(identifier)
         if deferred:
             fresh = client.snapshot(config)
@@ -2471,7 +2628,7 @@ def _apply(workspace, fingerprint, writer, client, part, max_writes):
                     card = (_find(workspace, record, fresh, config["writer"], index) or {}).get("card")
                     if not card:
                         raise PlanError(f"{record['id']}: Project membership could not be confirmed")
-                    _board(client, snapshot, card, desired[record["id"]], True)
+                    _board(client, snapshot, card, desired[record["id"]], True, boards[record["id"]])
                     sent(record["id"])
         # A checkpoint is a success only after the affected values are read back. A call that wrote nothing to GitHub uses its
         # start read: no write of the call changed the board since then.
@@ -2488,17 +2645,24 @@ def _apply(workspace, fingerprint, writer, client, part, max_writes):
             issue = _find(workspace, record, verified, config["writer"], index)
             if not issue:
                 raise PlanError(f"{identifier}: issue is missing at verification")
+            board = boards[identifier]
             for key, seen, want in _view(record, issue, wanted, found, verified, config):
-                if seen != want:
+                if seen != want and key not in board:
                     raise PlanError(f"{identifier}: {_failure(record, key)}")
             if record["fields"]["type"] == "Milestone":
                 continue
             current = current_record(identifier)
-            binding = {**(current["fields"].get("github") or {}), "project_item_id": issue["card"]["id"],
+            old = current["fields"].get("github") or {}
+            # An item with a board change keeps its old `pushed_hash`, so it stays changed for the queue (decision 6, D-11283).
+            binding = {**old, "project_item_id": (issue.get("card") or {}).get("id") or old.get("project_item_id"),
                        "plan_labels": wanted["managed_labels"], "plan_dates": [x for x in wanted["board"] if x != "Status"],
-                       "pushed_hash": model.digest(wanted)}
-            if binding != current["fields"].get("github"):
-                due.append((identifier, binding))
+                       "pushed_hash": old.get("pushed_hash") if board else model.digest(wanted)}
+            published = _published(workspace, current, issue, wanted, found, verified, config, board)
+            if board:
+                binding["published"] = published  # its written keys need a new digest even with the old `pushed_hash`
+            if binding != old:
+                # A full apply saves `published` only in a binding that is due for another reason (decision 7).
+                due.append((identifier, {**binding, "published": published}))
         for identifier, binding in due:
             # A part has no time budget (D-11169). It ends at its write limit, and a binding counts as 1 write against it,
             # because each binding is 1 store hold and 1 Dolt commit and the call has a time limit (sofa-publish: 300 s). The
@@ -2506,7 +2670,7 @@ def _apply(workspace, fingerprint, writer, client, part, max_writes):
             # the queue parts of the same fingerprint (PLAN-STORY-754, decisions 1 and 6).
             if pacer.limit is not None and (pacer.sent or bound) and pacer.sent + bound >= pacer.limit:
                 active["binding_queue"] = {"fingerprint": fingerprint, "entries": [
-                    {"id": key, **{name: value[name] for name in QUEUE_KEYS}} for key, value in due[bound:]]}
+                    {"id": key, **{name: value[name] for name in QUEUE_KEYS if name in value}} for key, value in due[bound:]]}
                 raise PartEnd("part-limit", None)
             rebind(current_record(identifier), binding, final=False)
             bound += 1
@@ -2518,7 +2682,7 @@ def _apply(workspace, fingerprint, writer, client, part, max_writes):
         _checkpoint(workspace, publication, None, pacer.times(), complete=True)  # its hold makes the backup push
         succeeded = True
         return {"published": True, "complete": True, "fingerprint": fingerprint, "source_revision": active["source_revision"],
-                "items": len(selected), "writes": pacer.sent}
+                "items": len(selected), "writes": pacer.sent, "board_changes": board_changes()}
     except PartEnd as end:
         return left(end.stopped, end.next_at)
     except GhFailure as failure:
@@ -2536,3 +2700,270 @@ def _apply(workspace, fingerprint, writer, client, part, max_writes):
             except Exception:
                 if error is None:
                     raise
+
+
+# The publication of 1 item (PLAN-STORY-987): `github preview --item` and `github apply --item`.
+
+def preview_item(workspace, identifier, client=None):
+    """The compare of 1 item with no write: the outcome, the keys to write and the board changes. The lock rule of `preview`."""
+    if workspace._locked:
+        return _item(workspace, _local(workspace), identifier, None, (), client, False)
+    if workspace.backend.form != "server":
+        with workspace.lock():
+            return _item(workspace, _local(workspace), identifier, None, (), client, False)
+    local = workspace.read(lambda: workspace.epoch_take(lambda: _local(workspace)))
+    return _item(workspace, local, identifier, None, (), client, False)
+
+
+def apply_item(workspace, identifier, writer, overwrite=(), client=None):
+    """Publish 1 item: read it, compare each key with the value that was published last, write, read back, and save the
+    binding. The caller holds `plan-github.lock` and no store lock; each store write has its own short hold."""
+    with workspace.hold():
+        local = _local(workspace)
+    try:
+        return _item(workspace, local, identifier, writer, tuple(overwrite), client, True)
+    except PartEnd as end:  # the item form has no part: a used-up hour budget is an error with the time to try again
+        raise PlanError(f"{identifier}: the GitHub write budget of this hour is used up; run the item apply again after "
+                        f"{end.next_at}") from None
+
+
+def _item(workspace, local, identifier, writer, overwrite, client, write):
+    client = client or Gh()
+    pacer = client.pacer
+    records, config, publication, _active, effective, display = local
+    record = model.resolve(effective, identifier)
+    kind, identifier = record["fields"]["type"], record["id"]
+    if kind not in WORK | {"Milestone"}:
+        raise PlanError(f"{identifier}: only a work item or a milestone can be published")
+    binding = record["fields"].get("github") or {}
+    result = {"item": identifier, "number": binding.get("number"), "outcome": None, "writes": 0, "written": [], "board_changes": []}
+    if publication.get("active"):
+        return {**result, "outcome": "full-active"}  # 1 writer of `active` at a time (decision 9)
+    if binding.get("repo") and binding["repo"] != config["repo"]:
+        raise PlanError(f"{identifier}: issue binding belongs to another repository")
+    login, repository, project = client._rights(config)
+    if write and (writer != config["writer"] or login != config["writer"]):
+        raise PlanError("only the configured writer authenticated as the actual GitHub viewer can publish")
+    if config.get("node_id") and config["node_id"] != project["id"]:
+        raise PlanError("configured Project node identity changed")
+    started = pacer.monotonic()
+    if write:
+        with workspace.hold():
+            pacer.load(workspace.control().get("github_pace") or [])
+        pacer.sent, pacer.limit = 0, None
+    milestone = kind == "Milestone"
+    # Each target is found from its saved binding; a target with no binding is `needs-target` (decision 3).
+    found = {}
+    for other in effective:
+        if other["fields"]["type"] in WORK | {"Milestone"}:
+            bound = other["fields"].get("github") or {}
+            found[other["id"]] = ({"id": bound.get("node_id"), "number": bound.get("number")}
+                                  if bound.get("number") and bound.get("node_id") else None)
+    fields = record["fields"]
+    names = ([fields["parent"]] if fields.get("parent") else []) + list(fields.get("blocked_by") or []) \
+        + ([fields["milestone"]] if fields.get("milestone") else [])
+    targets = sorted({model.resolve(effective, name)["id"] for name in names} & {key for key, value in found.items() if value is None})
+    if targets and not milestone:
+        return {**result, "outcome": "needs-target", "targets": targets}
+    number = binding.get("number")
+    issue, labels, types = (None, [], {}) if milestone else client.item(config, number, project["id"])
+    if milestone and number:
+        issue = client.request(f"repos/{config['repo']}/milestones/{number}")
+        issue = {**issue, "author": _author(issue)} if isinstance(issue, dict) else None
+    if number and not issue:
+        raise PlanError(f"{identifier}: bound GitHub identity is missing; refusing replacement")
+    snapshot = {"login": login, "repo_id": repository["id"], "project_id": project["id"], "fields": _field_map(project),
+                "labels": labels, "issue_types": types, "issues": [] if milestone or not issue else [issue],
+                "milestones": [issue] if milestone and issue else []}
+    if issue:
+        _find(workspace, record, snapshot, config["writer"])  # the checks of the full read on the 1 issue (decision 3)
+    found[identifier] = issue
+    if not milestone:
+        reason = _item_hierarchy(client, config, project, found, record, effective, issue)
+        if reason:
+            return {**result, "outcome": "needs-full", "reason": reason}
+    criteria = _criteria(model.Records(effective))
+    wanted = _wanted(workspace, model.Records(effective), record, found, snapshot, config, display, criteria)
+    if not issue:
+        if not write:
+            return {**result, "outcome": "published", "written": ["create"]}
+        issue = _item_create(client, workspace, config, snapshot, record, wanted, started)
+        binding = {**binding, **_identity(issue)}
+        record = _item_save(workspace, record, binding, create_done=True)
+        if not milestone:
+            issue = client.item(config, issue["number"], project["id"])[0]
+            if not issue:
+                raise PlanError("a created identity cannot be read back; inspect before retry")
+            snapshot["issues"] = [issue]
+        else:
+            snapshot["milestones"] = [issue]
+        found[identifier] = issue
+        wanted = _wanted(workspace, model.Records(effective), record, found, snapshot, config, display, criteria)
+    board = _board_keys(workspace, record, issue, wanted, found, snapshot, config, overwrite)
+    rows = _view(record, issue, wanted, found, snapshot, config)
+    keys = [key for key, seen, want in rows if seen != want and key not in board]
+    outcome = "board-change" if board else "published"
+    if not write:
+        return {**result, "number": issue.get("number"), "outcome": outcome, "written": keys, "board_changes": board}
+    if milestone:
+        patch = {key: value for key, value in wanted.items() if (issue.get(key) or None) != (value or None)}
+        if patch:
+            client.update(config, issue, patch, milestone=True)
+        seen = client.request(f"repos/{config['repo']}/milestones/{issue['number']}")
+        for key, value in wanted.items():
+            if ((seen or {}).get(key) or None) != (value or None):
+                raise PlanError(f"{identifier}: {_failure(record, key)}")
+        new = {**binding, **_identity(issue)}
+    else:
+        _item_write(client, config, snapshot, issue, wanted, found, board)
+        seen = client.item(config, issue["number"], project["id"])[0]
+        if not seen:
+            raise PlanError(f"{identifier}: issue is missing at verification")
+        _find(workspace, record, {**snapshot, "issues": [seen]}, config["writer"]) if binding.get("project_item_id") else None
+        for key, value, want in _view(record, seen, wanted, found, snapshot, config):
+            if value != want and key not in board:
+                raise PlanError(f"{identifier}: {_failure(record, key)}")
+        # The item apply saves `pushed_hash` only when its report is empty (decision 8).
+        new = {**binding, **_identity(seen), "project_item_id": (seen.get("card") or {}).get("id") or binding.get("project_item_id"),
+               "plan_labels": wanted["managed_labels"], "plan_dates": [x for x in wanted["board"] if x != "Status"],
+               "pushed_hash": binding.get("pushed_hash") if board else model.digest(wanted),
+               "published": _published(workspace, record, seen, wanted, found, snapshot, config, board)}
+        if new.get("pushed_hash") is None:
+            new.pop("pushed_hash")
+    if new != (record["fields"].get("github") or {}) or pacer.sent:
+        _item_save(workspace, record, new, pace=pacer.times())
+    return {**result, "number": issue.get("number"), "outcome": outcome, "writes": pacer.sent, "written": keys,
+            "board_changes": board}
+
+
+def _item_hierarchy(client, config, project, found, record, records, issue):
+    """The hierarchy checks of the item form (decision 3): give the `needs-full` reason, or None."""
+    parent_id = model.resolve(records, record["fields"]["parent"])["id"] if record["fields"].get("parent") else None
+    parent = found[parent_id] if parent_id else None
+    if issue:
+        if parent and issue.get("parent") != parent["id"]:
+            return "parent-change"  # a parent change needs the depth of the subtree of the item
+        if any(node["repo"] != config["repo"] for node in issue.get("chain") or []):
+            return "foreign-graph"
+        return None
+    if not parent:
+        return None
+    above = client.item(config, parent["number"], project["id"])[0]
+    if not above:
+        raise PlanError(f"{parent_id}: bound GitHub identity is missing; refusing replacement")
+    if any(node["repo"] != config["repo"] for node in above.get("chain") or []):
+        return "foreign-graph"
+    if (above.get("children") or 0) >= 100:
+        return "child-limit"
+    if 1 + len(above.get("chain") or []) >= 8:
+        return "depth"
+    return None
+
+
+def _item_write(client, config, snapshot, issue, wanted, found, board):
+    """The writes of 1 issue, in the order of the record loop of `apply`: remove, then add. A board-change key gets no write."""
+    parent = found[wanted["parent"]]["id"] if wanted["parent"] else None
+    if issue.get("parent") and issue["parent"] != parent and "parent" not in board:
+        client.relation("removeSubIssue", issue["parent"], issue["id"])
+        issue["parent"] = None
+    blockers = {found[x]["id"] for x in wanted["blockers"]}
+    if "blockers" not in board:
+        for blocker in sorted(set(issue.get("blocked_by") or []) - blockers):
+            client.relation("removeBlockedBy", issue["id"], blocker)
+    payload = copy.deepcopy(wanted["issue"])
+    payload["milestone"] = found[wanted["milestone"]]["number"] if wanted["milestone"] else None
+    patch = {key: value for key, value in payload.items()
+             if key != "state_reason" and key not in board and _comparable(key, issue.get(key)) != _comparable(key, value)}
+    if payload["state"] == "closed" and str(issue.get("stateReason", "")).lower() != payload["state_reason"]:
+        patch["state"] = "closed"
+    if "state" in patch:
+        patch["state_reason"] = payload["state_reason"]
+    if patch:
+        client.update(config, issue, patch)
+    if (config["type_mode"] == "issue_types" and "type" not in board
+            and (issue.get("issueType") or {}).get("id") != snapshot["issue_types"][wanted["type"]]):
+        client.issue_type(config, issue, wanted["type"])
+    if parent and issue.get("parent") != parent and "parent" not in board:
+        client.relation("addSubIssue", parent, issue["id"])
+    if "blockers" not in board:
+        for blocker in sorted(blockers - set(issue.get("blocked_by") or [])):
+            client.relation("addBlockedBy", issue["id"], blocker)
+    if "Project" in board:
+        return
+    card, new = issue.get("card"), False
+    if not card:
+        card, new = {"id": client.card(snapshot["project_id"], issue["id"])}, True
+    _board(client, snapshot, card, wanted, new, board)
+
+
+def _item_create(client, workspace, config, snapshot, record, wanted, started):
+    """Create 1 issue or milestone with a mark in `github_item_creates` (decision 9): settle an earlier mark with the marker
+    read first; after a reply with no result, read the marker; "create outcome is unknown" when neither gives the issue."""
+    identifier, milestone = record["id"], record["fields"]["type"] == "Milestone"
+    with workspace.hold():
+        mark = (workspace.control().get("github_item_creates") or {}).get(identifier)
+    if identifier in ((_held_creates(workspace)) or {}):
+        wait = started + SETTLE - client.pacer.monotonic()
+        if wait > 0:
+            client.pacer.sleep(wait)
+        found = client.marker_issue(config, _marker(workspace, record), mark, milestone)
+        if found:
+            return found
+    _mark_create(workspace, identifier, _pending_mark(client))  # capped at the machine clock (PLAN-STORY-698)
+    with workspace.hold():
+        mark = (workspace.control().get("github_item_creates") or {}).get(identifier)
+    try:
+        return client.create(config, snapshot, record, wanted.get("description", wanted.get("body", "")) if milestone
+                             else wanted["issue"]["body"], wanted["title"] if milestone else wanted["issue"]["title"])
+    except GhFailure as failure:
+        if failure.kind in RATE_KINDS:
+            raise
+        error = failure
+    except PlanError as failure:
+        error = failure
+    found = client.marker_issue(config, _marker(workspace, record), mark, milestone)
+    if found is None:
+        raise PlanError(f"{identifier}: create outcome is unknown; no duplicate create will be retried") from error
+    return found
+
+
+def _held_creates(workspace):
+    with workspace.hold():
+        return workspace.control().get("github_item_creates") or {}
+
+
+def _mark_create(workspace, identifier, at):
+    with workspace.hold():
+        control = workspace.control()
+        if (control.get("github_publication") or {}).get("active"):
+            raise PlanError("a full publication started during the item apply; run the item apply again")
+        control.setdefault("github_item_creates", {})[identifier] = at
+        workspace.save_control(control)
+
+
+def _item_save(workspace, record, github, create_done=False, pace=None):
+    """Save the binding of 1 item in 1 store hold. The hold reads the stored record again, so a Plan write in the gap stays."""
+    event = {"operation": "github-binding", "actor": workspace.actor, "at": model.timestamp()}
+    with workspace.hold():
+        stored_records = list(workspace.records())
+        control = workspace.control()
+        if (control.get("github_publication") or {}).get("active"):
+            raise PlanError("a full publication started during the item apply; run the item apply again")
+        stored = next((r for r in stored_records if r["id"] == record["id"]), None) or model.resolve(stored_records, record["id"])
+        saved = stored
+        if (stored["fields"].get("github") or {}) != github:
+            saved = _save(workspace, stored_records, stored, github, event)
+        creates = control.get("github_item_creates") or {}
+        if (create_done and record["id"] in creates) or pace is not None:
+            control = workspace.control()
+            if create_done:
+                control.get("github_item_creates", {}).pop(record["id"], None)
+                if not control.get("github_item_creates"):
+                    control.pop("github_item_creates", None)
+            if pace is not None:
+                control["github_pace"] = list(pace)
+            workspace.save_control(control)
+    view = copy.deepcopy(record)
+    view["fields"]["github"] = copy.deepcopy(github)
+    view["revision"] = saved.get("revision", 0)
+    return view

@@ -29,7 +29,7 @@ def parser():
     root.add_argument("--bd", default=os.environ.get("PLAN_BD", "bd"), help="Beads executable")
     root.add_argument("--actor", default=os.environ.get("PLAN_ACTOR"), help="human:<name> or agent:<id>")
     root.add_argument("--json", action="store_true", help="emit compact JSON (all output is structured)")
-    root.add_argument("--version", action="version", version="plan 0.17.40")
+    root.add_argument("--version", action="version", version="plan 0.17.41")
     commands = root.add_subparsers(dest="command", required=True)
 
     def command(name, help_text, mutation=False):
@@ -125,8 +125,12 @@ def parser():
     configure.add_argument("--writer", required=True, help="GitHub login authorized to publish")
     configure.add_argument("--type-mode", choices=("labels", "issue_types"))
     board_preview = board_commands.add_parser("preview", help="read a fixed Plan and board view without publishing")
+    board_preview.add_argument("--item", help="compare 1 item with the value that was published last; no board read")
     board_apply = board_commands.add_parser("apply", help="apply the accepted preview as the configured publisher")
-    board_apply.add_argument("--fingerprint", required=True)
+    board_apply.add_argument("--fingerprint", help="the fingerprint of the accepted preview; required without --item")
+    board_apply.add_argument("--item", help="publish 1 item: read it, compare each key, write, and save its binding")
+    board_apply.add_argument("--overwrite", action="append", default=[],
+                             help="with --item: write this key over a board change (repeat for each key)")
     board_apply.add_argument("--writer", required=True)
     board_apply.add_argument("--part", action="store_true",
                              help="send at most --max-writes writes, save a checkpoint, and exit 0 with complete: false when work is left")
@@ -217,8 +221,20 @@ def execute(args):
         from planlib import github
         if args.github_command in {"configure", "apply"} and not args.actor:
             raise PlanError("GitHub configuration and publication require --actor or PLAN_ACTOR")
+        if args.github_command == "apply":
+            if args.item and (args.fingerprint or args.part or args.max_writes is not None):
+                parser().error("--item cannot be used with --fingerprint, --part or --max-writes")
+            if not args.item and not args.fingerprint:
+                parser().error("apply needs --fingerprint, or --item for 1 item")
+            if args.overwrite and not args.item:
+                parser().error("--overwrite needs --item")
+            unknown = sorted(set(args.overwrite) - github.COMPARED)
+            if unknown:
+                parser().error("--overwrite takes only a compared key: " + ", ".join(unknown))
         if args.github_command == "apply" and args.max_writes is not None and (not args.part or not 1 <= args.max_writes <= github.WRITES_PER_HOUR):
             raise PlanError(f"--max-writes needs --part and a value from 1 to {github.WRITES_PER_HOUR}")
+        if args.github_command == "preview" and args.item:
+            return {**github.preview_item(workspace, args.item), "saved": "local"}, 0
         if args.github_command == "preview":
             # No lock here: preview takes its own store read (PLAN-STORY-982, D-11029).
             return {**github.preview(workspace), "saved": "local"}, 0
@@ -230,6 +246,9 @@ def execute(args):
                 with workspace.lock():
                     result = github.configure(workspace, args.repo, args.owner, args.number,
                                               args.writer, type_mode=args.type_mode)
+            elif args.item:
+                result = github.apply_item(workspace, args.item, args.writer, overwrite=args.overwrite)
+                return {**result, "saved": "local"}, 0
             else:
                 result = github.apply(workspace, args.fingerprint, args.writer, part=args.part, max_writes=args.max_writes)
                 if result.get("complete") is False and not args.part:
