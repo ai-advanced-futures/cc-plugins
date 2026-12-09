@@ -20,8 +20,9 @@ from pathlib import Path
 
 from . import PlanError
 from . import model
-from .beads import MOVE_JOURNAL, Beads, BeadsError, has_marker, write_marker
-from .proc import DATA_REF, CommandTimeout, atomic_json, capture, dolt_url, git_environment, scrub, scrub_url
+from .beads import MOVE_JOURNAL_FILE, Beads, BeadsError, has_journal, has_marker, journal_paths, write_marker
+from .proc import (DATA_REF, CommandTimeout, atomic_json, capture, dolt_url, folder_of, git_environment, private_folder,
+                   scrub, scrub_url)
 
 UNSHARE = ("this workspace is from Plan shared mode, which Plan 0.3.0 removed; "
            "run `plan.py unshare --workspace PROFILE` one time")
@@ -388,38 +389,12 @@ def _wait_line(arrived: float, took: float | None, result: str, command: str | N
 
 def _waits_folder(beads_dir: Path) -> Path | None:
     """The folder of the waits record, or None when the path is a symbolic link or not a folder."""
-    folder = beads_dir.resolve() / WAITS_FOLDER
-    try:
-        found = os.lstat(folder)
-    except FileNotFoundError:
-        return folder
-    return folder if stat.S_ISDIR(found.st_mode) else None
+    return folder_of(beads_dir, WAITS_FOLDER)
 
 
 def _lock_folder(beads_dir: Path) -> Path | None:
     """Make the folder plan-lock and its .gitignore (D-10137, D-10257). None when a check or a write fails."""
-    nofollow = getattr(os, "O_NOFOLLOW", 0)
-    try:
-        folder = _waits_folder(beads_dir)
-        if folder is None:
-            return None
-        try:
-            folder.mkdir(mode=0o700)
-        except FileExistsError:
-            pass
-        if _waits_folder(beads_dir) is None:
-            return None
-        try:
-            descriptor = os.open(folder / ".gitignore", os.O_WRONLY | os.O_CREAT | os.O_EXCL | nofollow, 0o600)
-            try:
-                os.write(descriptor, b"*\n")
-            finally:
-                os.close(descriptor)
-        except FileExistsError:
-            pass
-        return folder
-    except (OSError, ValueError, TypeError):
-        return None
+    return private_folder(beads_dir, WAITS_FOLDER)
 
 
 def _append_wait(beads_dir: Path, line: bytes, rotate: bool) -> bool:
@@ -1506,8 +1481,7 @@ class Workspace:
         (PLAN-STORY-903, D-10439). The order (a) marker, (b) embedded metadata.json, (c) no metadata.embedded.json keeps
         the form `server` at each step for a read with no lock."""
         beads = self.beads_dir
-        journal = beads / MOVE_JOURNAL
-        if journal.exists() or journal.is_symlink() or not (beads / "dolt").is_dir():
+        if has_journal(beads) or not (beads / "dolt").is_dir():
             return
         metadata = beads / "metadata.json"
         saved = beads / "metadata.embedded.json"
@@ -1615,10 +1589,11 @@ class Workspace:
         from . import server as dolt_server
         if self.backend.form != "server":
             return False
-        for name in (MOVE_JOURNAL, LEFTOVERS[0]):
-            path = self.beads_dir / name
-            if path.exists() or path.is_symlink():
-                return False
+        if has_journal(self.beads_dir):
+            return False
+        path = self.beads_dir / LEFTOVERS[0]
+        if path.exists() or path.is_symlink():
+            return False
         record = dolt_server.read_record(self.beads_dir)
         if record is None or record.get("auth") != "password":
             return False
@@ -1800,7 +1775,7 @@ class Workspace:
             args = dolt_server.arguments(pid)
             if "dolt" in args and "sql-server" in args and str(live) in args:
                 dolt_server.stop_pid(pid)
-        (beads / dolt_server.RECORD).unlink(missing_ok=True)
+        dolt_server.remove_records(beads)
         data = beads / "dolt"
         if data.is_dir() and not data.is_symlink():
             target = beads / MOVE_FOLDER / ".beads" / "dolt"
@@ -1812,18 +1787,24 @@ class Workspace:
         saved = beads / "metadata.embedded.json"
         if saved.is_file():
             _copy_file(saved, beads / "metadata.json")
-        (beads / MOVE_JOURNAL).unlink(missing_ok=True)
+        for path in journal_paths(beads):
+            path.unlink(missing_ok=True)
 
     def move_to_server(self, timeout: float = 1800) -> dict:
         """Move the store from the embedded form to the server form, 1 time, with the team stopped (PLAN-STORY-855)."""
         from . import server as dolt_server
         beads = self.beads_dir
         with self.lock():
-            if (beads / MOVE_JOURNAL).exists():
+            if has_journal(beads):
                 self._move_rollback()
                 raise PlanError("a stopped move was rolled back; the store is embedded; run server move again")
             if self.backend.form == "server":
                 raise PlanError("the store is already a server store; nothing was moved")
+            folder = private_folder(beads, dolt_server.SERVER_FOLDER)
+            if folder is None:
+                raise PlanError("Plan cannot make the folder plan-server in the Beads directory; remove a file or a "
+                                "symbolic link with that name, then run server move again; nothing was moved")
+            dolt_server.migrate(beads)
             self.backend.check_dolt()
             if any(record.get("pending") for record in self.records(allow_incomplete=True)):
                 raise PlanError("a record has an unfinished write; run recover first; nothing was moved")
@@ -1887,7 +1868,7 @@ class Workspace:
             # The server form goes in the ignored data folder; the tracked metadata.json does not change (D-10440).
             write_marker(stage_beads / "dolt", beads / dolt_server.SOCKET)
             # 7: the switch: the rename of the data with its marker.
-            atomic_json(beads / MOVE_JOURNAL, {"phase": "switch"})
+            atomic_json(folder / MOVE_JOURNAL_FILE, {"phase": "switch"})
             try:
                 os.rename(stage_beads / "dolt", beads / "dolt")
                 self.server_started = self.backend.ensure_server()
@@ -1903,7 +1884,7 @@ class Workspace:
             except Exception:
                 self._move_rollback()
                 raise
-            (beads / MOVE_JOURNAL).unlink()
+            (folder / MOVE_JOURNAL_FILE).unlink()
             count = len([identifier for identifier in before["issues"] if identifier != self.control_id])
         # 9: the push of a person, after the lock.
         server = self.server_started or {}

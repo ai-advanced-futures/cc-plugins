@@ -105,6 +105,8 @@ Use a server store only on a machine where only the user account of the operator
 
 The move makes a backup of the embedded store in `plan-move/` of the Beads directory, restores it into a staging server store, and compares each record, the saved remotes, the HEAD commit, and `git status` of the source root. Only then does it switch: it writes the server marker `plan-store.json` into the data, and moves the data to `dolt/`. It does not change the tracked `.beads/metadata.json`. When the profile has a backup remote, the move then pushes. A failed push does not undo the move: run `backup` again.
 
+Plan keeps the files of the server in the folder `plan-server/` of the Beads directory: the record `record.json`, the log `server.log`, and the move journal `move.json`. The folder has its own `.gitignore`, so git does not list these files. Do not delete the folder `plan-server/`.
+
 The move never changes `embeddeddolt/`. After 1 week of good work, delete `embeddeddolt/` and `plan-move/`. Plan does not delete them. The move needs about 3 times the store size on the disk.
 
 When a command stops with `no server marker plan-store.json`, write `.beads/dolt/plan-store.json` (mode 0600) with the 3 keys that the error gives, and run the command again. Do not move `dolt/` away: the embedded store then gives the data of the time before the move.

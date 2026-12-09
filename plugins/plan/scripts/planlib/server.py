@@ -1,7 +1,7 @@
 """The local Dolt server of a Beads server store (PLAN-STORY-855).
 
 Plan starts `dolt sql-server` on a Unix socket in the Beads directory, checks that it listens only on 127.0.0.1 and
-that its files are closed to other users, and records it in `plan-server.json`. The server has its own session and no
+that its files are closed to other users, and records it in `plan-server/record.json`. The server has its own session and no
 lock descriptor, so a stop of a Plan process group does not stop it, and it never holds `plan.lock`."""
 
 from __future__ import annotations
@@ -21,13 +21,20 @@ import struct
 import subprocess
 import time
 
-from .proc import atomic_json
+from .proc import atomic_json, folder_of, private_folder
 
 DOLT_VERSION = "dolt version 2.2.0"
 DOLT_ERROR = "Plan requires dolt 2.2.0 for a server store; no store command was run"
 SOCKET = "plan-dolt.sock"
-RECORD = "plan-server.json"
-LOG = "plan-server.log"
+# The files of the server, in a folder with its own .gitignore (PLAN-STORY-880, D-10286).
+SERVER_FOLDER = "plan-server"
+RECORD_FILE = "record.json"
+LOG_FILE = "server.log"
+# The places of plan 0.17.0 to 0.17.21, at the top of the Beads directory.
+OLD_RECORD = "plan-server.json"
+OLD_LOG = "plan-server.log"
+FOLDER_ERROR = ("the Plan store server did not start: Plan cannot make the folder plan-server in the Beads directory; "
+                "remove a file or a symbolic link with that name, then run the command again")
 # The password of the server user root (PLAN-STORY-869). dolt reads DOLT_ROOT_PASSWORD only when it makes PRIVILEGES.
 PASSWORD = "plan-server.password"
 PRIVILEGES = Path(".doltcfg") / "privileges.db"
@@ -36,8 +43,8 @@ PASSWORD_ERROR = ("plan-server.password in the dolt folder of the Beads director
                   "then run the command again")
 OPEN_ERROR = ("the Plan store server accepts the user root with no password; it was stopped; remove "
               "plan-server.password from the dolt folder of the Beads directory, then run the command again")
-OTHER_ERROR = ("the Plan store server gave a login reply that Plan does not know; it was stopped; see plan-server.log "
-               "in the Beads directory")
+OTHER_ERROR = ("the Plan store server gave a login reply that Plan does not know; it was stopped; see "
+               "plan-server/server.log in the Beads directory")
 _HEX64 = re.compile(r"[0-9a-f]{64}")
 START_SECONDS = 20.0
 STOP_SECONDS = 15.0
@@ -345,8 +352,7 @@ def arguments(pid: int) -> str:
     return result.stdout.strip() if not result.returncode else ""
 
 
-def read_record(beads_dir: Path) -> dict | None:
-    path = beads_dir / RECORD
+def _read_json(path: Path) -> dict | None:
     try:
         if path.is_symlink():
             return None
@@ -354,6 +360,45 @@ def read_record(beads_dir: Path) -> dict | None:
     except (OSError, ValueError):
         return None
     return data if isinstance(data, dict) else None
+
+
+def read_record(beads_dir: Path) -> dict | None:
+    """The record at the old place first, because only an earlier Plan version writes it (D-10288)."""
+    record = _read_json(beads_dir / OLD_RECORD)
+    if record is not None:
+        return record
+    folder = folder_of(beads_dir, SERVER_FOLDER)
+    return None if folder is None else _read_json(folder / RECORD_FILE)
+
+
+def remove_records(beads_dir: Path) -> None:
+    (beads_dir / OLD_RECORD).unlink(missing_ok=True)
+    folder = folder_of(beads_dir, SERVER_FOLDER)
+    if folder is not None:
+        (folder / RECORD_FILE).unlink(missing_ok=True)
+
+
+def migrate(beads_dir: Path) -> None:
+    """Move the record and the log of an earlier Plan version into plan-server/. The caller holds `plan.lock`."""
+    folder = None
+    for old, new in ((OLD_RECORD, RECORD_FILE), (OLD_LOG, LOG_FILE)):
+        path = beads_dir / old
+        try:
+            if path.is_symlink():
+                path.unlink(missing_ok=True)
+                continue
+            if not path.is_file():
+                continue
+        except OSError:
+            continue
+        if folder is None:
+            folder = private_folder(beads_dir, SERVER_FOLDER)
+            if folder is None:
+                return
+        try:
+            os.replace(path, folder / new)
+        except OSError:
+            pass
 
 
 def start(
@@ -369,6 +414,9 @@ def start(
     sleep=time.sleep,
 ) -> dict:
     """Start 1 server; check its socket, bind and modes; write its record. The caller holds `plan.lock`."""
+    folder = private_folder(beads_dir, SERVER_FOLDER)
+    if folder is None:
+        raise ServerError(FOLDER_ERROR)
     if sock.exists() or sock.is_symlink():
         sock.unlink()
     data_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -379,7 +427,7 @@ def start(
         # dolt reads these only when it makes privileges.db. Never put the password in the argv.
         env["DOLT_ROOT_PASSWORD"] = password
         env["DOLT_ROOT_HOST"] = "localhost"
-    log = beads_dir / LOG
+    log = folder / LOG_FILE
     descriptor = os.open(log, os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0), 0o600)
     os.fchmod(descriptor, 0o600)
     port = free_port()
@@ -410,7 +458,7 @@ def start(
         )
     except OSError as exc:
         raise ServerError(
-            f"the Plan store server did not start: {type(exc).__name__}; see {LOG} in the Beads directory"
+            f"the Plan store server did not start: {type(exc).__name__}; see {SERVER_FOLDER}/{LOG_FILE} in the Beads directory"
         ) from exc
     finally:
         os.close(descriptor)
@@ -419,7 +467,7 @@ def start(
         if clock() >= deadline or child.poll() is not None:
             stop_pid(child.pid, sleep=sleep, clock=clock)
             raise ServerError(
-                f"the Plan store server did not start in {START_SECONDS:g} seconds; see {LOG} in the Beads directory"
+                f"the Plan store server did not start in {START_SECONDS:g} seconds; see {SERVER_FOLDER}/{LOG_FILE} in the Beads directory"
             )
         sleep(0.2)
     try:
@@ -439,7 +487,7 @@ def start(
         "started_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
     }
     if record:
-        atomic_json(beads_dir / RECORD, info)
+        atomic_json(folder / RECORD_FILE, info)
     return info
 
 
@@ -471,14 +519,14 @@ def stop(beads_dir: Path, sock: Path, sleep=time.sleep, clock=time.monotonic) ->
     info = read_record(beads_dir)
     pid = info.get("pid") if info else None
     if not isinstance(pid, int) or pid <= 1:
-        (beads_dir / RECORD).unlink(missing_ok=True)
+        remove_records(beads_dir)
         return {"stopped": False, "state": "stopped"}
     args = arguments(pid)
     if not args:
-        (beads_dir / RECORD).unlink(missing_ok=True)
+        remove_records(beads_dir)
         return {"stopped": False, "state": "stopped"}
     if "dolt" not in args or "sql-server" not in args or str(sock) not in args:
-        raise ServerError("the pid in plan-server.json is not the Plan store server; nothing was stopped")
+        raise ServerError("the recorded pid is not the Plan store server; nothing was stopped")
     stop_pid(pid, sleep=sleep, clock=clock)
-    (beads_dir / RECORD).unlink(missing_ok=True)
+    remove_records(beads_dir)
     return {"stopped": True, "state": "stopped", "pid": pid}

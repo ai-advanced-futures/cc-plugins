@@ -13,9 +13,12 @@ import subprocess
 import tempfile
 
 from . import server as dolt_server
-from .proc import atomic_json, scrub, capture, git_environment
+from .proc import atomic_json, folder_of, scrub, capture, git_environment
 
-MOVE_JOURNAL = "plan-move.json"
+# The journal of server move, in the folder of the server files (PLAN-STORY-880), and at its place of plan 0.17.21 or
+# earlier.
+MOVE_JOURNAL_FILE = "move.json"
+OLD_MOVE_JOURNAL = "plan-move.json"
 JOURNAL_ERROR = "a store move stopped before its end; run server move again to roll it back"
 # The local server marker, in the ignored data folder (PLAN-STORY-903, D-10437). It gives the server form, so the tracked
 # metadata.json stays in the embedded form.
@@ -59,6 +62,19 @@ def write_marker(data_dir: Path, socket: Path) -> None:
     atomic_json(Path(data_dir) / MARKER, {"schema_version": 1, "dolt_mode": "server",
                                           "dolt_server_socket": str(socket)})
     os.chmod(Path(data_dir) / MARKER, 0o600)
+
+
+def journal_paths(beads_dir: Path) -> list[Path]:
+    """The 2 places of the move journal. The new one counts only in a real folder plan-server (D-10289)."""
+    paths = [Path(beads_dir) / OLD_MOVE_JOURNAL]
+    folder = folder_of(beads_dir, dolt_server.SERVER_FOLDER)
+    if folder is not None:
+        paths.append(folder / MOVE_JOURNAL_FILE)
+    return paths
+
+
+def has_journal(beads_dir: Path) -> bool:
+    return any(path.exists() or path.is_symlink() for path in journal_paths(beads_dir))
 
 
 class BeadsError(RuntimeError):
@@ -206,14 +222,12 @@ class Beads:
                 raise BeadsError("Beads data directory must stay inside the selected store")
         old = self.beads_dir / "dolt"
         if data["dolt_mode"] == "embedded" and (old.exists() or old.is_symlink()):
-            journal = self.beads_dir / MOVE_JOURNAL
-            if not (self._journal_allowed and (journal.exists() or journal.is_symlink())):
+            if not (self._journal_allowed and has_journal(self.beads_dir)):
                 raise BeadsError(NO_MARKER_ERROR.format(socket=self.beads_dir / dolt_server.SOCKET))
 
     def validate_local(self, allow_move_journal: bool = False) -> None:
         """Check the layout and pinned tools before the caller creates a lock. It starts nothing."""
-        journal = self.beads_dir / MOVE_JOURNAL
-        if not allow_move_journal and (journal.exists() or journal.is_symlink()):
+        if not allow_move_journal and has_journal(self.beads_dir):
             raise BeadsError(JOURNAL_ERROR)
         self._journal_allowed = allow_move_journal
         self._check_layout()
@@ -238,6 +252,8 @@ class Beads:
         """Start the server of a server store when its socket does not answer. The caller holds `plan.lock`; the server
         never gets the lock descriptor. `restart_guard` gives a context manager that holds the restart of a server that
         answers, from before the stop until the new server answers or the start fails (PLAN-STORY-853, row 9)."""
+        if not has_journal(self.beads_dir):
+            dolt_server.migrate(self.beads_dir)
         sock = self.socket_path()
         if self.form != "server":
             return {"form": "embedded"}
@@ -313,7 +329,7 @@ class Beads:
             if "dolt" in args and "sql-server" in args and str(self.socket_path()) in args:
                 dolt_server.stop_pid(pid)
                 stopped = True
-        (self.beads_dir / dolt_server.RECORD).unlink(missing_ok=True)
+        dolt_server.remove_records(self.beads_dir)
         return stopped
 
     def _recorded(self) -> dict:

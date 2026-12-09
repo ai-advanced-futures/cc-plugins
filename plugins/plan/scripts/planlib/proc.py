@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import signal
+import stat
 import subprocess
 import tempfile
 
@@ -201,6 +202,43 @@ def capture(command, *, cwd, env, timeout=60, stdin=None, own_group=True, pass_f
             _reap(child)
         raise
     return subprocess.CompletedProcess(command, child.returncode, out, err)
+
+
+def folder_of(parent: Path, name: str) -> Path | None:
+    """The folder `name` of `parent`, or None when the path is a symbolic link or not a folder. It makes nothing."""
+    folder = Path(parent).resolve() / name
+    try:
+        found = os.lstat(folder)
+    except FileNotFoundError:
+        return folder
+    return folder if stat.S_ISDIR(found.st_mode) else None
+
+
+def private_folder(parent: Path, name: str) -> Path | None:
+    """Make the folder `name` of `parent` (mode 0700) and its .gitignore with `*` (D-10137, D-10287).
+    None when a check or a write fails."""
+    nofollow = getattr(os, "O_NOFOLLOW", 0)
+    try:
+        folder = folder_of(parent, name)
+        if folder is None:
+            return None
+        try:
+            folder.mkdir(mode=0o700)
+        except FileExistsError:
+            pass
+        if folder_of(parent, name) is None:
+            return None
+        try:
+            descriptor = os.open(folder / ".gitignore", os.O_WRONLY | os.O_CREAT | os.O_EXCL | nofollow, 0o600)
+            try:
+                os.write(descriptor, b"*\n")
+            finally:
+                os.close(descriptor)
+        except FileExistsError:
+            pass
+        return folder
+    except (OSError, ValueError, TypeError):
+        return None
 
 
 def atomic_json(path: Path, value: dict):

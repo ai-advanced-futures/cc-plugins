@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.17.29
+
+### Fixed
+
+- The files of the Plan store server are now in the folder `.beads/plan-server/`: the record `record.json`, the log `server.log`, and the move journal `move.json`. The folder has mode 0700 and its own `.gitignore` with `*`, so `git status` does not list these files (PLAN-STORY-880). The next command moves `plan-server.json` and `plan-server.log` of an earlier Plan version into the folder. Plan still reads a journal `plan-move.json` at the top of the Beads directory.
+- New stop: when `plan-server` in the Beads directory is a file or a symbolic link, or Plan cannot write the folder, a command that starts the store server stops with `the Plan store server did not start: Plan cannot make the folder plan-server in the Beads directory; remove a file or a symbolic link with that name, then run the command again`, and `server move` stops with `Plan cannot make the folder plan-server in the Beads directory; remove a file or a symbolic link with that name, then run server move again; nothing was moved`. What you change: remove the file or the symbolic link with that name, then run the command again.
+- Update each session of the machine before `server move` or `server stop`, because an earlier Plan version does not see the new record or the new journal.
+- To go back to an earlier version, run `server stop` with this version first. When `plan-server/move.json` is there, first run `server move` with this version, so that it rolls the stopped move back. Do not delete the folder `plan-server/`: it holds the server record and the server log.
+
 ## 0.17.28
 
 A heartbeat or a save that changes no content does not change the publication fingerprint (PLAN-STORY-981).
