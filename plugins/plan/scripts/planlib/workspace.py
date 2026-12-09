@@ -715,6 +715,7 @@ class Workspace:
         # The depth of the state lock in each thread: a nested save does not take it again (PLAN-STORY-853).
         self._state_depth = threading.local()
         self._locked = False
+        self.drift_warnings: dict[str, str] = {}  # ID -> warning of a record whose copies differ (PLAN-STORY-959)
         self._control = None
         self._wrote = False
         # The result of the automatic push of the last lock, or None when no push was due.
@@ -1970,7 +1971,8 @@ class Workspace:
                 raise PlanError(f"{record.get('id')}: a write is incomplete; run recover before further work")
             if not allow_incomplete:
                 if different := self.field_differences(record, issue):
-                    raise PlanError(f"{record.get('id')}: native {different[0]} differs from Plan data; use recover to restore the recorded projection")
+                    # A difference stops only the calls of this record (PLAN-STORY-959, row 9). The mark is not saved.
+                    record["drift"] = different
             result.append(record)
         result = model.Records(sorted(result, key=lambda record: record["id"]))
         if not allow_incomplete:
@@ -1978,8 +1980,17 @@ class Workspace:
             if errors:
                 raise PlanError("workspace graph is invalid: " + "; ".join(errors))
             for record in result:
-                self.check_edges(record, result, by_id[record["native_id"]].get("dependencies", []))
+                if not self.edges_match(record, result, by_id[record["native_id"]].get("dependencies", [])):
+                    record.setdefault("drift", []).append("relationships")
+            self.drift_warnings.update({record["id"]: self.drift_message(record["id"], field)
+                                        for record in result for field in record.get("drift", [])[:1]})
         return result
+
+    @staticmethod
+    def drift_message(identifier: str, field: str) -> str:
+        if field == "relationships":
+            return f"{identifier}: native relationships differ from Plan data; use recover to restore them"
+        return f"{identifier}: native {field} differs from Plan data; use recover to restore the recorded projection"
 
     def native_id(self, logical_id: str) -> str:
         # The workspace control was allocated by Beads, so it supplies the native
@@ -2043,6 +2054,7 @@ class Workspace:
         data = copy.deepcopy(record)
         data.pop("native_id", None)
         data.pop("heal", None)
+        data.pop("drift", None)
         if "title" in data.get("fields", {}):
             data["fields"]["title"] = model.normalize_title(data["fields"]["title"])
             record = {**record, "fields": {**record["fields"], "title": data["fields"]["title"]}}

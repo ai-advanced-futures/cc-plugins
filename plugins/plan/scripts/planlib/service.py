@@ -32,6 +32,13 @@ class Service:
             if trace not in old_traces:
                 self.prd.trace(trace["to"])
 
+    def _one(self, records, identifier, kind=None):
+        """Resolve 1 record. A record whose copies differ refuses its own calls (PLAN-STORY-959, row 10)."""
+        record = model.resolve(records, identifier, kind)
+        if record.get("drift"):
+            raise PlanError(self.workspace.drift_message(record["id"], record["drift"][0]))
+        return record
+
     def view(self, record, records):
         result = copy.deepcopy(record)
         result["effective_state"] = model.effective_state(record, records)
@@ -56,11 +63,11 @@ class Service:
 
     def show(self, identifier, kind=None):
         records = self.workspace.read(self._records)
-        return self.view(model.resolve(records, identifier, kind), records)
+        return self.view(self._one(records, identifier, kind), records)
 
     def ready(self, kind=None, milestone=None):
         records = self.workspace.read(self._records)
-        return [self.view(r, records) for r in model.ready(records, kind, milestone)]
+        return [self.view(r, records) for r in model.ready(records, kind, milestone) if not r.get("drift")]
 
     def check(self):
         workspace = self.workspace
@@ -74,9 +81,12 @@ class Service:
             if control.get("import_state") and control["import_state"].get("status") != "complete":
                 errors.append("import is incomplete")
             errors += [f"{r['id']}: operation is incomplete; run recover" for r in records if r.get("pending")]
+            warnings += [f"{r['id']}: title differs only in end whitespace; run recover" for r in records if r.get("heal")]
             if not errors:
                 try:
-                    workspace.records(issues=issues)  # Also verify native field projections.
+                    # Also verify native field projections: 1 error for each field of each record (PLAN-STORY-959, row 12).
+                    errors += [workspace.drift_message(r["id"], field)
+                               for r in workspace.records(issues=issues) for field in r.get("drift", [])]
                 except PlanError as exc:
                     errors.append(str(exc))
             if errors and not workspace._locked:
@@ -198,7 +208,7 @@ class Service:
             raise PlanError(f"cannot set {field}; state, owner, claims, and relationships have dedicated operations")
         with self.workspace.lock():
             records = self._records()
-            record = model.resolve(records, identifier)
+            record = self._one(records, identifier)
             payload = {"id": record["id"], "field": field, "value": value, "claim_token": claim_token}
             request_id, fingerprint, replay = self._request(records, "set", payload, request_id)
             if replay:
@@ -219,7 +229,7 @@ class Service:
             raise PlanError("relation must be parent, milestone, blocked_by, discovered_from, item, or traces")
         with self.workspace.lock():
             records = self._records()
-            record = model.resolve(records, identifier)
+            record = self._one(records, identifier)
             payload = {"id": record["id"], "relation": relation, "target": target, "remove": remove,
                        "claim_token": claim_token}
             request_id, fingerprint, replay = self._request(records, "link", payload, request_id)
@@ -271,7 +281,7 @@ class Service:
             raise PlanError("an agent drift accept needs --approved-by with a card link or a D-id")
         with self.workspace.lock():
             records = self._records()
-            record = model.resolve(records, identifier)
+            record = self._one(records, identifier)
             payload = {"id": record["id"], "target": target, "approved_by": approved_by, "claim_token": claim_token}
             request_id, fingerprint, replay = self._request(records, "accept-drift", payload, request_id)
             if replay:
@@ -296,7 +306,7 @@ class Service:
         wanted = model.owner_name(owner)
         with self.workspace.lock():
             records = self._records()
-            record = model.resolve(records, identifier, kind)
+            record = self._one(records, identifier, kind)
             payload = {"id": record["id"], "owner": wanted}
             request_id, fingerprint, replay = self._request(records, "assign", payload, request_id)
             if replay:
@@ -316,7 +326,7 @@ class Service:
     def status(self, identifier, wanted, kind=None, approved_by=None, expected=None, request_id=None, claim_token=None):
         with self.workspace.lock():
             records = self._records()
-            record = model.resolve(records, identifier, kind)
+            record = self._one(records, identifier, kind)
             wanted = model.state_name(wanted)
             payload = {"id": record["id"], "state": wanted, "approved_by": approved_by, "claim_token": claim_token}
             request_id, fingerprint, replay = self._request(records, "status", payload, request_id)
@@ -325,13 +335,17 @@ class Service:
             self._revision(record, expected)
             self._holder(record, claim_token)
             candidate = model.change_state(record, wanted, self.actor, approved_by, self.workspace.source_root, records)
+            # The rule is here and not in model.change_state: claim and release call it too (PLAN-STORY-959, row 13).
+            if (model.record_type(record) == "Story" and record["fields"].get("state", "backlog") == "backlog"
+                    and wanted in {"ready", "blocked"} and not self.view(record, records)["criteria"]):
+                raise PlanError("a Story needs 1 or more criterion items before ready; add them with new AcceptanceCriterion")
             return self._save(candidate, records, "status", payload, request_id, fingerprint)
 
     def claim(self, identifier, kind=None, lease="30m", expected=None, request_id=None):
         model.require_actor(self.actor)
         with self.workspace.lock():
             records = self._records()
-            record = model.resolve(records, identifier, kind)
+            record = self._one(records, identifier, kind)
             payload = {"id": record["id"], "lease": lease}
             request_id, fingerprint, replay = self._request(records, "claim", payload, request_id)
             if replay:
@@ -352,7 +366,7 @@ class Service:
     def heartbeat(self, identifier, kind=None, lease="30m", claim_token=None, expected=None, request_id=None):
         with self.workspace.lock():
             records = self._records()
-            record = model.resolve(records, identifier, kind)
+            record = self._one(records, identifier, kind)
             payload = {"id": record["id"], "lease": lease, "claim_token": claim_token}
             request_id, fingerprint, replay = self._request(records, "heartbeat", payload, request_id)
             if replay:
@@ -370,7 +384,7 @@ class Service:
     def release(self, identifier, kind=None, claim_token=None, expected=None, request_id=None, expired=False):
         with self.workspace.lock():
             records = self._records()
-            record = model.resolve(records, identifier, kind)
+            record = self._one(records, identifier, kind)
             payload = {"id": record["id"], "claim_token": claim_token, "expired": expired}
             request_id, fingerprint, replay = self._request(records, "expire" if expired else "release", payload, request_id)
             if replay:

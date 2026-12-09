@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.17.31
+
+### Changed
+
+- A record whose Beads copy differs from its Plan data stops only the calls of that record. `show`, `history`, `set`, `link`, `accept-drift`, `assign`, `status`, `claim`, `heartbeat` and `release` of that record refuse with the text of before. Each other call passes and writes 1 line `{"warning": "<ID>: native <field> differs from Plan data; ..."}` to stderr for each bad record. `ready` does not give a bad record. Before, 1 bad record stopped each call of the workspace (PLAN-STORY-959, the PLAN-CRITERION-245 outage).
+- `check` gives 1 error line for each field of each bad record, and 1 warning `<ID>: title differs only in end whitespace; run recover` for each title that Beads trimmed.
+- What you change: read stderr for the warnings. To repair a bad record, run `recover`.
+
+### Stopped
+
+- `status <ID> ready` and `status <ID> blocked` of a Story in `backlog` with 0 criterion items now stop with `a Story needs 1 or more criterion items before ready; add them with new AcceptanceCriterion`, and write nothing. Before, they promoted the Story. `release` and `claim` of a Story with 0 criteria still pass.
+- What you change: before you promote a Story, add 1 or more criterion items with `new AcceptanceCriterion TITLE --item <Story ID>`. Stories that are already `ready` do not change.
+
 ## 0.17.30
 
 ### Fixed
@@ -60,6 +73,7 @@ The PRD source reads the entry files of `log/` (STORY-109).
 
 - A snapshot of a PRD bundle adds the lines of the entry files in `log/` to the source log, and takes no entry file as a page. A bundle with no `log/` folder keeps its fingerprint.
 - What you change: Update product and knowledge together, then reload each session. An older plugin gives errors on a bundle with a `log/` folder.
+
 ## 0.17.19
 
 A binding-only part of `github apply` uses less CPU after the board read (PLAN-STORY-766).

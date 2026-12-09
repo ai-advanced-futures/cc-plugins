@@ -29,7 +29,7 @@ def parser():
     root.add_argument("--bd", default=os.environ.get("PLAN_BD", "bd"), help="Beads executable")
     root.add_argument("--actor", default=os.environ.get("PLAN_ACTOR"), help="human:<name> or agent:<id>")
     root.add_argument("--json", action="store_true", help="emit compact JSON (all output is structured)")
-    root.add_argument("--version", action="version", version="plan 0.17.30")
+    root.add_argument("--version", action="version", version="plan 0.17.31")
     commands = root.add_subparsers(dest="command", required=True)
 
     def command(name, help_text, mutation=False):
@@ -367,6 +367,9 @@ def main(argv=None):
         # The text of an error can hold the credentials of a URL, a token, or the home path (PLAN-STORY-675, issue 2860).
         print(json.dumps({"error": scrub(str(exc), paths=False), "success": False}, ensure_ascii=True), file=sys.stderr)
         return 1
+    # 1 line for each record whose copies differ; the call passed (PLAN-STORY-959, row 11).
+    for warning in (getattr(getattr(args, "plan_workspace", None), "drift_warnings", None) or {}).values():
+        print(json.dumps({"warning": warning}, ensure_ascii=True), file=sys.stderr)
     pushed = getattr(getattr(args, "plan_workspace", None), "backup_result", None)
     if pushed is not None and isinstance(result, dict):
         # The write is saved. A failed backup push changes neither the result nor the exit code.
