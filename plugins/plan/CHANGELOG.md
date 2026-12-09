@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.17.37
+
+### Fixed
+
+- `github apply` caps the pending mark of a create at the machine clock, so a `Date` ahead inside the 1-day bound cannot hide the issue from the marker read and make a second issue (PLAN-STORY-698, issue 3069).
+- A machine clock behind GitHub time now makes the marker read longer, and it can reach the stop of 100 pages where 0.17.33 read 1 page.
+- A mark that 0.17.33 or earlier saved from a `Date` ahead stays in the store.
+
 ## 0.17.36
 
 ### Changed

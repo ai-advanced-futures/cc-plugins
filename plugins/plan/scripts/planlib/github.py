@@ -2099,6 +2099,14 @@ def _create(client, workspace, config, snapshot, record, body, title, active):
         raise
 
 
+def _pending_mark(client):
+    """The pending mark of a create: GitHub time, but never later than the machine clock now. None when no reply of this call had a
+    valid `Date`. A `Date` inside DATE_BOUND that does not come from the clock of GitHub can be ahead of it; the machine clock caps
+    the mark, so the marker read still reaches the issue (PLAN-STORY-698, issue 3069)."""
+    now = client.github_now()
+    return None if now is None else min(now, client.pacer.clock())
+
+
 def _prior_create(client, workspace, config, record, active, started):
     """Settle a create that an earlier call sent and did not confirm. Wait until SETTLE seconds of this call passed, then read the
     marker. Give the 1 issue (or milestone) of the writer that holds it, or None. Each other result ends the call and keeps the create pending."""
@@ -2339,7 +2347,7 @@ def _apply(workspace, fingerprint, writer, client, part, max_writes):
                     active["refused_creates"].remove(identifier)
                 if identifier not in active["pending_creates"]:
                     active["pending_creates"].append(identifier)
-                active["pending_at"][identifier] = client.github_now()  # GitHub time, or None when no reply of this call had a valid Date
+                active["pending_at"][identifier] = _pending_mark(client)
                 _checkpoint(workspace, publication, active, pacer.times())
                 try:
                     wanted = desired[identifier] if record["fields"]["type"] == "Milestone" else desired[identifier]["issue"]
