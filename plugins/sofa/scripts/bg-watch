@@ -24,9 +24,8 @@ SETTINGS = {
             "$defaults",
             "Do not delete user or repository data, change file permissions or security "
             "settings, install software, or perform the work of a monitored session. "
-            "The only file cleanup permitted is the bg-watch script's removal of old "
-            "files in ~/.claude/bg-watch/jag-input. Do not stop or delete sessions, "
-            "respawn all sessions, or work around a denied action.",
+            "Do not stop or delete sessions, respawn all sessions, or work around a "
+            "denied action.",
         ],
     },
 }

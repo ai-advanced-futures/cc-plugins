@@ -456,21 +456,6 @@ def check_team(repo):
     else:
         items.append(item("scheduler", "team", "missing", "crontab -l has no bg-watch check line", "/sofa:setup"))
 
-    # Cron runs with the PATH of its own line, so the folder of jag must be in that PATH (STORY-96).
-    # A commented-out line does not run, so it does not count. The shell of the line expands $HOME and ~.
-    line = next((l for l in out.splitlines() if "bg-watch check" in l and not l.lstrip().startswith("#")), None)
-    if line is not None:
-        found = re.search(r"PATH=([^;\s]+)", line)
-        home = str(Path.home())
-        folders = [re.sub(r"^~", home, d.replace("${HOME}", home).replace("$HOME", home))
-                   for d in (found.group(1).split(":") if found else []) if d]
-        if not found:
-            items.append(item("scheduler-path", "team", "unknown", "the bg-watch check line sets no PATH", "/sofa:setup"))
-        elif any(os.access(os.path.join(d, "jag"), os.X_OK) for d in folders):
-            items.append(item("scheduler-path", "team", "ok", "the cron PATH has the jag folder"))
-        else:
-            items.append(item("scheduler-path", "team", "wrong", "the cron PATH has no jag folder", "/sofa:setup"))
-
     db = Path(main_folder(repo.root) or repo.root) / ".sofa" / "state.db"
     if not db.exists():
         items.append(item("state-store", "team", "missing", "no .sofa/state.db", "sofa-state init"))
@@ -568,14 +553,6 @@ def check_tools(repo):
         items.append(item("npx", "tools", "ok", "npx is on the PATH (for ctx7)"))
     else:
         items.append(item("npx", "tools", "missing", "npx is not on the PATH, so ctx7 cannot run", "install Node.js"))
-
-    # Not blocking: with no jag, bg-watch uses its own stuck flag (STORY-96).
-    jag = shutil.which("jag")
-    if jag:
-        items.append(item("jag", "tools", "ok", "jag is on the PATH"))
-    else:
-        items.append(item("jag", "tools", "missing", "jag is not on the PATH, so bg-watch uses its own stuck flag",
-                          "/sofa:setup (it installs jag after you agree)"))
 
     for role, cell in repo.tools_per_role().items():
         value = first_token(cell)

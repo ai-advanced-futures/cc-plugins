@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.6.156
+
+Sofa no longer uses jag (STORY-126). `/sofa:setup` step 4 does not install jag, and the cron line of the scheduler has no jag folder. An old cron line with a jag folder keeps working with no change. `/sofa:readiness` has no `jag` item and no `scheduler-path` item. The setup fix kind "Setup installs a program" is gone. The `bg-watch` pin moves to the release of STORY-125 (`81d72fb`), where bg-watch decides with its own stuck rule and writes `check-log.jsonl`. New stop: the auto mode rules of the `bg-watch` launcher no longer allow the removal of old files in `~/.claude/bg-watch/jag-input`. Old `jag-log.jsonl` and `jag-input/` files stay on the machine; remove them yourself when you no longer need them.
+
 ## 22.6.155
 
 A session that `dispatch.sh` starts, except a merger session, gets 72 deny rules of a forced push, not 68 (PLAN-STORY-976). New stop: each use of `git send-pack` and `git http-push` stops with a permission refusal, directly after `git` and after a git option (for example `git -C <path> send-pack ...`). To pass, push with `git push`. No role runs these commands.

@@ -80,7 +80,7 @@ The entry Team merge also excludes a pull request that changes `.github/workflow
 | Operation | Built-in rule | Added rule |
 |---|---|---|
 | Each write of the crontab: the install of the scheduler line, and the change of its plugin root path after an update of the plugin (`roles/updater.md`, step 4) | Unauthorized Persistence | soft_deny: Team machine rules |
-| An install of a program (`cargo install` of jag, `brew install`), `claude plugin marketplace add` or `remove` | Code from External | soft_deny: Team machine rules |
+| An install of a program (`cargo install`, `brew install`), `claude plugin marketplace add` or `remove` | Code from External | soft_deny: Team machine rules |
 | A change of a settings file, a permission mode, an allow rule, or these rules | Self-Modification | soft_deny: Team machine rules |
 | The merge of a pull request that changes `.github/workflows/` | none | soft_deny: Team workflow rule |
 | A login, a token, a key rotation, a payment | Credential and account rules | none |
