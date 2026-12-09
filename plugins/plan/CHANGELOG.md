@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.17.27
+
+### Changed
+
+- In the server form, after an automatic backup push reaches its time limit, the next automatic push gets 2 times that limit, up to `PLAN_BACKUP_MAX_TIMEOUT` (default 90 seconds), and it runs with no pause. When a push at the largest limit reaches it, the pause applies as before. A good push sets the limit back to `PLAN_BACKUP_TIMEOUT`. The embedded form keeps its limit (PLAN-STORY-960).
+- `describe` and `status ID` show `backup.missed`: the count of automatic pushes since the last good push that sent no data. With 3 or more, `status ID` and each write whose push sends no data give a warning on stderr that names the count, the last good push, and `backup --timeout SECONDS`.
+- `server stop` waits for a running push for `PLAN_BACKUP_MAX_TIMEOUT`.
+- What you change: nothing. To change the largest limit, set `PLAN_BACKUP_MAX_TIMEOUT`.
+
 ## 0.17.23
 
 ### Changed

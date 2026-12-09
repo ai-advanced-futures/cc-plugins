@@ -20,7 +20,7 @@ from planlib.beads import BeadsError, has_marker
 from planlib.migration import apply as import_snapshot, preview
 from planlib.service import Service
 from planlib.sources import PRD, _json_value, snapshot
-from planlib.workspace import SKIP_PREFIX, Workspace
+from planlib.workspace import SKIP_PREFIX, Workspace, missed_warning
 
 
 def parser():
@@ -29,7 +29,7 @@ def parser():
     root.add_argument("--bd", default=os.environ.get("PLAN_BD", "bd"), help="Beads executable")
     root.add_argument("--actor", default=os.environ.get("PLAN_ACTOR"), help="human:<name> or agent:<id>")
     root.add_argument("--json", action="store_true", help="emit compact JSON (all output is structured)")
-    root.add_argument("--version", action="version", version="plan 0.17.23")
+    root.add_argument("--version", action="version", version="plan 0.17.27")
     commands = root.add_subparsers(dest="command", required=True)
 
     def command(name, help_text, mutation=False):
@@ -325,6 +325,10 @@ def execute(args):
             if workspace.config.get("backup"):
                 # A stale backup is visible in a status read (D-9251).
                 shown = {**shown, "backup": workspace.backup_status()}
+                # PLAN-STORY-960 row 10: 3 or more missed pushes give a warning; the exit code stays 0.
+                warning = missed_warning(shown["backup"]["missed"], shown["backup"]["last_push_at"])
+                if warning:
+                    print(json.dumps({"warning": warning}, ensure_ascii=True), file=sys.stderr)
             return shown, 0
         identifier, kind = target(args.target[:-1])
         if not args.actor:
@@ -373,6 +377,9 @@ def main(argv=None):
             warning = ("backup push skipped; the write is saved: " + error[len(SKIP_PREFIX):] if error.startswith(SKIP_PREFIX)
                        else "backup push failed; the write is saved: " + error)
             print(json.dumps({"warning": warning}, ensure_ascii=True), file=sys.stderr)
+            missed = missed_warning(pushed.get("missed"), pushed.get("last_push_at"))
+            if missed:
+                print(json.dumps({"warning": missed}, ensure_ascii=True), file=sys.stderr)
     changed = getattr(getattr(args, "plan_workspace", None), "store_form_change", None)
     if changed is not None and isinstance(result, dict):
         result = {**result, "store_form_change": changed}

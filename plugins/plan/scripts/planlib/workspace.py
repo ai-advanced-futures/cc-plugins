@@ -86,6 +86,31 @@ def backup_retry() -> float:
     return value if 0 <= value <= 3600 else 60.0
 
 
+MAX_TIMEOUT_DEFAULT = 90.0  # PLAN-STORY-960, D-11051: the largest limit of a grown automatic push
+
+
+def backup_max_timeout() -> float:
+    """Give the largest limit of an automatic push in the server form: PLAN_BACKUP_MAX_TIMEOUT, from PLAN_BACKUP_TIMEOUT
+    to 3600, default 90. Each other value gives max(90, PLAN_BACKUP_TIMEOUT) (PLAN-STORY-960, D-11051)."""
+    base = backup_timeout()
+    try:
+        value = float(os.environ.get("PLAN_BACKUP_MAX_TIMEOUT", ""))
+    except ValueError:
+        return max(MAX_TIMEOUT_DEFAULT, base)
+    return value if base <= value <= 3600 else max(MAX_TIMEOUT_DEFAULT, base)
+
+
+MISSED_WARN = 3  # PLAN-STORY-960: with this many missed pushes in a row, a status read and a write give a warning
+
+
+def missed_warning(missed, last_push_at) -> str | None:
+    """The warning of PLAN-STORY-960 row 10 when `missed` is MISSED_WARN or more, else None. No path, no address."""
+    if not isinstance(missed, int) or isinstance(missed, bool) or missed < MISSED_WARN:
+        return None
+    return (f"{missed} backup pushes in a row sent no data; the last good push: {last_push_at or 'none'}; "
+            "run backup --timeout SECONDS (with SOFA_PLAN_TIMEOUT above it)")
+
+
 LOCK_MARGIN = 20.0  # the lock budget of a content write is this much below the lock wait of another session
 READ_RETRY_PAUSE = 0.2  # the pause between 2 tries of a read with no lock (PLAN-STORY-851)
 READ_RETRY_DEFAULT = 5.0
@@ -115,11 +140,15 @@ PART_SKIP = ("a github apply part that does not complete the publication makes n
              "or a later content write, sends the data")
 
 
+# PLAN-STORY-960 row 9: a good push resets the count of missed pushes, the growth of the limit, and the record of the try.
+GOOD_PUSH = {"missed": 0, "limit_failures": None, "push_try": None}
+
+
 class StoreBusy(PlanError):
     """The store lock stayed held by another process for the full wait."""
 
 
-HIDDEN_KEYS = ("failed_at", "failures", "generation")
+HIDDEN_KEYS = ("failed_at", "failures", "generation", "limit_failures", "push_try")
 
 
 class PushBusy(PlanError):
@@ -930,20 +959,24 @@ class Workspace:
 
     def backup_state(self) -> dict:
         """Read the result of the last push from the state file beside the profile."""
-        state = {"pending": False, "last_push_at": None, "last_error": None}
+        state = {"pending": False, "last_push_at": None, "last_error": None, "missed": 0}
         try:
             saved = json.loads(self._state_path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return state
         if isinstance(saved, dict):
             state.update({key: saved[key] for key in state if key in saved})
+        missed = state["missed"]
+        # PLAN-STORY-960 row 6: a missing or bad count reads 0. No upper limit: a long outage keeps its count.
+        if not isinstance(missed, int) or isinstance(missed, bool) or missed < 0:
+            state["missed"] = 0
         if isinstance(state["last_error"], str):
             # A state file of an older push can hold a secret: scrub at read too (issue 2994).
             state["last_error"] = one_line(state["last_error"])
         return state
 
     def _hidden(self) -> dict:
-        """The 3 keys of the state file that `describe` does not show: `failed_at`, `failures`, and `generation`."""
+        """The keys of the state file that `describe` does not show (HIDDEN_KEYS)."""
         try:
             saved = json.loads(self._state_path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -985,11 +1018,34 @@ class Workspace:
         with self.state_lock():
             self._save_state(pending=True, generation=self._generation() + 1)
 
-    def _record_failure(self, error: BaseException) -> None:
-        """The failure record of a push. It records no new data, so the generation does not change."""
+    def _record_failure(self, error: BaseException, limit: float | None = None, count: bool = True) -> None:
+        """The failure record of a push. It records no new data, so the generation does not change.
+
+        PLAN-STORY-960: `limit` is the limit of an automatic server push that reached it (1 more `limit_failures`); else
+        `limit_failures` goes. `count` adds 1 to `missed` (an automatic push). `push_try` goes: this push ended."""
         with self.state_lock():
+            missed = self.backup_state()["missed"] + 1 if count else self.backup_state()["missed"]
             self._save_state(pending=True, last_error=one_line(error), failed_at=model.timestamp(),
-                             failures=min(self._failures() + 1, MAX_FAILURES))
+                             failures=min(self._failures() + 1, MAX_FAILURES), missed=missed,
+                             limit_failures=self._limit_failures() + 1 if limit is not None else None, push_try=None)
+
+    def _limit_failures(self) -> int:
+        """The count of time-limit failures in a row (PLAN-STORY-960, D-11050). A bad value reads 0."""
+        count = self._hidden().get("limit_failures")
+        return count if isinstance(count, int) and not isinstance(count, bool) and count > 0 else 0
+
+    def _limit_after(self, failures: int) -> float:
+        """The limit of an automatic server push after `failures` time-limit failures in a row: it doubles from
+        PLAN_BACKUP_TIMEOUT, up to PLAN_BACKUP_MAX_TIMEOUT. The base comes from this process (accepted, PLAN-STORY-960)."""
+        return min(backup_timeout() * 2 ** min(failures, MAX_DOUBLINGS), backup_max_timeout())
+
+    def _auto_limit(self) -> float:
+        return self._limit_after(self._limit_failures())
+
+    def _add_missed(self) -> None:
+        """1 more automatic push that sent no data (PLAN-STORY-960 row 7)."""
+        with self.state_lock():
+            self._save_state(missed=self.backup_state()["missed"] + 1)
 
     def _failed_at(self):
         """Give the time of the last failed push, or None."""
@@ -1065,7 +1121,7 @@ class Workspace:
             error = self._timeout_error(exc, limit)
             if tracked:
                 try:
-                    self._record_failure(error)
+                    self._record_failure(error, count=not confirm)
                 except (PlanError, OSError):
                     pass
             if error is exc:
@@ -1073,7 +1129,7 @@ class Workspace:
             raise error from exc
         if tracked:
             self._save_state(pending=False, last_push_at=model.timestamp(), last_error=None, failed_at=None,
-                             failures=None)
+                             failures=None, **GOOD_PUSH)
         # The address of a remote can hold a user and a password (issue 2995). The user's own path stays.
         return {"remote": remote, "url": scrub_url(url), "remote_added": added, "committed": committed,
                 "data_commit": commit}
@@ -1141,7 +1197,7 @@ class Workspace:
         deferred = self.operation in DEFERRED_COMMIT_OPERATIONS
         if deferred and self.apply_complete is not True:
             # The next part follows; its data and this data go in 1 push (PLAN-STORY-752, D-9643).
-            self._skipped(block, PART_SKIP)
+            self._skipped(block, PART_SKIP, count=False)
             return False
         if self.backend.form == "server":
             # The push runs after the store lock, under the push lock (PLAN-STORY-853). The call that completes a
@@ -1161,6 +1217,11 @@ class Workspace:
     def _paused(self, block: dict) -> bool:
         """The pause after failed pushes in a row: a skip with no push (D-9251)."""
         failed, failures = self._failed_at(), self._failures()
+        grown = self._limit_failures()
+        if self.backend.form == "server" and grown and self._auto_limit() > self._limit_after(grown - 1):
+            # PLAN-STORY-960 row 5: the last push reached a limit below the largest limit; the next one tries the larger
+            # limit with no pause.
+            return False
         pause = pause_after(failures)
         if failed is not None and 0 <= (model.utcnow() - failed).total_seconds() < pause:
             self._skipped(block, f"{failures} failed push(es) in a row, the last one less than "
@@ -1175,7 +1236,7 @@ class Workspace:
         if self._paused(block):
             return False
         remote = block["remote"]
-        limit = backup_timeout()
+        limit = self._auto_limit()  # PLAN-STORY-960: the limit grows after a time-limit failure
         deadline = time.monotonic() + limit
         handle = None
         try:
@@ -1189,20 +1250,28 @@ class Workspace:
                     handle = push_lock(self.beads_dir, 0)
                 except PushBusy:
                     handle = None
+                if handle is not None:
+                    # PLAN-STORY-960 row 8: only the holder of the push lock writes `push_try`. A record that is still
+                    # there is a push that a stop from outside ended: 1 missed push, and the limit does not grow.
+                    changes = {"push_try": {"limit": limit, "at": model.timestamp()}}
+                    if self._hidden().get("push_try"):
+                        changes["missed"] = self.backup_state()["missed"] + 1
+                    self._save_state(**changes)
             if handle is None:
-                self._skipped(block, PUSH_BUSY, mark=False)
+                self._skipped(block, PUSH_BUSY, mark=False, count=False)
                 return False
             self.backend.commit_pending(timeout=max(deadline - time.monotonic(), 0.001))
             generation = self._generation()
         except (PlanError, BeadsError, OSError, ValueError) as exc:
             error = self._timeout_error(exc, limit)
+            grew = limit if isinstance(exc, CommandTimeout) else None
             try:
                 if handle is None:
                     self._mark_pending()
-                    self._record_failure(error)
+                    self._record_failure(error, grew)
                 else:
                     with self.state_lock():
-                        self._record_failure(error)
+                        self._record_failure(error, grew)
                         handle.release()
             except (PlanError, OSError):
                 pass
@@ -1243,9 +1312,11 @@ class Workspace:
                 except (PlanError, BeadsError, OSError, ValueError) as exc:
                     error = self._timeout_error(exc, limit)
                     if tracked:
+                        # PLAN-STORY-960: only an automatic push (no confirm) grows its limit and counts as missed.
+                        grew = limit if isinstance(exc, CommandTimeout) and not confirm else None
                         try:
                             with self.state_lock():
-                                self._record_failure(error)
+                                self._record_failure(error, grew, count=not confirm)
                                 handle.release()
                         except (PlanError, OSError):
                             pass
@@ -1260,11 +1331,12 @@ class Workspace:
                 with self.state_lock():
                     if self._generation() == generation:
                         self._save_state(pending=False, last_push_at=model.timestamp(), last_error=None,
-                                         failed_at=None, failures=None)
+                                         failed_at=None, failures=None, **GOOD_PUSH)
                         handle.release()
                         break
                     # A write came during the push: its data waits for the pass.
-                    self._save_state(last_push_at=model.timestamp(), last_error=None, failed_at=None, failures=None)
+                    self._save_state(last_push_at=model.timestamp(), last_error=None, failed_at=None, failures=None,
+                                     **GOOD_PUSH)
                 generation = self._server_pass(handle, deadline)
                 if generation is None:
                     break
@@ -1312,7 +1384,8 @@ class Workspace:
         except (PlanError, BeadsError, OSError, ValueError) as exc:
             try:
                 with self.state_lock():
-                    self._record_failure(exc)
+                    # The first push of this call sent data, so this is no missed push (PLAN-STORY-960 row 9).
+                    self._record_failure(exc, count=False)
                     handle.release()
             except (PlanError, OSError):
                 pass
@@ -1338,7 +1411,7 @@ class Workspace:
                 error = self._timeout_error(exc, limit)
                 if tracked:
                     try:
-                        self._record_failure(error)
+                        self._record_failure(error, count=False)
                     except (PlanError, OSError):
                         pass
                 if error is exc:
@@ -1373,15 +1446,20 @@ class Workspace:
                                   **self._stale()}
 
     def _stale(self) -> dict:
-        """The 2 keys that make a stale backup visible in a write result (D-9251)."""
+        """The keys that make a stale backup visible in a write result (D-9251), and `missed` (PLAN-STORY-960)."""
         state = self.backup_state()
-        return {"pending": state["pending"], "last_push_at": state["last_push_at"]}
+        return {"pending": state["pending"], "last_push_at": state["last_push_at"], "missed": state["missed"]}
 
-    def _skipped(self, block: dict, detail: str, mark: bool = True) -> None:
-        """A skip is not a failed push: it saves `pending` only, and its error starts with SKIP_PREFIX."""
-        if mark:
+    def _skipped(self, block: dict, detail: str, mark: bool = True, count: bool = True) -> None:
+        """A skip is not a failed push: it saves `pending` only, and its error starts with SKIP_PREFIX. With `count`, it
+        is 1 more missed push in the same state lock section (PLAN-STORY-960 row 7)."""
+        if mark or count:
             try:
-                self._mark_pending()
+                with self.state_lock():
+                    if mark:
+                        self._mark_pending()
+                    if count:
+                        self._add_missed()
             except (PlanError, OSError):
                 pass
         self.backup_result = {"pushed": False, "remote": block["remote"], "error": SKIP_PREFIX + detail,
@@ -1409,7 +1487,14 @@ class Workspace:
                     self._locked, self._control = False, None
                     self.backend.lock_fd = None
         except StoreBusy:
-            # No lock is held, and another session can have pushed in the yield: write no state file.
+            # No lock is held, and another session can have pushed in the yield. PLAN-STORY-960 row 7: count a missed
+            # push only when the data is still pending, so a push of another session in the yield is not undone.
+            try:
+                with self.state_lock():
+                    if self.backup_state()["pending"]:
+                        self._add_missed()
+            except (PlanError, OSError):
+                pass
             self.backup_result = {"pushed": False, "remote": block["remote"],
                                   "error": SKIP_PREFIX + f"the store lock stayed busy for {ROUND_WAIT_SECONDS:g} seconds "
                                            "after the last part; a later push sends the data", **self._stale()}
@@ -1668,7 +1753,7 @@ class Workspace:
         The lock order: plan-push.lock before plan.lock (PLAN-STORY-853)."""
         self.backend.validate_local()
         try:
-            handle = push_lock(self.beads_dir, backup_timeout())
+            handle = push_lock(self.beads_dir, backup_max_timeout())  # PLAN-STORY-960 row 11
         except PushBusy:
             raise PlanError(STOP_BUSY) from None
         with handle:
