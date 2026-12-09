@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.6.185
+
+The hitl daily digest lists only the decisions that a person can want to veto, as a Slack thread (PLAN-STORY-638, D-9065, D-9072, D-9073). It selects a decision with the level `middle` or `direction`, or with a subject from `sofa-state decision risky`, at most 20, and no vetoed row. The title message gives the count, the veto line and the chat watch line. The thread has 1 message for each area that has a decision (🧭 Product direction, 🛠️ Technical, 🔒 Security, 🔁 Process), each with a code block of numbered decisions, and 1 last message with the count of the other decisions and the command that lists them. Each sentence of context is escaped like the other hitl posts (`&amp;`, `&lt;`, `&gt;`, no run of 3 backquotes; issue 4215). The text follows the `doc-style` skill of the target repository, or a fallback. The Teams digest card uses the same selection, areas and numbers. No run that works today stops.
+
 ## 22.6.184
 
 The merger keeps the approvals of a document PR whose new head only merges `main` (PLAN-STORY-646). The plugin ships the gate `scripts/merge-gates/merge-only` (`merge-only <work folder> <V> <H> <B_c>`: `SAME` exit 0, `DIFF (<cause>)` exit 1, `uncertain` exit 3, and `version`). For a PR with each file under `docs/` and none under `docs/product/` or `.github/workflows/`, the orchestrator sends a new head that only merges `origin/main` to the merger with the tag `merge-only head`. The merger merges H when the `VERDICT` head of each role gives `SAME` and the CI of H passes. Else it sends `BLOCKED · team` "PR <n>, head H needs a review", and the orchestrator sends H to the reviewer. The check helper runs `merge-only` from the plugin root, and the hook `merge-gate-guard` allows the gate folder of the plugin and refuses a file below it. A code PR or a test PR still gets a new `VERDICT` at each new head.
