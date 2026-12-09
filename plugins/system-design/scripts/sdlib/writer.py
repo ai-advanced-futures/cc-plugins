@@ -1,11 +1,13 @@
 """The save operations of system-design (standard section 8)."""
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 import yaml
 
 from sdlib import DataError, UsageError, logbook, manifest, regen, schema
+from sdlib import body as text
 from sdlib.bundle import AREA_TITLES, DEFAULT_DIR, GRAPH, bundle_dir, read, ref, registry_add
 from sdlib.ids import next_id, resolve
 from sdlib.page import dump, ordered, parse, write_text
@@ -133,7 +135,19 @@ def set_fields(root, key, pairs, actor=None) -> Path:
     frontmatter = dict(page.frontmatter)
     _apply(frontmatter, pairs, "set")
     frontmatter["generated"] = stamp(actor)
-    _write(root, path, frontmatter, page.body, page.type)
+    changed, notes = text.sync(path, page, frontmatter)
+    _write(root, path, frontmatter, changed or page.body, page.type)
+    for note in notes:
+        print(note, file=sys.stderr)
+    return path
+
+
+def body(root, key, words, append=False, actor=None, section=None, old=None) -> Path:
+    _bundle, path, page = _load(root, key)
+    human = text.write(path, page, words, append, section, old)
+    frontmatter = dict(page.frontmatter)
+    frontmatter["generated"] = stamp(actor)
+    _write(root, path, frontmatter, human, page.type)
     return path
 
 

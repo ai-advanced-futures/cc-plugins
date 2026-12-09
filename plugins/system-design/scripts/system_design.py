@@ -153,6 +153,40 @@ def add_key(parser) -> None:
     parser.add_argument("--by", help="the actor")
 
 
+def _read_text(path) -> str:
+    try:
+        return sys.stdin.read() if path == "-" else Path(path).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        raise UsageError(f"cannot read {path}: {error}") from error
+
+
+def cmd_body(args) -> int:
+    if args.replace and args.old_file is None:
+        raise UsageError("--replace needs --old-file")
+    if args.old_file is not None and not args.replace:
+        raise UsageError("--old-file is only for --replace")
+    if args.old_file == "-" and args.file == "-":
+        raise UsageError("only 1 of --old-file and --file can read standard input")
+    old = _read_text(args.old_file) if args.replace else None
+    words = _read_text(args.file)
+    print(shown(args.root, writer.body(args.root, args.key, words, args.append, args.by, args.section, old)))
+    return 0
+
+
+def add_body(parser) -> None:
+    parser.add_argument("key", help="an ID, an area slug, or system")
+    parser.add_argument("--file", required=True, metavar="PATH", help="the text to write; - reads standard input")
+    how = parser.add_mutually_exclusive_group()
+    how.add_argument("--append", action="store_true", help="add the text after the current text")
+    how.add_argument("--section", metavar="HEADING",
+                     help="replace only the section of this heading line, for example '## Responsibilities'")
+    how.add_argument("--replace", action="store_true",
+                     help="replace the 1 place of the text of --old-file above the generated blocks")
+    parser.add_argument("--old-file", metavar="PATH",
+                        help="the exact text that --replace changes; - reads standard input")
+    parser.add_argument("--by", help="the actor")
+
+
 def cmd_upgrade(args) -> int:
     changes = migrate.upgrade(args.root, args.dir)
     print("\n".join(changes) if changes else "the bundle is on the standard: nothing to change")
@@ -180,6 +214,7 @@ COMMANDS = [
     ("migrate-file", add_migrate, cmd_migrate, "write one page for each item of the old system-design.md"),
     ("new", add_new, cmd_new, "make a page with the next ID"),
     ("set", add_set, cmd_set, "change fields of a page"),
+    ("body", add_body, cmd_body, "write the text of a page above its generated blocks"),
     ("link", add_link, cmd_link, "add a typed link"),
     ("unlink", add_link, cmd_unlink, "remove a typed link"),
     ("remove", add_key, cmd_remove, "delete a page and retire its ID"),

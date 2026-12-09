@@ -31,7 +31,8 @@ retain regeneration and both checks. Compound commands retain the write-check pa
 | `upgrade [--dir D]` | Bring an existing bundle to the standard. |
 | `migrate-file PATH` | Write one page for each item of the old `system-design.md`. |
 | `new TYPE --title T --description D` | Make a page with the next ID. |
-| `set KEY KEY=YAML...` | Change fields of a page. |
+| `set KEY KEY=YAML...` | Change fields of a page. When `title` or `description` changes, it also changes the heading and the paragraph that repeat the old value. |
+| `body KEY --file PATH [--append \| --section H \| --replace --old-file P]` | Write the text of a page above its generated blocks: all the text under the heading, a new section, 1 section, or 1 exact text. `--file -` reads standard input. |
 | `link KEY FIELD TARGET [--with K=V]` | Add a typed link. |
 | `unlink KEY FIELD TARGET` | Remove a typed link. |
 | `remove KEY` | Delete a page and retire its ID. |

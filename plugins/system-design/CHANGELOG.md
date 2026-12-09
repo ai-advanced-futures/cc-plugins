@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.4.18
+
+### Added
+
+- `system_design.py body KEY --file PATH [--append | --section H | --replace --old-file P]` writes the text of a page above its generated blocks, so a text change needs no direct edit (STORY-22).
+  In each mode, body refuses a text with a level-1 heading (exit 2), so a page never gets a second H1.
+
+### Changed
+
+- `system_design.py set` also changes the H1 and the first paragraph when they repeat the old `title` or `description`. When they do not, `set` changes only the frontmatter and prints a NOTE.
+
 ## 0.4.17
 
 ### Changed

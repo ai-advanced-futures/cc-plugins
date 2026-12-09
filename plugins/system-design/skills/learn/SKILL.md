@@ -33,7 +33,9 @@ command failures stop the save with their output. Read the graph folder in
 ## Capture contract
 
 Write pages and links through the save code: `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py --root "<git root>" new <Type>`, `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py --root "<git root>" set <ID> KEY=YAML`,
-and `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py --root "<git root>" link <ID> <field> <target>`. Existing pages and decision rows keep their
+and `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py --root "<git root>" link <ID> <field> <target>`.
+Write the text of a page with `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py --root "<git root>" body <ID> --file -` and a heredoc: add `--append` for a new section, `--section "## <heading>"` to replace 1 section, or `--replace --old-file <file>` to change 1 sentence. Without an option, the text replaces all the text under the heading. `set` also changes the heading and the paragraph that repeat the old `title` or `description`; when it prints a `NOTE:` line, change the text with `body`.
+Existing pages and decision rows keep their
 identities; new IDs come from the script and new decision keys are unused.
 List updates preserve existing entries except those the supplied finding answers
 or removes. This includes whole-list writes with `open_rows=` and `fog=`.
