@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.6.160
+
+1 Plan entry of `installed_plugins.json` with no `installPath` no longer stops the Plan lookup: sofa skips the entry and uses the other entries of the file (PLAN-STORY-979). When the only Plan entries have no `installPath` and `claude plugin list --json` gives no `plan.py`, the error is now `the Plan plugin is missing; install it before start`, not `cannot read the installed Plan plugin registry`.
+
 ## 22.6.159
 
 The Plan lookup finds a Plan plugin of the managed scope, in readiness, the Board and each Plan call (PLAN-STORY-971). When `installed_plugins.json` gives no `plan.py`, sofa also reads `claude plugin list --json` (30 seconds).

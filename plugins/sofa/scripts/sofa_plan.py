@@ -138,19 +138,25 @@ def _eligible(entry, root):
     return _RANK[scope]
 
 
+def _ranked_paths(entries, root):
+    """The plan.py paths of the Plan entries of 1 source, by rank. An entry with no text installPath is skipped."""
+    ranked = []
+    for entry in entries:
+        rank = _eligible(entry, root)
+        if rank is not None and isinstance(entry.get("installPath"), str):
+            ranked.append((rank, Path(entry["installPath"]) / "scripts/plan.py"))
+    return [path for _, path in sorted(ranked, key=lambda item: item[0])]
+
+
 def _registry_candidates(root):
-    """The plan.py paths of installed_plugins.json, by rank. Raises on a file that cannot be read."""
+    """The plan.py paths of installed_plugins.json, by rank. Raises on a file that cannot be read or walked."""
     registry = Path.home() / ".claude/plugins/installed_plugins.json"
     data = json.loads(registry.read_text(encoding="utf-8"))
-    ranked = []
-    for name, entries in data["plugins"].items():
-        if name.split("@")[0] != "plan":
-            continue
-        for entry in entries:
-            rank = _eligible(entry, root)
-            if rank is not None:
-                ranked.append((rank, Path(entry["installPath"]) / "scripts/plan.py"))
-    return [path for _, path in sorted(ranked, key=lambda item: item[0])]
+    entries = []
+    for name, found in data["plugins"].items():
+        if name.split("@")[0] == "plan":
+            entries.extend(found)
+    return _ranked_paths(entries, root)
 
 
 def _list_candidates(root):
@@ -164,16 +170,9 @@ def _list_candidates(root):
         rows = json.loads(out)
         if not isinstance(rows, list):
             return []
-        ranked = []
-        for row in rows:
-            if not isinstance(row, dict) or not isinstance(row.get("id"), str):
-                continue
-            if row["id"].split("@")[0] != "plan" or not isinstance(row.get("installPath"), str):
-                continue
-            rank = _eligible(row, root)
-            if rank is not None:
-                ranked.append((rank, Path(row["installPath"]) / "scripts/plan.py"))
-        return [path for _, path in sorted(ranked, key=lambda item: item[0])]
+        plan_rows = [row for row in rows
+                     if isinstance(row, dict) and isinstance(row.get("id"), str) and row["id"].split("@")[0] == "plan"]
+        return _ranked_paths(plan_rows, root)
     except (PlanFailure, ValueError, TypeError, KeyError, AttributeError):
         return []
 
