@@ -47,6 +47,7 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 from sofa_plan import Plan, PlanFailure, main_repo, selection
+import sofa_merge_events as mev
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS sessions (
@@ -304,6 +305,7 @@ def open_db(path):
     con.execute("PRAGMA busy_timeout=5000")
     con.execute("PRAGMA journal_mode=WAL")
     con.executescript(SCHEMA)
+    con.executescript(mev.SCHEMA)  # PLAN-STORY-972: merge_events and merge_scan_files
     # A store from an earlier version has no sessions.colour, items.left_over_at and items.state_was column.
     add_column(con, "sessions", "colour", "TEXT")
     add_column(con, "items", "left_over_at", "TEXT")
@@ -3108,6 +3110,354 @@ def lease_report(row, at, caller=None):
     return out
 
 
+def insert_events(con, events):
+    """INSERT OR IGNORE each event (the key keeps 1 row for 1 piece of evidence); return the count of new rows."""
+    new = 0
+    for e in events:
+        detail = (e.get("detail") or "")[:300]
+        if _SECRET.search(detail):
+            detail = ""
+        row = dict(e, detail=detail)
+        cols = [c for c in mev.COLUMNS if c in row]
+        cur = con.execute(f"INSERT OR IGNORE INTO merge_events ({', '.join(cols)}, recorded_at) "
+                          f"VALUES ({', '.join('?' for _ in cols)}, ?)", [row[c] for c in cols] + [now_iso()])
+        new += cur.rowcount
+    return new
+
+
+def cmd_merge_scan(con, a):
+    """Write the merge events of the logs of station --name, or of each station with --backfill and no --name
+    (spec PLAN-STORY-972, section 2). Each log is read from its offset of merge_scan_files, or from 0 with
+    --backfill. The keys keep each event 1 time, so a second read writes no new row."""
+    if a.name is None and not a.backfill:
+        raise UsageError("merge scan: give --name, or --backfill for each station; no change", 2)
+    if a.name is None:
+        stations = con.execute("SELECT name, id FROM usage_logs ORDER BY at, id").fetchall()
+    else:
+        stations = con.execute("SELECT name, id FROM usage_logs WHERE name = ? ORDER BY at, id", (a.name,)).fetchall()
+    root, new, files = logs_root(), 0, 0
+    for st in stations:
+        sid, station = st["id"], st["name"]
+        if not _UUID.fullmatch(sid or ""):
+            continue
+        known = {r[0] for r in con.execute("SELECT agent_id FROM merge_events WHERE kind = 'helper-dispatch' AND "
+                                           "session = ? AND agent_id <> ''", (sid,))}
+        for path in sorted(root.glob(f"*/{sid}.jsonl")):
+            new += scan_one(con, a, path, sid, station, None, known)
+            files += 1
+            known |= {r[0] for r in con.execute("SELECT agent_id FROM merge_events WHERE kind = 'helper-dispatch' "
+                                                "AND session = ? AND agent_id <> ''", (sid,))}
+        for agent in sorted(known):
+            if not re.fullmatch(r"[A-Za-z0-9_-]+", agent):
+                continue
+            for path in sorted(root.glob(f"*/{sid}/subagents/agent-{agent}.jsonl")):
+                new += scan_one(con, a, path, sid, station, agent, frozenset())
+                files += 1
+    con.execute("BEGIN IMMEDIATE")
+    try:
+        for r in con.execute("SELECT item, MIN(at) AS at FROM item_history WHERE item LIKE 'PR-%-merge' "
+                             "GROUP BY item").fetchall():
+            m = re.fullmatch(r"PR-([0-9]+)-merge", r["item"])
+            if m and r["at"]:
+                new += insert_events(con, [{"key": f"store:ready:{m.group(1)}:{r['at']}", "kind": "queue-ready",
+                                            "source": "store", "at": mev.log_time(r["at"]), "pr": int(m.group(1)),
+                                            "sofa_version": "unavailable"}])
+        con.commit()
+    except BaseException:
+        if con.in_transaction:
+            con.rollback()
+        raise
+    print(f"{new} new events from {files} logs")
+
+
+def scan_one(con, a, path, sid, station, helper_of, known):
+    key = mev.path_key(path)
+    row = con.execute("SELECT offset, line FROM merge_scan_files WHERE file = ?", (key,)).fetchone()
+    offset, line = (0, 0) if a.backfill or row is None else (row["offset"], row["line"] or 0)
+    try:
+        events, _, end, last = mev.scan_log(path, offset, line, sid, station, helper_of, known)
+    except OSError:
+        return 0
+    con.execute("BEGIN IMMEDIATE")
+    try:
+        new = insert_events(con, events)
+        con.execute("INSERT INTO merge_scan_files (file, offset, line) VALUES (?, ?, ?) ON CONFLICT(file) DO UPDATE "
+                    "SET offset = excluded.offset, line = excluded.line", (key, end, last))
+        con.commit()
+    except BaseException:
+        if con.in_transaction:
+            con.rollback()
+        raise
+    return new
+
+
+EVENT_FILTERS = (("pr", "pr = ?"), ("head", "head = ?"), ("base", "base = ?"), ("session", "session = ?"),
+                 ("sofa_version", "sofa_version = ?"), ("kind", "kind = ?"), ("since", "COALESCE(NULLIF(at, ''), "
+                 "end_at) >= ?"), ("until", "COALESCE(NULLIF(at, ''), end_at) <= ?"))
+
+
+def event_rows(con, a):
+    where, args = [], []
+    for name, sql in EVENT_FILTERS:
+        v = getattr(a, name, None)
+        if v is not None and name in ("since", "until"):
+            v = mev.log_time(v) or v
+        if v is not None:
+            where.append(sql)
+            args.append(int(v) if name == "pr" else v)
+    sql = "SELECT * FROM merge_events" + (" WHERE " + " AND ".join(where) if where else "")
+    return con.execute(sql + " ORDER BY COALESCE(NULLIF(at, ''), end_at), session, log_line, id", args).fetchall()
+
+
+def cmd_merge_events(con, a):
+    rows = [{k: r[k] for k in r.keys()} for r in event_rows(con, a)]
+    if a.json:
+        print(json.dumps(rows, indent=2))
+        return
+    for r in rows:
+        when = r["at"] or r["end_at"] or "-"
+        bits = [f"{k}={r[k]}" for k in ("pr", "head", "gate", "result", "agent_id", "detail") if r[k] not in (None, "")]
+        print(f"{when}  {r['kind']:<15} {r['source']:<5} " + " ".join(bits))
+
+
+def merged_info(pr):
+    """(the pulls response of PR from GitHub REST, None) or (None, the cause of a failed read).
+
+    SOFA_MERGED_FIXTURE (the tests) names a JSON file of {pr: pulls response}."""
+    fixture = os.environ.get("SOFA_MERGED_FIXTURE")
+    if fixture:
+        try:
+            got = json.loads(Path(fixture).read_text()).get(str(pr))
+            return (got, None) if got else (None, "no fixture entry")
+        except (OSError, ValueError) as e:
+            return None, f"fixture: {type(e).__name__}"
+    try:
+        out = subprocess.run(["gh", "api", f"repos/{{owner}}/{{repo}}/pulls/{pr}"], capture_output=True, text=True,
+                             timeout=30)
+    except (OSError, subprocess.SubprocessError) as e:
+        return None, f"gh did not run: {type(e).__name__}"
+    if out.returncode != 0:
+        line = next((x.strip() for x in out.stderr.splitlines() if x.strip()), f"gh exited {out.returncode}")
+        return None, "gh: " + ("(hidden: token form)" if _SECRET.search(line) else line[:160])
+    try:
+        return json.loads(out.stdout), None
+    except ValueError:
+        return None, "gh: the output is no JSON"
+
+
+def percentile(values, q):
+    v = sorted(values)
+    if not v:
+        return None
+    k = (len(v) - 1) * q
+    lo, hi = math.floor(k), math.ceil(k)
+    return round(v[lo] + (v[hi] - v[lo]) * (k - lo), 3)
+
+
+def pr_cycle(rows, merged_at, merged_head, session_rows=()):
+    """The cycle and the class spans of 1 PR from its events (spec section 4). Return (start, end, spans, marks)."""
+    end = mev.secs(merged_at)
+    marks = []
+    ready = [mev.secs(r["at"]) for r in rows if r["kind"] == "queue-ready" and r["at"]]
+    times = [mev.secs(r["at"] or r["end_at"]) for r in rows if (r["at"] or r["end_at"])]
+    start = min(ready) if ready else (min(times) if times else None)
+    if not ready:
+        marks.append("partial: no queue-ready")
+    merges = sorted((r for r in rows if r["kind"] == "merge-call" and r["at"]), key=lambda r: r["at"])
+    spans = {c: [] for c in mev.CLASSES}
+    clock = False
+    if merges:
+        last = mev.secs(merges[-1]["at"])
+        if end is not None and end < last:
+            clock = True
+        else:
+            spans["merge"].append((last, end))
+        # The lease calls and the helper ends name no PR: take them from the session of the last merge-call.
+        near = [r for r in session_rows if r["session"] == merges[-1]["session"]]
+        before = [r["at"] for r in near if r["kind"] == "merge-call" and r["at"] and r["at"] < merges[-1]["at"]]
+        floor = max(before) if before else ""
+        renews = [mev.secs(r["at"]) for r in near if r["kind"] == "lease-call" and r["detail"] == "renew"
+                  and r["at"] and floor < r["at"] <= merges[-1]["at"]]
+        if renews:
+            begin = max(renews)
+            mine = {r["agent_id"] for r in rows if r["kind"] == "helper-dispatch"
+                    and (not merged_head or r["head"] in ("", merged_head))}
+            ends = [mev.secs(r["end_at"]) for r in near if r["kind"] == "helper-end" and r["end_at"]
+                    and r["agent_id"] in mine and mev.secs(r["end_at"]) <= last]
+            if ends and max(ends) > begin:
+                begin = max(ends)
+            spans["integration"].append((begin, last))
+    for r in rows:
+        if r["kind"] == "api-call" and r["at"]:
+            spans["API wait"].append((mev.secs(r["at"]), mev.secs(r["end_at"]) if r["end_at"] else None))
+        if r["kind"] == "gate-call" and r["gate"] == "ci-wait" and r["at"]:
+            spans["CI wait"].append((mev.secs(r["at"]), mev.secs(r["end_at"]) if r["end_at"] else None))
+    return start, end, spans, marks, clock
+
+
+def helper_spans(rows):
+    """(start, end or None) of each helper: dispatch to its helper-end (same agent)."""
+    ends = {r["agent_id"]: mev.secs(r["end_at"]) for r in rows if r["kind"] == "helper-end" and r["end_at"]}
+    return {r["agent_id"]: (mev.secs(r["at"]), ends.get(r["agent_id"]), r["pr"]) for r in rows
+            if r["kind"] == "helper-dispatch" and r["at"] and r["agent_id"]}
+
+
+def cache_reuse(mine, every, merged_at, head):
+    """The gates of the merged key whose result was used again from the cache (spec section 6, item 3).
+
+    The merge time is the last merge-call of the PR, else `merged_at`; C is the session of that merge-call. A gate is
+    reused when its last `gate-end` `pass` before the merge ended before the last `lease-take` before the merge, or
+    before the last `compaction` of C before the merge. The rule compares times, not generations: `lease release`
+    removes the lease row, so a later take of the same holder gets generation 1 again (D-10985).
+    Return the sorted gate names."""
+    merges = sorted((r for r in mine if r["kind"] == "merge-call" and r["at"]), key=lambda r: r["at"])
+    t = merges[-1]["at"] if merges else (mev.log_time(merged_at) or merged_at)
+    session = merges[-1]["session"] if merges else None
+    takes = [r["at"] for r in every if r["kind"] == "lease-take" and r["at"] and r["at"] < t]
+    comps = [r["at"] for r in every if r["kind"] == "compaction" and r["at"] and r["at"] < t
+             and session and r["session"] == session]
+    marks = [m for m in (max(takes) if takes else None, max(comps) if comps else None) if m]
+    last = {}
+    for r in mine:
+        if r["kind"] == "gate-end" and r["result"] == "pass" and r["gate"] and r["at"] and r["at"] < t \
+                and (not head or r["head"] == head):
+            if r["at"] > last.get(r["gate"], ""):
+                last[r["gate"]] = r["at"]
+    return sorted(g for g, at in last.items() if any(at < m for m in marks))
+
+
+def cmd_merge_report(con, a):
+    """The timing split of each merged PR of the window and the counts (spec sections 4 and 6; PLAN-STORY-972 has no
+    incidents and no comparison)."""
+    rows = event_rows(con, argparse.Namespace(since=a.since, until=a.until))
+    every = con.execute("SELECT * FROM merge_events").fetchall()
+    gate_rows = [r for r in every if r["kind"] == "gate-call"]
+    helpers = helper_spans(every)
+    by_agent = {}
+    for r in gate_rows:
+        by_agent.setdefault(r["agent_id"], []).append(r)
+    prs = sorted({r["pr"] for r in rows if r["kind"] == "merge-call" and r["pr"]}
+                 | {int(m.group(1)) for r in con.execute(
+                     "SELECT id FROM items WHERE id LIKE 'PR-%-merge' AND state IN ('done', 'merged') "
+                     "AND updated_at >= ? AND updated_at <= ?", (a.since or "", a.until or "9999"))
+                    if (m := re.fullmatch(r"PR-([0-9]+)-merge", r[0]))})
+    cycles, notes = [], []
+    for pr in prs:
+        old = con.execute("SELECT at, head, detail FROM merge_events WHERE key = ?", (f"github:merged:{pr}",)).fetchone()
+        info, cause = ({"merged_at": old["at"], "head": {"sha": old["head"]}}, None) if old else merged_info(pr)
+        if not info:
+            notes.append({"pr": pr, "reason": f"unavailable: REST read failed ({cause})"})
+            continue
+        if not info.get("merged_at"):
+            continue
+        merged_at = info["merged_at"]
+        merged_at = mev.log_time(merged_at) or merged_at
+        if (a.since and merged_at < (mev.log_time(a.since) or a.since)) or \
+                (a.until and merged_at > (mev.log_time(a.until) or a.until)):
+            continue
+        head = (info.get("head") or {}).get("sha") or ""
+        if not old:
+            insert_events(con, [{"key": f"github:merged:{pr}", "kind": "merged", "source": "github", "at": merged_at,
+                                 "pr": pr, "head": head,
+                                 "detail": f"merged_by {(info.get('merged_by') or {}).get('login') or ''} "
+                                           f"merge_commit {info.get('merge_commit_sha') or ''}"[:300],
+                                 "sofa_version": "unavailable"}])
+            con.commit()
+        mine = [r for r in every if r["pr"] == pr or (r["kind"] == "api-call" and r["pr"] is None and head
+                                                       and r["head"] == head)]
+        start, end, spans, marks, clock = pr_cycle(mine, merged_at, head, every)
+        for agent, (s, e, hp) in helpers.items():
+            if hp == pr:
+                spans["helper run"].append((s, e))
+                for g in by_agent.get(agent, []):
+                    if g["gate"] == "ci-wait" and g["at"]:
+                        spans["CI wait"].append((mev.secs(g["at"]), mev.secs(g["end_at"]) if g["end_at"] else None))
+        if start is None or end is None:
+            notes.append({"pr": pr, "reason": "unavailable: no event of the PR"})
+            continue
+        split = mev.split(start, end, spans)
+        if clock:
+            split["merge"] = "unavailable: clock"
+        reused = cache_reuse(mine, every, merged_at, head)
+        cycles.append({"pr": pr, "head": head, "merged_at": merged_at, "cycle": round(end - start, 3), "split": split,
+                       "marks": marks, "reused": reused})
+    window = [h for h in helpers.values() if h[0] is not None and (not a.since or h[0] >= mev.secs(a.since))
+              and (not a.until or h[0] <= mev.secs(a.until))]
+    numbers = mev.helper_numbers([(s, e) for s, e, _ in window])
+    classes = {}
+    for cls in mev.CLASSES + ["queue wait"]:
+        vals = [c["split"][cls] for c in cycles if isinstance(c["split"].get(cls), (int, float))]
+        classes[cls] = {"median": percentile(vals, 0.5), "p90": percentile(vals, 0.9), "samples": len(vals)}
+    starts = {}
+    retries = 0
+    for r in sorted((r for r in rows if r["kind"] in ("gate-start", "helper-dispatch")), key=lambda r: r["at"] or ""):
+        k = (r["kind"], r["pr"], r["head"], r["gate"] if r["kind"] == "gate-start" else "")
+        retries += k in starts
+        starts[k] = True
+    counts = {"retries": retries,
+              "uncertain": sum(1 for r in rows if r["kind"] in ("gate-call", "gate-end") and r["result"] == "uncertain"),
+              "cache reuse": sum(len(c["reused"]) for c in cycles),
+              "pending ci-wait": sum(1 for r in rows if r["kind"] == "gate-call" and r["gate"] == "ci-wait"
+                                     and r["result"] == "pending"),
+              **numbers}
+    out = {"since": a.since, "until": a.until, "merges": len(cycles), "classes": classes, "counts": counts,
+           "cycles": cycles, "notes": notes}
+    if a.json:
+        print(json.dumps(out, indent=2))
+        return
+    print(f"merges: {len(cycles)}")
+    for cls, v in classes.items():
+        print(f"  {cls:<12} median {v['median']} s  p90 {v['p90']} s  samples {v['samples']}")
+    for k, v in counts.items():
+        print(f"  {k}: {v}")
+    for n in notes:
+        print(f"  note: PR {n['pr']}: {n['reason']}")
+
+
+def plugin_version():
+    """The version of the plugin.json beside this script, else `unavailable` (spec PLAN-STORY-972, section 1)."""
+    try:
+        data = json.loads((Path(__file__).resolve().parent.parent / ".claude-plugin" / "plugin.json").read_text())
+        return str(data.get("version") or "unavailable")
+    except (OSError, ValueError, AttributeError):
+        return "unavailable"
+
+
+def event_at(a):
+    """The time of a store merge event: the milliseconds of now, else the --at value in the event form."""
+    return getattr(a, "event_at", None) or mev.log_time(a.at)
+
+
+def store_event(a, kind, key, **fields):
+    """Append 1 merge event after the commit of the command, in its own transaction (PLAN-STORY-972, section 2).
+
+    Telemetry only: a failure writes 1 stderr line and changes neither the exit code nor stdout."""
+    try:
+        row = dict(fields, key=key, kind=kind, source="store", at=event_at(a), sofa_version=plugin_version())
+        cols = [c for c in mev.COLUMNS if c in row]
+        ev = sqlite3.connect(a.db_path, timeout=1)
+        try:
+            ev.execute(f"INSERT OR IGNORE INTO merge_events ({', '.join(cols)}, recorded_at) "
+                       f"VALUES ({', '.join('?' for _ in cols)}, ?)", [row[c] for c in cols] + [now_iso()])
+            ev.commit()
+        finally:
+            ev.close()
+    except Exception as e:  # noqa: BLE001 - the event is telemetry, the command result stands
+        print(f"merge events: {type(e).__name__}: {str(e)[:120]}; no event", file=sys.stderr)
+
+
+def gate_event(a, kind, verb, key, caller, generation, result):
+    pr, head, gate, inputs, script_version = key
+    try:
+        base = json.loads(inputs).get("B_c", "")
+    except (ValueError, AttributeError):
+        base = ""
+    ident = hashlib.sha256(f"{inputs}\n{script_version}".encode()).hexdigest()
+    store_event(a, kind, f"store:gate:{pr}:{head}:{gate}:{ident}:{verb}:{event_at(a)}", pr=pr, head=head,
+                base=base if isinstance(base, str) else "", gate=gate, result=result, holder=holder_text(*caller),
+                lease_generation=generation)
+
+
 def cmd_lease_take(con, a):
     ttl = parse_ttl(a.ttl)
     if not a.station.strip():
@@ -3143,6 +3493,9 @@ def cmd_lease_take(con, a):
         if con.in_transaction:
             con.rollback()
         raise
+    store_event(a, "lease-take", f"store:lease:take:{holder_text(*caller)}:{generation}:{event_at(a)}",
+                holder=holder_text(*caller), station=a.station, lease_generation=generation,
+                detail=f"expires_at {expires}")
     print(f"generation {generation} expires {expires}")
 
 
@@ -3196,7 +3549,7 @@ def cmd_lease_release(con, a):
     caller = lease_caller()  # the ps calls run before the write lock
     con.execute("BEGIN IMMEDIATE")
     try:
-        held_lease(con, caller, "release")
+        row, _ = held_lease(con, caller, "release")
         # The holder and its row of merge_lease_holders stay, so the hook still guards the helpers of the process.
         con.execute("UPDATE merge_lease SET expires_at = ? WHERE id = 1", (a.at,))
         con.commit()
@@ -3204,6 +3557,9 @@ def cmd_lease_release(con, a):
         if con.in_transaction:
             con.rollback()
         raise
+    store_event(a, "lease-release", f"store:lease:release:{holder_text(*caller)}:{row['generation']}:{event_at(a)}",
+                holder=holder_text(*caller), station=row["station"], lease_generation=row["generation"],
+                detail=f"expires_at {a.at}")
     print("released")
 
 
@@ -3266,6 +3622,7 @@ def cmd_gate_start(con, a):
         if con.in_transaction:
             con.rollback()
         raise
+    gate_event(a, "gate-start", "start", key, caller, generation, "")
     print("started")
 
 
@@ -3280,7 +3637,8 @@ def cmd_gate_end(con, a):
     caller = lease_caller()
     con.execute("BEGIN IMMEDIATE")
     try:
-        row = con.execute(f"SELECT result, holder FROM gate_results WHERE {GATE_KEY_SQL}", key).fetchone()
+        row = con.execute(f"SELECT result, holder, lease_generation FROM gate_results WHERE {GATE_KEY_SQL}",
+                          key).fetchone()
         if row is None:
             raise UsageError("gate end: no started row for this key; no change", code=3)
         if row["holder"] != holder_text(*caller):
@@ -3294,6 +3652,7 @@ def cmd_gate_end(con, a):
         if con.in_transaction:
             con.rollback()
         raise
+    gate_event(a, "gate-end", "end", key, caller, row["lease_generation"], a.result)
     print(a.result)
 
 
@@ -6470,6 +6829,21 @@ def build_parser():
         if name == "get":
             sp.add_argument("--json", action="store_true")
 
+    mg = group("merge", "the append-only merge events of the merger (PLAN-STORY-972): telemetry only")
+    sp = leaf(mg, "scan", cmd_merge_scan, "write the merge events of the session logs of a station (and of its "
+              "check helpers) from the last offset; --backfill reads each log from the start")
+    sp.add_argument("--name", help="the station (usage_logs.name); with --backfill and no --name: each station")
+    sp.add_argument("--backfill", action="store_true")
+    sp = leaf(mg, "events", cmd_merge_events, "print the merge events that match each filter, in time order")
+    for flag in ("--pr", "--head", "--base", "--session", "--sofa-version", "--kind", "--since", "--until"):
+        sp.add_argument(flag)
+    sp.add_argument("--json", action="store_true")
+    sp = leaf(mg, "report", cmd_merge_report, "print the timing split of each merged PR of the window and the counts "
+              "(reads merged_at from GitHub REST)")
+    sp.add_argument("--since")
+    sp.add_argument("--until")
+    sp.add_argument("--json", action="store_true")
+
     sp = leaf(top, "prune", cmd_prune, "remove heartbeats, messages and request keys older than N days, and gate results older "
               "than 14 days")
     sp.add_argument("--days", required=True, type=int)
@@ -6518,7 +6892,10 @@ def main(argv=None):
     """Run one command. Return the exit code."""
     a = build_parser().parse_args(argv)
     if a.at is None:
-        a.at = now_iso()
+        now = datetime.now(timezone.utc)
+        a.at = now.strftime("%Y-%m-%dT%H:%M:%SZ")
+        # The merge events keep the milliseconds, so 2 store events of 1 second get 2 keys (PLAN-STORY-972).
+        a.event_at = now.strftime("%Y-%m-%dT%H:%M:%S.") + f"{now.microsecond // 1000:03d}Z"
     try:
         run_with_retry(a)
     except UsageError as e:

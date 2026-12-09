@@ -125,6 +125,11 @@ export function usageArgs(name: string, id: string | undefined): string[] {
   return id ? [...args, '--id', id] : args
 }
 
+// The sofa-state arguments that write the merge events of the logs of a station (PLAN-STORY-972).
+export function mergeScanArgs(name: string): string[] {
+  return ['merge', 'scan', '--name', name]
+}
+
 // Whether this session is the `claude --bg -n <name>` session that dispatch.sh started. The --settings env
 // goes to each child process too, so a `claude -p` that a station runs also sees SOFA_SESSION_NAME. Only the
 // bg session itself has a job file, <config folder>/jobs/<first 8 characters of its id>/state.json, that holds the name.
@@ -245,7 +250,11 @@ export const register: Register = on => {
       })
     state(['session', 'heartbeat', '--name', name], 10_000).catch(log)
     // The token usage of the turn (STORY-445). A failure only goes to the debug log, as the heartbeat does.
-    state(usageArgs(name, sessionId === '' ? undefined : sessionId), 30_000).catch(log)
+    // Then the merge events of the turn (PLAN-STORY-972), after the usage scan. A failure only goes to the debug log.
+    state(usageArgs(name, sessionId === '' ? undefined : sessionId), 30_000)
+      .catch(log)
+      .then(() => state(mergeScanArgs(name), 30_000))
+      .catch(log)
     return result
   })
 
