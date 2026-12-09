@@ -62,6 +62,12 @@ Use an answer whose pages are not stale, and name those pages in your PR, spec o
 
 Send every message to the orchestrator with `SendMessage`, in the format of section 5.
 
+Message delivery. After each `SendMessage`, read its result. When the result does not say `"success":true`, or a `[Cross-session delivery notice]` says that the message is held or refused, send the same message again 1 time. A `"success":true` says only that the message reached the inbox of the session, not that the session read it. When the second send also fails, do not send it a third time. Write the result where the orchestrator reads it with no message, then end your turn:
+
+- Each message: `sofa-state item set --id <work order> --state <the state that you wrote last> --waits-for "message not delivered: <type> · <subject>" --session <your name>`. Give the state that you wrote last (for example `done` after the close of the row below), so that this write does not open a closed row again.
+- A verdict: also the `VERDICT` comment on the PR (the comment form of your role file).
+- A `DONE` of a PR: also a PR comment with the full message.
+
 Turn exit rule: each turn ends with 1 message to the orchestrator (`DONE`, `REVIEW`, `ASK`, `TASK`, `BLOCKED` or `STATUS`), and a message that repeats the last one for the same item is not sent. The orchestrator sees only messages: a "needs input:" line or a question in your session reaches nobody, because the user does not watch your session. Only `hitl`, `requests`, `chat-connector` and `chores` talk to humans.
 
 No question in your own session. A session never asks a person in its own session, because a question there reaches nobody in time and Claude Code marks the session `blocked`. This holds for each role except `hitl`, `requests` and `chores`, also for the orchestrator and decision-judge. `chat-connector` talks to humans only in the chats, so this holds for it too. The text at the end of a turn is a short status with no question, no list of choices and no options to choose. Do not use `AskUserQuestion` or a skill step that asks the user, because no person answers in your session: use an answer from `main` or your role file. Send each item that needs a person out of your session in the same turn, as a `BLOCKED` to the orchestrator (Rule 5):
