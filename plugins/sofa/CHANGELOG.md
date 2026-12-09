@@ -1,5 +1,16 @@
 # Changelog
 
+## 22.6.169
+
+The merger runs 1 merge command for each head commit, and names the author and the branch in each `BLOCKED · team` for the author (STORY-501).
+
+- New stop: when GitHub refuses a merge for the checks or the rules of `main`, the merger sends `BLOCKED · team` and runs no merge command again for that head, also in a later `TASK`. Before, it started again at step 1 one time and could run a second merge command for the same head. To go on, the author or a person makes a new head (for example a merge of `main`), and the orchestrator sends a new `TASK`.
+- Step 4 names the refusals that are not for the author: a refusal text that names a check or a rule of `main` (a required status check, a required review, a branch protection rule, a ruleset, or a base branch policy). Each other refusal, also a refusal of no known kind, goes to the author.
+- Step 4 records each refused head in the work order (`--waits-for 'refused <commit>'`), and step 1 reads the row `PR-<n>-merge` and stops for a refused head. A rate-limit response is not a refusal.
+- Step 1 reads the head, the author (`.user.login`) and the head branch in 1 REST call. Each message for the author names `<author>` and `<branch>`.
+- Step 2 runs the 2 fetches in 1 tool call (`git fetch origin main && git fetch origin pull/<n>/head`), checks the head of step 1 with `git cat-file -e`, and reads no `FETCH_HEAD`. Each tool call of step 2 goes alone in its message. "Update the branch of a PR" runs its commands in separate tool calls, in order, never in parallel.
+- New live tier `onemerge` (`make itest TIER=onemerge`).
+
 ## 22.6.166
 
 New option `sofa-plan --repo <main folder> --redact NAME <Plan command>` (PLAN-STORY-781, issue 3422). It prints the Plan output with no key `claim_token` at any depth, and writes the full output to `.sofa/redact/NAME` (file mode 0600, folder mode 0700) only when Plan exits 0. A failed Plan command keeps the earlier file. Output that is not JSON goes only to the file, with exit 2. Before the Plan call, it refuses with exit 2 a name that is not a plain file name, a file that git does not ignore, a main folder with no `.sofa` folder, a `.sofa/redact` that is a link or a file, and a `github` or `publication` command. `references/planning.md` names each place of the token and tells the stations to use `--redact`. No run that works today stops: without `--redact`, the wrapper works as before.
