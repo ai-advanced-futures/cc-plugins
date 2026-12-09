@@ -17,9 +17,10 @@ The hook `merge-gate-guard` refuses each call that is not 1 gate script with pla
 
 For each gate, in the order of the list:
 
-1. Run `<main folder>/scripts/merge-gates/<gate> version` (for `ci-wait`: `${CLAUDE_PLUGIN_ROOT}/scripts/merge-gate-ci-wait version`). Its output is the hash of the script.
+1. Run `<main folder>/scripts/merge-gates/<gate> version` (for `merge-only`: `${CLAUDE_PLUGIN_ROOT}/scripts/merge-gates/merge-only version`; for `ci-wait`: `${CLAUDE_PLUGIN_ROOT}/scripts/merge-gate-ci-wait version`). Its output is the hash of the script.
 2. Run the gate:
-   - `merge-only`, `version-line`, `rebuild`: `<main folder>/scripts/merge-gates/<gate> <work folder> <V> <H> <B_c>`
+   - `merge-only`: `${CLAUDE_PLUGIN_ROOT}/scripts/merge-gates/merge-only <work folder> <V> <H> <B_c>`
+   - `version-line`, `rebuild`: `<main folder>/scripts/merge-gates/<gate> <work folder> <V> <H> <B_c>`
    - `fix-only`: `<main folder>/scripts/merge-gates/fix-only <work folder> <V> <H> <B_c> <hash of F> <work folder>.findings`
    - `file-class`: `<main folder>/scripts/merge-gates/file-class <work folder> <H> <B_c>`
    - `ci-wait`: `${CLAUDE_PLUGIN_ROOT}/scripts/merge-gate-ci-wait <work folder> <H> <minutes>`. The second argument is H, not B_c. The script refuses a commit that is not the HEAD of the work folder.

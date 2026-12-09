@@ -95,14 +95,15 @@ def guarded(db, caller):
     return any(r[0] == caller[1] for r in rows)
 
 
-def allowed_bash(cmd, main, ci_wait):
+def allowed_bash(cmd, main, ci_wait, plugin_gates=()):
     if not cmd or any(c in META for c in cmd):
         return False
     words = cmd.split()
     first = words[0]
-    gate_dir = os.path.join(main, "scripts", "merge-gates") + "/"
     trees = os.path.join(main, ".claude", "worktrees") + "/"
-    is_gate = first.startswith(gate_dir) and "/" not in first[len(gate_dir):] and os.path.isfile(first)
+    # A gate is a file directly in the gate folder of the repository or of the plugin (PLAN-STORY-646), never below it.
+    gate_dirs = [os.path.join(main, "scripts", "merge-gates") + "/", *(d.rstrip("/") + "/" for d in plugin_gates)]
+    is_gate = os.path.isfile(first) and any(first.startswith(d) and "/" not in first[len(d):] for d in gate_dirs)
     if not (is_gate or first in ci_wait) or ".." in cmd:
         return False
     for w in words[1:]:
@@ -136,9 +137,11 @@ def main():
     cmd = (data.get("tool_input") or {}).get("command", "")
     ci_wait = {os.path.join(main, "plugins", "sofa", "scripts", "merge-gate-ci-wait")}
     root = os.environ.get("CLAUDE_PLUGIN_ROOT")
+    plugin_gates = [os.path.join(main, "plugins", "sofa", "scripts", "merge-gates")]
     if root:
         ci_wait.add(os.path.join(root, "scripts", "merge-gate-ci-wait"))
-    if not allowed_bash(cmd if isinstance(cmd, str) else "", main, ci_wait):
+        plugin_gates.append(os.path.join(root, "scripts", "merge-gates"))
+    if not allowed_bash(cmd if isinstance(cmd, str) else "", main, ci_wait, plugin_gates):
         refuse("this command is not 1 gate script with plain arguments")
     sys.exit(0)
 

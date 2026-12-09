@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# The merge-only check of a document PR, gate name merge-only (sofa plugin, D-9093, D-7457).
+# Usage: merge-only <work folder> <V> <H> <B_c>. V = the head of the APPROVE, H = the new head, B_c = the main commit
+# that the merger fetched. It prints SAME (exit 0) or DIFF (<cause>) (exit 1). A bad call prints uncertain (exit 3).
+# The script reads B_c from its argument, never origin/main. It changes no ref, no worktree and no branch.
+# Limit: git patch-id does not read line numbers, so a hunk that the merge moves with the same text also gives SAME.
+GATE_ARGS=4
+. "$(dirname "$0")/lib/common.sh"
+A=$1; H=$2; B=$3
+git merge-base --is-ancestor "$A" "$H" || d "A is not a commit before H"
+nm=$(git rev-list --first-parent --no-merges "$A..$H") || d "git rev-list --no-merges"
+[ -z "$nm" ] || d "a commit after A that is not a merge: $nm"
+oct=$(git rev-list --min-parents=3 "$A..$H") || d "git rev-list --min-parents=3"
+[ -z "$oct" ] || d "a merge with 3 or more parents: $oct"
+ms=$(git rev-list --first-parent "$A..$H") || d "git rev-list --first-parent"
+[ -n "$ms" ] || d "no new commit after A"
+for m in $ms; do
+  p2=$(git rev-parse --verify -q "$m^2") || d "no second parent of $m"
+  git merge-base --is-ancestor "$p2" "$B" || d "the merge $m takes $p2, which is not a commit of B_c"
+done
+BA=$(git merge-base "$A" "$B") || d "no merge base of A"
+BH=$(git merge-base "$H" "$B") || d "no merge base of H"
+da=$(git diff --no-ext-diff --no-color -U0 "$BA" "$A") || d "git diff of A"
+dh=$(git diff --no-ext-diff --no-color -U0 "$BH" "$H") || d "git diff of H"
+[ -n "$da" ] && [ -n "$dh" ] || d "an empty diff"
+a=$(printf '%s\n' "$da" | git patch-id --verbatim) || d "git patch-id --verbatim"
+h=$(printf '%s\n' "$dh" | git patch-id --verbatim) || d "git patch-id --verbatim"
+a=${a%% *}; h=${h%% *}
+[ -n "$a" ] && [ "$a" = "$h" ] && echo SAME || d "the ids differ"

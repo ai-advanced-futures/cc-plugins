@@ -61,6 +61,17 @@ Use this section only when the `docs/adlc/roles/merger.md` of the repository nam
 
 `sofa-state gate end` does not check the merge lease. It refuses only a row of another holder, so it accepts a result after an expiry, a `lease release` or a take by another process. The guards are the hook `merge-gate-guard` and the `sofa-state lease check` just before the merge command (step 6 of the final validation).
 
+## A merge-only head of a document PR
+
+- **Scope.** Use this section for a `TASK` with the tag `merge-only head`, when each file of `git diff --name-only --no-renames <B_c>...H` is under `docs/`, no file is under `docs/product/`, and no file is under `.github/workflows/`. For the new head H, it replaces the gate "The `REVIEW` results ... all say `VERDICT: APPROVE`" of step 1. The other gates of step 1 stay. A code PR or a test PR (1 file outside `docs/`) gets a new `VERDICT` at each new head. A PR that changes `.github/workflows/` keeps its own rule.
+- **Steps.** Run `git fetch origin main` and `git fetch origin pull/<n>/head`, and write down B_c (`git rev-parse origin/main`). Then all 3 items must be true:
+  1. For each role that the `TASK` lists, read its last `VERDICT` comment (`gh api --paginate repos/{owner}/{repo}/issues/<n>/comments`). It says `APPROVE` and has a line `Head: <commit>`. Call that commit A. A comment with no `Head:` line does not pass.
+  2. For each A, `<skill folder>/scripts/merge-gates/merge-only <work folder> A H <B_c>` prints `SAME` and exits 0. `<work folder>` is a worktree of the merger under `<main folder>/.claude/worktrees/`, because the hook `merge-gate-guard` allows only such a path. With the parallel gates, the check helper runs it (gate `merge-only`).
+  3. `ci-required` (or the CI checks of step 1) on H pass.
+- **Merge.** Then merge only H, with the merge command of step 4 (`--match-head-commit H`).
+- **Fail.** When 1 item fails or gives an error, do not merge. Send `BLOCKED · team` to the orchestrator: "PR <n>, head H needs a review", with the item and its output.
+- **Limit.** `git patch-id` does not read line numbers, so a hunk that the merge moves to another place of the same file, with the same text, also gives `SAME`.
+
 ## Update the branch of a PR
 
 Step 2 (a conflict) and step 4 (a branch that is not up to date) send you here. You change the branch of the author, so the review roles must check the new head before the merge.

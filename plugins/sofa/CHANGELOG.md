@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.6.184
+
+The merger keeps the approvals of a document PR whose new head only merges `main` (PLAN-STORY-646). The plugin ships the gate `scripts/merge-gates/merge-only` (`merge-only <work folder> <V> <H> <B_c>`: `SAME` exit 0, `DIFF (<cause>)` exit 1, `uncertain` exit 3, and `version`). For a PR with each file under `docs/` and none under `docs/product/` or `.github/workflows/`, the orchestrator sends a new head that only merges `origin/main` to the merger with the tag `merge-only head`. The merger merges H when the `VERDICT` head of each role gives `SAME` and the CI of H passes. Else it sends `BLOCKED · team` "PR <n>, head H needs a review", and the orchestrator sends H to the reviewer. The check helper runs `merge-only` from the plugin root, and the hook `merge-gate-guard` allows the gate folder of the plugin and refuses a file below it. A code PR or a test PR still gets a new `VERDICT` at each new head.
+
 ## 22.6.180
 
 decision-judge reads each brain of the project on each decision, and checks each card before hitl (PLAN-STORY-635).
