@@ -1844,6 +1844,11 @@ class Workspace:
             if errors:
                 raise PlanError("invalid Plan record: " + "; ".join(errors))
             record["native_id"] = issue["id"]
+            if self.heal_cases(record, issue):
+                # Beads trims the ends of a title on update. Give the Beads text;
+                # a read writes nothing, and the next locked write saves it.
+                record["heal"] = {"field": "title", "old": record["fields"]["title"], "new": issue["title"]}
+                record["fields"]["title"] = issue["title"]
             if not allow_incomplete and record.get("pending"):
                 raise PlanError(f"{record.get('id')}: a write is incomplete; run recover before further work")
             if not allow_incomplete:
@@ -1880,8 +1885,28 @@ class Workspace:
                 "assignee": fields.get("owner") or "", "description": record["body"]}
 
     def field_differences(self, record: dict, issue: dict) -> list[str]:
+        healed = self.heal_cases(record, issue)
         return [field for field, wanted in self.projection(record).items()
-                if (issue.get(field) or ("" if field in {"description", "assignee"} else None)) != wanted]
+                if field not in healed
+                and (issue.get(field) or ("" if field in {"description", "assignee"} else None)) != wanted]
+
+    @staticmethod
+    def heal_cases(record: dict, issue: dict) -> list[str]:
+        """Give ["title"] when Beads holds the Plan title with its ends trimmed.
+
+        This is the change that `bd update --title` makes. A difference of inner
+        whitespace, or an end space in Beads only, is not a heal case.
+        """
+        wanted = record["fields"].get("title")
+        observed = issue.get("title")
+        if isinstance(wanted, str) and isinstance(observed, str) and observed != wanted and observed == wanted.strip():
+            return ["title"]
+        return []
+
+    def heal_event(self, record: dict) -> dict:
+        heal = record["heal"]
+        return {"action": "heal", "field": heal["field"], "old": heal["old"], "new": heal["new"],
+                "actor": self.actor, "at": model.timestamp()}
 
     def native_edges(self, record: dict, records: list[dict]) -> list[dict]:
         # Beads permits one edge per target and gives native blockers different
@@ -1900,6 +1925,7 @@ class Workspace:
     def _native(self, record: dict) -> dict:
         data = copy.deepcopy(record)
         data.pop("native_id", None)
+        data.pop("heal", None)
         data["schema_version"] = 1
         data["workspace_id"] = self.id
         return {"id": record.get("native_id") or self.native_id(record["id"]), **self.projection(record),
@@ -1924,6 +1950,8 @@ class Workspace:
         """
         self._wrote = True
         candidate = copy.deepcopy(record)
+        if heal := candidate.pop("heal", None):
+            candidate.setdefault("events", []).append(self.heal_event({"heal": heal}))
         candidate["revision"] = record.get("revision", 0) + 1
         candidate["pending"] = event
         candidate["schema_version"] = 1
@@ -1983,8 +2011,10 @@ class Workspace:
         for record in records:
             issue = by_id[record["native_id"]]
             # Repair only a record with an unfinished write or a changed native projection.
-            if (record.get("pending") or self.field_differences(record, issue)
+            if (record.get("pending") or record.get("heal") or self.field_differences(record, issue)
                     or not self.edges_match(record, records, issue.get("dependencies", []))):
+                if heal := record.pop("heal", None):
+                    record.setdefault("events", []).append(self.heal_event({"heal": heal}))
                 self.finish(record, records)
                 fixed.append(record["id"])
         return fixed

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.17.22
+
+### Fixed
+
+- When the only difference between the Beads copy and the Plan copy of a record is that Beads removed the whitespace at the 2 ends of the title, a read gives the record with the Beads title and writes nothing. `recover`, or the next write of the record, saves the Beads title in the Plan data and logs 1 `heal` event with the old and the new title. A record of the PLAN-CRITERION-245 outage form no longer needs a person with raw `bd` (PLAN-STORY-958). Each other difference still stops, as before.
+- What you change: nothing. To repair such a record at once, run `recover`.
+
 ## 0.17.21
 
 ### Fixed
