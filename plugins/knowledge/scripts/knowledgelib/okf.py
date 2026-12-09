@@ -9,12 +9,13 @@ import re
 import shutil
 import tempfile
 import time
+from contextvars import ContextVar, Token
 from dataclasses import dataclass
 from pathlib import Path
 
 import yaml
 
-from knowledgelib import FileError
+from knowledgelib import FileError, WriteRefused
 
 FRONTMATTER_RE = re.compile(r"\A---\r?\n(.*?)\r?\n---[ \t]*(?:\r?\n|\Z)", re.DOTALL)
 LINKS_START = "<!-- LINKS:START (generated, do not edit) -->"
@@ -89,46 +90,40 @@ def read_text(path) -> str:
     return _retry(path, "reading", read)
 
 
-_ROOT: tuple[Path, Path] | None = None  # (the root as given, made absolute; the resolved root)
-_UMASK: int | None = None
+_GRAPH_ROOT: ContextVar[tuple[Path, Path] | None] = ContextVar("knowledge_graph_root", default=None)
+LINK_HINT = "Remove or change the link in the path of this page, so that the page resolves inside the graph root."
+NO_ROOT_HINT = ("The command did not set the graph root, which is a defect of the knowledge plugin, "
+                "so a new run fails the same way.")
 
 
-def confine(root) -> None:
-    """Set the graph root of this run (STORY-215). write_text writes through a link only inside it."""
-    global _ROOT
-    _ROOT = (Path(root).absolute(), Path(root).resolve())
+def confine(root) -> Token:
+    """Set the graph root of this run (STORY-215). Return the token, so a test can reset the root."""
+    return _GRAPH_ROOT.set((Path(root).absolute(), Path(root).resolve()))
 
 
 def _new_mode() -> int:
-    """The mode of a new page: 0o666 less the umask, read one time (os.umask can only be read by a set)."""
-    global _UMASK
-    if _UMASK is None:
-        _UMASK = os.umask(0o022)
-        os.umask(_UMASK)
-    return 0o666 & ~_UMASK
-
-
-def _refused(path, line) -> FileError:
-    """A FileError for a write that write_text refuses before it starts: 1 line that names the page as given."""
-    error = FileError(path, "writing", OSError(line.format(path)), 1)
-    error.reason = line.format(path)
-    error.args = (error.reason,)
-    return error
+    """The mode of a new page: 0o666 less the umask (os.umask can only be read by a set)."""
+    mask = os.umask(0o022)
+    os.umask(mask)
+    return 0o666 & ~mask
 
 
 def write_text(path, text) -> None:
     """Write text to a temporary file with a name that no one can guess, in the folder of the page, then put
     it at path with os.replace, so a write that fails leaves the old file. A link inside the graph root keeps
     its place, and the write goes to its target. A page under the root that resolves to a place outside the
-    root stops with FileError (STORY-215). A path that is not under the root (the code gives it) is written."""
+    root stops with WriteRefused, a FileError (STORY-215). A path that is not under the root (the code gives it) is written."""
     path = Path(path)
-    if _ROOT is None:
-        raise _refused(path, "no graph root is set for this run, so the page {} is not written")
-    given, real = _ROOT
+    root = _GRAPH_ROOT.get()
+    if root is None:
+        raise WriteRefused(path, f"no graph root is set for this run, so the page {path} is not written",
+                           NO_ROOT_HINT)
+    given, real = root
     target = path.resolve()
     absolute = path.absolute()
     if (absolute.is_relative_to(given) or absolute.is_relative_to(real)) and not target.is_relative_to(real):
-        raise _refused(path, "the page {} is a link to a place outside the graph root, so it is not written")
+        raise WriteRefused(path, f"the page {path} is a link to a place outside the graph root, so it is not written",
+                           LINK_HINT)
     target.parent.mkdir(parents=True, exist_ok=True)
 
     def write():

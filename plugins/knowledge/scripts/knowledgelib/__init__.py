@@ -17,3 +17,12 @@ class FileError(Exception):
         self.path, self.error = path, error
         self.reason = f"{verb} the file failed after {tries} {'try' if tries == 1 else 'tries'}: {error.strerror or error}"
         super().__init__(f"{self.reason} ({path})")
+
+
+class WriteRefused(FileError):
+    """write_text refused a write before it started (STORY-215). A new run fails the same way, so the
+    message gives a hint and no retry."""
+
+    def __init__(self, path, reason, hint):
+        Exception.__init__(self, reason)
+        self.path, self.error, self.reason, self.hint = path, None, reason, hint

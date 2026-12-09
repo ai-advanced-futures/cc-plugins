@@ -22,8 +22,8 @@ The save code of the generic graph. Each write of that graph goes through it, al
 A short file lock:
 
 - `okf.read_text` and `okf.write_text` try a read or a write 5 times when it fails with errno 13 or 22, or Windows error 32 or 33. The waits are 0.1, 0.2, 0.4 and 0.8 seconds.
-- `okf.write_text` writes a temporary file `.<name>.<pid>.tmp` in the same folder and puts it in place with `os.replace`, so a failed write keeps the old file.
-- After the last try, a page write says that the page was not saved. Regen says which page is saved or removed and gives the regen command. Exit 1.
+- `okf.write_text` writes a temporary file `.<name>.<random>.tmp` (`tempfile.mkstemp`) in the folder of the page, and puts it in place with `os.replace`, so a failed write keeps the old file. It refuses a page whose path resolves outside the graph root, and a write when the run set no root.
+- After the last try, a page write says that the page was not saved. Regen says which page is saved or removed. After a short lock, it gives the regen command. After a refusal, it says which link to remove or change. Exit 1.
 
 The log:
 

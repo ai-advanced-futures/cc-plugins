@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.2.43
+
+### Changed
+
+- When a page write is refused because the page or its folder is a link to a place outside the graph root, the error now ends with "Remove or change the link in the path of this page, so that the page resolves inside the graph root." It no longer says "Run the command again." or gives a regen command, because a new run fails the same way (PLAN-STORY-978).
+
 ## 2.2.42
 
 ### Fixed

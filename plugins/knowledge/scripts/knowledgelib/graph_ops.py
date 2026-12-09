@@ -8,7 +8,7 @@ from pathlib import Path, PurePosixPath
 
 import yaml
 
-from knowledgelib import DataError, FileError, UsageError, graph_regen, links, logbook, manifest, okf, registry
+from knowledgelib import DataError, FileError, UsageError, WriteRefused, graph_regen, links, logbook, manifest, okf, registry
 from knowledgelib.graph import (DEFAULT_DIR, GRAPH, LINK_FIELDS, MANIFEST_BODY, OPERATIONS, SLUG_RE, TYPES,
                                 bundle_dir, manifest_fields, plugin_actor, stamp, validate)
 
@@ -65,6 +65,8 @@ def regen(root, done=None) -> list[Path]:
         return graph_regen.write(root)
     except FileError as error:
         head = f"{done}, but " if done else ""
+        if isinstance(error, WriteRefused):
+            raise DataError(f"{head}regen of {okf.shown(root, error.path)} failed: {error.reason}. {error.hint}") from error
         raise DataError(f"{head}regen of {okf.shown(root, error.path)} failed: {error.reason}. "
                         f"Run: knowledge_graph.py --root {shlex.quote(str(root))} regen") from error
 
@@ -76,6 +78,8 @@ def _write_page(root, file, frontmatter, body) -> None:
     try:
         okf.write_text(file, okf.dump(frontmatter, body))
     except FileError as error:
+        if isinstance(error, WriteRefused):
+            raise DataError(f"the page {okf.shown(root, file)} was not saved: {error.reason}. {error.hint}") from error
         raise DataError(f"the page {okf.shown(root, file)} was not saved: {error.reason}. "
                         "Run the command again.") from error
     regen(root, done=f"the page {okf.shown(root, file)} is saved")
