@@ -16,6 +16,7 @@ class Service:
     def __init__(self, workspace, actor: str | None = None):
         self.workspace = workspace
         self.actor = actor or "agent:plan"
+        self.named_actor = bool(actor)
         self.prd = PRD(workspace.source_root)
 
     def _records(self):
@@ -39,8 +40,26 @@ class Service:
             raise PlanError(self.workspace.drift_message(record["id"], record["drift"][0]))
         return record
 
+    def _holds(self, record):
+        claim = record["fields"].get("claim")
+        return self.named_actor and bool(claim) and claim.get("by") == self.actor
+
+    @classmethod
+    def _without_tokens(cls, value):
+        if isinstance(value, dict):
+            return {key: cls._without_tokens(item) for key, item in value.items() if key != "claim_token"}
+        if isinstance(value, list):
+            return [cls._without_tokens(item) for item in value]
+        return copy.deepcopy(value)
+
+    def _operation(self, event, record):
+        return copy.deepcopy(event) if self._holds(record) else self._without_tokens(event)
+
     def view(self, record, records):
-        result = copy.deepcopy(record)
+        token = record.get("claim_token")
+        result = self._without_tokens(record)
+        if token and self._holds(record):
+            result["claim_token"] = token
         result["effective_state"] = model.effective_state(record, records)
         result["relationships"] = [{"type": relation, "target": target} for relation, target in model.relations(record)]
         membership = "milestone" if model.record_type(record) == "Milestone" else "parent"
@@ -117,7 +136,7 @@ class Service:
                 if event.get("id") == request_id:
                     if event.get("fingerprint") != fingerprint:
                         raise PlanError("request ID was already used for another operation")
-                    return request_id, fingerprint, {"record": self.view(record, records), "operation": event, "replayed": True, "saved": "local"}
+                    return request_id, fingerprint, {"record": self.view(record, records), "operation": self._operation(event, record), "replayed": True, "saved": "local"}
         return request_id, fingerprint, None
 
     def _save(self, candidate, records, action, payload, request_id, fingerprint, creating=False):
@@ -134,7 +153,7 @@ class Service:
                             "claim_token": candidate.get("claim_token")}}
         saved = self.workspace.commit(candidate, records, event, creating=creating)
         desired = [saved if r["id"] == saved["id"] else r for r in desired]
-        return {"record": self.view(saved, desired), "operation": event, "replayed": False, "saved": "local"}
+        return {"record": self.view(saved, desired), "operation": self._operation(event, saved), "replayed": False, "saved": "local"}
 
     @staticmethod
     def _revision(record, expected):

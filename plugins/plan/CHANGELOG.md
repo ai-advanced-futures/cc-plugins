@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.17.36
+
+### Changed
+
+- A read (`show`, `list`, `ready`, `status ID`, `history`) gives the claim token only to the actor that holds the claim, at the top level of the record. The events never show a token. A write result and a replay give `operation.result.claim_token` only to the holder of the current claim (PLAN-STORY-724).
+- What you change: a station that reads its token after a restart passes `--actor <holder>` (or sets `PLAN_ACTOR`). A read with no actor no longer gives the token.
 ## 0.17.35
 
 ### Changed
