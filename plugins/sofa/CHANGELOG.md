@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.6.159
+
+The Plan lookup finds a Plan plugin of the managed scope, in readiness, the Board and each Plan call (PLAN-STORY-971). When `installed_plugins.json` gives no `plan.py`, sofa also reads `claude plugin list --json` (30 seconds).
+
 ## 22.6.158
 
 The `bg-watch` pin moves to the release of STORY-149 (`797d7cf`). There, bg-watch also reads the transcript of each session as a second source of the verdict. It does not restart a stuck session while its subagents or workflows still run: it shows the status "stuck, work running". No change for the user.

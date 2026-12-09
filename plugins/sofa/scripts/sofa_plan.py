@@ -120,26 +120,82 @@ def selection(repo, *, known_main=False, adlc=None):
     return root, backend, profile
 
 
+LIST_LIMIT = 30
+_RANK = {"local": 0, "project": 1, "managed": 2, "user": 3}
+
+
+def _eligible(entry, root):
+    """The rank of 1 install entry for this root, or None. Scopes synced and session stay out."""
+    if not isinstance(entry, dict):
+        return None
+    scope = entry.get("scope")
+    if scope in {"local", "project"}:
+        project = entry.get("projectPath")
+        if not isinstance(project, str) or Path(project).resolve() != root:
+            return None
+    elif scope not in {"managed", "user"}:
+        return None
+    return _RANK[scope]
+
+
+def _registry_candidates(root):
+    """The plan.py paths of installed_plugins.json, by rank. Raises on a file that cannot be read."""
+    registry = Path.home() / ".claude/plugins/installed_plugins.json"
+    data = json.loads(registry.read_text(encoding="utf-8"))
+    ranked = []
+    for name, entries in data["plugins"].items():
+        if name.split("@")[0] != "plan":
+            continue
+        for entry in entries:
+            rank = _eligible(entry, root)
+            if rank is not None:
+                ranked.append((rank, Path(entry["installPath"]) / "scripts/plan.py"))
+    return [path for _, path in sorted(ranked, key=lambda item: item[0])]
+
+
+def _list_candidates(root):
+    """The plan.py paths of `claude plugin list --json`, by rank. Any failure gives no candidate."""
+    if not shutil.which("claude"):
+        return []
+    try:
+        rc, out, _ = run(["claude", "plugin", "list", "--json"], limit=LIST_LIMIT)
+        if rc:
+            return []
+        rows = json.loads(out)
+        if not isinstance(rows, list):
+            return []
+        ranked = []
+        for row in rows:
+            if not isinstance(row, dict) or not isinstance(row.get("id"), str):
+                continue
+            if row["id"].split("@")[0] != "plan" or not isinstance(row.get("installPath"), str):
+                continue
+            rank = _eligible(row, root)
+            if rank is not None:
+                ranked.append((rank, Path(row["installPath"]) / "scripts/plan.py"))
+        return [path for _, path in sorted(ranked, key=lambda item: item[0])]
+    except (PlanFailure, ValueError, TypeError, KeyError, AttributeError):
+        return []
+
+
 def plan_script(root):
     root = Path(root).resolve()
     override = os.environ.get("SOFA_PLAN_ROOT")
+    registry_failed = False
     if override:
-        candidates = [Path(override) / "scripts/plan.py"]
+        script = Path(override) / "scripts/plan.py"
+        script = script if script.is_file() else None
     else:
-        registry = Path.home() / ".claude/plugins/installed_plugins.json"
         try:
-            data = json.loads(registry.read_text(encoding="utf-8"))
-            priority = {"local": 0, "project": 1, "user": 2}
-            installs = [entry for name, entries in data["plugins"].items() if name.split("@")[0] == "plan"
-                        for entry in entries
-                        if entry.get("scope") == "user" or (entry.get("scope") in {"project", "local"}
-                            and Path(entry.get("projectPath", "")).resolve() == root)]
-            candidates = [Path(entry["installPath"]) / "scripts/plan.py"
-                          for entry in sorted(installs, key=lambda entry: priority[entry["scope"]])]
+            candidates = _registry_candidates(root)
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
-            raise PlanFailure("cannot read the installed Plan plugin registry") from None
-    script = next((p for p in candidates if p.is_file()), None)
+            registry_failed, candidates = True, []
+        script = next((p for p in candidates if p.is_file()), None)
+        if script is None:
+            script = next((p for p in _list_candidates(root) if p.is_file()), None)
     if script is None:
+        if registry_failed:
+            raise PlanFailure("cannot read the installed Plan plugin registry")
         raise PlanFailure("the Plan plugin is missing; install it before start")
     if not shutil.which("uv"):
         raise PlanFailure("uv is missing; install it before start")
