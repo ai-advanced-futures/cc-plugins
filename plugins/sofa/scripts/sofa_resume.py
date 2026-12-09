@@ -4,6 +4,7 @@
     sofa_resume.py check --session <full session id> --name <store name> [--settle SECONDS] [--limit SECONDS] [--need-app]
     sofa_resume.py stop --id <short id> [--limit SECONDS]
     sofa_resume.py stop-older --name <store name> [--settle SECONDS] [--limit SECONDS]
+    sofa_resume.py free-name --base <prefix>-<role> [--count K] [--limit SECONDS]
 
 A `claude --bg --resume <id>` of a session whose process still runs starts a copy
 with a new id, with no --settings and in auto mode. So `check` passes only a session
@@ -324,6 +325,63 @@ def stop_older(args):
     return 0
 
 
+def store_json(words, limit):
+    """The JSON list that `sofa-state <words> --json` prints."""
+    state = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sofa-state")
+    try:
+        done = run([sys.executable, state, *words, "--json"], limit)
+    except OSError as error:
+        raise Unread(f"sofa-state did not start ({type(error).__name__})") from None
+    if done is None:
+        raise Unread(f"sofa-state did not end in {limit:g} seconds")
+    code, out, err = done
+    if code != 0:
+        raise Unread(f"sofa-state exited {code}: {' '.join(err.split())}")
+    try:
+        rows = json.loads(out)
+    except ValueError:
+        raise Unread("sofa-state gave no JSON") from None
+    if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+        raise Unread("sofa-state gave no list of rows")
+    return rows
+
+
+def free_name(args):
+    """Print the lowest free session name of the role: BASE, then BASE-2, BASE-3, and so on.
+
+    With --count K it prints the K lowest free names, 1 on each line, from 1 read. The command keeps no
+    name, so 2 runs before a start print the same name: a caller that starts K sessions asks for K names.
+
+    A name is in use when a session of `claude agents --json --all` with a pid has it as its list name,
+    when the id of its store row is the id of such a session (a store id of 8 characters matches the start
+    of the sessionId), or when the store has an open item of the name. A store row of a stopped session
+    with no open item does not keep its name, so a number is used again and the numbers do not only grow.
+    """
+    try:
+        rows = read_rows(args.limit)
+        sessions = store_json(["session", "list"], args.limit)
+        items = store_json(["item", "list", "--open"], args.limit)
+    except Unread as why:
+        print(f"cannot find the free name of {args.base}: {why}", file=sys.stderr)
+        return 5
+    live = [row for row in rows if runs(row)]
+    used = {str(row.get("name") or "") for row in live}
+    live_ids = [str(row.get("sessionId") or "") for row in live]
+    for row in sessions:
+        sid = str(row.get("id") or "")
+        if len(sid) >= 8 and any(full.startswith(sid) for full in live_ids):
+            used.add(str(row.get("name") or ""))
+    used |= {str(item.get("session") or "") for item in items}
+    name, number = args.base, 1
+    for _ in range(args.count):
+        while name in used:
+            number += 1
+            name = f"{args.base}-{number}"
+        print(name)
+        used.add(name)
+    return 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="sofa_resume.py")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -340,8 +398,12 @@ def main(argv=None):
     three.add_argument("--name", required=True)
     three.add_argument("--settle", type=seconds, default=2.0)
     three.add_argument("--limit", type=seconds, default=30.0)
+    four = sub.add_parser("free-name")
+    four.add_argument("--base", required=True)
+    four.add_argument("--count", type=int, choices=range(1, 100), default=1, metavar="K")
+    four.add_argument("--limit", type=seconds, default=30.0)
     args = parser.parse_args(argv)
-    return {"check": check, "stop": stop, "stop-older": stop_older}[args.command](args)
+    return {"check": check, "stop": stop, "stop-older": stop_older, "free-name": free_name}[args.command](args)
 
 
 if __name__ == "__main__":

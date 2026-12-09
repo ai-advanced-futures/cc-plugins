@@ -1,5 +1,13 @@
 # Changelog
 
+## 22.6.198
+
+`dispatch.sh` no longer gives 2 sessions of a role the same name. A fresh start reads the line `Your store name is <name>.` of the start prompt. When `--role` and `--n` do not give that name, the script exits 2 and starts no session, and it stops no older session. Before, a start with no `--n` gave an extra session the name `<prefix>-<role>`, also when its prompt had the name `<prefix>-<role>-<n>`, and it could stop the live first session of the role.
+
+New stop: a `dispatch.sh` run whose prompt names another store name than `--role` and `--n` give now exits 2, also with `--dry-run`. Run the command again with the `--n <number>` that the error line gives. A prompt with no store name line starts as before.
+
+The numbers of the sessions of a role no longer only grow. `dispatch.sh --adlc docs/adlc.md --role <role> --free-name` prints the lowest name of the role that no live session and no open item has, and starts no session. `--count <k>` prints k different names for a start of k sessions. The orchestrator role file takes the name of each new session from it. Before, a new session took a number that no store row had, and the store keeps the row of each stopped session. No run that works today stops.
+
 ## 22.6.197
 
 `sofa-board live-data` does not wait for the forecast. On a change of the forecast inputs it starts 1 background process (`sofa-board forecast-job`, a limit of 15 minutes) and shows the last forecast until the new one is ready (PLAN-STORY-943).

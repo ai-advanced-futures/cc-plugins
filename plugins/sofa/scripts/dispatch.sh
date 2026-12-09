@@ -4,6 +4,7 @@
 #   dispatch.sh --adlc <path to docs/adlc.md> --role <role> [--n <number>]
 #               (--prompt-file <file> | --prompt <text>) [--resume <session id>]
 #               [--cwd <main folder>] [--dry-run]
+#   dispatch.sh --adlc <path to docs/adlc.md> --role <role> --free-name [--count <k>] [--cwd <main folder>]
 #
 # The script reads the team prefix and the row of the role from the ADLC file,
 # then runs `claude --bg` with the model, effort, compact value and output style
@@ -44,6 +45,23 @@
 # The value always holds env.SOFA_SESSION_NAME=<session name> on a fresh start: the mod reads it
 # at session.start (the classic.* hooks do not run under managed settings).
 #
+# A fresh start reads the store name line of the prompt (`Your store name is
+# <name>.`, section 8). When the name of that line is not <prefix>-<role>[-<n>],
+# the script starts no session and stops no session (exit 2), also on --dry-run,
+# and the line of the error names the --n to give. A prompt with no such line
+# starts as before.
+#
+# With --free-name the script starts no session. It prints the lowest free session
+# name of the role: <prefix>-<role>, then <prefix>-<role>-2, -3, and so on
+# (`sofa_resume.py free-name`). A name is in use when a session with a pid has it
+# in `claude agents --json --all`, when the id of its store row is the id of such a
+# session, or when the store has an open item of the name. The store row of a
+# stopped session with no open item does not keep its name, so the numbers of a
+# role do not only grow. With --count <k> (1 to 99) it prints the k lowest free
+# names, 1 on each line, from 1 read. The script keeps no name, so 2 runs before a
+# start print the same name: a caller that starts k sessions asks for k names.
+# Exit 5 when the sessions or the store cannot be read.
+#
 # Exit 0 when the session started (or on --dry-run), 1 when claude gave no
 # session id, 2 on a bad argument, a bad ADLC file or a broken App setup, 3 when
 # the session of --resume still runs (no session started, or the copy stopped),
@@ -54,11 +72,12 @@
 # read (no session started, STORY-386).
 set -euo pipefail
 
-usage='usage: dispatch.sh --adlc <path to docs/adlc.md> --role <role> [--n <number>] (--prompt-file <file> | --prompt <text>) [--resume <session id>] [--cwd <main folder>] [--dry-run]'
+usage='usage: dispatch.sh --adlc <path to docs/adlc.md> --role <role> [--n <number>] (--prompt-file <file> | --prompt <text>) [--resume <session id>] [--cwd <main folder>] [--dry-run]
+       dispatch.sh --adlc <path to docs/adlc.md> --role <role> --free-name [--count <k>] [--cwd <main folder>]'
 
 fail() { echo "dispatch.sh: $*" >&2; exit 2; }
 
-adlc='' role='' n='' prompt_file='' prompt='' resume='' cwd="$PWD" dry_run=0
+adlc='' role='' n='' prompt_file='' prompt='' resume='' cwd="$PWD" dry_run=0 free_name=0 count=''
 while [ $# -gt 0 ]; do
   case "$1" in
     --adlc) adlc="${2:-}"; shift 2 ;;
@@ -69,6 +88,8 @@ while [ $# -gt 0 ]; do
     --resume) resume="${2:-}"; shift 2 ;;
     --cwd) cwd="${2:-}"; shift 2 ;;
     --dry-run) dry_run=1; shift ;;
+    --free-name) free_name=1; shift ;;
+    --count) count="${2:-}"; shift 2 ;;
     -h|--help) echo "$usage"; exit 0 ;;
     *) fail "unknown argument: $1"$'\n'"$usage" ;;
   esac
@@ -86,7 +107,14 @@ if [ -n "$prompt_file" ]; then
   # text as it is in the file, with its newlines in the middle.
   prompt="$(cat "$prompt_file"; printf x)"; prompt="${prompt%x}"
 fi
-[ -n "$prompt" ] || fail "no prompt: give --prompt-file or --prompt"
+if [ "$free_name" -eq 1 ]; then
+  [ -z "$n$prompt$resume" ] && [ "$dry_run" -eq 0 ] || fail "--free-name takes only --adlc, --role, --count and --cwd"
+  count="${count:-1}"
+  [[ "$count" =~ ^[1-9][0-9]?$ ]] || fail "--count must be a number from 1 to 99, got: $count"
+else
+  [ -z "$count" ] || fail "--count is only for --free-name"
+  [ -n "$prompt" ] || fail "no prompt: give --prompt-file or --prompt"
+fi
 
 # Section 1 row: | Team prefix | `<prefix>` (session names are ...) |
 prefix="$(sed -n 's/^| *Team prefix *| *`\([^`]*\)`.*/\1/p' "$adlc" | head -1 || true)"
@@ -138,6 +166,44 @@ IFS=$'\037' read -r model effort compact style <<<"$row"
 
 name="$prefix-$role"
 [ -z "$n" ] || name="$name-$n"
+
+# --free-name: print the lowest session name of the role that no live session and
+# no open item has, and start no session.
+if [ "$free_name" -eq 1 ]; then
+  free_rc=0
+  # The folder of this script, read before the cd: $0 can be a relative path.
+  free_helper="$(cd "$(dirname "$0")" && pwd)/sofa_resume.py"
+  (cd "$cwd" && python3 "$free_helper" free-name --base "$name" --count "$count" --limit "${DISPATCH_RESUME_LIMIT:-30}") || free_rc=$?
+  exit "$free_rc"
+fi
+
+# A fresh start whose prompt names another store name starts no session, also on
+# --dry-run. Why: the session name comes from --role and --n, and the session
+# writes its store row with the name of the prompt. With no --n, each extra
+# session of a role got the name <prefix>-<role>, and the stop of the older
+# sessions of that name stopped a session with work. The first line of the prompt
+# that starts with `Your store name is ` is the store name line (section 8).
+if [ -z "$resume" ]; then
+  store_line="$(printf '%s\n' "$prompt" | grep -m1 '^Your store name is ' || true)"
+  if [ -n "$store_line" ]; then
+    store_name=''
+    if [[ "$store_line" =~ ^Your\ store\ name\ is\ ([A-Za-z0-9_-]+)\.(\ |$) ]]; then
+      store_name="${BASH_REMATCH[1]}"
+    fi
+    if [ "$store_name" != "$name" ]; then
+      if [ -z "$store_name" ]; then
+        hint="write the line as: Your store name is $name."
+      elif [[ "$store_name" =~ ^"$prefix-$role"-([1-9][0-9]*)$ ]]; then
+        hint="give --n ${BASH_REMATCH[1]}"
+      elif [ "$store_name" = "$prefix-$role" ]; then
+        hint="give no --n"
+      else
+        hint="it is not a name of the role $role of the team $prefix: correct --role or the line"
+      fi
+      fail "the prompt has the store name line \"$store_line\", but --role and --n give the session name $name; no session started. To start the session of that store name, $hint."
+    fi
+  fi
+fi
 
 # The App values of the store: on a fresh start the --settings value; on a resume
 # only the exit code (STORY-386), because a resume passes no --settings.
