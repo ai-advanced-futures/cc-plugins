@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.17.40
+
+### Changed
+
+- The scrub of the error text of a failed push and of a failed `bd` command also hides: the value of a `NAME: value` pair (a colon and 1 or more spaces or tabs), the rest of the line of a value of a name that holds `authorization`, `bearer` or `cookie`, a value of a name that holds `signature`, `jwt` or `bearer`, or `sig`, `pat` or `otp` as a whole part of the name, a Slack token, an `sk-ant-` key, an AWS key ID, and a private key block (`<private key>`) (PLAN-STORY-699, issue 3072).
+- What you change: nothing. `name:value` with no space, `NAME = value`, `--password value`, a JSON pair and a bare `Bearer value` stay in the text.
+
 ## 0.17.37
 
 ### Fixed

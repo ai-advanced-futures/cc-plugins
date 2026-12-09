@@ -37,7 +37,11 @@ class CommandTimeout(CommandError):
 # The user part ends at the last @ before the first / (issue 2997). The scheme starts only where no scheme character
 # comes before it, so a long run of such characters is read 1 time and not at each word boundary (issue 2996).
 _USERINFO = re.compile(r"(?i)(?<![a-z0-9+.-])([a-z][a-z0-9+.-]*://)[^/\s]*@")
-_TOKEN = re.compile(r"\b(?:gh[opusr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})")
+# PLAN-STORY-699 (D-11279): also a Slack token, an `sk-ant-` key and an AWS key ID, the shapes of the public content gate.
+_TOKEN = re.compile(r"\b(?:gh[opusr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}"
+                    r"|sk-ant-[A-Za-z0-9_-]{20,}|(?:AKIA|ASIA)[0-9A-Z]{16}\b)")
+# PLAN-STORY-699 (D-11280): a private key block, to its END line with the same words or to the end of the text.
+_KEY_BLOCK = re.compile(r"-----BEGIN ([A-Z ]{0,40})PRIVATE KEY-----[\s\S]*?(?:-----END \1PRIVATE KEY-----|\Z)")
 _FILE_URL = re.compile(r"(?i)\bfile://[^\s'\"(),;]*")
 _PATH = re.compile(r"(?<![\w.~/:-])/[^\s'\"(),;]+")
 # PLAN-STORY-691 (issue 3026). A run of text with no space and no / that ends at its last @: the part before the first : of
@@ -45,11 +49,16 @@ _PATH = re.compile(r"(?<![\w.~/:-])/[^\s'\"(),;]+")
 # where no run character comes before it, so each character is read 1 time (issue 2996).
 _AT_RUN = re.compile(r"(?<![^\s/])[^\s/]*@")
 _USER_STOPS = "'\"(<[{,;="
-# A NAME=value pair whose name holds a secret word, in any case. The value is a quoted text to its closing quote (a quote
-# after a backslash does not close it, and the text can hold a line break) or to the end of the text, or the text to the
-# next space.
-_PAIR = re.compile(r"(?is)(?<![\w.-])(?=[\w.-]*?(?:pass|pwd|secret|token|key|cred|auth|cookie|session))([\w.-]+)="
-                   r"(?:\"(?:[^\"\\]|\\.)*\"?|'(?:[^'\\]|\\.)*'?|\S+)")
+# A pair whose name holds a secret word, in any case: `NAME=value`, or `NAME:` and 1 or more spaces or tabs, then the value
+# (PLAN-STORY-699, D-11277). `sig`, `pat` and `otp` count only as a whole part of a name, so `PATH` and `design` stay
+# (D-11276). The value is a quoted text to its closing quote (a quote after a backslash does not close it, and the text can
+# hold a line break) or to the end of the text. Else, for a name that holds `authorization`, `bearer` or `cookie`, the rest of
+# the line; for each other name, the text to the next space (D-11278).
+_SECRET_NAME = (r"(?<![\w.-])(?=[\w.-]*?(?:pass|pwd|secret|token|key|cred|auth|cookie|session|signature|jwt|bearer"
+                r"|(?<![a-z0-9])(?:sig|pat|otp)(?![a-z0-9])))([\w.-]+)(=|:[ \t]+)")
+_QUOTED = r"\"(?:[^\"\\]|\\.)*\"?|'(?:[^'\\]|\\.)*'?"
+_LINE_PAIR = re.compile(r"(?is)(?<![\w.-])(?=[\w.-]*?(?:authorization|bearer|cookie))" + _SECRET_NAME + r"(?:" + _QUOTED + r"|\S[^\r\n]*)")
+_PAIR = re.compile(r"(?is)" + _SECRET_NAME + r"(?:" + _QUOTED + r"|\S+)")
 
 
 def _bare_userinfo(match) -> str:
@@ -62,13 +71,15 @@ def _bare_userinfo(match) -> str:
 
 
 def scrub(text: str, paths: bool = True) -> str:
-    """Remove from the text of a child: the user and password of a URL or of an address with no scheme, the value of a
-    NAME=value pair whose name holds a secret word, a GitHub token, and each absolute path (PLAN-STORY-691).
+    """Remove from the text of a child: the user and password of a URL or of an address with no scheme, a private key block,
+    the value of a `NAME=value` or `NAME: value` pair whose name holds a secret word, a GitHub or Slack token, an `sk-ant-`
+    key, an AWS key ID, and each absolute path (PLAN-STORY-691, PLAN-STORY-699).
 
     The home path becomes `~`. With `paths`, each other absolute path, also of a `file://` URL, becomes `<path>`
     (PLAN-STORY-675, D-9251). The error line of plan.py keeps the other paths, because they name the file to fix."""
-    text = _USERINFO.sub(r"\1<credentials>@", text)
-    text = _TOKEN.sub("<token>", _AT_RUN.sub(_bare_userinfo, _PAIR.sub(r"\1=<secret>", text)))
+    text = _KEY_BLOCK.sub("<private key>", _USERINFO.sub(r"\1<credentials>@", text))
+    text = _PAIR.sub(r"\1\2<secret>", _LINE_PAIR.sub(r"\1\2<secret>", text))
+    text = _TOKEN.sub("<token>", _AT_RUN.sub(_bare_userinfo, text))
     home = os.path.expanduser("~").rstrip("/")
     if len(home) > 1:
         text = re.sub(re.escape(home) + r"(?=/|\b|$)", "~", text)
