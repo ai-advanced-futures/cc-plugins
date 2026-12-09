@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.6.193
+
+The planning reference says that a holder reads its claim again after a restart as itself, with `--actor agent:<station name>`, because Plan gives the token only to its holder (follow-up of PLAN-STORY-724).
+
 ## 22.6.191
 
 Station Rule 4: after each `SendMessage`, a session reads the result, sends the message again 1 time when it is not a success or a delivery notice holds or refuses it, and else marks its row `message not delivered: ...` and writes the `VERDICT` or PR comment. The orchestrator status check reads those rows (PLAN-STORY-677).
