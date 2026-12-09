@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.6.166
+
+New option `sofa-plan --repo <main folder> --redact NAME <Plan command>` (PLAN-STORY-781, issue 3422). It prints the Plan output with no key `claim_token` at any depth, and writes the full output to `.sofa/redact/NAME` (file mode 0600, folder mode 0700) only when Plan exits 0. A failed Plan command keeps the earlier file. Output that is not JSON goes only to the file, with exit 2. Before the Plan call, it refuses with exit 2 a name that is not a plain file name, a file that git does not ignore, a main folder with no `.sofa` folder, a `.sofa/redact` that is a link or a file, and a `github` or `publication` command. `references/planning.md` names each place of the token and tells the stations to use `--redact`. No run that works today stops: without `--redact`, the wrapper works as before.
+
 ## 22.6.161
 
 The merger has events and a timing report (PLAN-STORY-972). They are telemetry only: the merge lease, the gate results and the merge flow do not change.
@@ -8,6 +12,7 @@ The merger has events and a timing report (PLAN-STORY-972). They are telemetry o
 - `lease take`, `lease release`, `gate start` and `gate end` also append 1 event. A failed append prints 1 line to stderr and does not change the result of the command.
 - `sofa-state merge events` prints the events, and `sofa-state merge report` gives the time of each merged PR, split into merge, integration, API wait, CI wait, helper run and queue wait. Its counts give the retries, the uncertain results, the pending ci-wait calls, the cache reuse (a gate pass of the merged head from before the last lease take or the last compaction of the merger), and the helper overlap. When the GitHub read of a merged PR fails, the note gives the cause.
 - Operator step after the update: run `sofa-state merge scan --backfill` 1 time to read the older logs.
+
 ## 22.6.160
 
 1 Plan entry of `installed_plugins.json` with no `installPath` no longer stops the Plan lookup: sofa skips the entry and uses the other entries of the file (PLAN-STORY-979). When the only Plan entries have no `installPath` and `claude plugin list --json` gives no `plan.py`, the error is now `the Plan plugin is missing; install it before start`, not `cannot read the installed Plan plugin registry`.
