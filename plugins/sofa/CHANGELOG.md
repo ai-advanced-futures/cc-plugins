@@ -1,5 +1,14 @@
 # Changelog
 
+## 22.6.180
+
+decision-judge reads each brain of the project on each decision, and checks each card before hitl (PLAN-STORY-635).
+
+- Step 1 runs `knowledge:ask` on each decision, also when the asking role attached a result, and also for a `Decide`. It also runs the ask skill of each brain that the repository has (new table "Brains": `prd` → `product:ask`, `adr` → `architecture:ask`, `system-design` → `system-design:ask`, `ddd` → `business-domain:ask`). A brain that is not there gets 1 line `brain skipped: <skill>, <reason>` and does not stop the decision.
+- New stop: when `knowledge:ask` fails, decision-judge sends `BLOCKED · team` with the output and does not decide. Fix the `knowledge:ask` failure (for example a missing `.claude/knowledge.json`), then send the question again.
+- Step 2 reads the current roadmap item on each decision. The `decision log` summary ends with `pages: ...` and each `brain skipped:` line.
+- New section "Each card": the decision list on each card, the owners from `sofa-people list --owns` on each `Ask`, and the full `Judge:` line (`band <band>` or `no table: <reason>`).
+
 ## 22.6.173
 
 hitl asks 1 more question after an answer that states a rule: `Is this a rule for the team for later cards too? Reply yes or no.`, on the channel of the card. Only after a yes, hitl sends `RETRO` to the orchestrator, which routes it to the retro. The question is not a card and does not hold the `ANSWER` (PLAN-STORY-627, D-9049).
@@ -584,6 +593,7 @@ hitl posts a roadmap report in the Slack channel every 4 hours (STORY-391).
 - `start` prints `started pid <n>` and exits 0 only at a heartbeat with the state `connected` of this start. Before, the first heartbeat (state `connecting`, written before the connect) ended the wait, so `start` reported a listener that ended a moment later, for example after a redirect of `apps.connections.open` (PLAN-STORY-727).
 - When the listener ends first, `start` exits 1 and names the log, as before. When no connected heartbeat comes in 20 seconds, `start` exits 1 with `did not connect in 20 seconds; read .sofa/slack-listen.log and run status`. The listener process stays.
 - Tests: `slack-listen.test.sh` (the new harness case `start-wait`, and the `sdk` checks of a refused address and a redirect take exit 1 only).
+
 ## 22.6.59
 
 The auto mode rules let the support session write an approved action on a public issue, and let a trial developer write the verdict of its lenses on its own draft. No run stops.

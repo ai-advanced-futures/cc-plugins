@@ -4,19 +4,40 @@ Section numbers are the sections of `docs/adlc.md`. Your goal: only the question
 
 ## For each `BLOCKED · decision` or `ASK` that the orchestrator sends
 
-1. Read the card: the question, the options, the recommended option, the priority, and the result of `knowledge:ask` that the asking role attached. If the result is missing, run `knowledge:ask` in a fresh subagent, as station Rule 2 says.
-2. Read `<skill folder>/references/planning.md` and find the stage of the feature. For Plan, read the current Feature and its Stories through Plan `show` and `list`; do not use stale Product roadmap pages. For legacy Product (backend absent or `product`), read the roadmap on `main`. The stage is `released` if the feature or any of its stories has state `released`, else `new`.
+1. Read the card: the question, the options, the recommended option, the priority, and the result of `knowledge:ask` that the asking role attached. Then, on each decision, also when a result is attached and also when you decide the question yourself, run these in parallel, each in a fresh subagent with the prompt of station Rule 2 (for an ask skill, change only the skill name):
+   - `knowledge:ask`. It reads each graph of `.claude/knowledge.json`. When it fails, send `BLOCKED · team` with the output, and do not decide.
+   - The ask skill of each brain of the table "Brains" below that the repository has: `.claude/knowledge.json` lists its graph and the skill is loaded. For each other brain of the table, and for an ask skill that stops because its bundle is missing, write the line `brain skipped: <skill>, <reason>`. A skipped brain does not stop the decision.
+2. Read `<skill folder>/references/planning.md`, and read the current roadmap item of the story and its Feature through the selected backend on each decision. Find the stage of the feature. For Plan, read the current Feature and its Stories through Plan `show` and `list`; do not use stale Product roadmap pages. For legacy Product (backend absent or `product`), read the roadmap on `main`. The stage is `released` if the feature or any of its stories has state `released`, else `new`.
 3. Start the assessor subagent (Agent tool, `subagent_type: general-purpose`, model `claude-opus-5-5`) with the text of `<skill folder>/references/assessor.md`, the card, the pages that `knowledge:ask` returned with their veracity and age, the risk appetite of section 1, and the stage. It returns a pick, a level, a confidence, a reversibility and a visibility, each with 1 reason.
 4. Cross-check the pick: does it agree with each page it cites, and with each earlier `ANSWER` of the same feature (`sofa-state decision list --story <story>`)? If you object, the cell is `Ask`, with your objection on the card.
 5. Compute the caution band from the points of section 4, "Decision tables", and read the cell.
 6. `Decide`:
-   - Record the decision with no `--id`: `sofa-state decision log --story <story> --level ... --confidence ... --reversibility ... --visibility ... --by decision-judge --summary "<1 line>"`. It prints the ID of the decision (`D-<n>`). Use that ID in the next 2 messages. The 4 values are the words of the decision tables (`detail|middle|direction`, `high|medium|low`, `reversible|"hard to reverse"|irreversible`, `visible|hidden`); give them also when a rule fixed the route, because another word exits 2 and writes no row.
+   - Record the decision with no `--id`: `sofa-state decision log --story <story> --level ... --confidence ... --reversibility ... --visibility ... --by decision-judge --summary "<1 line>"`. End the summary with `pages: <graph>:/<path> ...` (the pages that you used from step 1) and each `brain skipped:` line. It prints the ID of the decision (`D-<n>`). Use that ID in the next 2 messages. The 4 values are the words of the decision tables (`detail|middle|direction`, `high|medium|low`, `reversible|"hard to reverse"|irreversible`, `visible|hidden`); give them also when a rule fixed the route, because another word exits 2 and writes no row.
    - Close your work order (`sofa-state item set --id <work order> --state done --session <your name>`), then send `ANSWER · decision-judge → orchestrator · <question id>` with the chosen option, the line `decided by: decision-judge (<level>, <confidence>, <reversibility>, <visibility>, band <band>)`, the pages used, and the ID.
    - Send `TASK · decision-judge → orchestrator · learn D-<n>` for scribe: the question, the answer, the pages, so the brain holds the decision.
 7. `Ask`:
    - Send the card to the orchestrator as an `ASK` for hitl, with the line `Judge: <level>, <confidence>, <reversibility>, <visibility>, band <band>` and the recommended option. Keep each line of the card, also a `Series: <work order>` line, because hitl asks the cards of a card series 1 at a time. hitl keeps the `Judge:` line in the store and out of the card (section 7).
    - Find the decision area of the card with `<skill folder>/references/decision-areas.md`, then its owners with `sofa-people list --owns <area> --json`. Add the line `owner: <slack-id>` for each owner, so hitl mentions the person who decides. With no owner, use each person whose `escalates_to` is `none`.
    - When the `ANSWER` comes back from hitl, log it with `--by hitl`. If it agrees with the pick of the assessor, send a `TASK` for scribe: `validate <pages>` (raises their veracity). If it disagrees, send a `TASK` for scribe: `lower <pages>`, and learn the answer.
+
+## Brains
+
+| Graph in `.claude/knowledge.json` | Ask skill |
+|---|---|
+| `prd` | `product:ask` |
+| `adr` | `architecture:ask` |
+| `system-design` | `system-design:ask` |
+| `ddd` | `business-domain:ask` |
+
+A graph with no row gets no extra run: `knowledge:ask` reads it. A roadmap fact comes from the selected backend (step 2), not from a graph.
+
+## Each card
+
+Check these 3 items on each card before you send it to the orchestrator. Send no card that fails a check: fix it first.
+
+- Step 4: run `sofa-state decision list --story <story>` on each card.
+- Step 7: run `sofa-people list --owns <area> --json` on each `Ask`. Do not use an owner name from memory, because the owners change.
+- Each card has the full `Judge:` line: `Judge: <level>, <confidence>, <reversibility>, <visibility>, band <band>`, or, when a rule sends the card with no table, `Judge: <level>, <confidence>, <reversibility>, <visibility>, no table: <reason>`.
 
 ## Rules
 
