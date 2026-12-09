@@ -667,11 +667,26 @@ def configure(workspace, repo, owner, number, writer, client=None, type_mode=Non
     return {"configured": True, "project": project["id"], "repo": repo, "owner": owner, "number": number, "writer": writer}
 
 
+CLAIM_TIMES = {"heartbeat_at", "lease_expires_at"}  # a lease renewal changes no board value (PLAN-STORY-981)
+
+
+def _plan_fields(fields):
+    kept = {k: v for k, v in fields.items() if k != "github"}
+    if isinstance(kept.get("claim"), dict):
+        kept["claim"] = {k: v for k, v in kept["claim"].items() if k not in CLAIM_TIMES}
+    return kept
+
+
+def _bindings(records):
+    """The binding of each record: the only content that apply writes outside the source (PLAN-STORY-981, decision 2)."""
+    return {r["id"]: model.digest(r["fields"].get("github")) for r in records}
+
+
 def _source(records, prd_hash):
     # Publication checkpoints change revisions and bindings, not planning content.
     return model.digest({"prd": prd_hash, "plan": [
         {"id": r["id"], "path": r.get("path"), "body": r.get("body", ""),
-         "fields": {k: v for k, v in r["fields"].items() if k != "github"},
+         "fields": _plan_fields(r["fields"]),
          "board": ({k: v for k, v in (r["fields"].get("github") or {}).items()
                     if k in {"repo", "owner", "number", "writer", "type_mode"}}
                    if r["fields"]["type"] == "Project" else None)}
@@ -1846,8 +1861,9 @@ def _preview(workspace, client=None, local=None):
     records, config, snapshot, selected, found, desired, _publication, active, display = _read(workspace, client or Gh(), local)
     source = _source(records, display.prd_hash)
     revisions = {r["id"]: r.get("revision", 0) for r in records}
-    fingerprint = _fingerprint(source, revisions, snapshot, desired, active)
-    same_source = active and _same_source(active, source, revisions)
+    bindings = _bindings(records)
+    fingerprint = _fingerprint(source, bindings, snapshot, desired, active)
+    same_source = active and _same_source(active, source, bindings)
     return {"mode": "preview", "fingerprint": fingerprint, "source_revision": active["source_revision"] if same_source else model.digest(revisions),
             "source": source, "writer": config["writer"], "items": [
                 {"id": r["id"], "action": ("update" if changes else "check") if found[r["id"]] else "create",
@@ -1866,14 +1882,15 @@ def _checkpoint(workspace, publication, active, pace=None):
     workspace.save_control(control)
 
 
-def _same_source(active, source, revisions):
-    return active.get("source") == source and active.get("revisions") == revisions
+def _same_source(active, source, bindings):
+    # A checkpoint of 0.17.27 or earlier has no `bindings` key and does not match (PLAN-STORY-981, decision 4).
+    return active.get("source") == source and "bindings" in active and active["bindings"] == bindings
 
 
-def _fingerprint(source, revisions, snapshot, desired, active=None):
-    if active and _same_source(active, source, revisions):
+def _fingerprint(source, bindings, snapshot, desired, active=None):
+    if active and _same_source(active, source, bindings):
         return active["fingerprint"]
-    inputs = {"source": source, "revisions": revisions, "live": snapshot, "desired": desired}
+    inputs = {"source": source, "bindings": bindings, "live": snapshot, "desired": desired}
     if active:
         # A replacement preview must also accept the retained recovery evidence.
         inputs["resume"] = active
@@ -1924,6 +1941,7 @@ def _active_records(records, active):
         elif ((current.get("revision") == before_revision + 1 and digest == intent["after"])
               or _edited_after_intent(current, intent, True)):
             active["revisions"][intent["id"]] = before_revision + 1
+            active["bindings"] = _bindings(records)
         else:
             raise PlanError("publication binding differs from its recorded publisher intent; inspect before recovery")
         active.pop("binding_intent")
@@ -1941,6 +1959,9 @@ def _binding(workspace, records, record, github, publication, active, pace=None,
     expected["schema_version"], expected["workspace_id"] = 1, workspace.id
     expected["native_id"] = record.get("native_id") or workspace.native_id(record["id"])
     expected.setdefault("events", []).append(event)
+    # The checkpoint keeps the revision of a record from before a bare revision (a heartbeat keeps the source the same), so set
+    # it here: the recovery compares it with before_revision (PLAN-STORY-981, decision 3).
+    active["revisions"][record["id"]] = record.get("revision", 0)
     active["binding_intent"] = {"id": record["id"], "before_revision": record.get("revision", 0),
                                 "before": model.digest(record), "after": model.digest(expected), "github": copy.deepcopy(github),
                                 "history": {"identity": _binding_identity(expected), "count": len(record.get("events", [])),
@@ -1951,6 +1972,7 @@ def _binding(workspace, records, record, github, publication, active, pace=None,
     _checkpoint(workspace, publication, active, pace)
     saved = _save(workspace, records, record, github, event)
     active["revisions"] = {r["id"]: r.get("revision", 0) for r in records}
+    active["bindings"] = _bindings(records)
     active.pop("binding_intent")
     if final:
         _checkpoint(workspace, publication, active, pace)
@@ -2025,8 +2047,7 @@ def _queue_ready(local, fingerprint):
     records, _config, _publication, active, _effective, display = local
     if not active or active.get("pending_creates") or active.get("refused_creates") or "unverified" in active:
         return False
-    revisions = {r["id"]: r.get("revision", 0) for r in records}
-    if not _same_source(active, _source(records, display.prd_hash), revisions):
+    if not _same_source(active, _source(records, display.prd_hash), _bindings(records)):
         return False
     if fingerprint != active["fingerprint"]:
         raise PlanError("publication fingerprint changed; preview again before writing")
@@ -2131,15 +2152,16 @@ def apply(workspace, fingerprint, writer, client=None, part=False, max_writes=No
     pacer.deadline = max(started + PART_SECONDS, started + read_time + WRITE_WINDOW) if part else None
     source = _source(records, display.prd_hash)
     revisions = {r["id"]: r.get("revision", 0) for r in records}
+    bindings = _bindings(records)
     if active:
-        if fingerprint != _fingerprint(source, revisions, snapshot, desired, active):
+        if fingerprint != _fingerprint(source, bindings, snapshot, desired, active):
             raise PlanError("publication fingerprint changed; preview again before writing")
         # A full part drops the binding queue after the fingerprint check (the fingerprint of a replacement preview holds
         # `active`), and saves a new one only at the end of its own binding loop (PLAN-STORY-754, decision 5).
         active.pop("binding_queue", None)
-        if not _same_source(active, source, revisions):
+        if not _same_source(active, source, bindings):
             # Keep uncertain creates and durable bindings; replace only the accepted source.
-            active.update(fingerprint=fingerprint, source=source, revisions=revisions,
+            active.update(fingerprint=fingerprint, source=source, revisions=revisions, bindings=bindings,
                           source_revision=model.digest(revisions))
         intent = active.get("binding_intent")
         if intent:
@@ -2147,16 +2169,16 @@ def apply(workspace, fingerprint, writer, client=None, part=False, max_writes=No
         elif active != publication["active"]:
             _checkpoint(workspace, publication, active, pacer.times())
     else:
-        expected = model.digest({"source": source, "revisions": revisions, "live": snapshot, "desired": desired})
+        expected = model.digest({"source": source, "bindings": bindings, "live": snapshot, "desired": desired})
         last = publication.get("last") or {}
         # A record of a part that ended with complete: false is no proof; a record of 0.6.2 with no `complete` key is complete.
         replay = (last.get("complete", True) is True and last.get("fingerprint") == fingerprint and last.get("source") == source
-                  and last.get("revisions") == revisions)
+                  and "bindings" in last and last["bindings"] == bindings)
         if fingerprint != expected and not replay:
             raise PlanError("publication fingerprint changed; preview again before writing")
         if replay and any(_changes(r, found[r["id"]], desired[r["id"]], found, snapshot, config) for r in selected):
             raise PlanError("GitHub changed after publication; preview again before writing")
-        active = {"fingerprint": fingerprint, "source": source, "revisions": revisions, "pending_creates": [],
+        active = {"fingerprint": fingerprint, "source": source, "revisions": revisions, "bindings": bindings, "pending_creates": [],
                   "source_revision": last["source_revision"] if replay else model.digest(revisions)}
         _checkpoint(workspace, publication, active, pacer.times())
     active.setdefault("refused_creates", [])
@@ -2387,6 +2409,7 @@ def apply(workspace, fingerprint, writer, client=None, part=False, max_writes=No
         publication["last"] = {"complete": True, "fingerprint": fingerprint, "source": source,
                                "source_revision": active["source_revision"],
                                "revisions": {r["id"]: r.get("revision", 0) for r in records},
+                               "bindings": _bindings(records),
                                "at": model.timestamp(), "items": len(selected)}
         _checkpoint(workspace, publication, None, pacer.times())
         succeeded = True

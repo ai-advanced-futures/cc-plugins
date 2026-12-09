@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.17.28
+
+A heartbeat or a save that changes no content does not change the publication fingerprint (PLAN-STORY-981).
+
+- The source of `github preview` leaves out `claim.heartbeat_at` and `claim.lease_expires_at`, and the fingerprint uses the digest of each binding in place of the revision of each record. A lease renewal between 2 parts keeps the fingerprint, so the next part goes on. A claim, a release and each change that the board shows still change the fingerprint.
+- New stop: the first `github apply` after the update refuses a fingerprint of 0.17.27 or earlier 1 time with `publication fingerprint changed; preview again before writing`, because the old checkpoint has no binding digests.
+- What you change: run `github preview` again and apply its new fingerprint. The work that is done stays done.
+
 ## 0.17.27
 
 ### Changed
