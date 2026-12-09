@@ -1948,6 +1948,20 @@ def _active_records(records, active):
     return active
 
 
+def _save_heals(workspace, records):
+    """Save each heal mark of `records` before the first binding intent (PLAN-STORY-991). `finish` keeps the revision, so the
+    checkpoint revisions and the fingerprint stay the same. Give the new list."""
+    saved = list(records)
+    for index, record in enumerate(saved):
+        if "heal" not in record:
+            continue
+        healed = copy.deepcopy(record)
+        heal = healed.pop("heal")  # the order of `recover`: remove the mark, then add its event
+        healed.setdefault("events", []).append(workspace.heal_event({"heal": heal}))
+        saved[index] = workspace.finish(healed, saved)
+    return saved
+
+
 def _binding(workspace, records, record, github, publication, active, pace=None, final=True):
     """Save 1 binding between 2 checkpoints. With final=False the second checkpoint is left to the next checkpoint of the call:
     the stored intent then names this binding, and the recovery of `_active_records` accepts its record before or after it."""
@@ -2063,7 +2077,7 @@ def _queue_part(workspace, client, local, fingerprint, writer, started):
     # The writer check of ADR-0020 decision 5 with the PlanRights query alone. A failed query raises before any checkpoint.
     if writer != config["writer"] or client.viewer(config) != config["writer"]:
         raise PlanError("only the configured writer authenticated as the actual GitHub viewer can publish")
-    records = list(records)  # Binding commits replace records.
+    records = _save_heals(workspace, records)  # Binding commits replace records.
     pacer.load(workspace.control().get("github_pace") or [])  # each checkpoint saves the pace: keep the write times
     pacer.sent, pacer.deadline = 0, started + PART_SECONDS
     intent = active.get("binding_intent")
@@ -2146,6 +2160,9 @@ def apply(workspace, fingerprint, writer, client=None, part=False, max_writes=No
         by_id[saved["id"]] = saved
     if writer != config["writer"] or snapshot["login"] != config["writer"]:
         raise PlanError("only the configured writer authenticated as the actual GitHub viewer can publish")
+    records[:] = _save_heals(workspace, records)
+    by_id.clear()
+    by_id.update((r["id"], r) for r in records)
     pacer.load(workspace.control().get("github_pace") or [])
     pacer.sent, pacer.limit = 0, ((max_writes or PART_WRITES) if part else None)
     # The larger of the part budget from the start and the write window after the start read (PLAN-STORY-805, D-9924).

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.17.32
+
+### Fixed
+
+- `github apply` and a queue part (`--part`) save each title heal of the store (PLAN-STORY-958) before the first binding intent of the call. The heal keeps the revision and the fingerprint. Before, a call that stopped after the binding of a record with a heal and before the next checkpoint left a store that the next call refused with "publication binding differs from its recorded publisher intent; inspect before recovery" (PLAN-STORY-991).
+- What you change: nothing. A store that plan 0.17.31 already stopped in that state stays a person step.
+
 ## 0.17.31
 
 ### Changed
