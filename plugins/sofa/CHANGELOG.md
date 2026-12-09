@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.6.158
+
+The `bg-watch` pin moves to the release of STORY-149 (`797d7cf`). There, bg-watch also reads the transcript of each session as a second source of the verdict. It does not restart a stuck session while its subagents or workflows still run: it shows the status "stuck, work running". No change for the user.
+
 ## 22.6.156
 
 Sofa no longer uses jag (STORY-126). `/sofa:setup` step 4 does not install jag, and the cron line of the scheduler has no jag folder. An old cron line with a jag folder keeps working with no change. `/sofa:readiness` has no `jag` item and no `scheduler-path` item. The setup fix kind "Setup installs a program" is gone. The `bg-watch` pin moves to the release of STORY-125 (`81d72fb`), where bg-watch decides with its own stuck rule and writes `check-log.jsonl`. New stop: the auto mode rules of the `bg-watch` launcher no longer allow the removal of old files in `~/.claude/bg-watch/jag-input`. Old `jag-log.jsonl` and `jag-input/` files stay on the machine; remove them yourself when you no longer need them.
