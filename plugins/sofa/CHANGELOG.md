@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.6.173
+
+hitl asks 1 more question after an answer that states a rule: `Is this a rule for the team for later cards too? Reply yes or no.`, on the channel of the card. Only after a yes, hitl sends `RETRO` to the orchestrator, which routes it to the retro. The question is not a card and does not hold the `ANSWER` (PLAN-STORY-627, D-9049).
+
 ## 22.6.169
 
 The merger runs 1 merge command for each head commit, and names the author and the branch in each `BLOCKED · team` for the author (STORY-501).
