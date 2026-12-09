@@ -89,7 +89,7 @@ def backup_retry() -> float:
 LOCK_MARGIN = 20.0  # the lock budget of a content write is this much below the lock wait of another session
 READ_RETRY_PAUSE = 0.2  # the pause between 2 tries of a read with no lock (PLAN-STORY-851)
 READ_RETRY_DEFAULT = 5.0
-READ_COMMANDS = frozenset({"list", "show", "history", "ready", "check"})
+READ_COMMANDS = frozenset({"list", "show", "history", "ready", "check", "github-preview"})  # PLAN-STORY-982: + preview
 MIN_PUSH_SECONDS = 10.0  # an automatic push with less time left in the lock budget is skipped
 MAX_PAUSE = 3600.0  # the longest pause after failed pushes in a row
 MAX_DOUBLINGS = 12  # the pause stops doubling here: 60 s * 2 ** 12 is above MAX_PAUSE, and `2 **` of a huge count would raise
@@ -518,14 +518,16 @@ def store_lock(beads_dir: Path, timeout: float | None = None, *, command: str | 
             wrote = _write_holder(holder_path, command, actor, limit)
         yield descriptor
     finally:
+        # PLAN-STORY-982 (D-11030): append the took line before the holder record goes, so at each time from the take
+        # to the unlock a lockless reader sees the holder record or the new took line.
+        if took is not None:
+            # Written while the lock is held, so only 1 call rotates the file (D-10137).
+            _append_wait(beads_dir, _wait_line(arrived, took, "took", command, actor, seen, last), rotate=True)
         if wrote and holder_path is not None:
             try:
                 holder_path.unlink(missing_ok=True)
             except OSError:
                 pass
-        if took is not None:
-            # Written while the lock is held, so only 1 call rotates the file (D-10137).
-            _append_wait(beads_dir, _wait_line(arrived, took, "took", command, actor, seen, last), rotate=True)
         # Unlock first: it frees the lock for each process that holds the descriptor, so a normal end leaves no holder.
         fcntl.flock(descriptor, fcntl.LOCK_UN)
         os.close(descriptor)
@@ -1540,7 +1542,49 @@ class Workspace:
                 return False
         except dolt_server.ServerError:
             return False
+        if self.operation == "github-preview" and not self._epoch_files_safe():
+            return False
         return dolt_server.answers(self.backend.socket_path())
+
+    def _epoch_files_safe(self) -> bool:
+        """PLAN-STORY-982 (D-11031): the lock epoch can be read only when plan-lock is a folder (or absent) and its
+        holder record and waits file are not symbolic links."""
+        folder = self.beads_dir.resolve() / WAITS_FOLDER
+        try:
+            found = os.lstat(folder)
+        except FileNotFoundError:
+            return True
+        except OSError:
+            return False
+        if not stat.S_ISDIR(found.st_mode):
+            return False
+        return not any((folder / name).is_symlink() for name in (HOLDER_FILE, WAITS_FILE))
+
+    def _lock_epoch(self):
+        """PLAN-STORY-982 (D-11030): the inode and size of waits.jsonl. A holder record means a held lock: a new try."""
+        folder = self.beads_dir.resolve() / WAITS_FOLDER
+        try:
+            os.lstat(folder / HOLDER_FILE)
+        except FileNotFoundError:
+            pass
+        else:
+            raise PlanError("the store lock is held; the lockless read tries again")
+        try:
+            found = os.lstat(folder / WAITS_FILE)
+        except FileNotFoundError:
+            return None
+        return found.st_ino, found.st_size
+
+    def epoch_take(self, take):
+        """Run `take()` between 2 reads of the lock epoch, with no check in the lock (PLAN-STORY-982, D-11030).
+        A lock that was held during `take()` gives a PlanError, so `read` tries again."""
+        if self._locked:
+            return take()
+        before = self._lock_epoch()
+        result = take()
+        if self._lock_epoch() != before:
+            raise PlanError("the store lock was taken during the lockless read; the read tries again")
+        return result
 
     def read(self, take, *, sleep=time.sleep, clock=time.monotonic):
         """Give `take()`, the snapshot step of a read. In the server form, a read takes no lock and tries again when it

@@ -1831,8 +1831,19 @@ def _changes(record, issue, wanted, found, snapshot, config):
 
 
 def preview(workspace, client=None):
-    """Read a source and live board. No mutation and no token-bearing record output."""
-    records, config, snapshot, selected, found, desired, _publication, active, display = _read(workspace, client or Gh())
+    """Read a source and live board. No mutation and no token-bearing record output. In the server form the store read
+    takes no lock and the GitHub calls run after it; the embedded form runs in the lock (PLAN-STORY-982)."""
+    if workspace._locked:
+        return _preview(workspace, client)
+    if workspace.backend.form != "server":
+        with workspace.lock():
+            return _preview(workspace, client)
+    local = workspace.read(lambda: workspace.epoch_take(lambda: _local(workspace)))
+    return _preview(workspace, client, local)
+
+
+def _preview(workspace, client=None, local=None):
+    records, config, snapshot, selected, found, desired, _publication, active, display = _read(workspace, client or Gh(), local)
     source = _source(records, display.prd_hash)
     revisions = {r["id"]: r.get("revision", 0) for r in records}
     fingerprint = _fingerprint(source, revisions, snapshot, desired, active)

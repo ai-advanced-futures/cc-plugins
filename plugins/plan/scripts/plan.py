@@ -29,7 +29,7 @@ def parser():
     root.add_argument("--bd", default=os.environ.get("PLAN_BD", "bd"), help="Beads executable")
     root.add_argument("--actor", default=os.environ.get("PLAN_ACTOR"), help="human:<name> or agent:<id>")
     root.add_argument("--json", action="store_true", help="emit compact JSON (all output is structured)")
-    root.add_argument("--version", action="version", version="plan 0.17.22")
+    root.add_argument("--version", action="version", version="plan 0.17.23")
     commands = root.add_subparsers(dest="command", required=True)
 
     def command(name, help_text, mutation=False):
@@ -219,12 +219,13 @@ def execute(args):
             raise PlanError("GitHub configuration and publication require --actor or PLAN_ACTOR")
         if args.github_command == "apply" and args.max_writes is not None and (not args.part or not 1 <= args.max_writes <= github.WRITES_PER_HOUR):
             raise PlanError(f"--max-writes needs --part and a value from 1 to {github.WRITES_PER_HOUR}")
+        if args.github_command == "preview":
+            # No lock here: preview takes its own store read (PLAN-STORY-982, D-11029).
+            return {**github.preview(workspace), "saved": "local"}, 0
         with workspace.lock():
             if args.github_command == "configure":
                 result = github.configure(workspace, args.repo, args.owner, args.number,
                                           args.writer, type_mode=args.type_mode)
-            elif args.github_command == "preview":
-                result = github.preview(workspace)
             else:
                 result = github.apply(workspace, args.fingerprint, args.writer, part=args.part, max_writes=args.max_writes)
                 if result.get("complete") is False and not args.part:

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.17.23
+
+### Changed
+
+- In the server form, `github preview` reads the store with no store lock, and its GitHub calls run after the store read, so a Plan write of another station does not wait for a preview. The store read tries again when the lock was held during it (a holder record, or a new line in `plan-lock/waits.jsonl`), and after `PLAN_READ_RETRY` seconds it reads in the lock. The holder of the store lock now appends its `took` line before it removes its holder record. The embedded form keeps the full preview in the lock (PLAN-STORY-982).
+- What you change: nothing.
+
 ## 0.17.22
 
 ### Fixed
