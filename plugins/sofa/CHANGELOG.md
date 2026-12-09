@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.6.197
+
+`sofa-board live-data` does not wait for the forecast. On a change of the forecast inputs it starts 1 background process (`sofa-board forecast-job`, a limit of 15 minutes) and shows the last forecast until the new one is ready (PLAN-STORY-943).
+
 ## 22.6.193
 
 The planning reference says that a holder reads its claim again after a restart as itself, with `--actor agent:<station name>`, because Plan gives the token only to its holder (follow-up of PLAN-STORY-724).

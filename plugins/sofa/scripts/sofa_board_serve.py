@@ -76,9 +76,10 @@ class Live:
     CLOCK gives the time in seconds (a test passes its own)."""
 
     def __init__(self, cfg, src, guard=lambda data: [], clock=time.monotonic, github_every=GITHUB_EVERY,
-                 forecast_in_background=False):
+                 forecast_in_background=False, forecast_later=None):
         self.cfg, self.src, self.guard, self.clock, self.github_every = cfg, src, guard, clock, github_every
         self.forecast_in_background = forecast_in_background
+        self.forecast_later = forecast_later  # a callable (key, args) that runs the forecast out of the tick
         self.lock = threading.Lock()
         self.wake = threading.Event()  # set when the worker has a forecast, so run_loop ticks at once
         self.data = None
@@ -205,7 +206,7 @@ class Live:
         items, desc = plan
         prs, reqs, repo_url = github
         self._want = None
-        later = self._forecast_later if self.forecast_in_background else None
+        later = self.forecast_later or (self._forecast_later if self.forecast_in_background else None)
         data = sofa_board.build_data(self.cfg, items, prs, desc, reqs, now=stamp, head=head[0], head_time=head[1],
                                      repo_url=repo_url, gate=gate, gates_doc=files[0], waiting_rows=files[1],
                                      title_default=self.src.title(), forecast_memo=self.memo,

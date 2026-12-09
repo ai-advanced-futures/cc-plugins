@@ -454,13 +454,14 @@ def cmd_live_data(a):
     src = Src(a, root, profile, cfg)
     src.pulls = Pulls(os.path.join(root, ".sofa", "board-live-prs.json"))
     live = sofa_board_serve.Live(cfg, src,
-                                 guard=lambda data: sofa_board.private_found(data, guard_values(root)))
-    memo_path = os.path.join(root, ".sofa", "board-live-memo.json")
+                                 guard=lambda data: sofa_board.private_found(data, guard_values(root)),
+                                 forecast_later=lambda key, args: sofa_board_live.start_forecast_job(root, key, args))
+    memo_path = os.path.join(root, ".sofa", sofa_board_live.MEMO_FILE)
     live.memo.update(sofa_board_live.load_memo(memo_path))
     live.tick()
     if live.data is None:
         raise BoardError("the read failed: %s" % live.error)
-    sofa_board_live.save_memo(memo_path, live.memo)
+    # no save of the memo: the forecast-job child is its only writer (PLAN-STORY-943, D-11256)
     change = sofa_board_live.change_digest(live.data)
     print(change)
     since, since_at = sofa_board_live.parse_since(a.since, a.since_at)
@@ -469,6 +470,13 @@ def cmd_live_data(a):
         return 3
     sofa_board_live.write_live(a.out, live.data, change, now)
     return 0
+
+
+def cmd_forecast_job(a):
+    """`forecast-job [--limit SECONDS]`: the detached child of `live-data` (PLAN-STORY-943). It runs the forecast of the
+    job file and writes the memo. It prints nothing."""
+    root = str(sofa_plan.main_repo(a.repo))
+    return sofa_board_live.run_forecast_job(root, a.limit, simulate=sofa_board.run_forecast)
 
 
 def cmd_page(a):
@@ -551,6 +559,8 @@ def main(argv=None):
     s.add_argument("--since-at", help="the time (ISO, with an offset) of that write")
     s.add_argument("--quiet-min", type=float, default=sofa_board_live.QUIET_MINUTES,
                    help="write again with a new stamp when the last write is older than this (minutes)")
+    s = sub.add_parser("forecast-job", help="run the forecast of the live artifact out of its tick (the child of live-data)")
+    s.add_argument("--limit", type=int, default=sofa_board_live.FORECAST_LIMIT, help="seconds before the child stops")
     s = sub.add_parser("page")
     s.add_argument("--data", required=True, help="the data.json of `sofa-board data`")
     s.add_argument("--out", required=True, help="the page to write; data.json goes in the same folder")
@@ -569,6 +579,7 @@ def main(argv=None):
         commands = {
             "init": cmd_init, "check": cmd_check, "discover": cmd_discover, "data": cmd_data,
             "serve": cmd_serve, "live-shell": cmd_live_shell, "live-stop": cmd_live_stop, "live-data": cmd_live_data,
+            "forecast-job": cmd_forecast_job,
             "page": cmd_page, "check-page": cmd_check_page, "report": cmd_report,
         }
         return commands[a.cmd](a)

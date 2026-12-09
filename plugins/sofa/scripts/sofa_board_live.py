@@ -26,9 +26,17 @@ import importlib.machinery
 import importlib.util
 import json
 import os
+import signal
+import subprocess
+import sys
+import time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 QUIET_MINUTES = 30
+FORECAST_LIMIT = 900  # seconds; the limit of 1 forecast-job child (PLAN-STORY-943)
+MEMO_FILE = "board-live-memo.json"
+JOB_FILE = "board-live-forecast-job.json"
+LOCK_FILE = "board-live-forecast.lock"
 
 
 def _load(name, file):
@@ -143,3 +151,142 @@ def load_prs(path, good):
 def save_prs(path, nodes):
     """Save the PR nodes through a temporary file (mode 600). A failure is not an error: the next run does a full read."""
     save_memo(path, list(nodes))
+
+
+# The forecast out of the tick (PLAN-STORY-943, D-11139, D-11256). On a memo miss, `live-data` writes the job file and
+# starts 1 detached `sofa-board forecast-job` child. The child runs the forecast, writes the memo, and runs the newest job
+# again when the job file changed during its run. Only the child writes the memo.
+
+def _sofa(root, name):
+    return os.path.join(root, ".sofa", name)
+
+
+def _write_private(path, value):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = "%s.%d.tmp" % (path, os.getpid())
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(value, f, sort_keys=True, default=str)
+    os.replace(tmp, path)
+
+
+def job_args(args):
+    """The forecast args as JSON values: `now` (item 5) is ISO text."""
+    args = list(args)
+    args[5] = args[5].isoformat()
+    return args
+
+
+def args_from_job(args):
+    """The forecast args of a job file: `now` back to a `datetime`."""
+    args = list(args)
+    args[5] = dt.datetime.fromisoformat(args[5])
+    return tuple(args)
+
+
+def lock_live(path, limit=FORECAST_LIMIT, now=None):
+    """True when the lock at PATH belongs to a child that runs: its pid is alive and the file is younger than LIMIT + 60
+    seconds. A stale lock is removed."""
+    try:
+        age = (now or time.time()) - os.stat(path).st_mtime
+        with open(path, encoding="utf-8") as f:
+            pid = int(f.read().strip() or 0)
+    except FileNotFoundError:
+        return False
+    except (OSError, ValueError):
+        pid, age = 0, 0
+    alive = pid > 0
+    if alive:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            alive = False
+        except PermissionError:
+            pass
+    if alive and age <= limit + 60:
+        return True
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+    return False
+
+
+def _spawn(root):
+    subprocess.Popen([sys.executable, os.path.join(HERE, "sofa-board"), "--repo", root, "forecast-job"],
+                     start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL, close_fds=True)
+
+
+def start_forecast_job(root, key, args, spawn=None, limit=FORECAST_LIMIT):
+    """The `forecast_later` of `live-data`: write the job file, and start 1 child when no child runs. It does not wait.
+    A failure is not an error: the page shows the last forecast, and the next miss tries again."""
+    try:
+        _write_private(_sofa(root, JOB_FILE), {"key": key, "args": job_args(args)})
+        if not lock_live(_sofa(root, LOCK_FILE), limit):
+            (spawn or _spawn)(root)
+    except (OSError, ValueError, TypeError):
+        pass
+
+
+class ForecastLimit(Exception):
+    """The forecast-job child passed its limit."""
+
+
+def _alarm(signum, frame):
+    raise ForecastLimit()
+
+
+def _take_lock(path, limit):
+    for _ in range(2):
+        try:
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        except FileExistsError:
+            if lock_live(path, limit):
+                return False
+            continue
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(str(os.getpid()))
+        return True
+    return False
+
+
+def _read_job(root):
+    with open(_sofa(root, JOB_FILE), encoding="utf-8") as f:
+        job = json.load(f)
+    return job["key"], job["args"]
+
+
+def run_forecast_job(root, limit=FORECAST_LIMIT, simulate=None):
+    """The work of `sofa-board forecast-job`: take the lock, run the newest job, write the memo `{KEY: FORECAST}`, and
+    run again when the job file got a new key. At LIMIT seconds a `SIGALRM` handler stops the work with no memo write.
+    The lock goes in each case. It returns 0."""
+    simulate = simulate or sofa_board.run_forecast
+    lock = _sofa(root, LOCK_FILE)
+    if not _take_lock(lock, limit):
+        return 0
+    old = signal.signal(signal.SIGALRM, _alarm)
+    signal.alarm(int(limit))
+    try:
+        key, args = _read_job(root)
+        while True:
+            forecast = simulate(args_from_job(args))
+            memo_path = _sofa(root, MEMO_FILE)
+            memo = load_memo(memo_path)
+            memo.clear()
+            memo[key] = forecast
+            save_memo(memo_path, memo)
+            new_key, new_args = _read_job(root)
+            if new_key == key:
+                break
+            key, args = new_key, new_args
+    except (ForecastLimit, OSError, ValueError, KeyError, TypeError):
+        pass
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, old)
+        try:
+            os.remove(lock)
+        except OSError:
+            pass
+    return 0
