@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.17.35
+
+### Changed
+
+- `github apply` makes its board read and its GitHub calls with no store lock. Only `plan-github.lock` in the Beads directory stays held for the full call. Each store write of apply (each checkpoint, each binding) takes its own short store lock and makes 1 Dolt commit. So a Plan write of another session no longer waits for a publication, and a binding keeps a Plan write that came during the apply (PLAN-STORY-985, ADR-0035 decisions 2 and 3).
+- A `--part` call has no time budget. It ends at its write limit (`--max-writes`, default 40), at the pace of 400 writes for each hour, or at a rate limit. 1 binding counts as 1 write against the write limit.
+
+### Stopped
+
+- A second `github apply` or `github configure` during an apply stops with `workspace is busy; no operation started. No roadmap item changed. another github apply or github configure runs on this workspace; try again after it ends.` What you change: run it again after the first call ends.
+- A recover, a new preview or a `github configure` that changes the active publication or the Project config while apply runs stops the apply at its next store write with `publication changed during apply; preview again before writing`. What you change: run `github preview` again, then apply with the new fingerprint.
+
 ## 0.17.33
 
 ### Fixed

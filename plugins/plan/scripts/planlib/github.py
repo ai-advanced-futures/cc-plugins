@@ -34,11 +34,13 @@ WRITE_GAP = 1.0        # seconds between the starts of 2 writes
 WRITES_PER_HOUR = 400  # writes in each 3,600 seconds; GitHub allows 500 content writes an hour
 BATCH = 10             # writes between 2 checkpoints
 PART_WRITES = 40       # default writes of 1 part
-PART_SECONDS = 90      # the time budget of 1 part, from the start of apply (PLAN-STORY-674)
-WRITE_WINDOW = 30      # the time for writes after the start read of a part (PLAN-STORY-805, D-9924)
+# PLAN-STORY-985 (D-11169): a part has no time budget. The 90 s budget was only for the store lock, and the GitHub calls of
+# apply now hold no store lock.
+PUB_CHANGED = "publication changed during apply; preview again before writing"
 MAX_WAIT = 60          # the longest wait for a rate limit, in seconds
 MARKER_MARGIN = 120    # seconds that a marker read looks before the pending mark, in GitHub time
 DATE_BOUND = 86_400    # seconds: a `Date` further than this from the machine clock is not GitHub time (PLAN-STORY-650)
+CONFIG_KEYS = ("repo", "owner", "number", "writer", "type_mode")
 SETTLE = 30            # seconds from the start of an apply to the marker read of a prior create; GitHub ends a request after 10 seconds
 RATE_KINDS = {"secondary-rate-limit", "rate-limit"}
 SECONDARY = re.compile(r"secondary rate limit|abuse detection|submitted too quickly", re.IGNORECASE)
@@ -215,9 +217,6 @@ class Pacer:
         # `clock` and no `monotonic` (a test) gets that clock for both.
         self.monotonic = monotonic or (self.clock if clock else time.monotonic)
         self.history, self.limit, self.sent, self.on_batch = [], None, 0, None
-        # The end of the part budget on the monotonic clock, or None (no `--part`). A write starts after it only when it is the
-        # first write of the call, so each part makes progress.
-        self.deadline = None
 
     def load(self, times):
         floor = self.clock() - HOUR
@@ -229,8 +228,6 @@ class Pacer:
 
     def before_write(self):
         if self.limit is not None and self.sent >= self.limit:
-            raise PartEnd("part-limit", None)
-        if self.deadline is not None and self.sent and self.monotonic() >= self.deadline:
             raise PartEnd("part-limit", None)
         self.history = self.times()
         if len(self.history) >= WRITES_PER_HOUR:
@@ -1873,13 +1870,52 @@ def _preview(workspace, client=None, local=None):
             "warnings": ["GitHub changes cannot be atomic with the Plan store; incomplete publication blocks success"]}
 
 
-def _checkpoint(workspace, publication, active, pace=None):
-    publication["active"] = copy.deepcopy(active)
+class _Guard:
+    """The publication and the Project config that this apply last read or saved (PLAN-STORY-985, D-11166)."""
+
+    def __init__(self, fingerprint, config):
+        self.fingerprint, self.config = fingerprint, config
+
+
+def _held_control(workspace, records=None):
+    """Read the control row in a store hold and check the guard of the apply: a recover or another writer of the publication
+    in the gap stops the call. The caller holds the hold."""
     control = workspace.control()
-    control["github_publication"] = copy.deepcopy(publication)
-    if pace is not None:
-        control["github_pace"] = list(pace)
-    workspace.save_control(control)
+    guard = getattr(workspace, "github_guard", None)
+    if guard is not None:
+        stored = ((control.get("github_publication") or {}).get("active") or {}).get("fingerprint")
+        config = _config(records if records is not None else workspace.records())
+        if stored != guard.fingerprint or _keys(config) != _keys(guard.config):
+            raise PlanError(PUB_CHANGED)
+    return control
+
+
+def _keys(config):
+    """The 5 keys of the Project config that `github configure` writes: only a change of these stops the apply."""
+    return {key: config.get(key) for key in CONFIG_KEYS}
+
+
+def _guard_saved(workspace, active):
+    guard = getattr(workspace, "github_guard", None)
+    if guard is not None:
+        guard.fingerprint = (active or {}).get("fingerprint")
+
+
+def _checkpoint(workspace, publication, active, pace=None, complete=False, records=None):
+    """Save the publication in 1 store hold. It changes only `github_publication` and `github_pace` of the row that it read
+    in the hold, so a change of another key in the gap stays (D-11166). `records` is a record list that the caller read in
+    the same hold."""
+    publication["active"] = copy.deepcopy(active)
+    with workspace.hold():
+        control = _held_control(workspace, records)
+        control["github_publication"] = copy.deepcopy(publication)
+        if pace is not None:
+            control["github_pace"] = list(pace)
+        workspace.save_control(control)
+        _guard_saved(workspace, active)
+        if complete:
+            # Only the hold that saves `complete: true` makes the backup push (ADR-0035 decision 3, D-11171).
+            workspace.apply_complete = True
 
 
 def _same_source(active, source, bindings):
@@ -1949,48 +1985,85 @@ def _active_records(records, active):
 
 
 def _save_heals(workspace, records):
-    """Save each heal mark of `records` before the first binding intent (PLAN-STORY-991). `finish` keeps the revision, so the
-    checkpoint revisions and the fingerprint stay the same. Give the new list."""
+    """Save each heal mark before the first binding intent (PLAN-STORY-991). `finish` keeps the revision, so the checkpoint
+    revisions and the fingerprint stay the same. Give the new list.
+
+    The hold reads the stored records again and checks the control (PLAN-STORY-985), as `_binding` does: the heal goes on the
+    stored record, so a Plan write of another station during the lockless board read stays. A stored record with no mark
+    (another write already saved its heal through `commit`) gets no write. The list that it gives keeps the values of the start
+    read, with no mark and the saved revision."""
     saved = list(records)
+    if not any("heal" in record for record in saved):
+        return saved
+    with workspace.hold():  # a store write of apply has its own short hold (PLAN-STORY-985)
+        stored_records = list(workspace.records())
+        _held_control(workspace, stored_records)
+        revisions = {}
+        for index, stored in enumerate(stored_records):
+            if "heal" not in stored:
+                continue
+            healed = copy.deepcopy(stored)
+            heal = healed.pop("heal")  # the order of `recover`: remove the mark, then add its event
+            healed.setdefault("events", []).append(workspace.heal_event({"heal": heal}))
+            stored_records[index] = workspace.finish(healed, stored_records)
+            revisions[stored["id"]] = stored_records[index].get("revision", 0)
+        current = {record["id"]: record for record in stored_records}
     for index, record in enumerate(saved):
         if "heal" not in record:
             continue
-        healed = copy.deepcopy(record)
-        heal = healed.pop("heal")  # the order of `recover`: remove the mark, then add its event
-        healed.setdefault("events", []).append(workspace.heal_event({"heal": heal}))
-        saved[index] = workspace.finish(healed, saved)
+        view = copy.deepcopy(record)
+        view.pop("heal")
+        stored = current.get(record["id"])
+        view["revision"] = revisions.get(record["id"], (stored or record).get("revision", 0))
+        saved[index] = view
     return saved
 
 
 def _binding(workspace, records, record, github, publication, active, pace=None, final=True):
-    """Save 1 binding between 2 checkpoints. With final=False the second checkpoint is left to the next checkpoint of the call:
-    the stored intent then names this binding, and the recovery of `_active_records` accepts its record before or after it."""
+    """Save 1 binding between 2 checkpoints, in 1 store hold. With final=False the second checkpoint is left to the next
+    checkpoint of the call: the stored intent then names this binding, and the recovery of `_active_records` accepts its record
+    before or after it.
+
+    The hold reads the stored record and the full record list again (PLAN-STORY-985, D-11167): the save puts the new `github`
+    field on the stored record, so a Plan write in the gap stays. `records` keeps the values of the start read of the call,
+    with the new `github` field and the saved revision, so the call goes on with its wanted values."""
     event = {"operation": "github-binding", "publication": active["fingerprint"],
              "actor": workspace.actor, "at": model.timestamp()}
-    expected = copy.deepcopy(record)
-    expected["fields"]["github"] = copy.deepcopy(github)
-    expected["revision"] = record.get("revision", 0) + 1
-    expected["schema_version"], expected["workspace_id"] = 1, workspace.id
-    expected["native_id"] = record.get("native_id") or workspace.native_id(record["id"])
-    expected.setdefault("events", []).append(event)
-    # The checkpoint keeps the revision of a record from before a bare revision (a heartbeat keeps the source the same), so set
-    # it here: the recovery compares it with before_revision (PLAN-STORY-981, decision 3).
-    active["revisions"][record["id"]] = record.get("revision", 0)
-    active["binding_intent"] = {"id": record["id"], "before_revision": record.get("revision", 0),
-                                "before": model.digest(record), "after": model.digest(expected), "github": copy.deepcopy(github),
-                                "history": {"identity": _binding_identity(expected), "count": len(record.get("events", [])),
-                                            "before_events": model.digest(record.get("events", [])),
-                                            "after_events": model.digest(expected["events"]),
-                                            "before_binding": model.digest(record["fields"].get("github")),
-                                            "after_binding": model.digest(github)}}
-    _checkpoint(workspace, publication, active, pace)
-    saved = _save(workspace, records, record, github, event)
-    active["revisions"] = {r["id"]: r.get("revision", 0) for r in records}
-    active["bindings"] = _bindings(records)
-    active.pop("binding_intent")
-    if final:
-        _checkpoint(workspace, publication, active, pace)
-    return saved
+    with workspace.hold():
+        stored_records = list(workspace.records())
+        _held_control(workspace, stored_records)
+        # A loop, not `model.resolve`: resolve builds an index of the list (PLAN-STORY-766), and the id is the stored id.
+        stored = next((r for r in stored_records if r["id"] == record["id"]), None) or model.resolve(stored_records, record["id"])
+        expected = copy.deepcopy(stored)
+        expected["fields"]["github"] = copy.deepcopy(github)
+        expected["revision"] = stored.get("revision", 0) + 1
+        expected["schema_version"], expected["workspace_id"] = 1, workspace.id
+        expected["native_id"] = stored.get("native_id") or workspace.native_id(stored["id"])
+        expected.setdefault("events", []).append(event)
+        # The checkpoint keeps the revision of a record from before a bare revision (a heartbeat keeps the source the same),
+        # so set it here: the recovery compares it with before_revision (PLAN-STORY-981, decision 3).
+        active["revisions"][record["id"]] = stored.get("revision", 0)
+        active["binding_intent"] = {"id": stored["id"], "before_revision": stored.get("revision", 0),
+                                    "before": model.digest(stored), "after": model.digest(expected),
+                                    "github": copy.deepcopy(github),
+                                    "history": {"identity": _binding_identity(expected),
+                                                "count": len(stored.get("events", [])),
+                                                "before_events": model.digest(stored.get("events", [])),
+                                                "after_events": model.digest(expected["events"]),
+                                                "before_binding": model.digest(stored["fields"].get("github")),
+                                                "after_binding": model.digest(github)}}
+        _checkpoint(workspace, publication, active, pace, records=stored_records)
+        saved = _save(workspace, stored_records, stored, github, event)
+        view = copy.deepcopy(record)
+        view["fields"]["github"] = copy.deepcopy(github)
+        view["revision"] = saved.get("revision", 0)
+        records[:] = [view if r["id"] == record["id"] else r for r in records]
+        active["revisions"] = {r["id"]: r.get("revision", 0) for r in records}
+        active["bindings"] = _bindings(records)
+        active.pop("binding_intent")
+        if final:
+            _checkpoint(workspace, publication, active, pace, records=stored_records)
+    return view
 
 
 def _identity(issue):
@@ -2069,7 +2142,7 @@ def _queue_ready(local, fingerprint):
     return queue.get("fingerprint") == fingerprint and bool(queue.get("entries"))
 
 
-def _queue_part(workspace, client, local, fingerprint, writer, started):
+def _queue_part(workspace, client, local, fingerprint, writer, pace, max_writes=None):
     """A queue part (PLAN-STORY-754): save the bindings of the binding queue with no full board read and no GitHub write. The
     check read of an earlier part with the same fingerprint found them. The next full part (the last check) reads the board."""
     records, config, publication, active, _effective, _display = local
@@ -2078,8 +2151,8 @@ def _queue_part(workspace, client, local, fingerprint, writer, started):
     if writer != config["writer"] or client.viewer(config) != config["writer"]:
         raise PlanError("only the configured writer authenticated as the actual GitHub viewer can publish")
     records = _save_heals(workspace, records)  # Binding commits replace records.
-    pacer.load(workspace.control().get("github_pace") or [])  # each checkpoint saves the pace: keep the write times
-    pacer.sent, pacer.deadline = 0, started + PART_SECONDS
+    pacer.load(pace)  # each checkpoint saves the pace: keep the write times
+    pacer.sent, pacer.limit = 0, max_writes or PART_WRITES
     intent = active.get("binding_intent")
     if intent:
         _binding(workspace, records, model.resolve(records, intent["id"]), intent["github"], publication, active, pacer.times())
@@ -2091,20 +2164,18 @@ def _queue_part(workspace, client, local, fingerprint, writer, started):
                 "calls": before.get("calls", 0) + 1, "at": model.timestamp()}
     error = None
     try:
-        longest = 0.0
         while entries:
             entry = entries[0]
             current = model.resolve(records, entry["id"])
             binding = {**(current["fields"].get("github") or {}), **{key: entry[key] for key in QUEUE_KEYS}}
             if binding != current["fields"].get("github"):
-                # The budget rule of the check read: the first binding of the call always starts.
-                begun = pacer.monotonic()
-                if bound and begun + longest > pacer.deadline:
+                # A queue part ends at its write limit (D-11169): each binding counts as 1 write, and the first binding of
+                # the call always starts.
+                if bound and bound >= pacer.limit:
                     break
                 # The checkpoint of `_binding` still holds this entry, so after a stop the next queue part finds the binding
                 # saved and removes the entry with no write.
                 _binding(workspace, records, current, binding, publication, active, pacer.times(), final=False)
-                longest = max(longest, pacer.monotonic() - begun)
                 bound += 1
             entries.pop(0)
         if not entries:
@@ -2114,7 +2185,6 @@ def _queue_part(workspace, client, local, fingerprint, writer, started):
         raise
     finally:
         try:
-            control = workspace.control()
             if error is None:
                 # The end checkpoint (D-9221): a call that ends normally with complete: false records it.
                 active["progress"] = progress()
@@ -2122,12 +2192,7 @@ def _queue_part(workspace, client, local, fingerprint, writer, started):
                                        "progress": active["progress"], "at": active["progress"]["at"]}
                 _checkpoint(workspace, publication, active, pacer.times())
             else:
-                # After an error the stored checkpoint is the proof; change only its progress and the pace.
-                stored = (control.get("github_publication") or {}).get("active")
-                if stored is not None:
-                    stored["progress"] = progress()
-                control["github_pace"] = pacer.times()
-                workspace.save_control(control)
+                _save_stored(workspace, progress(), pacer.times())
         except Exception:
             if error is None:
                 raise
@@ -2137,17 +2202,41 @@ def _queue_part(workspace, client, local, fingerprint, writer, started):
             "stopped": "part-limit", "next_at": None}
 
 
+def _save_stored(workspace, progress, pace):
+    """After an error the stored checkpoint is the proof; change only its progress and the pace, in 1 store hold."""
+    with workspace.hold():
+        control = _held_control(workspace)
+        stored = (control.get("github_publication") or {}).get("active")
+        if stored is not None:
+            stored["progress"] = progress
+        control["github_pace"] = pace
+        workspace.save_control(control)
+
+
 def apply(workspace, fingerprint, writer, client=None, part=False, max_writes=None):
-    """Publish one preview. The caller holds the workspace lock until the checkpoints are saved. A `--part` call with a binding
-    queue of its fingerprint is a queue part (PLAN-STORY-754): it saves bindings with no full board read."""
+    """Publish one preview in 3 phases (PLAN-STORY-985, D-11165): (1) a short store hold reads the records, the config and
+    the control row; (2) the board read and each GitHub call run with no store lock; (3) each store write runs in its own
+    short hold (`workspace.hold()`). The caller holds `plan-github.lock` and no store lock (a caller that holds the store
+    lock makes each hold a no-op). A `--part` call with a binding queue of its fingerprint is a queue part (PLAN-STORY-754):
+    it saves bindings with no full board read."""
+    workspace.github_guard = None
+    try:
+        return _apply(workspace, fingerprint, writer, client, part, max_writes)
+    finally:
+        workspace.github_guard = None
+
+
+def _apply(workspace, fingerprint, writer, client, part, max_writes):
     client = client or Gh()
     pacer = client.pacer
-    started = pacer.monotonic()
-    local = _local(workspace)
+    started = pacer.monotonic()  # the SETTLE wait of a prior create counts from here
+    with workspace.hold():
+        local = _local(workspace)
+        pace = workspace.control().get("github_pace") or []
+    workspace.github_guard = _Guard((local[2].get("active") or {}).get("fingerprint"), local[1])
     if part and _queue_ready(local, fingerprint):
-        return _queue_part(workspace, client, local, fingerprint, writer, started)
+        return _queue_part(workspace, client, local, fingerprint, writer, pace, max_writes)
     records, config, snapshot, selected, found, desired, publication, active, display = _read(workspace, client, local)
-    read_time = pacer.monotonic() - started  # the check read starts only when a read of this length ends inside the budget
     records = list(records)  # Binding commits replace records; keep the read index immutable.
     by_id = {r["id"]: r for r in records}  # 1 record index for the lookups of this call (PLAN-STORY-766, decision 1 C)
 
@@ -2163,10 +2252,8 @@ def apply(workspace, fingerprint, writer, client=None, part=False, max_writes=No
     records[:] = _save_heals(workspace, records)
     by_id.clear()
     by_id.update((r["id"], r) for r in records)
-    pacer.load(workspace.control().get("github_pace") or [])
+    pacer.load(pace)
     pacer.sent, pacer.limit = 0, ((max_writes or PART_WRITES) if part else None)
-    # The larger of the part budget from the start and the write window after the start read (PLAN-STORY-805, D-9924).
-    pacer.deadline = max(started + PART_SECONDS, started + read_time + WRITE_WINDOW) if part else None
     source = _source(records, display.prd_hash)
     revisions = {r["id"]: r.get("revision", 0) for r in records}
     bindings = _bindings(records)
@@ -2220,13 +2307,7 @@ def apply(workspace, fingerprint, writer, client=None, part=False, max_writes=No
         _checkpoint(workspace, publication, active, pacer.times())
 
     def save_stored():
-        # After an error the stored checkpoint is the proof; change only its progress and the pace.
-        control = workspace.control()
-        stored = (control.get("github_publication") or {}).get("active")
-        if stored is not None:
-            stored["progress"] = progress()
-        control["github_pace"] = pacer.times()
-        workspace.save_control(control)
+        _save_stored(workspace, progress(), pacer.times())
 
     def left(stopped, next_at, failure=None):
         workspace.apply_complete = False  # the lock makes no backup push for this part (PLAN-STORY-752)
@@ -2297,9 +2378,10 @@ def apply(workspace, fingerprint, writer, client=None, part=False, max_writes=No
                     active[name].remove(identifier)
                 active["pending_at"].pop(identifier, None)
                 _checkpoint(workspace, publication, active, pacer.times())
-        # All identities are durable before any relationship or Project write.
-        if made and pacer.sent and pacer.deadline is not None and pacer.monotonic() + read_time > pacer.deadline:
-            raise PartEnd("part-limit", None)  # the next part reads the new identities at its start (PLAN-STORY-712)
+        # All identities are durable before any relationship or Project write. A part at its write limit ends here: the
+        # next part reads the new identities at its start (PLAN-STORY-712).
+        if made and pacer.limit is not None and pacer.sent >= pacer.limit:
+            raise PartEnd("part-limit", None)
         if made:
             snapshot = client.snapshot(config)
         if made or rebound:
@@ -2386,8 +2468,8 @@ def apply(workspace, fingerprint, writer, client=None, part=False, max_writes=No
         # A checkpoint is a success only after the affected values are read back. A call that wrote nothing to GitHub uses its
         # start read: no write of the call changed the board since then.
         wrote = bool(pacer.sent or deferred)
-        if pacer.sent and pacer.deadline is not None and pacer.monotonic() + read_time > pacer.deadline:
-            raise PartEnd("part-limit", None)  # the next part reads the board at its start and uses that read
+        if pacer.limit is not None and pacer.sent >= pacer.limit:
+            raise PartEnd("part-limit", None)  # at its write limit, the next part reads the board at its start and uses that read
         if active.pop("unverified", None) is not None:
             _checkpoint(workspace, publication, active, pacer.times())  # the check read below checks these writes
         verified = client.snapshot(config) if wrote else snapshot
@@ -2409,28 +2491,24 @@ def apply(workspace, fingerprint, writer, client=None, part=False, max_writes=No
                        "pushed_hash": model.digest(wanted)}
             if binding != current["fields"].get("github"):
                 due.append((identifier, binding))
-        longest = 0.0
         for identifier, binding in due:
-            # In a part, a binding starts only when the longest binding of this call still ends inside the budget. The first unit
-            # of progress of a call (its first GitHub write or its first binding) always starts, so each part makes progress.
-            begun = pacer.monotonic()
-            if pacer.deadline is not None and (pacer.sent or bound) and begun + longest > pacer.deadline:
-                # The check read passed for each item, so no GitHub write is left: keep the due bindings that this part did
-                # not save for the queue parts of the same fingerprint (PLAN-STORY-754, decisions 1 and 6).
+            # A part has no time budget (D-11169). It ends at its write limit, and a binding counts as 1 write against it,
+            # because each binding is 1 store hold and 1 Dolt commit and the call has a time limit (sofa-publish: 300 s). The
+            # first unit of progress of a call always starts. The due bindings that this part did not save go to the queue of
+            # the queue parts of the same fingerprint (PLAN-STORY-754, decisions 1 and 6).
+            if pacer.limit is not None and (pacer.sent or bound) and pacer.sent + bound >= pacer.limit:
                 active["binding_queue"] = {"fingerprint": fingerprint, "entries": [
                     {"id": key, **{name: value[name] for name in QUEUE_KEYS}} for key, value in due[bound:]]}
                 raise PartEnd("part-limit", None)
             rebind(current_record(identifier), binding, final=False)
-            longest = max(longest, pacer.monotonic() - begun)
             bound += 1
         publication["last"] = {"complete": True, "fingerprint": fingerprint, "source": source,
                                "source_revision": active["source_revision"],
                                "revisions": {r["id"]: r.get("revision", 0) for r in records},
                                "bindings": _bindings(records),
                                "at": model.timestamp(), "items": len(selected)}
-        _checkpoint(workspace, publication, None, pacer.times())
+        _checkpoint(workspace, publication, None, pacer.times(), complete=True)  # its hold makes the backup push
         succeeded = True
-        workspace.apply_complete = True  # the round push follows the lock (PLAN-STORY-752)
         return {"published": True, "complete": True, "fingerprint": fingerprint, "source_revision": active["source_revision"],
                 "items": len(selected), "writes": pacer.sent}
     except PartEnd as end:

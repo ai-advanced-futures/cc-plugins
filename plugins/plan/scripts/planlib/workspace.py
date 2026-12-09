@@ -218,6 +218,29 @@ def push_lock(beads_dir: Path, timeout: float) -> PushLock:
     return PushLock(descriptor)
 
 
+GITHUB_LOCK_FILE = "plan-github.lock"  # 1 publisher at a time: `github apply` and `github configure` (PLAN-STORY-985)
+GITHUB_BUSY = "another github apply or github configure runs on this workspace; try again after it ends."
+
+
+@contextmanager
+def github_lock(beads_dir: Path):
+    """Take `<beads>/plan-github.lock` with 1 try for the full time of `github apply` or `github configure`, or raise
+    StoreBusy with the text of BUSY_START (`sofa-publish` maps it to `busy`). The lock order: plan-github.lock, then
+    plan-push.lock, then plan.lock; a holder of plan.lock never waits for this lock (PLAN-STORY-985, D-11164)."""
+    descriptor = _lock_file(beads_dir.resolve() / GITHUB_LOCK_FILE)
+    try:
+        if not _take(descriptor, 0.0):
+            raise StoreBusy(f"{BUSY_START} {GITHUB_BUSY}")
+    except BaseException:
+        os.close(descriptor)
+        raise
+    try:
+        yield
+    finally:
+        fcntl.flock(descriptor, fcntl.LOCK_UN)
+        os.close(descriptor)
+
+
 def pause_after(failures: int) -> float:
     """The pause after `failures` failed pushes in a row: doubles from PLAN_BACKUP_RETRY, up to MAX_PAUSE (D-9251)."""
     if failures <= 0:
@@ -1530,7 +1553,9 @@ class Workspace:
 
     def hold_limit(self) -> float | None:
         """The latest normal end of this holder in seconds from its start, or None when nothing bounds it (D-9980)."""
-        if self.operation in ("migrate", "server-move") or (self.operation == "github-apply" and not self.part):
+        # A `github apply` takes the store lock only for its short store holds (PLAN-STORY-985), so each hold has the
+        # normal lock budget.
+        if self.operation in ("migrate", "server-move"):
             return None
         if self.operation == "backup" and self.push_limit is not None and self.backend.form != "server":
             # In the server form, the push of `backup` runs after the store lock (PLAN-STORY-853).
@@ -1589,6 +1614,16 @@ class Workspace:
             self._server_write_push(round_due)
         elif round_due:
             self._round_push()
+
+    @contextmanager
+    def hold(self):
+        """A short store hold of `github apply` (PLAN-STORY-985, D-11165): take `lock()` when no lock is held, else yield
+        at once. Each hold of a deferred-commit operation makes 1 Dolt commit when it wrote."""
+        if self._locked:
+            yield
+            return
+        with self.lock():
+            yield
 
     # PLAN-STORY-851: a read of the server form with no lock. ------------------------------------------------------
 

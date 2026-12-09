@@ -29,7 +29,7 @@ def parser():
     root.add_argument("--bd", default=os.environ.get("PLAN_BD", "bd"), help="Beads executable")
     root.add_argument("--actor", default=os.environ.get("PLAN_ACTOR"), help="human:<name> or agent:<id>")
     root.add_argument("--json", action="store_true", help="emit compact JSON (all output is structured)")
-    root.add_argument("--version", action="version", version="plan 0.17.33")
+    root.add_argument("--version", action="version", version="plan 0.17.35")
     commands = root.add_subparsers(dest="command", required=True)
 
     def command(name, help_text, mutation=False):
@@ -222,10 +222,14 @@ def execute(args):
         if args.github_command == "preview":
             # No lock here: preview takes its own store read (PLAN-STORY-982, D-11029).
             return {**github.preview(workspace), "saved": "local"}, 0
-        with workspace.lock():
+        from planlib.workspace import github_lock
+        # 1 publisher at a time (PLAN-STORY-985, D-11164). `apply` takes the store lock only for its short store holds,
+        # so its GitHub calls run with no store lock (D-11165).
+        with github_lock(workspace.beads_dir):
             if args.github_command == "configure":
-                result = github.configure(workspace, args.repo, args.owner, args.number,
-                                          args.writer, type_mode=args.type_mode)
+                with workspace.lock():
+                    result = github.configure(workspace, args.repo, args.owner, args.number,
+                                              args.writer, type_mode=args.type_mode)
             else:
                 result = github.apply(workspace, args.fingerprint, args.writer, part=args.part, max_writes=args.max_writes)
                 if result.get("complete") is False and not args.part:
