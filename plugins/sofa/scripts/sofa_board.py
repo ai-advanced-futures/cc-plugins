@@ -418,6 +418,14 @@ def board_owner(value):
 
 # The fields that sofa_board_forecast.simulate reads (also with .get()). The forecast gets only these, so its memo key
 # does not change when another field (a title, an owner, a pull request) changes (PLAN-STORY-900, decision 1).
+def plan_date(value):
+    """VALUE when it is a date YYYY-MM-DD, else None. A Plan date is a UTC date, used as it is (PLAN-STORY-837)."""
+    try:
+        return value if isinstance(value, str) and len(value) == 10 and dt.date.fromisoformat(value) else None
+    except ValueError:
+        return None
+
+
 FORECAST_FIELDS = {
     "story": ("id", "col", "milestone", "feature", "blockedBy", "hasSpec"),
     "feature": ("id", "specDir", "stories", "blockedBy", "milestone"),
@@ -505,6 +513,10 @@ def build_data(cfg, items, prs, desc, reqs, *, now, head, head_time, repo_url, g
         ev = evidence(i["id"])
         merged = [parse_ts(r["m"]) for r in ev["merged_code"] + ev["merged_test"] if r["m"]]
         completed = max(merged) if (state in ("done", "released") and merged) else (t_done[-1] if t_done else None)
+        done_day = None
+        if state in ("done", "released"):
+            # the day of the done line: the day of completedAt, else the Plan date actual_end_date (PLAN-STORY-837)
+            done_day = local_day(completed) if completed else plan_date(f.get("actual_end_date"))
         stories.append({
             "id": i["id"], "title": f["title"], "feature": f.get("parent"), "milestone": f.get("milestone"),
             "state": state, "col": story_column(state, ev), "owner": board_owner(f.get("owner")),
@@ -514,6 +526,7 @@ def build_data(cfg, items, prs, desc, reqs, *, now, head, head_time, repo_url, g
             "readyAt": t_ready[0].isoformat() if t_ready else None,
             "claimedAt": t_claim[0].isoformat() if t_claim else None,
             "completedAt": completed.isoformat() if completed else None,
+            "doneDay": done_day,
             "openPrs": ev["open"], "mergedPrs": ev["merged_code"] + ev["merged_test"],
             "criteria": len(i.get("criteria") or []),
         })
@@ -540,8 +553,8 @@ def build_data(cfg, items, prs, desc, reqs, *, now, head, head_time, repo_url, g
     miles.sort(key=lambda m: m["id"])
 
     # history: throughput and scope, from the first day that has any event to today
-    done_by_day = collections.Counter(local_day(parse_ts(s["completedAt"])) for s in stories
-                                      if s["completedAt"] and s["col"] in ("done", "released"))
+    done_by_day = collections.Counter(s["doneDay"] for s in stories
+                                      if s["doneDay"] and s["col"] in ("done", "released"))
     created_by_day = collections.Counter(local_day(parse_ts(s["createdAt"])) for s in stories if s["createdAt"])
     spec_by_day = collections.Counter(local_day(parse_ts(f["specMergedAt"])) for f in features if f["specMergedAt"])
     days = sorted(set(done_by_day) | set(created_by_day) | set(spec_by_day))
@@ -632,8 +645,8 @@ def build_data(cfg, items, prs, desc, reqs, *, now, head, head_time, repo_url, g
 
     # a done story that is older than history_days leaves the rows, and stays in the counts and the timeline
     cutoff = (today - dt.timedelta(days=cfg["history_days"])).isoformat()
-    kept = [s for s in stories if not (s["col"] in ("done", "released") and s["completedAt"]
-                                       and local_day(parse_ts(s["completedAt"])) < cutoff)]
+    kept = [s for s in stories if not (s["col"] in ("done", "released") and s["doneDay"]
+                                       and s["doneDay"] < cutoff)]
     hidden = len(stories) - len(kept)
     keep_ids = {s["id"] for s in kept}
     for f in features:
@@ -647,6 +660,7 @@ def build_data(cfg, items, prs, desc, reqs, *, now, head, head_time, repo_url, g
         "title": cfg["title"] or title_default, "timezone": cfg["timezone"],
         "counts": {"milestones": len(miles), "epics": len(epics), "features": len(features), "stories": len(stories),
                    "storiesHidden": hidden,
+                   "doneUndated": sum(1 for s in stories if s["col"] in ("done", "released") and not s["doneDay"]),
                    "prsMerged": sum(1 for p in prs if p["state"] == "MERGED"),
                    "prsOpen": sum(1 for p in prs if p["state"] == "OPEN")},
         "milestones": miles,

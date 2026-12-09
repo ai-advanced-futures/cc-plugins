@@ -770,6 +770,14 @@ footer { margin-top: 22px; font-size: 12px; color: var(--muted); max-width: 110c
     return s;
   }
   /* chart-math:end */
+  /* done-note:start
+     Pure function: tests/test_sofa_board_page.py runs this block in node (PLAN-STORY-837). */
+  function doneNote(n) {
+    if (!n) return "";
+    return n === 1 ? "1 done story has no done day, so the done line leaves it out."
+      : n + " done stories have no done day, so the done line leaves them out.";
+  }
+  /* done-note:end */
 
   function chartBar(expanded, f) {
     var h = chartHints(f);
@@ -814,6 +822,7 @@ footer { margin-top: 22px; font-size: 12px; color: var(--muted); max-width: 110c
     if (h.m4 && h.all) notes.push("All " + days + " days of history fit in 2 weeks, so the History choices draw the same days.");
     else if (h.all) notes.push("All " + days + " days of history fit in 4 weeks, so 4 weeks and All draw the same days.");
     if (h.fit) notes.push("Fit starts at 0 here, the same as From zero.");
+    if (doneNote(D.counts.doneUndated || 0)) notes.push(doneNote(D.counts.doneUndated || 0));
     h.note = notes.join(" ");
     return h;
   }

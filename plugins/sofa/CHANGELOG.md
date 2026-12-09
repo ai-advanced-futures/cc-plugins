@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.6.188
+
+The done line of the Board chart now counts the done stories that have only the Plan done date (`actual_end_date`), so it agrees with the done card (PLAN-STORY-837). The chart note names the number of done stories that have no date. The hour metrics, the forecast and `completedAt` do not change.
+
 ## 22.6.187
 
 The Board forecast runs about 2.5 times faster on a roadmap of 1000 stories. The forecast is the same (PLAN-STORY-942).
