@@ -18,6 +18,7 @@ milestone takes; gate = "now" (a gated milestone cannot start) or "access" (it o
 """
 from __future__ import annotations
 
+import bisect
 import random
 import re
 import statistics
@@ -29,6 +30,7 @@ SEED = 20261123
 GATE_OPEN_H = 72
 SPEC_TO_READY_H = 3
 DONE = ("done", "released")
+INF = float("inf")
 
 
 def weight_key(w):
@@ -109,7 +111,10 @@ def simulate(stories, features, miles, durations, spec_rates, now, rules, outsid
                                     if x in avail:
                                         avail[x] = t
                     slots = [0.0] * W
-                    pending = [s for s in order if s["id"] not in start]
+                    # only the stories that can start in this run (PLAN-STORY-942)
+                    pending = [s for s in order if s["id"] not in start and s["id"] not in outside
+                               and avail.get(s["id"]) is not None
+                               and not (gate == "now" and s["milestone"] in gated)]
                     for x in holding:  # a story that an implementer holds now
                         if x in start:
                             continue
@@ -124,32 +129,56 @@ def simulate(stories, features, miles, durations, spec_rates, now, rules, outsid
                         i = min(range(W), key=lambda j: slots[j])
                         t = slots[i]
                         pick = None
+                        nxt = INF  # the earliest time at which a failed check can pass
                         for s in pending:
                             x = s["id"]
                             a = avail.get(x)
-                            if a is None or a > t or x in outside:
+                            if a is None or x in outside:
+                                continue
+                            if a > t:
+                                nxt = min(nxt, a)
                                 continue
                             if s["milestone"] in gated and (gate == "now" or t < gate_open_h):
+                                if gate != "now":
+                                    nxt = min(nxt, gate_open_h)
                                 continue
-                            if any(b in S and (b not in finish or finish[b] > t) for b in s["blockedBy"]):
-                                continue
+                            blocked = False
+                            for b in s["blockedBy"]:
+                                if b in S and (b not in finish or finish[b] > t):
+                                    blocked = True
+                                    if b in finish:
+                                        nxt = min(nxt, finish[b])
                             pre = after.get(s["milestone"])
-                            if pre and any(y not in finish or finish[y] > t for y in ms_stories[pre]):
-                                continue
-                            fblock = F.get(s["feature"], {}).get("blockedBy", [])
-                            if any(b in S and (b not in finish or finish[b] > t) for b in fblock):
+                            if pre:
+                                for y in ms_stories[pre]:
+                                    if y not in finish or finish[y] > t:
+                                        blocked = True
+                                        if y in finish:
+                                            nxt = min(nxt, finish[y])
+                            for b in F.get(s["feature"], {}).get("blockedBy", []):
+                                if b in S and (b not in finish or finish[b] > t):
+                                    blocked = True
+                                    if b in finish:
+                                        nxt = min(nxt, finish[b])
+                            if blocked:
                                 continue
                             pick = s
                             break
                         if pick is None:
                             slots[i] = t + 1.0
+                            # each step is a pass of the old loop with no pick and no random call
+                            while (guard < 20000 and slots[i] < nxt and min(slots) < HORIZON_H
+                                   and slots.index(min(slots)) == i):
+                                slots[i] += 1.0
+                                guard += 1
                             continue
                         d = rng.choice(durations) * (weight if pick["milestone"] != base else 1.0)
                         start[pick["id"]], finish[pick["id"]] = t, t + d
                         slots[i] = t + d
                         pending.remove(pick)
+                    values = sorted(finish.values())
                     for day in range(15):
-                        cum_by_day[day].append(sum(1 for v in finish.values() if v <= day * 24))
+                        cum_by_day[day].append(bisect.bisect_right(values, day * 24))
                     for s in stories:
                         x = s["id"]
                         if s["col"] in DONE:

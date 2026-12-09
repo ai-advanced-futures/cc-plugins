@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.6.187
+
+The Board forecast runs about 2.5 times faster on a roadmap of 1000 stories. The forecast is the same (PLAN-STORY-942).
+
 ## 22.6.185
 
 The hitl daily digest lists only the decisions that a person can want to veto, as a Slack thread (PLAN-STORY-638, D-9065, D-9072, D-9073). It selects a decision with the level `middle` or `direction`, or with a subject from `sofa-state decision risky`, at most 20, and no vetoed row. The title message gives the count, the veto line and the chat watch line. The thread has 1 message for each area that has a decision (🧭 Product direction, 🛠️ Technical, 🔒 Security, 🔁 Process), each with a code block of numbered decisions, and 1 last message with the count of the other decisions and the command that lists them. Each sentence of context is escaped like the other hitl posts (`&amp;`, `&lt;`, `&gt;`, no run of 3 backquotes; issue 4215). The text follows the `doc-style` skill of the target repository, or a fallback. The Teams digest card uses the same selection, areas and numbers. No run that works today stops.
