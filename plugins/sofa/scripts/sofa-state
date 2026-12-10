@@ -6,7 +6,8 @@ busy timeout. Each command creates the schema when it is not there.
 
 Database path: --db PATH, else $SOFA_STATE_DB, else <main folder>/.sofa/state.db.
 Exit code: 0 on success; 2 on a bad argument (argparse), when `decision log` refuses
-its arguments, when `kv set` gets a key that starts with `decision.` or `rows.retired.`
+its arguments (also a `--basis` that is not a decision source), when `decision check` cannot run (1 when it has a
+finding), when `kv set` gets a key that starts with `decision.` or `rows.retired.`
 (or `floor.viewer.` from a team session) or the key `line.label` with a value that is not in the form
 `[a-z0-9][a-z0-9-]{0,31}`, when `item set` refuses
 its input (an id that is not in the form of an item id, a state that is not in the list, a new row with no
@@ -64,7 +65,7 @@ CREATE TABLE IF NOT EXISTS messages (
     subject TEXT, at TEXT);
 CREATE TABLE IF NOT EXISTS decisions (
     id TEXT PRIMARY KEY, story TEXT, level TEXT, confidence TEXT, reversibility TEXT,
-    visibility TEXT, decided_by TEXT, summary TEXT, at TEXT, vetoed_at TEXT);
+    visibility TEXT, decided_by TEXT, summary TEXT, at TEXT, vetoed_at TEXT, basis TEXT);
 CREATE TABLE IF NOT EXISTS interactions (
     id INTEGER PRIMARY KEY AUTOINCREMENT, story TEXT, kind TEXT, by_whom TEXT, at TEXT);
 -- 1 void row at most for 1 interaction (STORY-525). Each reader of interactions that counts rows skips a row that
@@ -308,6 +309,8 @@ def open_db(path):
     con.executescript(mev.SCHEMA)  # PLAN-STORY-972: merge_events and merge_scan_files
     # A store from an earlier version has no sessions.colour, items.left_over_at and items.state_was column.
     add_column(con, "sessions", "colour", "TEXT")
+    # The decision sources of a decision (decision-judge role, "Decision sources and information sources").
+    add_column(con, "decisions", "basis", "TEXT")
     add_column(con, "items", "left_over_at", "TEXT")
     add_column(con, "items", "state_was", "TEXT")
     # A store of sofa 15.5.0 has usage_calls with no job (STORY-520).
@@ -1033,15 +1036,16 @@ DECISION_ID_RE = re.compile(r"D-([0-9]{1,9})")
 
 INSERT_DECISION = """
     INSERT INTO decisions (id, story, level, confidence, reversibility, visibility,
-                           decided_by, summary, at, vetoed_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
+                           decided_by, summary, at, vetoed_at, basis)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)
 """
 
 ON_ID_CONFLICT_UPDATE = """
     ON CONFLICT(id) DO UPDATE SET
         story = excluded.story, level = excluded.level, confidence = excluded.confidence,
         reversibility = excluded.reversibility, visibility = excluded.visibility,
-        decided_by = excluded.decided_by, summary = excluded.summary, at = excluded.at
+        decided_by = excluded.decided_by, summary = excluded.summary, at = excluded.at,
+        basis = excluded.basis
 """
 
 
@@ -1248,6 +1252,13 @@ def cmd_decision_log(con, a):
     refuse_retired(con, a, "items", a.story, "--story")
     refuse_private_key(con, "decision log", "items", a.story, "--story")
     refuse_login_in_keys(con, "decision log", a.by)
+    basis_since(con, a.at)
+    basis = " ".join(a.basis or []) or None
+    if basis is not None:
+        faults = basis_faults(con, basis, a.level, a.reversibility)
+        if faults:
+            raise UsageError("decision log: --basis is not a decision source: " + "; ".join(faults)
+                             + "; no decision written.", code=2)
     decision_id = a.id or next_decision_id(con)
     old = con.execute("SELECT story FROM decisions WHERE id = ?", (decision_id,)).fetchone()
     if old and not a.replace:
@@ -1256,7 +1267,7 @@ def cmd_decision_log(con, a):
     # Only --replace writes over a row. A plain insert fails on an id that exists.
     sql = INSERT_DECISION + (ON_ID_CONFLICT_UPDATE if a.replace else "")
     con.execute(sql, (decision_id, a.story, a.level, a.confidence, a.reversibility,
-                      a.visibility, a.by, a.summary, a.at))
+                      a.visibility, a.by, a.summary, a.at, basis))
     con.commit()
     print(decision_id)
     subjects = risky_subjects(a.by, a.summary)
@@ -1264,6 +1275,191 @@ def cmd_decision_log(con, a):
         print(f"sofa-state: decision {decision_id} names a risky subject ({', '.join(subjects)}): if it adds or "
               "changes that subject or accepts a risk on it, send BLOCKED · decision before the PR opens "
               "(station Rule 7)", file=sys.stderr)
+
+
+# --- the basis of a decision, and the check of the decisions of a PR body ---
+#
+# A decision source is a page of a graph that its owner role writes, a decision of a person or of decision-judge,
+# the Plan record, the spec of the story, the code on main, or the reference program (decision-judge role,
+# "Decision sources and information sources"). A basis names 1 or more of them, each as 1 word with a fixed form.
+# The check reads no free text, so a model does not judge the form.
+BASIS_GRAPHS = ("adr", "prd", "system-design", "ddd")
+BASIS_WORDS = ("spec", "code", "reference", "own-detail")
+BASIS_PAGE_RE = re.compile(r"([a-z][a-z0-9-]*):/([A-Za-z0-9][A-Za-z0-9._/-]*)")
+BASIS_PLAN_RE = re.compile(r"plan:[A-Za-z0-9][A-Za-z0-9._-]{0,79}")
+BASIS_FORMS = ("<graph>:/<path> (graph: " + ", ".join(BASIS_GRAPHS) + "), D-<n> of a person or of decision-judge, "
+               "plan:<ID>, " + ", ".join(BASIS_WORDS))
+# The heading of the block (station Rule 7), a line of the block, and the D-id of a judge on a line.
+DECISIONS_HEADING_RE = re.compile(r"##[ \t]+Autonomous decisions[ \t]*")
+BLOCK_LINE_RE = re.compile(r"-[ \t]+[`*]{0,2}(D-[0-9]{1,9})(?![0-9])")
+BLOCK_NONE_RE = re.compile(r"-[ \t]+[`*]{0,2}none\b", re.IGNORECASE)
+JUDGE_REF_RE = re.compile(r"·[ \t]*judge[ \t]+[`*]{0,2}(D-[0-9]{1,9})(?![0-9])")
+
+
+def is_source_author(by):
+    """True when BY is a person, hitl or decision-judge: a decision of such an author is a decision source itself.
+    `--by` is a word that the caller gives, so this is a consistency check and not a security boundary."""
+    return by in ("decision-judge", "hitl") or (by or "").startswith("human:")
+
+
+def basis_since(con, at):
+    """The time from which a decision needs a basis: the first time that a sofa-state with the basis rule wrote to
+    this store. An older row has no basis and passes the check."""
+    row = con.execute("SELECT value FROM kv WHERE key = 'decision.basis.since'").fetchone()
+    if row is None:
+        con.execute("INSERT OR IGNORE INTO kv (key, value) VALUES ('decision.basis.since', ?)", (at,))
+        row = con.execute("SELECT value FROM kv WHERE key = 'decision.basis.since'").fetchone()
+    return row["value"]
+
+
+def source_decision_fault(con, decision_id):
+    """Why the decision DECISION_ID is not a decision source, or None."""
+    row = con.execute("SELECT decided_by, vetoed_at FROM decisions WHERE id = ?", (decision_id,)).fetchone()
+    if row is None:
+        return f"{decision_id} is not in the store"
+    if not is_source_author(row["decided_by"]):
+        return f"{decision_id} is not a decision of a person or of decision-judge"
+    if row["vetoed_at"]:
+        return f"{decision_id} has a veto"
+    return None
+
+
+def basis_faults(con, basis, level, reversibility):
+    """The faults of the form of BASIS and of the decisions that it names. It opens no file."""
+    faults = []
+    words = basis.split()
+    if not words:
+        return ["the basis is empty"]
+    for word in words:
+        page = BASIS_PAGE_RE.fullmatch(word)
+        if page:
+            if page.group(1) not in BASIS_GRAPHS:
+                faults.append(f"a page of the graph {page.group(1)} is an information source, so send the question "
+                              "as BLOCKED · decision (station Rule 2)")
+            elif ".." in page.group(2).split("/"):
+                faults.append("a page path has a .. part")
+        elif DECISION_ID_RE.fullmatch(word):
+            fault = source_decision_fault(con, word)
+            if fault:
+                faults.append(fault)
+        elif word == "own-detail":
+            if level != "detail" or reversibility != "reversible":
+                faults.append("own-detail is only for a decision with the level detail that is reversible")
+        elif word not in BASIS_WORDS and not BASIS_PLAN_RE.fullmatch(word):
+            faults.append(f"a word has no known form (the forms: {BASIS_FORMS})")
+    return faults
+
+
+def graph_folders(root):
+    """The folder of each graph of <root>/.claude/knowledge.json. Raises UsageError (exit 2) when it cannot read it."""
+    path = os.path.join(root, ".claude", "knowledge.json")
+    try:
+        with open(path, encoding="utf-8") as handle:
+            graphs = json.load(handle)["graphs"]
+        return {name: value["path"] for name, value in graphs.items()}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+        raise UsageError(f"decision check: cannot read the graphs of .claude/knowledge.json ({type(error).__name__}); "
+                         "nothing checked.", code=2)
+
+
+def page_fault(root, head, folders, word):
+    """Why the page WORD (<graph>:/<path>) is not in the main folder and not in the commit HEAD, or None."""
+    graph, rel = BASIS_PAGE_RE.fullmatch(word).groups()
+    folder = folders.get(graph)
+    if not isinstance(folder, str) or os.path.isabs(folder) or ".." in folder.split("/"):
+        return f"the graph {graph} has no folder in .claude/knowledge.json"
+    path = f"{folder.strip('/')}/{rel}"
+    if os.path.isfile(os.path.join(root, path)):
+        return None
+    if head:
+        done = subprocess.run(["git", "-C", root, "cat-file", "-e", f"{head}:{path}"],
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if done.returncode == 0:
+            return None
+    return f"the page {word} is not in the main folder" + (" and not in the head of the PR" if head else "")
+
+
+def decision_block(body):
+    """The lines of the block `## Autonomous decisions` of BODY, or None with no heading. A line with a new heading
+    ends the block."""
+    lines = body.splitlines()
+    starts = [i for i, line in enumerate(lines) if DECISIONS_HEADING_RE.fullmatch(line.strip())]
+    if not starts:
+        return None
+    block = []
+    for line in lines[starts[-1] + 1:]:
+        if re.match(r"#{1,6}[ \t]", line):
+            break
+        if line.strip().startswith("- "):
+            block.append(line.strip())
+    return block
+
+
+def cmd_decision_check(con, a):
+    """Check that each decision of the block `## Autonomous decisions` of a PR body has a decision source. 1 line
+    for each finding and 1 count line. Exit 0: no finding. Exit 1: a finding. Exit 2: the check could not run."""
+    if not HEAD_COMMIT_RE.fullmatch(a.head or "0" * 40):
+        raise UsageError("decision check: --head is not a full commit id (40 hex digits); nothing checked.", code=2)
+    try:
+        body = sys.stdin.read() if a.body_file == "-" else open(a.body_file, encoding="utf-8").read()
+    except (OSError, ValueError) as error:
+        raise UsageError(f"decision check: cannot read the body ({type(error).__name__}); nothing checked.", code=2)
+    if body.strip() in ("", "null"):
+        # An empty body, or the `null` that jq prints for a missing field, is a read that failed, not a PR body.
+        raise UsageError("decision check: the body is empty; nothing checked.", code=2)
+    root = a.root or main_folder()
+    since = basis_since(con, a.at)
+    con.commit()
+    block = decision_block(body)
+    findings, checked, folders = [], 0, None
+    if block is None:
+        findings.append("the body has no heading ## Autonomous decisions")
+    elif not block:
+        findings.append("the block has no line that starts with `- `")
+    for line in block or []:
+        found = BLOCK_LINE_RE.match(line)
+        if not found:
+            if not BLOCK_NONE_RE.match(line):
+                findings.append("a line of the block names no D-id at its start and does not say none")
+            continue
+        checked += 1
+        decision_id = found.group(1)
+        row = con.execute("SELECT * FROM decisions WHERE id = ?", (decision_id,)).fetchone()
+        if row is None:
+            findings.append(f"{decision_id} is not in the store")
+            continue
+        if row["vetoed_at"]:
+            # A veto fails each row, also a row from before the rule: a person refused that decision.
+            findings.append(f"{decision_id} has a veto")
+            continue
+        if is_source_author(row["decided_by"]):
+            continue
+        judge = JUDGE_REF_RE.search(line)
+        if judge and source_decision_fault(con, judge.group(1)) is None:
+            continue
+        if (row["at"] or "") < since:
+            continue
+        if not row["basis"]:
+            findings.append(f"{decision_id} has no basis: write it again with `sofa-state decision log --id "
+                            f"{decision_id} --replace ... --basis <decision source>`, or send BLOCKED · decision")
+            continue
+        faults = basis_faults(con, row["basis"], row["level"], row["reversibility"])
+        for word in row["basis"].split():
+            if BASIS_PAGE_RE.fullmatch(word) and word.split(":/")[0] in BASIS_GRAPHS and ".." not in word.split("/"):
+                if folders is None:
+                    folders = graph_folders(root)
+                fault = page_fault(root, a.head, folders, word)
+                if fault:
+                    faults.append(fault)
+        findings.extend(f"{decision_id}: {fault}" for fault in faults)
+    for finding in findings:
+        print(f"fail: {plain(finding)}")
+    print(f"decision check: {checked} decision(s) checked, {len(findings)} finding(s)")
+    if findings:
+        raise Quiet("", code=1)
+
+
+HEAD_COMMIT_RE = re.compile(r"[0-9a-f]{40}")
 
 
 # STORY-226: the subjects of a self-logged decision that go to decision-judge before the PR opens (D-10454).
@@ -1341,7 +1537,7 @@ def cmd_decision_list(con, a):
         args.append(a.since)
     rows = con.execute(sql + " ORDER BY at, id", args).fetchall()
     emit(rows, a.json, ["id", "story", "level", "confidence", "reversibility", "visibility",
-                        "decided_by", "at", "vetoed_at", "summary"])
+                        "decided_by", "at", "vetoed_at", "basis", "summary"])
 
 
 # --- asks ---
@@ -7017,6 +7213,13 @@ def build_parser():
     sp.add_argument("--visibility", required=True, choices=DECISION_VISIBILITIES)
     sp.add_argument("--by", required=True, help="who decided, for example decision-judge or hitl")
     sp.add_argument("--summary", required=True)
+    sp.add_argument("--basis", action="append", metavar="SOURCE",
+                    help="a decision source of the decision; repeat it. The forms: " + BASIS_FORMS)
+    sp = leaf(d, "check", cmd_decision_check,
+              "check that each decision of the block ## Autonomous decisions of a PR body has a decision source")
+    sp.add_argument("--body-file", required=True, help="the file with the PR body; - reads stdin")
+    sp.add_argument("--head", help="the head commit of the PR: a page that the PR adds counts")
+    sp.add_argument("--root", help="the folder with .claude/knowledge.json (default: the main folder)")
     sp = leaf(d, "floor", cmd_decision_floor, "print the floor of the decision ids and the next id")
     sp.add_argument("--set", metavar="N", help="set the floor to N; not below the highest id of the store")
     sp = leaf(d, "risky", cmd_decision_risky, "print the risky subjects that the summary of a decision names")

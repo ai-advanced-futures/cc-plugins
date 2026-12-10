@@ -36,6 +36,7 @@ Check the Proofs block first, on the head that you review, before you read the d
 - A missing heading, or a heading with no such line, is a `VERDICT: CHANGES` finding, also when all else is good.
 - Check it again in each review round, because the author can change the body with no new head.
 - For each line of `## Autonomous decisions` with a D-id, read the row (`sofa-state decision list --story <story> --json`). When its `decided_by` is not `decision-judge` or `hitl`, and its summary matches the word list of `sofa-state` (the same warning that `decision log` prints), the line needs `· judge <D-id>` or `· cite only: <reason>`. A line with neither is a `VERDICT: CHANGES` finding. A `cite only` reason that the summary does not support is a finding too. `sofa-state decision risky --id <D-id>` prints the subjects of the row that match, or nothing.
+- Attack the basis of each decision, because the merger checks only its form. Read the `basis` of each row of the block (`sofa-state decision list --story <story> --json`), and open each page or decision that it names. A finding for `VERDICT: CHANGES` is: a basis that does not give the pick of the summary; a pick that needs a fact of a `knowledge` page with no `· judge <D-id>` on its line; `own-detail` on a choice that changes behavior that a user sees or a rule of another story; and a choice in the diff that the block does not list.
 
 Why: with no such heading, a PR can merge with decisions that no role logged or checked, also when each role gave `APPROVE`.
 
