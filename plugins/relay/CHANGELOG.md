@@ -3,6 +3,19 @@
 All notable changes to relay are documented here. This project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## 5.5.9
+
+### Fixed
+- `verify-loop-node.sh` reads the full command line of the helper when it checks that the helper is alive. Before, on Linux with the variable `COLUMNS` in the environment, `ps` cut the command line, a helper with a long path did not match, and the node recorded `failed:no-reply` for a step whose helper was alive and left that helper running.
+
+### Changed
+- `verify-loop-node.sh` looks at the helper 10 times in each second in its wait loops (the pid file, the ready file, the end of a helper group, and the helper exit after a settled session). Before, each loop looked 1 time in each second, so a step that was ready after some milliseconds cost 1 full second. The limit of each wait stays the same: 5, `RELAY_VERIFY_READY_SECONDS` (90), 5, and 30 seconds.
+- `verify-loop-node.sh` reads the limit of the helper exit wait from `RELAY_VERIFY_HELPER_EXIT_SECONDS`. The default stays 30 seconds.
+- `acpx-wait.sh` ends its wait at the budget. Before, a silent stream ended the wait at the next 5 second mark after the budget, so a budget of 1 second took 5 seconds.
+- `acpx-wait.sh` stops its wait for the end of the watch process when the process ends. The limit before the kill stays 2 seconds. Before, each call paused the full 2 seconds.
+
+What you change: nothing.
+
 ## 5.5.8
 
 ### Fixed
