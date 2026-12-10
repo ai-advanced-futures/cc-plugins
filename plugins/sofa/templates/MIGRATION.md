@@ -238,7 +238,7 @@ A later request to use Plan is a separate change that the user approves. Follow 
 ## 8 → 9
 
 1. Section 3: for each of decision-judge, scribe, tracker, plan-auditor, merger and monitoring, set the tier to `on demand` if the row has `always`. Set the `Starts when` cell if the row has the template 8 text: decision-judge `Always running` becomes ``A `BLOCKED · decision`, or an `ASK` for hitl``, scribe `Always running` becomes ``A `learn:`, `validate` or `lower` task``, and monitoring `An environment exists` becomes ``An environment with logs or metrics exists, or a feature is `done` ``. Keep the `Starts when` cells of tracker, plan-auditor and merger, because template 9 has the template 8 text in them. Keep a tier or a `Starts when` cell that differs from template 8: that difference is a choice of this repository.
-2. Section 3: add the `Tiers:` paragraph of the template below the roles table, above the `Compact at:` note.
+2. Section 3: add the `Tiers:` paragraph of the template below the roles table, above the `Compact at:` note. Then, for each row of the table that has the tier `always` after item 1, and whose role the paragraph does not name with ``is `always` ``, add the sentence ``<role> is `always`: a choice of this repository.`` before the sentence that starts with `Each other role`. Add the sentences in the order of the rows of the table. Keep the sentence that starts with `Each other role`. Write no other sentence of your own into the paragraph.
 3. Section 4, decision flow: replace `knowledge:ask in a fork` with `knowledge:ask (station Rule 2)`, as in the template line.
 4. Section 9: add the row `Migrated to sofa template version 9`.
 5. Set `<!-- sofa-template-version: 9 -->`.
