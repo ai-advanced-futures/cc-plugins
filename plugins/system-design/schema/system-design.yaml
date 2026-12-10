@@ -95,7 +95,7 @@ types:
     pattern: '^[a-z-]+-\d+$'
   DecisionSource:
     typeof: string
-    pattern: '^(adr|human:[A-Za-z0-9._-]+, \d{4}-\d{2}-\d{2})$'
+    pattern: '^(adr|(human:[A-Za-z0-9._-]+|decision-judge:D-\d+), \d{4}-\d{2}-\d{2})$'
   OneLine:
     typeof: string
     pattern: '^[^|\n]+$'

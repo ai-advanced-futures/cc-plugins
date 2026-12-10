@@ -49,8 +49,9 @@ An ADR save failure leaves the decision unsaved and its area unsettled, with
 partial graph paths reported.
 
 The area row links the saved ADR with `--with key=`, `--with binds=`, and
-`--with source=adr`. A row without an ADR uses the supplied
-`source: "human:<login>, <date>"`, because its source must be real.
+`--with source=adr`. A row without an ADR uses the supplied source
+`"human:<login>, <date>"`, or `"decision-judge:<D-id>, <date>"` for a decision
+of decision-judge, because its source must be real.
 An area becomes `decided` only when the supplied findings settle it and
 no unresolved `open_rows` or `fog` remains, with
 `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py --root "<git root>" log Settle "<slug> <old state> -> decided"` for the change. Other state changes

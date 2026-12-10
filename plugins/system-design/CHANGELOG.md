@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.19
+
+### Changed
+
+- A `decisions` row with no ADR accepts the source `decision-judge:<D-id>, <date>`, for example `decision-judge:D-7032, 2026-11-13`, as `docs/adlc.md` section 4 gives it. The schema, the E16 rule and the learn skill name the 3 forms (STORY-477).
+
 ## 0.4.18
 
 ### Added

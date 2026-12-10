@@ -11,7 +11,7 @@ from sdlib.regen import strip_generated
 SIX = ("source", "stimulus", "environment", "response", "response_measure")
 BODY_ID_RE = re.compile(r"(?<![\w:/-])([A-Z]+)-(\d{2,})(?![\w-])")
 MEASURE_RE = re.compile(r"\d|<|>|=")
-SOURCE_RE = re.compile(r"^(adr|human:[A-Za-z0-9._-]+, \d{4}-\d{2}-\d{2})$")
+SOURCE_RE = re.compile(r"^(adr|(human:[A-Za-z0-9._-]+|decision-judge:D-\d+), \d{4}-\d{2}-\d{2})$")
 
 
 def e8_w2(ctx):
@@ -150,10 +150,10 @@ def e16(ctx):
                 out.append(ctx.issue(ERROR, "E16", path, f"the row key {key} is retired", "decisions"))
             if "|" in str(row.get("binds")) or "\n" in str(row.get("binds")):
                 out.append(ctx.issue(ERROR, "E16", path, f"the row {key} binds text has a | or a new line", "decisions"))
-            if not row.get("adr") and not str(row.get("source", "")).startswith("human:"):
-                out.append(ctx.issue(ERROR, "E16", path, f"the row {key} has no ADR, so its source starts with human:", "decisions"))
+            if not row.get("adr") and not str(row.get("source", "")).startswith(("human:", "decision-judge:")):
+                out.append(ctx.issue(ERROR, "E16", path, f"the row {key} has no ADR, so its source starts with human: or decision-judge:", "decisions"))
             if not SOURCE_RE.match(str(row.get("source", ""))):
-                out.append(ctx.issue(ERROR, "E16", path, f"the row {key} source is adr or human:<login>, <date>", "decisions"))
+                out.append(ctx.issue(ERROR, "E16", path, f"the row {key} source is adr, human:<login>, <date> or decision-judge:<D-id>, <date>", "decisions"))
     return out
 
 
