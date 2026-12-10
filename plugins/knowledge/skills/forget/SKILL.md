@@ -1,7 +1,7 @@
 ---
 description: Removes one page from any brain, each page that cannot exist without it, and each reference to it in every graph, after one yes. A protected page, a missing brain plugin, or a graph with no manifest stops it before any change. Use for "/knowledge:forget <graph>:/<path>", "forget this page", and "remove this decision everywhere".
 argument-hint: "<graph>:/<path>"
-allowed-tools: Read, Edit, Grep, Glob, Skill, AskUserQuestion, Bash(uv run *), Bash(MSYS_NO_PATHCONV=1 uv run *), Bash(bash *), Bash(git *), Bash(gh issue create *)
+allowed-tools: Read, Edit, Grep, Glob, Skill, AskUserQuestion, Bash(git rev-parse --show-toplevel), Bash(MSYS_NO_PATHCONV=1 uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py" forget-plan *), Bash(MSYS_NO_PATHCONV=1 uv run ${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py forget-plan *), Bash(MSYS_NO_PATHCONV=1 uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py" brain-save unlink *), Bash(MSYS_NO_PATHCONV=1 uv run ${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py brain-save unlink *), Bash(MSYS_NO_PATHCONV=1 uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py" brain-save remove *), Bash(MSYS_NO_PATHCONV=1 uv run ${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py brain-save remove *), Bash(MSYS_NO_PATHCONV=1 uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py" brain-save log *), Bash(MSYS_NO_PATHCONV=1 uv run ${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py brain-save log *), Bash(MSYS_NO_PATHCONV=1 uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py" remote-checkout *), Bash(MSYS_NO_PATHCONV=1 uv run ${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py remote-checkout *), Bash(MSYS_NO_PATHCONV=1 uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py" remote-publish *), Bash(MSYS_NO_PATHCONV=1 uv run ${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py remote-publish *), Bash(gh issue create --repo ai-advanced-futures/cc-plugins *)
 ---
 
 # Forget a page
@@ -12,12 +12,18 @@ The target is: **$ARGUMENTS**
 
 Run `git rev-parse --show-toplevel` on its own. Its output is `<git root>`.
 When it fails, stop with: "This is not a git repository." Write that path
-itself in each command, and not a command or a variable. Run one command for
-each Bash call.
+itself in each command, and not a command or a variable.
+
+Run each command alone. Do not join commands with `;`, `&&`, `||` or `|`, and
+do not use `$(...)`, backticks, `echo "exit $?"` or a redirect such as
+`> file`, because the grant of the step does not match such a command, and
+Claude Code then asks.
+Put a long text on standard input with the here-document of the step. Write a
+file only with the Write tool.
 
 ## Step 1: the plan
 
-Run `MSYS_NO_PATHCONV=1 uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py" --root "<git root>" forget-plan $ARGUMENTS`. Each line has one of these forms:
+Run `MSYS_NO_PATHCONV=1 uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py" forget-plan --root "<git root>" $ARGUMENTS`. Each line has one of these forms:
 
 | Line | Meaning |
 |---|---|
@@ -40,12 +46,10 @@ The person gives one yes for the whole tree.
 
 ## Step 3: the save code
 
-For each graph of the plan, read `plugin` and `save_code` in its
-`manifest.md`, and find the plugin:
-`MSYS_NO_PATHCONV=1 uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py" --root "<git root>" brain-root --graph <graph>`.
-It prints the plugin root. On exit 1, stop and report its stderr line.
-The save code of that graph is `MSYS_NO_PATHCONV=1 uv run "<plugin root>/<save_code>" --root "<git root>"`.
-Write it in full in each command below.
+Write each change of a graph through the command `brain-save` of this
+plugin, as the items below show. It finds the save code of that graph and runs
+its write command (`unlink`, `remove` or `log`) with the arguments after `--`.
+On exit 1, stop and report its stderr line. Write each command in full.
 
 `<stem>` is the last part of the node of the UNLINK or REMOVE line, with no
 `.md`: the node `ddd:/terms/TERM-17.md` gives `TERM-17`. Write `<value>` as
@@ -59,11 +63,11 @@ change it into a Windows path, and the save code cannot find it.
 
 Do the steps in this order, for local graphs only:
 
-1. For each UNLINK line: `MSYS_NO_PATHCONV=1 uv run "<plugin root>/<save_code>" --root "<git root>" unlink <stem> <field> <value>`.
-2. For each REMOVE line, last line first: `MSYS_NO_PATHCONV=1 uv run "<plugin root>/<save_code>" --root "<git root>" remove <stem>`.
+1. For each UNLINK line: `MSYS_NO_PATHCONV=1 uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py" brain-save unlink --root "<git root>" --graph <graph> -- <stem> <field> <value>`.
+2. For each REMOVE line, last line first: `MSYS_NO_PATHCONV=1 uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py" brain-save remove --root "<git root>" --graph <graph> -- <stem>`.
 3. For each EDIT line: open the page, and change the mention so that it does
    not name the page. Write one Report entry for each edit:
-   `MSYS_NO_PATHCONV=1 uv run "<plugin root>/<save_code>" --root "<git root>" log Report "forget: I edited <node> line <line>: <what changed>"`.
+   `MSYS_NO_PATHCONV=1 uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py" brain-save log --root "<git root>" --graph <graph> -- Report "forget: I edited <node> line <line>: <what changed>"`.
 
 When an operation fails, stop, and report the failed command and its output.
 
@@ -72,9 +76,16 @@ When an operation fails, stop, and report the failed command and its output.
 For each REMOTE line, ask a separate yes: "Open a pull request in <repo>
 that removes these references?" On yes:
 
-1. `uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py" --root "<git root>" remote-checkout <graph>`. It prints the clone folder.
-2. Do Step 3 with `--root <clone>` for the lines of that graph.
-3. `uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py" --root "<git root>" remote-publish <graph> --branch knowledge/forget-<date> --title "Forget <target>" --body-file <file>`.
+1. `MSYS_NO_PATHCONV=1 uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py" remote-checkout --root "<git root>" <graph>`. It prints the clone folder.
+2. Do Step 3 for the lines of that graph, and add `--remote` after `--graph <graph>` in each `brain-save` command, so that it writes the clone.
+3. Open the pull request. Before the call, check that no line of the body is
+   `CC_PLUGINS_PR_BODY_END`. When 1 is, add `_2` to the delimiter.
+
+   ```bash
+   MSYS_NO_PATHCONV=1 uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py" remote-publish --root "<git root>" <graph> --branch knowledge/forget-<date> --title "Forget <target>" --body-file - <<'CC_PLUGINS_PR_BODY_END'
+   <the pull request body>
+   CC_PLUGINS_PR_BODY_END
+   ```
 
 One pull request for each repository. Until it merges, the remote graph can
 still link to the page. The general check reports that link as a warning.
@@ -103,3 +114,12 @@ will hold it. Then ask a second question: "Open the issue with this body?
 of the project that must stay private." When the person changes the body, show
 it again and ask again. Open it only after a yes to the second question,
 because the first yes is to the offer and not to the text.
+Before the call, check that no line of the body is
+`CC_PLUGINS_ISSUE_BODY_END`. When 1 is, add `_2` to the delimiter.
+The here-document holds only the body that the person accepted.
+
+```bash
+gh issue create --repo ai-advanced-futures/cc-plugins --title "knowledge:forget report" --body-file - <<'CC_PLUGINS_ISSUE_BODY_END'
+<the body that the person accepted>
+CC_PLUGINS_ISSUE_BODY_END
+```

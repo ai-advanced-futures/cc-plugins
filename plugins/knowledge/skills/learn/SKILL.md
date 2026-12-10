@@ -1,7 +1,7 @@
 ---
 description: Saves knowledge into the generic knowledge graph - a document, a URL, or an answer that the person accepted from an ask - through the save code knowledge_graph.py, then runs both checks and reports. Use for "/knowledge:learn", "ingest this", "add this source to the wiki", and the "Learn this answer?" offer of an ask.
 argument-hint: "[path | URL | answer]"
-allowed-tools: Read, Write, Edit, Glob, Grep, WebFetch, Skill, AskUserQuestion, Bash(uv run *), Bash(git *), Bash(gh issue create *), Bash(mkdir *), Bash(cp *), Bash(test *), Bash(ls *)
+allowed-tools: Read, Write, Edit, Glob, Grep, WebFetch, Skill, AskUserQuestion, Bash(git rev-parse --show-toplevel), Bash(uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge_graph.py" *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/knowledge_graph.py *), Bash(uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py" brain-save set *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py brain-save set *), Bash(uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py" remote-checkout *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py remote-checkout *), Bash(uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py" remote-publish *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py remote-publish *), Bash(gh issue create --repo ai-advanced-futures/cc-plugins *), Bash(cp *), Bash(mkdir -p *), Bash(ls *)
 ---
 
 # Learn into the knowledge graph
@@ -12,8 +12,14 @@ The input is: **$ARGUMENTS**
 
 Run `git rev-parse --show-toplevel` on its own. Its output is `<git root>`.
 When it fails, stop with: "This is not a git repository." Write that path
-itself in each command, and not a command or a variable. Run one command for
-each Bash call.
+itself in each command, and not a command or a variable.
+
+Run each command alone. Do not join commands with `;`, `&&`, `||` or `|`, and
+do not use `$(...)`, backticks, `echo "exit $?"` or a redirect such as
+`> file`, because the grant of the step does not match such a command, and
+Claude Code then asks.
+Put a long text on standard input with the here-document of the step. Write a
+file only with the Write tool.
 
 ## Step 0: the guard
 
@@ -25,7 +31,7 @@ are not a stop, because Step 5 runs the checks.
 
 | Input | What to do |
 |---|---|
-| empty | List the files in `<container>/raw/` that have no Source page, except each page source file that a `Page source:` line names. When there are none, say so and stop. |
+| empty | List the files in `<container>/raw/` with `ls -1 "<container>/raw"`, and keep each file that has no Source page, except each page source file that a `Page source:` line names. When there are none, say so and stop. |
 | a claude.ai artifact link | Go to "An artifact link" below. |
 | another URL | Fetch it. Save the text to `<container>/raw/<date>-<slug>.<ext>`. |
 | a path in `raw/` | Use it. |
@@ -33,7 +39,9 @@ are not a stop, because Step 5 runs the checks.
 | an answer from an ask | Go to Step 3. |
 
 `<container>` is the parent folder of the bundle. The slug tells what the
-file holds. Never edit a raw file, because each Source page cites it as the
+file holds. When `<container>/raw/` is missing, run
+`mkdir -p "<container>/raw"` before you save or copy a file into it, because
+`init` makes no `raw/` folder. Never edit a raw file, because each Source page cites it as the
 record of what the source said.
 
 ### An artifact link
@@ -117,14 +125,24 @@ Markdown link, for example `[<title>](../concepts/<slug>.md)`.
 1. Make one Synthesis page: `uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge_graph.py" --root "<git root>" new Synthesis --title "<title>" --description "<one line>"`.
    Write the answer with `uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge_graph.py" --root "<git root>" body <slug> --file -`.
 2. Link each cited page: `uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge_graph.py" --root "<git root>" link <slug> sources <graph>:<path>`, where `<path>` has no `/` at the start.
-3. For each cited page, add the person to `verified`: run the `set` of the
-   save code of that brain (`manifest.md` names it in `save_code`), with the
-   full `verified` list plus `{by: human:<login>, at: <now>}`.
+3. For each cited page, add the person to `verified`, with the full
+   `verified` list plus `{by: human:<login>, at: <now>}`:
+   `uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py" brain-save set --root "<git root>" --graph <graph> -- <page key> "verified=<full list as YAML>"`.
+   `brain-save` finds the save code of that brain (`manifest.md` names it in
+   `save_code`) and runs its `set`. `<page key>` is the ID or the slug that
+   `set` of that save code takes.
 4. A cited page in a remote graph changes only through a pull request, after
    a separate yes:
-   `uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py" --root "<git root>" remote-checkout <graph>`, then the save code with `--root "<clone>"` in place of
-   `--root "<git root>"`,
-   then `uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py" --root "<git root>" remote-publish <graph> --branch knowledge/learn-<date> --title "<title>" --body-file <file>`.
+   `uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py" remote-checkout --root "<git root>" <graph>`, then the command of
+   item 3 with `--remote` after `--graph <graph>`, so that it writes the clone.
+   Then open the pull request. Before the call, check that no line of the body
+   is `CC_PLUGINS_PR_BODY_END`. When 1 is, add `_2` to the delimiter.
+
+   ```bash
+   uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py" remote-publish --root "<git root>" <graph> --branch knowledge/learn-<date> --title "<title>" --body-file - <<'CC_PLUGINS_PR_BODY_END'
+   <the pull request body>
+   CC_PLUGINS_PR_BODY_END
+   ```
 
 ## Step 4: direct edits
 
@@ -166,12 +184,15 @@ in a fenced block, as the command will send it. Then ask a second question:
 remove each path and each value of the project that must stay private." When
 the person changes the body, show it again and ask again. Open it only after a
 yes to the second question, because the first yes is to the offer and not to
-the text:
+the text. Before the call, check that no line of the body is
+`CC_PLUGINS_ISSUE_BODY_END`. When 1 is, add `_2` to the delimiter.
 
 ```bash
-gh issue create --repo ai-advanced-futures/cc-plugins --title "knowledge:learn report" --body-file <report file>
+gh issue create --repo ai-advanced-futures/cc-plugins --title "knowledge:learn report" --body-file - <<'CC_PLUGINS_ISSUE_BODY_END'
+<the body that the person accepted>
+CC_PLUGINS_ISSUE_BODY_END
 ```
 
-The report file holds only the body that the person accepted.
+The here-document holds only the body that the person accepted.
 
 Leave the diff uncommitted, so that the person reviews it before the commit.

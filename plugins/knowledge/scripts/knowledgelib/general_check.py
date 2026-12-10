@@ -385,6 +385,49 @@ def cmd_brain_check(args) -> int:
     return worst
 
 
+SAVE_COMMANDS = ("set", "unlink", "remove", "log")
+
+
+def cmd_brain_save(args) -> int:
+    """Run 1 write command of the save code of a graph: set, unlink, remove or log (STORY-299).
+
+    knowledge:forget and knowledge:learn write a page of another brain through this command, so
+    their grant names only a script of this plugin. Standard input, the output and the exit code go through.
+    """
+    command = list(args.command)
+    if command and command[0] == "--":
+        command = command[1:]
+    command = [args.action, *command]
+    graph = registry.read(args.root).get(args.graph)
+    if graph is None:
+        raise DataError(f"the graph {args.graph!r} is not in the registry")
+    if args.remote:
+        from knowledgelib import remote, remote_write
+        if not graph.remote:
+            raise UsageError(f"{args.graph} is a local graph")
+        clone = remote_write.work_root() / remote.slug(graph.repo)
+        if not (clone / ".git").is_dir():
+            raise DataError(f"{args.graph} has no clone. Run: knowledge.py remote-checkout {args.graph}")
+        _, plugin_root = remote_write._brain(clone, graph, remote_write._finders(args.root)[0])
+        data = manifest.read(clone / graph.path)
+        return subprocess.run([sys.executable, str(plugin_root / data["save_code"]), "--root", str(clone),
+                               *command]).returncode
+    bundle = links.bundle_dir(args.root, graph, True)
+    if bundle is None:
+        raise DataError(f"{args.graph} is a remote graph with no cache. Run: knowledge.py fetch {args.graph}")
+    data = manifest.read(bundle)
+    if data is None:
+        raise DataError(f"{args.graph} has no manifest.md")
+    pair = (data.get("plugin"), data.get("save_code"))
+    for field, value in zip(("plugin", "save_code"), pair):
+        if not isinstance(value, str):
+            raise DataError(f"{args.graph}: the {field} of manifest.md is not text: {value!r}")
+    found = probe.locate(*pair, lambda plugin, path: probe.find(plugin, path, projects=probe.projects_of(args.root)))
+    if found is None:
+        raise DataError(f"the plugin {pair[0]} of {args.graph} is not installed")
+    return subprocess.run([sys.executable, str(found[1]), "--root", str(args.root), *command]).returncode
+
+
 def _root_option(parser) -> None:
     """Let `--root` come after the command name, so a grant can name the command first (STORY-282)."""
     parser.add_argument("--root", default=argparse.SUPPRESS, help="the project root (also valid before the command)")
@@ -398,6 +441,13 @@ def register(sub) -> None:
     brain_check.add_argument("--graph", action="append", required=True, help="the name of a changed graph (repeat for more)")
     _root_option(brain_check)
     brain_check.set_defaults(run=cmd_brain_check)
+    brain_save = sub.add_parser("brain-save", help="run 1 write command of the save code of a graph")
+    brain_save.add_argument("action", choices=SAVE_COMMANDS, help="the write command of the save code")
+    brain_save.add_argument("--graph", required=True, help="the name of the graph")
+    brain_save.add_argument("--remote", action="store_true", help="write the clone of remote-checkout, not the project")
+    brain_save.add_argument("command", nargs="*", help="-- then the arguments of the command")
+    _root_option(brain_save)
+    brain_save.set_defaults(run=cmd_brain_save)
     parser = sub.add_parser("check", help="run the general check of the standard")
     parser.add_argument("--graph", action="append", help="check this graph only (repeat for more)")
     parser.add_argument("--strict", action="store_true", help="exit 1 on a warning")

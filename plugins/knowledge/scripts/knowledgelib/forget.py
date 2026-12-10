@@ -1,6 +1,8 @@
 """The forget plan (standard section 11): the tree, the references, and the stops."""
 from __future__ import annotations
 
+import argparse
+
 import json
 import re
 from dataclasses import asdict, dataclass, field
@@ -171,4 +173,5 @@ def register(sub) -> None:
     parser = sub.add_parser("forget-plan", help="show what forget removes, and why it stops")
     parser.add_argument("link", help="<graph>:/<path> of the page to forget")
     parser.add_argument("--format", choices=["text", "json"], default="text")
+    parser.add_argument("--root", default=argparse.SUPPRESS, help="the project root (also valid before the command)")
     parser.set_defaults(run=cmd_plan)

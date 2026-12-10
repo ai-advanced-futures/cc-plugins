@@ -1,7 +1,7 @@
 ---
 description: Saves domain knowledge into the ddd graph - a bounded context, a term, an aggregate, an event, a relationship, a question, or a source - through ddd.py, then runs both checks and reports. Use for "/business-domain:learn", "add this term to the domain model", and the "Learn these results?" offer of a domain skill.
 argument-hint: "[what to learn]"
-allowed-tools: Read, Grep, Glob, Skill, AskUserQuestion, Bash(uv run *), Bash(git *), Bash(gh issue create *)
+allowed-tools: Read, Grep, Glob, Skill, AskUserQuestion, Bash(git rev-parse --show-toplevel), Bash(uv run "${CLAUDE_PLUGIN_ROOT}/scripts/ddd.py" *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/ddd.py *), Bash(gh issue create --repo ai-advanced-futures/cc-plugins *)
 ---
 
 # Learn into the domain model
@@ -15,6 +15,13 @@ words. So write each command in full in each `Bash` call, with the plugin path
 and `<git root>`. Do not keep a command in a variable, and write no wrapper file
 and no helper script for it,
 because the brain hook runs only for a command that names the save code.
+
+Run each command alone. Do not join commands with `;`, `&&`, `||` or `|`, and
+do not use `$(...)`, backticks, `echo "exit $?"` or a redirect such as
+`> file`, because the grant of the step does not match such a command, and
+Claude Code then asks.
+Put a long text on standard input with the here-document of the step. Write a
+file only with the Write tool.
 
 ## Step 0: the guard
 
@@ -58,3 +65,12 @@ second question: "Open the issue with this body?
 of the project that must stay private." When the person changes the body, show
 it again and ask again. Open it only after a yes to the second question,
 because the first yes is to the offer and not to the text.
+Before the call, check that no line of the body is
+`CC_PLUGINS_ISSUE_BODY_END`. When 1 is, add `_2` to the delimiter.
+The here-document holds only the body that the person accepted.
+
+```bash
+gh issue create --repo ai-advanced-futures/cc-plugins --title "business-domain:learn report" --body-file - <<'CC_PLUGINS_ISSUE_BODY_END'
+<the body that the person accepted>
+CC_PLUGINS_ISSUE_BODY_END
+```

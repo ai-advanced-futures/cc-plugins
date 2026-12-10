@@ -1,6 +1,8 @@
 """Writes to a remote graph (standard section 12): a full clone, both checks, a push, one PR."""
 from __future__ import annotations
 
+import argparse
+
 import json
 import os
 import re
@@ -140,7 +142,7 @@ def cmd_checkout(args) -> int:
 
 
 def cmd_publish(args) -> int:
-    body = Path(args.body_file).read_text("utf-8")
+    body = sys.stdin.read() if args.body_file == "-" else Path(args.body_file).read_text("utf-8")
     print(publish(args.root, registry.read(args.root), args.graph, args.branch, args.title, body))
     return 0
 
@@ -149,10 +151,12 @@ def register(sub) -> None:
     parser = sub.add_parser("remote-checkout", help="clone a remote graph for a write")
     parser.add_argument("graph")
     parser.add_argument("--fresh", action="store_true", help="delete an old clone first")
+    parser.add_argument("--root", default=argparse.SUPPRESS, help="the project root (also valid before the command)")
     parser.set_defaults(run=cmd_checkout)
     parser = sub.add_parser("remote-publish", help="check, push, and open one pull request")
     parser.add_argument("graph")
     parser.add_argument("--branch", required=True)
     parser.add_argument("--title", required=True)
-    parser.add_argument("--body-file", required=True)
+    parser.add_argument("--body-file", required=True, help="the file of the pull request body; - reads standard input")
+    parser.add_argument("--root", default=argparse.SUPPRESS, help="the project root (also valid before the command)")
     parser.set_defaults(run=cmd_publish)

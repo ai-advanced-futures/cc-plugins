@@ -1,7 +1,7 @@
 ---
 description: Writes one architecture decision record (ADR) the moment a decision that would be expensive to undo has just been made -- a datastore, a service or trust boundary, a wire or event contract, a deployment topology, a public interface others consume. Writes the ADR with lifecycle accepted and keeps working; it never stops to ask. Use for "/architecture:learn", "write an ADR", "record this decision", "document this architecture decision", and fires on its own during a session the moment a decision that is expensive to undo is made.
 argument-hint: "[decision]"
-allowed-tools: Read, Grep, Glob, Write, Edit, Skill, Bash(uv run *), Bash(git *), Bash(gh issue create *), Bash(test *)
+allowed-tools: Read, Grep, Glob, Write, Edit, Skill, Bash(git rev-parse --show-toplevel), Bash(uv run "${CLAUDE_PLUGIN_ROOT}/scripts/adr.py" *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/adr.py *), Bash(gh issue create --repo ai-advanced-futures/cc-plugins *)
 ---
 
 # Learn
@@ -66,6 +66,13 @@ the person tells you that the decision is still open.
 Run `git rev-parse --show-toplevel` separately to find the repository root. Replace `ROOT`
 in each command with that literal absolute path and use the expanded plugin path, because
 the permission checks cannot verify shell variables or command substitutions.
+
+Run each command alone. Do not join commands with `;`, `&&`, `||` or `|`, and
+do not use `$(...)`, backticks, `echo "exit $?"` or a redirect such as
+`> file`, because the grant of the step does not match such a command, and
+Claude Code then asks.
+Put a long text on standard input with the here-document of the step. Write a
+file only with the Write tool.
 
 Read `.claude/adr.json` first. If `rules` names a file, read that repository-root-relative
 Markdown file and apply it as additional instructions after this shipped procedure. Stop with the
@@ -139,3 +146,12 @@ Read `${CLAUDE_PLUGIN_ROOT}/skills/learn/distillation.md` and apply it.
    private." When the person changes the body, show it again and ask again.
    Open it only after a yes to the second question, because the first yes is
    to the offer and not to the text.
+   Before the call, check that no line of the body is
+   `CC_PLUGINS_ISSUE_BODY_END`. When 1 is, add `_2` to the delimiter.
+   The here-document holds only the body that the person accepted.
+
+   ```bash
+   gh issue create --repo ai-advanced-futures/cc-plugins --title "architecture:learn report" --body-file - <<'CC_PLUGINS_ISSUE_BODY_END'
+   <the body that the person accepted>
+   CC_PLUGINS_ISSUE_BODY_END
+   ```

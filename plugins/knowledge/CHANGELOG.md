@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.2.44
+
+### Changed
+
+- New command `knowledge.py brain-save <set|unlink|remove|log> --root <root> --graph <graph> [--remote] -- <arguments>`: it finds the save code of the graph and runs 1 of its write commands. Another word than these 4 stops with exit 2. `forget-plan`, `remote-checkout` and `remote-publish` also take `--root` after the command name, and `remote-publish --body-file -` reads the pull request body from standard input (STORY-299).
+- `knowledge:learn` grants only the commands of its steps: `git rev-parse --show-toplevel`, `knowledge_graph.py`, `knowledge.py brain-save set`, `remote-checkout`, `remote-publish`, `cp`, `mkdir -p` and `ls` (it lists `raw/` for the empty input). It no longer grants `uv run *`, `git *`, `test *` or `mkdir *`. A step that ran another command now gets a permission prompt. Learn Step 3.3 writes `verified` with `brain-save set` (STORY-299).
+- `knowledge:forget` grants only `git rev-parse --show-toplevel` and the `MSYS_NO_PATHCONV=1` form of `knowledge.py forget-plan`, `brain-save unlink`, `brain-save remove`, `brain-save log`, `remote-checkout` and `remote-publish`. It no longer grants `uv run *`, `bash *` or `git *`, and it no longer runs the save code of another brain directly (STORY-299).
+- The skill now says to run each command alone: a command joined with `;`, `&&`, `||` or `|`, or with `$(...)`, backticks or a redirect, no longer fits a grant, so Claude Code asks before it runs.
+- The issue step sends the accepted body on standard input (`gh issue create --repo ai-advanced-futures/cc-plugins --body-file - <<'CC_PLUGINS_ISSUE_BODY_END'`), and the only gh grant is `gh issue create --repo ai-advanced-futures/cc-plugins *`.
+
 ## 2.2.43
 
 ### Changed

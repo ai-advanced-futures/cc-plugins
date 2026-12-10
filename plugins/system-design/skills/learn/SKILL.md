@@ -1,7 +1,7 @@
 ---
 description: Saves supplied system-design findings through system_design.py, records expensive decisions through architecture:learn, and runs both graph checks without repeating discovery. Use for "/system-design:learn", "save these design findings", or "record this component". Use system-design:explore for open design questions.
 argument-hint: "[findings | explicit migration request]"
-allowed-tools: Read, Skill, AskUserQuestion, Bash(uv run *), Bash(git rev-parse *), Bash(gh issue create *), Bash(test *)
+allowed-tools: Read, Skill, AskUserQuestion, Bash(git rev-parse --show-toplevel), Bash(uv run "${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py" *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py *), Bash(gh issue create --repo ai-advanced-futures/cc-plugins *)
 ---
 
 # Learn the system design
@@ -24,6 +24,13 @@ words. So write each command in full in each `Bash` call, with the plugin path
 and `<git root>`. Do not keep a command in a variable, and write no wrapper file
 and no helper script for it,
 because the brain hook runs only for a command that names the save code.
+
+Run each command alone. Do not join commands with `;`, `&&`, `||` or `|`, and
+do not use `$(...)`, backticks, `echo "exit $?"` or a redirect such as
+`> file`, because the grant of the step does not match such a command, and
+Claude Code then asks.
+Put a long text on standard input with the here-document of the step. Write a
+file only with the Write tool.
 
 Run `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py --root "<git root>" resolve system`; an absent graph needs `/system-design:setup`. Other
 command failures stop the save with their output. Read the graph folder in
@@ -84,10 +91,19 @@ in `ai-advanced-futures/cc-plugins`. After a yes, show the person the full issue
 in a fenced block. Then ask a second question: "Open the issue with this body?
 `ai-advanced-futures/cc-plugins` is public, so remove each path and each value
 of the project that must stay private." When the person changes the body,
-show it again and ask again. Open it only after a yes to the second question:
-`gh issue create --repo ai-advanced-futures/cc-plugins --title "system-design:learn report" --body-file <file>`.
-The file holds only the body that the person accepted. For an unattended
-caller, return the Report entry without waiting for an issue decision.
+show it again and ask again. Open it only after a yes to the second question.
+Before the call, check that no line of the body is
+`CC_PLUGINS_ISSUE_BODY_END`. When 1 is, add `_2` to the delimiter.
+The here-document holds only the body that the person accepted.
+
+```bash
+gh issue create --repo ai-advanced-futures/cc-plugins --title "system-design:learn report" --body-file - <<'CC_PLUGINS_ISSUE_BODY_END'
+<the body that the person accepted>
+CC_PLUGINS_ISSUE_BODY_END
+```
+
+For an unattended caller, return the Report entry without waiting for an issue
+decision.
 
 ## Save-code reference
 

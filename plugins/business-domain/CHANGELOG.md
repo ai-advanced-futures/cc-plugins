@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.0.22
+
+### Changed
+
+- `business-domain:learn` grants only `git rev-parse --show-toplevel`, `ddd.py` (both path forms) and `gh issue create --repo ai-advanced-futures/cc-plugins *`. It no longer grants `uv run *` or `git *`. A step that ran another command now gets a permission prompt (STORY-299).
+- The skill now says to run each command alone: a command joined with `;`, `&&`, `||` or `|`, or with `$(...)`, backticks or a redirect, no longer fits a grant, so Claude Code asks before it runs.
+- The issue step sends the accepted body on standard input (`gh issue create --repo ai-advanced-futures/cc-plugins --body-file - <<'CC_PLUGINS_ISSUE_BODY_END'`), and the only gh grant is `gh issue create --repo ai-advanced-futures/cc-plugins *`.
+
 ## 2.0.21
 
 ### Changed
