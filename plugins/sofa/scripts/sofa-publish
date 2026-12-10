@@ -22,7 +22,9 @@ deadline). Exit 1: blocked (refused, recover-failed, a second stop or a second u
 second GitHub 5xx with no part-done between, a duplicate check that is not clean or that failed, log-not-writable, each
 word that the table does not know).
 A refused apply with `HTTP 5` and 2 more digits in its detail and no writes (PLAN-STORY-765) gets a duplicate check of
-the new issues of the writer (1 REST page), then 1 more apply after FIVE_XX_WAIT seconds with the same fingerprint. Exit 2: the run
+the new issues of the writer (1 REST page), then 1 more apply after FIVE_XX_WAIT seconds with the same fingerprint. A preview
+5xx (PLAN-STORY-1020) and an item apply 5xx of the queue form (PLAN-STORY-1024) get 1 more preview or 1 more apply of the
+same item after FIVE_XX_WAIT seconds with no duplicate check; a second 5xx in a row ends blocked. Exit 2: the run
 did not start (a run is active, publication is disabled, a usage error).
 Before each apply, a run opens the log as an append does, with no write. When the log cannot take a line, the run
 makes no apply and prints the line log-not-writable only to stdout (PLAN-STORY-662).
@@ -617,8 +619,9 @@ class Run:
         self.line(keys)
         return EXIT[klass]
 
-    def preview(self):
-        """Make a preview. Give None, or (word, detail) of a failure. The failure line is written here."""
+    def preview(self, five_xx_first=None):
+        """Make a preview. Give None, or (word, detail, line) of a failure. The failure line is written here. A preview
+        5xx (PLAN-STORY-1020) gets the key `retry`: True when 1 more preview comes."""
         waited = self.before_call()
         started = time.monotonic()
         found, failure = read_preview(self.plan)
@@ -627,9 +630,28 @@ class Run:
             self.fingerprint = found["fingerprint"]
             return None
         word, detail = failure
-        self.line({"outcome": word, "detail": detail, "fingerprint": None, "seconds_wait": waited,
-                   "seconds_preview": round(time.monotonic() - started, 1)})
-        return failure
+        keys = {"outcome": word, "detail": detail, "fingerprint": None, "seconds_wait": waited,
+                "seconds_preview": round(time.monotonic() - started, 1)}
+        if five_xx({"outcome": word, "detail": detail, "writes": None}):
+            keys["retry"] = self.can_retry_5xx(five_xx_first)
+        return word, detail, self.line(keys)
+
+    def can_retry_5xx(self, first):
+        """PLAN-STORY-1020, PLAN-STORY-1024: 1 more call comes for the first 5xx of a row that can start before the deadline."""
+        return first is None and wall() + FIVE_XX_WAIT <= self.deadline
+
+    def retry_5xx(self, line, first):
+        """PLAN-STORY-1020, PLAN-STORY-1024: act on a written 5xx line with no duplicate check. Give (exit code or None
+        to call again, the first 5xx of the row). A second 5xx in a row ends blocked with `first`."""
+        detail = line.get("detail")
+        if first is not None:
+            return self.end("refused", "blocked", detail, extra={"first": first}), first
+        if not line.get("retry"):
+            return self.end("refused", "next-tick", detail), first
+        pause(FIVE_XX_WAIT)
+        # The 5xx wait takes the place of the pace before the 1 more call, as in PLAN-STORY-765.
+        self.calls = min(self.calls, 1)
+        return None, {"at": line["at"], "detail": detail}
 
     def loop(self, inner=False):
         """The full form of 983. Give the exit code of its end. With `inner` (inside the queue form), give None on
@@ -638,15 +660,16 @@ class Run:
         recovered_since_part = False
         unknown_since_part = False
         five_xx_first = None
+        preview_5xx_first = None  # PLAN-STORY-1020: separate from the apply row of 765
         need_preview = True
         pending_wait = 0.0
         while True:
             if wall() >= self.deadline:
                 return self.end("time-up", "done")
             if need_preview:
-                failure = self.preview()
+                failure = self.preview(preview_5xx_first)
                 if failure is not None:
-                    word, detail = failure
+                    word, detail, line = failure
                     if word in ("busy", "read-stopped"):
                         busy += 1
                         if busy >= 3:
@@ -663,8 +686,14 @@ class Run:
                             return outcome
                         recovered_since_part = True
                         continue
+                    if "retry" in line:
+                        code, preview_5xx_first = self.retry_5xx(line, preview_5xx_first)
+                        if code is not None:
+                            return code
+                        continue
                     return self.end(word, "blocked", detail)
                 busy = 0
+                preview_5xx_first = None
                 need_preview = False
             blocked = self.files.log_takes_a_line()
             if blocked is not None:
@@ -907,6 +936,7 @@ class Run:
         identifier = entry["id"]
         targeted = recovered = unknown = False
         busy = 0
+        five_xx_first = None  # PLAN-STORY-1024: the row is local to 1 item
         while True:
             if wall() >= self.deadline:
                 return self.end("time-up", "done"), None
@@ -921,9 +951,20 @@ class Run:
             keys = apply_item(self.plan, identifier, self.args)
             keys["seconds_wait"] = waited
             word = keys["outcome"]
-            self.line({k: v for k, v in keys.items() if v not in (None, [])})
+            is_five_xx = five_xx(keys)
+            if is_five_xx:
+                # No duplicate check: the item create mark of Plan settles an open create with the same marker read as
+                # the unknown-create retry, and a check would find the issue that this call made before the 5xx.
+                keys["retry"] = self.can_retry_5xx(five_xx_first)
+            line = self.line({k: v for k, v in keys.items() if v not in (None, [])})
             self.items.append(word)
             self.counts["writes"] += keys["writes"] or 0
+            if is_five_xx:
+                code, five_xx_first = self.retry_5xx(line, five_xx_first)
+                if code is not None:
+                    return code, None
+                continue
+            five_xx_first = None  # each other word of the item ends the 5xx row (spec section 2, point 4)
             if word in ITEM_DONE:
                 self.unhold(identifier)
                 return None, None

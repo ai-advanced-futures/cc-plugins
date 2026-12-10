@@ -21,8 +21,8 @@ A round is 1 `run`:
 | Class (exit) | Action |
 |---|---|
 | done (0) | For `published`: verify as the tracker override says, save `tracker.plan.published`, close the work order, and report. For `wait`: run `run` again at `next_at` or later. For `time-up`: with a Plan that has `github due` (PLAN-STORY-988), run `run` again at once; else at the next tick. |
-| next-tick (3) | The third `fingerprint-changed` or `busy`/`read-stopped` in a row, or a GitHub 5xx with a clean check when the 1 more apply cannot start before the deadline. Run `run` again at the next tick. |
-| blocked (1) | Send `BLOCKED · team` with the word and the `detail` (for `refused`, 1 line for each refusal; for a second 5xx in a row, give the `detail` and `duplicate_check` of the end line and the `at`, `detail` and `duplicate_check` of its `first` key). Run no more `run` until a `TASK`. Do not run `recover`: `run` made its 1 recover. |
+| next-tick (3) | The third `fingerprint-changed` or `busy`/`read-stopped` in a row, or a GitHub 5xx (an apply with a clean check, a preview, or an item apply) when the 1 more try cannot start before the deadline. Run `run` again at the next tick. |
+| blocked (1) | Send `BLOCKED · team` with the word and the `detail` (for `refused`, 1 line for each refusal; for a second 5xx in a row, give the `detail` and `duplicate_check` of the end line and the `at`, `detail` and `duplicate_check` of its `first` key; a preview or item 5xx has no `duplicate_check`). Run no more `run` until a `TASK`. Do not run `recover`: `run` made its 1 recover. |
 | not started (2) | stderr gives the cause. For `a run is active`, wait for the next tick. For `publication is disabled`, report that publication is off. For each other cause, send `BLOCKED · team` with the stderr line. |
 
 The outcome table that `run` follows:
@@ -36,7 +36,7 @@ The outcome table that `run` follows:
 | `busy`, `read-stopped` | Again after the pace. The third in a row ends the run, next-tick. |
 | `stopped`, `incomplete` | Plan `recover` and `check` 1 time. `recovered` gives a new preview. `recover-failed`, or a second stop with no part between, ends the run, blocked. |
 | `unknown-create` | 1 more apply after 31 seconds, with a new preview. A second `unknown-create` with no part between ends the run, blocked. |
-| `refused` with `HTTP 5` and 2 more digits in `detail` and `writes` null | A duplicate check of the new issues of the writer, then 1 more apply after 60 seconds with the same fingerprint. A check that is not clean, a failed check, or a second 5xx with no `part-done` between ends the run, blocked. A try after the deadline ends the run, next-tick. |
+| `refused` with `HTTP 5` and 2 more digits in `detail` and `writes` null | A duplicate check of the new issues of the writer, then 1 more apply after 60 seconds with the same fingerprint. A check that is not clean, a failed check, or a second 5xx with no `part-done` between ends the run, blocked. A try after the deadline ends the run, next-tick. A preview 5xx or an item apply 5xx gets 1 more preview or 1 more apply of the same item after 60 seconds with no duplicate check; a second 5xx in a row ends the run, blocked, and holds no item. |
 | `item-failed` | Hold the item with the reason `failed`; next item. |
 | `gone` | No hold; read `due` again. |
 | `refused`, `log-not-writable`, each other word | End, blocked. |
