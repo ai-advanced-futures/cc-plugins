@@ -51,8 +51,15 @@ from sofa_publication import guarded_run, read_state
 PART_WRITES = 10
 # The time limit of 1 run in minutes (D-11019).
 RUN_MINUTES = 55
-# The time limit of 1 preview in seconds. The apply keeps the default limit of `run`.
-PREVIEW_LIMIT = 240
+# The Plan wait for the store lock in seconds: the default of PLAN_LOCK_TIMEOUT (PLAN-STORY-805, D-9924).
+PLAN_LOCK_WAIT = 240
+# The time of the store read and 1 live board read after the lock (86 to 111 s measured, PLAN-STORY-805).
+READ_ALLOWANCE = 180
+# The time limit of 1 preview in seconds (PLAN-STORY-852): a preview that gets the lock at the end of its wait still reads the board.
+# The apply keeps the default limit of `run`.
+PREVIEW_LIMIT = PLAN_LOCK_WAIT + READ_ALLOWANCE
+# The time limit of the `lock waits` read in seconds; it reads no board.
+WAITS_LIMIT = 240
 # PLAN-STORY-659: the apply after an unknown-create starts 31 seconds after it.
 RETRY_WAIT = 31
 # D-11023: the pace before a Plan call, from `plan lock waits`.
@@ -527,7 +534,7 @@ def recover_keys(plan, actor):
 def pace_of(plan):
     """PLAN-STORY-983, Decision 5: the seconds before the next Plan call, from the store lock waits of the last hour."""
     try:
-        _, result, error = ask(plan, ["lock", "waits", "--hours", "1", "--json"], limit=PREVIEW_LIMIT)
+        _, result, error = ask(plan, ["lock", "waits", "--hours", "1", "--json"], limit=WAITS_LIMIT)
     except PlanTimeout:
         return PACE_UNKNOWN
     if error is not None or not isinstance(result, dict):
