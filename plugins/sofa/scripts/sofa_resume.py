@@ -216,6 +216,7 @@ def check(args):
         reason = app_env(row, args.session)
         if reason:
             return refuse_app(row, args.name, reason)
+    print(row["id"])  # PLAN-STORY-876: the job id of the session, for the copy compare of dispatch.sh
     return 0
 
 

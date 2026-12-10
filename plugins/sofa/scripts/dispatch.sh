@@ -23,8 +23,11 @@
 # auto mode), so the script first runs `sofa_resume.py check` (PLAN-STORY-721):
 # the id must be the full session id, and `claude agents --json --all` must show
 # the session with no pid in 2 reads, DISPATCH_RESUME_SETTLE seconds apart
-# (default 2). After the resume, a printed id whose first 8 characters are not
-# the first 8 characters of the id is a copy: the script stops it and exits 3.
+# (default 2). On exit 0, check prints the job id of the session (the field id
+# of its row). After the resume, the printed id is the woken session when its
+# first 8 characters are that job id or the first 8 characters of the session
+# id (PLAN-STORY-876). Each other printed id is a copy: the script stops it and
+# exits 3.
 #
 # A fresh start (no --resume) first stops each other live session of the store
 # name by its job id, also a session that Claude Code renamed (PLAN-STORY-768):
@@ -266,7 +269,7 @@ if [ -n "$resume" ]; then
   need_app=()
   [ "$github_rc" -ne 0 ] || need_app=(--need-app)
   resume_rc=0
-  python3 "$resume_helper" check --session "$resume" --name "$name" --settle "${DISPATCH_RESUME_SETTLE:-2}" --limit "${DISPATCH_RESUME_LIMIT:-30}" ${need_app[@]+"${need_app[@]}"} || resume_rc=$?
+  job="$(python3 "$resume_helper" check --session "$resume" --name "$name" --settle "${DISPATCH_RESUME_SETTLE:-2}" --limit "${DISPATCH_RESUME_LIMIT:-30}" ${need_app[@]+"${need_app[@]}"})" || resume_rc=$?
   [ "$resume_rc" -eq 0 ] || exit "$resume_rc"
 fi
 
@@ -398,13 +401,13 @@ if [ -z "$id" ]; then
   printf '%s\n' "$out" >&2
   exit 1
 fi
-if [ -n "$resume" ] && [ "${id:0:8}" != "${resume:0:8}" ]; then
+if [ -n "$resume" ] && [ "${id:0:8}" != "$job" ] && [ "${id:0:8}" != "${resume:0:8}" ]; then
   stop_rc=0
   stopped="$(cd "$cwd" && python3 "$resume_helper" stop --id "${id:0:8}" 2>&1)" || stop_rc=$?
   if [ "$stop_rc" -eq 0 ]; then
-    echo "dispatch.sh: Claude Code started a copy $id in place of session ${resume:0:8}, because the session still ran; dispatch.sh stopped the copy (${stopped:-no output}). No resume: send the work with SendMessage, or stop the session and run the resume again." >&2
+    echo "dispatch.sh: Claude Code started a copy $id in place of session $job, because the session still ran; dispatch.sh stopped the copy (${stopped:-no output}). No resume: send the work with SendMessage, or stop the session and run the resume again." >&2
   else
-    echo "dispatch.sh: Claude Code started a copy $id in place of session ${resume:0:8}, because the session still ran, and the stop of the copy failed (${stopped:-no output}). The copy still runs with no --settings: stop it now with \`claude stop ${id:0:8}\`." >&2
+    echo "dispatch.sh: Claude Code started a copy $id in place of session $job, because the session still ran, and the stop of the copy failed (${stopped:-no output}). The copy still runs with no --settings: stop it now with \`claude stop ${id:0:8}\`." >&2
   fi
   exit 3
 fi
