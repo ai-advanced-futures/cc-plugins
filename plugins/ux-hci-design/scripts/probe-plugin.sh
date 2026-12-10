@@ -55,7 +55,7 @@ case "/$probe/" in */./*|*/../*) bad "probe path" "$probe" ;; esac
 own_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 
 name_of() {
-  python3 -c '
+  python3 -I -c '
 import json, sys
 try:
     print(json.load(open(sys.argv[1]))["name"])
@@ -96,7 +96,7 @@ if [ -n "$projects" ]; then
     while IFS= read -r install; do
       [ -z "$install" ] && continue
       if [ "$install" = "-" ]; then try "$plugins_dir/$name"; else try "$install"; fi
-    done <<< "$(python3 -c '
+    done <<< "$(python3 -I -c '
 import json, os, sys
 records, name, projects, cache, own = sys.argv[1:6]
 try:

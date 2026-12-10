@@ -37,7 +37,7 @@ json_get() {
   if command -v jq >/dev/null 2>&1; then
     jq -r "$1 // empty" 2>/dev/null
   else
-    python3 -c "
+    python3 -I -c "
 import json, sys
 try:
     d = json.load(sys.stdin)
@@ -71,7 +71,7 @@ pick_runner() {
       runner=("$dir/uv" run --quiet); return 0
     fi
   done
-  if python3 -c 'import sys; sys.version_info >= (3, 11) or sys.exit(1); import yaml, jsonschema' >/dev/null 2>&1; then
+  if python3 -P -c 'import sys; sys.version_info >= (3, 11) or sys.exit(1); import yaml, jsonschema' >/dev/null 2>&1; then
     runner=(python3); return 0
   fi
   return 1
@@ -200,7 +200,7 @@ $notes"
 if command -v jq >/dev/null 2>&1; then
   jq -cn --arg c "$context" '{hookSpecificOutput: {hookEventName: "PostToolUse", additionalContext: $c}}'
 else
-  python3 -c '
+  python3 -I -c '
 import json, sys
 print(json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": sys.argv[1]}}))
 ' "$context"

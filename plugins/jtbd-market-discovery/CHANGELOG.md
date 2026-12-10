@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.12.13
+
+### Fixed
+
+- The hook runs its inline Python with a safe path, so a file such as `json.py` in the project folder is not loaded. What you change: nothing (PLAN-STORY-1017).
+
 ## 1.12.12
 
 ### Changed

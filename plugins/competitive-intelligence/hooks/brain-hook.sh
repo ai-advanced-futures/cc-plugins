@@ -39,7 +39,7 @@ json_get() {
   if command -v jq >/dev/null 2>&1; then
     jq -r "$1 // empty" 2>/dev/null
   else
-    python3 -c "
+    python3 -I -c "
 import json, sys
 try:
     d = json.load(sys.stdin)
@@ -206,7 +206,7 @@ $notes"
 if command -v jq >/dev/null 2>&1; then
   jq -cn --arg c "$context" '{hookSpecificOutput: {hookEventName: "PostToolUse", additionalContext: $c}}'
 else
-  python3 -c '
+  python3 -I -c '
 import json, sys
 print(json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": sys.argv[1]}}))
 ' "$context"

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.16.10
+
+### Fixed
+
+- The plugin finder runs its inline Python with a safe path, so a file such as `json.py` in the project folder is not loaded. What you change: nothing (PLAN-STORY-1017).
+
 ## 0.16.9
 
 ### Fixed
