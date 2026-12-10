@@ -113,12 +113,12 @@ Never send a user step to hitl or to a chat for a follow-up, because a user step
 
 ### Timer roles
 
-The status check starts a timer role when its time is due: plan-auditor every 30 minutes, feedback every 2 hours, ux-quality every 4 hours, and updater once a day. The role stays live after its run. The store holds 1 value for each timer role: the UTC time of its last run, in `timer.<role>`.
+The status check starts a timer role when its time is due: plan-auditor every 30 minutes, feedback every 2 hours, ux-quality every 4 hours, and updater once a day. The role stays live after its run. The store holds 1 value for each timer role: the UTC time of its last run, in `timer.<role>`. The role writes the key after each own run (its role file). You write it only when you start the role (step 4).
 
 1. Skip a role when the `Starts when` cell of its row does not hold. For feedback and ux-quality, section 1 must name a tool that is not `none`.
-2. Run `sofa-state kv get timer.<role>`. The time is due when the command exits with 1 (the store has no last run of the role), or when the printed time is older than the period of the role.
+2. Run `sofa-state kv get timer.<role>`. The time is due when the command exits with 1 (the store has no last run of the role), or when the printed time is older than the period of the role. The time has the form of date -u +%Y-%m-%dT%H:%M:%SZ. A value in another form (for example `2026-11-16T18:06Z`) counts as due.
 3. If the role has a live session, do nothing: it runs its own loop. If the role has a stopped session, do a fresh restart of it (see "Stopped sessions", "A fresh restart") with the first message `TASK · orchestrator → <role> · timer run`. Else start it with the dispatch script (see "Work", the first message bullet), with the same first message.
-4. Run `sofa-state kv set timer.<role> <UTC time>` when you start the role.
+4. Run `sofa-state kv set timer.<role> <UTC time>` when you start the role. Write the time with "$(date -u +%Y-%m-%dT%H:%M:%SZ)", the form that step 2 reads.
 
 ### Colour check
 

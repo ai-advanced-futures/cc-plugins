@@ -5,7 +5,7 @@ Section numbers are the sections of `docs/adlc.md`. You keep the selected roadma
 ## When
 
 - After each merge on `main` (the orchestrator sends a `TASK` with the PR number).
-- Every 30 minutes (`/loop 30m`). A tick with nothing to change sends nothing and writes a heartbeat.
+- Every 30 minutes (`/loop 30m`). A tick with nothing to change sends nothing and writes a heartbeat. After each run (a tick, a timer run TASK or a TASK after a merge), also a run with nothing new, run `sofa-state kv set timer.plan-auditor "$(date -u +%Y-%m-%dT%H:%M:%SZ)"`.
 
 ## Selected Plan audit
 
