@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.0.23
+
+### Fixed
+
+- The hook finds `uv` outside `PATH`, or a `python3` 3.11 or newer with `pyyaml` and `jsonschema`. When it finds neither, it gives 1 setup line and does not block the tool call (STORY-35).
+- The hook looks for `uv` in `$XDG_BIN_HOME`, `$XDG_DATA_HOME/../bin`, `~/.local/bin`, `$CARGO_HOME/bin` (or `~/.cargo/bin`), `/opt/homebrew/bin` and `/usr/local/bin`. `BRAIN_UV_PATHS` replaces this list.
+- What you change: nothing. If the setup line shows, install `uv` or put its folder on `PATH`.
+
 ## 2.0.22
 
 ### Changed

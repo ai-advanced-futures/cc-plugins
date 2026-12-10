@@ -23,9 +23,11 @@
 #   an error on a changed page        exit 2, the lines on stderr
 #   a failed step                     exit 2, its full output on stderr
 #
-# DDD_PYTHON names the Python to run ddd.py and knowledge.py with. The tests
-# set it. When it is not set, the hook uses `uv run`, or python3 when uv is
-# absent.
+# The runner of ddd.py and knowledge.py, in this order (STORY-35): DDD_PYTHON
+# (the tests set it), uv on PATH, uv in a folder of BRAIN_UV_PATHS (default: the
+# uv executable folders, ~/.cargo/bin, /opt/homebrew/bin, /usr/local/bin), then
+# a python3 that is 3.11 or newer and has pyyaml and jsonschema. With no runner,
+# the hook runs no step, gives 1 setup line as additionalContext, and exits 0.
 set -uo pipefail
 
 # json_get JQ_FILTER PYTHON_EXPR: one string of the JSON on stdin, or empty.
@@ -43,6 +45,35 @@ except Exception:
     print('')
 " 2>/dev/null
   fi
+}
+
+# pick_runner PYTHON: fill the array runner with the command that starts a
+# script. PYTHON is the value of the Python variable of the hook (the tests set
+# it). Then uv on PATH, then uv in the folders of BRAIN_UV_PATHS (default: the
+# uv executable folders, the folder of uv installers before 0.5.0, and the
+# Homebrew folders), then a python3 that is 3.11
+# or newer and has pyyaml and jsonschema. Return 1 when no runner is found.
+pick_runner() {
+  local dir dirs cargo
+  if [ -n "$1" ]; then runner=("$1"); return 0; fi
+  if command -v uv >/dev/null 2>&1; then runner=(uv run --quiet); return 0; fi
+  if [ -n "${BRAIN_UV_PATHS+set}" ]; then
+    dirs="$BRAIN_UV_PATHS"
+  else
+    cargo="${CARGO_HOME:-${HOME:+$HOME/.cargo}}"
+    dirs="${XDG_BIN_HOME:-}:${XDG_DATA_HOME:+$XDG_DATA_HOME/../bin}:${HOME:+$HOME/.local/bin}:${cargo:+$cargo/bin}:/opt/homebrew/bin:/usr/local/bin"
+  fi
+  while [ -n "$dirs" ]; do
+    dir="${dirs%%:*}"
+    case "$dirs" in *:*) dirs="${dirs#*:}" ;; *) dirs="" ;; esac
+    if [ -n "$dir" ] && [ -f "$dir/uv" ] && [ -x "$dir/uv" ]; then
+      runner=("$dir/uv" run --quiet); return 0
+    fi
+  done
+  if python3 -c 'import sys; sys.version_info >= (3, 11) or sys.exit(1); import yaml, jsonschema' >/dev/null 2>&1; then
+    runner=(python3); return 0
+  fi
+  return 1
 }
 
 SAVE_SCRIPT=ddd.py
@@ -80,13 +111,12 @@ esac
 
 plugin_root="${CLAUDE_PLUGIN_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 script="$plugin_root/scripts/ddd.py"
-if [ -n "${DDD_PYTHON:-}" ]; then
-  runner=("$DDD_PYTHON" "$script")
-elif command -v uv >/dev/null 2>&1; then
-  runner=(uv run --quiet "$script")
-else
-  runner=(python3 "$script")
+if ! pick_runner "${DDD_PYTHON:-}"; then
+  printf '{"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": "%s"}}\n' \
+    "business-domain hook: the regen and the checks did not run, because no uv and no python3 3.11 or newer with pyyaml and jsonschema was found. Install uv, or put its folder on PATH (for example /opt/homebrew/bin or ~/.local/bin), then run ddd.py regen and ddd.py check."
+  exit 0
 fi
+runner+=("$script")
 
 # The changed page (standard section 9) is the file of the event.
 git_dir="$(git -C "$root" rev-parse --absolute-git-dir 2>/dev/null)"
