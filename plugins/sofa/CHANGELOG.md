@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.6.239
+
+`scripts/sofa-state` starts faster. The file is now a short entry, and the store code is `scripts/sofa_state.py`. The entry keeps the compiled code in `__pycache__` as a checked hash pyc, so Python does not compile the store code on each call. The path, the commands, the messages and the exit codes of `sofa-state` do not change, and a changed `sofa_state.py` never runs old code.
+
 ## 22.6.238
 
 ### Changed
