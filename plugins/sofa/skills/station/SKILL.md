@@ -60,6 +60,22 @@ When your pick needs a fact that only a page of the `knowledge` graph gives, do 
 - Before you use a library, get its documentation with the `find-docs` skill (context7).
 - Write all documents in ASD-STE100 Simplified Technical English.
 
+## Rule 3c — Save the GitHub GraphQL budget
+
+All sessions of the team share 1 GitHub account and its GraphQL budget. `gh pr view`, `gh pr checks`, `gh pr list`, `gh pr create` and `gh pr merge` use GraphQL.
+
+- For reads and polls, use REST: `gh api repos/<repo>/pulls/<n>`, `gh api repos/<repo>/commits/<commit>/check-runs`, `gh api --paginate repos/<repo>/issues/<n>/comments`.
+- Read the same thing at most 1 time in 60 seconds. On a rate limit error, do not retry in a loop, because each retry uses the budget of all sessions.
+- Run `gh pr create` 1 time for each PR, and `gh pr merge` 1 time for each head commit. Read the result by REST.
+- A GraphQL refusal (`graphql_rate_limit`, or "API rate limit already exceeded", also with HTTP 200):
+  1. When the refused call printed its headers (`gh api -i`), wait until its `X-Ratelimit-Reset` plus 30 seconds, then run the call 1 time.
+  2. Else do not run a write again to read its headers, because a second write can do the action 2 times. Run a read-only probe, at most 5 times, 1 time each 10 seconds: `gh api -i graphql -f query='query{viewer{login}}'`. Take the `X-Ratelimit-Reset` of the first response that has `X-Ratelimit-Remaining: 0`. Wait until that time plus 30 seconds, then run the refused call 1 time.
+  3. When no probe has `Remaining: 0`, run the refused call 1 time. On a new refusal, do step 2 1 more time.
+  4. After the second refusal with no `Remaining: 0` in the probes, send `BLOCKED · team` with the headers of the last probe.
+- A passing probe is not a gate. The App installation has 2 hourly GraphQL counters, and each call lands on 1 of them, so a probe with room says nothing about the next call. Never start a call or give a go-ahead because a probe passed, except the 1 call of step 3, and never take the reset of a passing probe.
+- Never read `gh api rate_limit` as proof that GraphQL has room or as the reset time, because the refusing counter is not in it.
+- A secondary limit has HTTP 403 or 429 and "secondary rate limit" in the message. Call a refusal a secondary limit only when it has both.
+
 ## Rule 4 — Messages
 
 Send every message to the orchestrator with `SendMessage`, in the format of section 5.

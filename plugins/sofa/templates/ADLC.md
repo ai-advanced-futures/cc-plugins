@@ -1,6 +1,6 @@
 # ADLC — Agent Development Life Cycle
 
-<!-- sofa-template-version: 31 -->
+<!-- sofa-template-version: 32 -->
 
 This file defines the agent team for this repository.
 The `sofa:start` skill reads this file to start the team.
@@ -100,6 +100,7 @@ The rules that are the same for all roles are in the `sofa:station` skill, which
 6. PR post to Slack. With Slack (section 1), hitl posts each product PR 1 time in the channel, as a courtesy for the human team: a title message, and the details in its thread. The details are the roadmap item, the author role, what the PR does, and the `Attention:` value (1 to 4) and the `Focus:` lines that the reviewer writes in its first `VERDICT` comment. A product PR is the direct result of the work of the team: its Proofs `process` line names a roadmap item, and it is not internal work of the team (a change of only `docs/adlc.md` or `docs/adlc/`, a change of only a brain that learns a merged PR (for example a `knowledge` or a ddd learn), a roadmap or board sync, or a chores PR). A PRD or ADR PR for a roadmap item stays a product PR. A product PR is not the `product` line of the Proofs block. A PR with no roadmap item gets no post. The post asks nothing: it mentions nobody (the exception to rule 4), nobody waits for a reply, and a reply is not a verdict or an approval. The attention value does not change the merge gate. The orchestrator starts each post (`references/roles/orchestrator.md`, "PR post to Slack"), and only when this rule is in `docs/adlc.md`.
 7. Posts in the team chat. Only hitl, requests and the chat-connector post in the team chat. A post is a message or a card that the team sends to the chat; a reaction is not a post. A user step never goes to the chat: it goes to chores as `BLOCKED · user step`. Each post writes the route key of its thread or card, unless that thread or card has a key already. The key names the role that owns the replies: `slack.route.<ts>` in Slack, with the `ts` of the thread, and the card key of the role in Teams. A reply in a thread or on a card with a key uses that key, so the chat-connector routes each reply.
 8. A Claude run on the subscription is not money. A session, a subagent, a workflow, or a live test (`claude -p`, `claude --bg`) that runs on the Claude subscription uses the quota of the subscription, and it costs no money. Do not ask for a confirmation for it, and do not call it a "paid run". It is not a reason for `BLOCKED · decision`, for a hitl card, or for `hard to reverse` or `irreversible`. When a proof needs a live run, make it. Money is only a cost that the team pays per use: a call to a paid API with an API key (for example the Anthropic API with `ANTHROPIC_API_KEY`), a paid service, or a plan change. Show that cost before you run it, as the decision tables say (section 4, "Decision tables"). To check if a run uses an API key, run `[ -n "$ANTHROPIC_API_KEY" ] && echo api-key || echo subscription`. Never print the key.
+9. The GitHub GraphQL budget. Each session follows Rule 3c of the `sofa:station` skill. The required check of `main` is `ci-required`. The merger reads it by REST at the head commit. The plugin merger and `merge-gate-ci-wait` read only `ci-required`.
 
 ## 3. Roles
 
@@ -467,4 +468,4 @@ Each start prompt names the store name of its session. The orchestrator writes i
 
 | Date | Change | Why |
 |---|---|---|
-| `<date>` | Created from the sofa template version 31 | Team setup for `<repo>` |
+| `<date>` | Created from the sofa template version 32 | Team setup for `<repo>` |

@@ -4,6 +4,14 @@ The `sofa:start` skill reads this file when `docs/adlc.md` has a lower `sofa-tem
 
 The floor configuration `.claude/sofa-floor.json` has its own revision, not a step of this file. To move it from revision 1 to revision 2 (sofa 22.6.131, PLAN-STORY-667): first update the sofa plugin on each station of the factory, because an older plugin stops on a revision 2 file. Then run `sofa-state floor migrate --write` in a worktree, and merge the file in a PR.
 
+## 31 → 32
+
+Each session saves the GitHub GraphQL budget. This step changes only section 2 and section 9, and starts no session.
+
+1. Section 2: when no rule names GraphQL, add the template rule "The GitHub GraphQL budget" as the next rule number. When a rule of this repository already names GraphQL, keep it, because it is a choice of this repository, and show it to the user with the template rule. When `main` has another required check than `ci-required`, show it to the user, because the plugin merger reads only `ci-required` (a limit of this version).
+2. Section 9: add the row `Migrated to sofa template version 32; the GitHub GraphQL budget rule`.
+3. Set `<!-- sofa-template-version: 32 -->`.
+
 ## 30 → 31
 
 A user step gives 3 items: the commands, the folder and the check (PLAN-STORY-626). The merger runs on Sonnet (PLAN-STORY-647). This step changes only section 3, section 4, section 5 and section 9, and starts no session.
