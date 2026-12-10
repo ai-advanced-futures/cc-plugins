@@ -1,6 +1,6 @@
 # Migration of docs/adlc.md
 
-The `sofa:start` skill reads this file when `docs/adlc.md` has a lower `sofa-template-version` than `templates/ADLC.md`. Apply each step from the version of the file to the current version, in order. Keep each value and each repository rule of the file. Ask the user only for the values that a step marks `ask`.
+The `sofa:start` skill reads this file when `docs/adlc.md` has a lower `sofa-template-version` than `templates/ADLC.md`. Apply each step from the version of the file to the current version, in order. Keep each value and each repository rule of the file. Do each step in place in `docs/adlc.md`, and keep each custom line. Do not write `docs/adlc.md` again from `templates/ADLC.md`, with a script or by hand, because that loses the custom lines of the repository. Ask the user only for the values that a step marks `ask`.
 
 The floor configuration `.claude/sofa-floor.json` has its own revision, not a step of this file. To move it from revision 1 to revision 2 (sofa 22.6.131, PLAN-STORY-667): first update the sofa plugin on each station of the factory, because an older plugin stops on a revision 2 file. Then run `sofa-state floor migrate --write` in a worktree, and merge the file in a PR.
 
@@ -193,7 +193,7 @@ A later request to use Plan is a separate change that the user approves. Follow 
 
 ## 9 → 10
 
-1. Section 3: replace the `Tier:` text with the `Tier:` text of the template. Keep a `Tier:` text that differs from the template 9 text, because that difference is a choice of this repository.
+1. Section 3, the paragraph that starts with `Tier:`. Keep a `Tier:` paragraph that has another text than the template 9 text below, because that text is a choice of this repository. Replace it with the `Tier:` paragraph of the template only when it has the template 9 text: ``Tier: `always` sessions start with the team and stay live. `on demand` sessions start when an item needs the role, and stop after 1 hour free (orchestrator role file). `cron` is a system cron job, not a session.`` When the kept paragraph has the words `stop` and `free`, in any case, show the user the differences from the template, and do not change it. Do not change the paragraph that starts with `Tiers:`.
 2. Section 8: remove the sentence "A session that the orchestrator deleted (`claude rm`) is not in that list, so its number is free again." In the last paragraph, replace the resume prompt with the template text (the added sentence about the worktree). If the template has no resume prompt (template version 12 or later), skip this sentence. The step 11 → 12, item 4, then replaces the resume text of that paragraph.
 3. Section 9: add the row `Migrated to sofa template version 10`.
 4. Set `<!-- sofa-template-version: 10 -->`.

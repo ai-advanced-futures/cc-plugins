@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.6.231
+
+`templates/MIGRATION.md`, step 9 → 10, item 1 now quotes the template 9 `Tier:` paragraph. The step replaces the `Tier:` paragraph with the template paragraph only when it has that text, and keeps each other `Tier:` text, because it is a choice of the repository. When a kept paragraph has the words `stop` and `free`, the session shows the user the differences from the template and does not change it. Before, the step gave no template 9 text, so a session could replace a custom `Tier:` text. A file at template version 10 or later runs no step 9 → 10 and does not change. No run that works today stops (PLAN-STORY-747).
+
 ## 22.6.230
 
 `dispatch.sh` takes the `Permission mode` only from the committed row of `docs/adlc.md` on `HEAD` of the main folder (PLAN-STORY-702). New stop, exit 2: `--adlc` is not `docs/adlc.md` of the main folder, or the row of the working copy differs from `HEAD`. To fix it, land the row on `main` with a PR, and pass `--adlc docs/adlc.md` from the main folder. The auto mode entry Team sessions says this, and the entry Pinned tool runs now needs exact versions (`uvx ruff@<version>`, `uv pip install -r <tracked file>` or `<name>==<version>`); `npx skills update` is out of its scope (issue 3082). New `requirements-dev.txt` pins the test tools. `sofa-automode` gives a `note:` line when it adds `"$defaults"` to a list, and resolves a settings link first (a link loop stops with no change).
