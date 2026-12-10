@@ -307,6 +307,24 @@ def parse_ts(ts):
     return dt.datetime.fromisoformat(ts.replace("Z", "+00:00"))
 
 
+def story_created(item, evs, now):
+    """The create time of a story and its source (PLAN-STORY-993): the first `new` event, else
+    `fields.generated.at` (not after NOW), else the first event with an action, else (None, "timeline-start")."""
+    new = [e["at"] for e in evs if e["action"] == "new"]
+    if new:
+        return new[0], "plan-new"
+    gen = (item["fields"].get("generated") or {}).get("at") if isinstance(item["fields"].get("generated"), dict) else None
+    if isinstance(gen, str):
+        try:
+            if parse_ts(gen) <= now:
+                return gen, "generated"
+        except (ValueError, TypeError):
+            pass
+    if evs:
+        return evs[0]["at"], "first-action"
+    return None, "timeline-start"
+
+
 def median_hours(deltas):
     h = [d.total_seconds() / 3600 for d in deltas]
     return round(statistics.median(h), 1) if h else None
@@ -517,12 +535,13 @@ def build_data(cfg, items, prs, desc, reqs, *, now, head, head_time, repo_url, g
         if state in ("done", "released"):
             # the day of the done line: the day of completedAt, else the Plan date actual_end_date (PLAN-STORY-837)
             done_day = local_day(completed) if completed else plan_date(f.get("actual_end_date"))
+        created_at, created_from = story_created(i, evs, now)
         stories.append({
             "id": i["id"], "title": f["title"], "feature": f.get("parent"), "milestone": f.get("milestone"),
             "state": state, "col": story_column(state, ev), "owner": board_owner(f.get("owner")),
             "blockedBy": sorted(set(rel(i, "blocked_by")) | set(f.get("blocked_by") or [])),
             "hasSpec": bool(f.get("spec")), "spec": f.get("spec"),
-            "createdAt": evs[0]["at"] if evs else None,
+            "createdAt": created_at, "createdFrom": created_from,
             "readyAt": t_ready[0].isoformat() if t_ready else None,
             "claimedAt": t_claim[0].isoformat() if t_claim else None,
             "completedAt": completed.isoformat() if completed else None,
@@ -555,10 +574,23 @@ def build_data(cfg, items, prs, desc, reqs, *, now, head, head_time, repo_url, g
     # history: throughput and scope, from the first day that has any event to today
     done_by_day = collections.Counter(s["doneDay"] for s in stories
                                       if s["doneDay"] and s["col"] in ("done", "released"))
-    created_by_day = collections.Counter(local_day(parse_ts(s["createdAt"])) for s in stories if s["createdAt"])
     spec_by_day = collections.Counter(local_day(parse_ts(f["specMergedAt"])) for f in features if f["specMergedAt"])
-    days = sorted(set(done_by_day) | set(created_by_day) | set(spec_by_day))
     today = now.astimezone(tz).date()
+
+    # the scope day of a story: the earlier of its create day and the day it counts as done (PLAN-STORY-993)
+    def scope_day(s):
+        d = [local_day(parse_ts(s["createdAt"]))] if s["createdAt"] else []
+        if s["doneDay"] and s["col"] in ("done", "released"):
+            d.append(s["doneDay"])
+        return min(d) if d else None
+    scoped = [scope_day(s) for s in stories]
+    created_by_day = collections.Counter(d for d in scoped if d)
+    days = sorted(set(done_by_day) | set(created_by_day) | set(spec_by_day))
+    if stories and None in scoped:
+        # a story with no create time counts on the first day of the timeline, else on today
+        start = days[0] if days else today.isoformat()
+        created_by_day[start] += scoped.count(None)
+        days = sorted(set(days) | {start})
     timeline, cum_done, cum_scope = [], 0, 0
     if days:
         day = dt.date.fromisoformat(days[0])

@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.6.208
+
+The Board planned line counts each story. A story with no Plan create event counts from the time the roadmap made it, and a done story counts in the scope no later than its done day (PLAN-STORY-993). Each story in the data has the new field `createdFrom`: `plan-new`, `generated`, `first-action` or `timeline-start`.
+
 ## 22.6.207
 
 The forecast process of `sofa-board live-data` does not start 2 times, runs a job that arrives while it stops, and leaves no `.tmp` file after its time limit (PLAN-STORY-1007).
