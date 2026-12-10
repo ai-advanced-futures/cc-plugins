@@ -43,7 +43,7 @@ Use this section only when the `docs/adlc/roles/merger.md` of the repository nam
   2. Run `sofa-state lease check`, then `sofa-state gate start` for each gate.
   3. Start the helper with the Skill tool: `sofa:merge-gate-check` with the arguments `<n> <H> <V> <B_c> <hash of F or -> <main folder> <work folder> <minutes> <gates>`. Start the helpers of 1 loop pass in 1 message. You can start a new helper while an older helper runs in the background (PLAN-STORY-898).
   4. When the helper returns, run `sofa-state lease renew`, then `sofa-state gate end` for each JSON line, and remove the worktree.
-  The store and the Stop hook record the merge events of these steps (PLAN-STORY-972). Do not change a step for them. To see the time of each PR, run `sofa-state merge report`.
+  The store and the Stop hook record the merge events of these steps (PLAN-STORY-972), and `merge report` records an incident for a merge with no helper or no lease (PLAN-STORY-973). Both only record: do not change a step for them. To see the time of each PR, run `sofa-state merge report`.
   A `fail` result goes to the orchestrator as a `BLOCKED · team`. A new H, a closed PR or a `CHANGES` verdict makes the key different, so the old result is not used.
   A `ci-wait` result `uncertain` whose detail ends with `start ci-wait again` is pending, not a failure (PLAN-STORY-920). Then:
   1. Do not remove the worktree in step 4. At the first pending result for the PR and H, run `sofa-state item set --id <work order> --state waiting --waits-for "ci-wait pending since <UTC time>" --session <your name>`.

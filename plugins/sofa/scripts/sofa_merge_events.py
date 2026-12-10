@@ -371,8 +371,10 @@ def _event(kind, use, d, text, is_error, at, uat, base, session, helper_of):
     code = bash_result(text, is_error)
     if kind == "gate":
         gate = gate_of(cmd)
+        fc = _CLASS_LINE.search(text or "") if gate == "file-class" else None
         return [dict(base, key=f"log:{helper_of}:{tid}", kind="gate-call", at=uat, end_at=at, gate=gate,
-                     result=gate_result(gate, code, text), agent_id=helper_of, sofa_version=version)]
+                     result=gate_result(gate, code, text), agent_id=helper_of, sofa_version=version,
+                     detail=f"class {fc.group(1)}" if fc else "")]
     out = []
     # 1 call can hold more than 1 of these commands (`$S/sofa-state lease check && gh pr merge <n>`); the merge-call
     # keeps the key of the spec, and each lease-call adds its place in the call.
@@ -391,6 +393,25 @@ def _event(kind, use, d, text, is_error, at, uat, base, session, helper_of):
                         head=hexes[0] if len(set(hexes)) == 1 else "",
                         result="ok" if code == 0 else "error", sofa_version=version))
     return out
+
+
+_CLASS_LINE = re.compile(r"^class (code|docs|test|workflow)\s*$", re.M)
+FILE_CLASSES = ["code", "docs", "test", "workflow"]
+
+
+def file_class(files):
+    """The class of a PR from its changed files, with the rules of the gate scripts/merge-gates/file-class."""
+    if not files:
+        return None
+    doc = lambda f: f.startswith("docs/") or f.endswith(".md")
+    test = lambda f: f.startswith("tests/") or "/tests/" in f
+    if any(f.startswith(".github/workflows/") for f in files):
+        return "workflow"
+    if all(doc(f) for f in files):
+        return "docs"
+    if all(doc(f) or test(f) for f in files):
+        return "test"
+    return "code"
 
 
 # --- the timing split (spec section 4) ---
