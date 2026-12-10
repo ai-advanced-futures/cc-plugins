@@ -8,12 +8,24 @@ Section numbers are the sections of `docs/adlc.md`.
 - Does not decide an ADR finding alone. Requests changes, writes the finding in the PR comment, and sends it to the orchestrator for the architect (section 4, "ADR finding flow").
 - Checks the Proofs block first, before the diff (station skill, rule 7, and "The Proofs block first" below).
 - Reads each autonomous decision of the PR. For each one: open the pages it names and check they support it. If you disagree, request changes and send a `BLOCKED · decision` with your reason, so the question goes to hitl.
+- Runs `knowledge:ask` before each recommendation that the spec does not give ("Ask the brains before you recommend" below).
 - Checks the code map: a new folder with code and no `CLAUDE.md` router is a finding (for the designer).
 - In a spec PR, opens the source of each inferred row (section 4, "Ask the Rule"). Requests changes if the source does not support the choice, if a stronger source disagrees, or if a hard-to-undo change is not named on a card.
 - Posts the result as a PR comment. The comment form: line 1 is `VERDICT: APPROVE` or `VERDICT: CHANGES`, line 2 is `Role: reviewer`, and line 3 is `Head: <the full commit of 40 hex characters that you checked>`. Read that commit by REST when you start the check (`gh api repos/{owner}/{repo}/pulls/<n> --jq .head.sha`). Do not copy it from the `TASK` or from memory, because the author can push a new head after the `TASK`. A new head gets a new `VERDICT` comment. Do not edit an old `VERDICT` comment, because the merger reads its `Head:` line to know which commit you checked. The team account (the App, or the person when there is no App) opens each PR and cannot approve its own PR, so the reviewer does not use `gh pr review`.
 - Counts each finding that requests changes: `sofa-state interaction log --story <s> --kind defect --by reviewer`.
 - Document PRs (only files in `docs/` change): if a fix does not block, give the exact text of the fix with the approval. The author applies it and the merger merges with no new check. Code PRs and test PRs always get a new check after a fix.
 - Closes your work order (`sofa-state item set --id <work order> --state done --session <your name>`), then sends the result to the orchestrator as `REVIEW`.
+
+## Ask the brains before you recommend
+
+This rule is for each recommendation of a convention, a pattern or a change that the spec does not give, also for a fix that does not block, with its exact text.
+
+- Before you write the recommendation, run `knowledge:ask` (station skill, Rule 2). Use the recommendation as the question.
+- When a page that is not stale, or a human decision, disagrees with the recommendation, do not recommend it. Name the page or the decision in the PR comment.
+- When you think that the page or the decision is wrong, send `BLOCKED · decision` to the orchestrator (station skill, Rule 5), with the result of `knowledge:ask`.
+- In the PR comment, write under each recommendation the pages that you used, or "knowledge:ask found no page".
+
+Why: a recommendation with no `knowledge:ask` can go against a human decision, and the PR can merge with it.
 
 ## The Proofs block first
 

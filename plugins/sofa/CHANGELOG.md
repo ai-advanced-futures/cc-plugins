@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.6.202
+
+The reviewer role file has a new section, "Ask the brains before you recommend". Before each recommendation that the spec does not give, also a fix that does not block, the reviewer runs `knowledge:ask`. It does not recommend a change that a page or a human decision disagrees with, it sends `BLOCKED · decision` when it thinks that the page is wrong, and it names the pages it used (or "knowledge:ask found no page") under each recommendation in the PR comment. `template.test.sh` checks the section (T1-T7) and checks `reviewer.md` for private data (T8). PLAN-STORY-684.
+
 ## 22.6.198
 
 `dispatch.sh` no longer gives 2 sessions of a role the same name. A fresh start reads the line `Your store name is <name>.` of the start prompt. When `--role` and `--n` do not give that name, the script exits 2 and starts no session, and it stops no older session. Before, a start with no `--n` gave an extra session the name `<prefix>-<role>`, also when its prompt had the name `<prefix>-<role>-<n>`, and it could stop the live first session of the role.
