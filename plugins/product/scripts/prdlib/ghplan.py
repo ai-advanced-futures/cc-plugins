@@ -455,6 +455,17 @@ def _type_changes(mode: str, snapshot: dict, used_labels: set) -> list:
     return out
 
 
+def _option_list(field: dict) -> list:
+    """The options of a field, in the order of the board. A snapshot file of
+    an older version has no `option_list`: then build it from `options`,
+    with the color GRAY and an empty description (STORY-43)."""
+    if field.get("option_list") is not None:
+        return [dict(option) for option in field["option_list"]]
+    return [{"id": option_id, "name": name, "color": "GRAY",
+             "description": ""}
+            for name, option_id in (field.get("options") or {}).items()]
+
+
 def _field_changes(snapshot: dict) -> list:
     """The Status field with one option for each state, and the two date fields.
 
@@ -477,13 +488,18 @@ def _field_changes(snapshot: dict) -> list:
                    if name not in (status.get("options") or {})]
         if missing:
             # `updateProjectV2Field` replaces the whole option list, so one
-            # call installs every missing option. The change carries one
-            # option for each state, because a call that sent only the
-            # missing one would delete the others. [inferred]
+            # call installs every missing option. The change carries each
+            # option of the board first, with its own ID, color and
+            # description, so the call removes no option and GitHub keeps
+            # the Status value of each item. Then each missing option
+            # (STORY-43, D-11352).
+            existing = _option_list(status)
             out.append(Change(
                 "create_option", None,
                 {"field": STATUS_FIELD, "names": missing,
-                 "options": list(ghmodel.STATUS_OPTIONS.values())},
+                 "options": existing + [
+                     {"name": name, "color": "GRAY", "description": ""}
+                     for name in missing]},
                 f"the Status field has no option named "
                 f"{', '.join(missing)}"))
     for name in DATE_FIELDS:

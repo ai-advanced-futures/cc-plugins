@@ -153,6 +153,10 @@ class _Run:
     # page ID -> the path a write resolved, so `_log` names the same file
     # again with no second walk of the tree for each page.
     pushed: dict = dataclass_field(default_factory=dict)
+    # The existing options that a `create_option` change of this run sent
+    # with their IDs. The next reread checks that GitHub kept each of them
+    # (STORY-43, D-11353).
+    kept_options: list = dataclass_field(default_factory=list)
 
 
 def apply(root: Path, snapshot: dict, plan: ghplan.Plan, client,
@@ -271,9 +275,37 @@ def _run(root, snapshot, change, client, run) -> str:
         # the option set (D37). Read the field list again and take the new IDs.
         snapshot["project"]["fields"] = ghsnapshot.fetch_fields(client,
                                                                snapshot)
+        _check_kept_options(snapshot, run)
         return "read the Project fields again"
     client.text(_argv(snapshot, change))
+    if change.action == "create_option":
+        run.kept_options = [option for option in detail.get("options") or []
+                            if isinstance(option, dict) and option.get("id")]
     return f"{change.action} {escape_controls(page) if page else ''}".strip()
+
+
+def _check_kept_options(snapshot, run) -> None:
+    """Stop when GitHub did not keep an option that the `create_option` call
+    sent with its ID: then the Status value of its items can be lost. An
+    argv test with a fake gh cannot show what GitHub keeps, so each live
+    run checks it (STORY-43, D-11353)."""
+    if not run.kept_options:
+        return
+    field = (snapshot["project"].get("fields") or {}).get(
+        ghplan.STATUS_FIELD) or {}
+    now = {option["id"]: option["name"]
+           for option in field.get("option_list") or []}
+    lost = [option for option in run.kept_options
+            if now.get(option["id"]) != option["name"]]
+    run.kept_options = []
+    if lost:
+        names = ", ".join(f"{escape_controls(option['name'])} "
+                          f"({escape_controls(option['id'])})"
+                          for option in lost)
+        raise UsageError(
+            f"GitHub did not keep the Status option {names}. The Status "
+            f"value of its items can be lost. Check the board, then run "
+            f"`github plan` again.")
 
 
 def _add_to_project(snapshot, client, node_id, page) -> str:
@@ -552,11 +584,26 @@ def _option_args(detail) -> list:
     list from `options[][key]=value` fields, and starts the next object when
     a key repeats. One `-f options=<json>` field sends a string, and the
     input takes no string. The input needs all three keys. A DATE field
-    sends no option. [inferred]"""
-    return [arg for name in detail.get("options") or []
-            for key, value in (("name", name), ("color", "GRAY"),
-                               ("description", ""))
-            for arg in ("-f", f"options[][{key}]={value}")]
+    sends no option. [inferred]
+
+    An item is a name (a new field) or an object (a `create_option` change).
+    An object of an existing option also sends its `id`, so GitHub keeps the
+    option and the Status value of each item. The keys go in the order
+    name, color, description, id: each object starts with `name`, so the
+    `id` of an option never goes into the object before it (STORY-43,
+    D-11354)."""
+    args = []
+    for option in detail.get("options") or []:
+        if isinstance(option, str):
+            option = {"name": option}
+        pairs = [("name", option["name"]),
+                 ("color", option.get("color") or "GRAY"),
+                 ("description", option.get("description") or "")]
+        if option.get("id"):
+            pairs.append(("id", option["id"]))
+        for key, value in pairs:
+            args += ["-f", f"options[][{key}]={value}"]
+    return args
 
 
 def _write_ids(root, page_id, issue, run):

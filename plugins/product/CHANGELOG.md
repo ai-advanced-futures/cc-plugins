@@ -1,5 +1,11 @@
 # Changelog
 
+## 6.12.41
+
+### Fixed
+
+- `prd.py github apply` keeps each existing Status option, its ID, its color and its description, when it adds a missing option. Before, the call sent only the options of the code with no ID, so it removed each option that only the board had (for example `Claimed`) and could clear the Status value of items. After the write, `apply` reads the options again and stops when GitHub did not keep an option ID (STORY-43).
+
 ## 6.12.40
 
 ### Changed

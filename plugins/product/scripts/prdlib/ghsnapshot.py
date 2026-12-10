@@ -315,7 +315,7 @@ query ProjectFields($owner: String!, $number: Int!) {
           nodes {
             __typename
             ... on ProjectV2FieldCommon { id name }
-            ... on ProjectV2SingleSelectField { options { id name } }
+            ... on ProjectV2SingleSelectField { options { id name color description } }
           }
         }
       }
@@ -371,6 +371,12 @@ def _fields(project: dict) -> dict:
             "data_type": FIELD_TYPES.get(data_type, data_type),
             "options": {option["name"]: option["id"]
                         for option in field.get("options") or []},
+            # The full options, in the order of GitHub: a change of the
+            # option list sends each of them back with its ID (STORY-43).
+            "option_list": [{"id": option["id"], "name": option["name"],
+                             "color": option.get("color") or "GRAY",
+                             "description": option.get("description") or ""}
+                            for option in field.get("options") or []],
         }
     return out
 
