@@ -153,6 +153,21 @@ ITEM = '''query PlanItem($owner:String!, $name:String!, $number:Int!, $hasIssue:
  }
 }'''
 
+# The cards of the issues that the Project items list does not show (PLAN-STORY-787, decision 3): at most ISSUE_CARDS_IDS ids for
+# each query. The GitHub GraphQL docs give no own limit for `nodes(ids:)`; 100 is the limit of each connection, and 100 issues
+# with 20 cards of 100 field values each are 200,000 nodes, below the 500,000 nodes of 1 call.
+ISSUE_CARDS_IDS = 100
+ISSUE_CARDS = '''query PlanIssueCards($ids:[ID!]!) {
+ nodes(ids:$ids) { ... on Issue { id number
+  projectItems(first:20) { totalCount nodes { id isArchived project { id number }
+   fieldValues(first:100) { totalCount nodes {
+    ... on ProjectV2ItemFieldSingleSelectValue { name field { ... on ProjectV2FieldCommon { name } } }
+    ... on ProjectV2ItemFieldDateValue { date field { ... on ProjectV2FieldCommon { name } } }
+   } }
+  } }
+ } }
+}'''
+
 
 @dataclass
 class Completed:
@@ -546,6 +561,29 @@ class Gh:
                            "milestone": (issue.get("milestone") or {}).get("number"),
                            "card": _card(cards[0]) if cards else None, "author": _author(issue)})
         return normalized, labels, types
+
+    def issue_cards(self, config, ids, project_id):
+        """The card of each issue in `ids` (node ids), from the `projectItems` of the issue (PLAN-STORY-787). Give
+        {issue id: card value or None}. 1 query for each group of ISSUE_CARDS_IDS ids; an archived card does not count."""
+        cards = {}
+        ids = list(ids)
+        for start in range(0, len(ids), ISSUE_CARDS_IDS):
+            group = ids[start:start + ISSUE_CARDS_IDS]
+            nodes = self.graphql(ISSUE_CARDS, ids=group).get("nodes")
+            if not isinstance(nodes, list) or len(nodes) != len(group):
+                raise PlanError("GitHub did not return the issue cards that Plan asked for")
+            for asked, node in zip(group, nodes):
+                if not isinstance(node, dict) or node.get("id") != asked:
+                    raise PlanError("GitHub did not return the issue cards that Plan asked for")
+                items = node.get("projectItems") or {}
+                if not isinstance(items.get("nodes"), list) or items.get("totalCount") != len(items["nodes"]):
+                    raise PlanError("GitHub Project items of an issue are incomplete")
+                own = [x for x in items["nodes"]
+                       if (x.get("project") or {}).get("id") == project_id and x.get("isArchived") is not True]
+                if len(own) > 1:
+                    raise PlanError("GitHub Project has duplicate cards for one issue")
+                cards[asked] = _card(own[0]) if own else None
+        return cards
 
     def _rights(self, config):
         """The `PlanRights` query and its checks: give the login, the repository and the Project."""
@@ -1612,7 +1650,7 @@ def _indexed(marker):
     return marker.startswith("<!--") and marker.endswith("-->") and marker.count("<!--") == 1 and marker.count("-->") == 1
 
 
-def _find(workspace, record, snapshot, writer, index=None):
+def _find(workspace, record, snapshot, writer, index=None, card=True):
     milestone = record["fields"]["type"] == "Milestone"
     collection = snapshot["milestones"] if milestone else snapshot["issues"]
     marker = _marker(workspace, record)
@@ -1660,9 +1698,37 @@ def _find(workspace, record, snapshot, writer, index=None):
         if any(x not in {expected, expected + ":start", expected + ":end"} for x in identities):
             raise PlanError(f"{record['id']}: bound issue holds another Plan identity")
         card_id = binding.get("project_item_id")
-        if card_id and (issue.get("card") or {}).get("id") != card_id:
+        if card and card_id and (issue.get("card") or {}).get("id") != card_id:
             raise PlanError(f"{record['id']}: bound Project item identity is missing or changed")
     return issue
+
+
+def _fill_cards(workspace, client, snapshot, records, config):
+    """Set the card of each selected issue that the Project items list does not show, from the `projectItems` of the issue
+    (PLAN-STORY-787, decision 1). It changes `snapshot` in place, before each `_find` with the card check on that read. At the
+    first error of the checks of `_selection` it stops: `_selection` then raises that error, with the text and the order of
+    the errors as before."""
+    if all(x.get("card") for x in snapshot["issues"]):
+        return  # each issue has its card: no `_find` scan and no query
+    index, wanted = _Markers(snapshot, config["writer"]), []
+    for record in records:
+        if record["fields"]["type"] not in WORK | {"Milestone"}:
+            continue
+        binding = record["fields"].get("github") or {}
+        if binding.get("repo") and binding["repo"] != config["repo"]:
+            break
+        try:
+            issue = _find(workspace, record, snapshot, config["writer"], index, card=False)
+        except PlanError:
+            break
+        if record["fields"]["type"] != "Milestone" and issue and issue.get("card") is None:
+            wanted.append(issue)
+    if not wanted:
+        return
+    cards = client.issue_cards(config, list(dict.fromkeys(x["id"] for x in wanted)), snapshot["project_id"])
+    for issue in wanted:
+        if cards.get(issue["id"]):
+            issue["card"] = cards[issue["id"]]
 
 
 def _selection(workspace, records, snapshot, config):
@@ -1818,6 +1884,7 @@ def _local(workspace):
 def _read(workspace, client, local=None):
     records, config, publication, active, effective, display = local or _local(workspace)
     snapshot = client.snapshot(config)
+    _fill_cards(workspace, client, snapshot, effective, config)
     selected, found = _selection(workspace, effective, snapshot, config)
     desired = _desired(workspace, effective, selected, found, snapshot, config, display)
     return records, config, snapshot, selected, found, desired, publication, active, display
@@ -1903,7 +1970,8 @@ def _failure(record, key):
         return f"GitHub {key} verification failed; no publication success checkpoint"
     return {"state_reason": "close reason verification failed", "milestone": "milestone membership verification failed",
             "parent": "parent verification failed", "blockers": "blocker verification failed",
-            "type": "native issue type verification failed"}.get(key, "Project field verification failed")
+            "type": "native issue type verification failed"}.get(
+        key, "Project card verification failed" if key == "Project" else f"Project field {key} verification failed")
 
 
 def _written(record, issue, wanted, found, snapshot, config):
@@ -2538,6 +2606,7 @@ def _apply(workspace, fingerprint, writer, client, part, max_writes):
             raise PartEnd("part-limit", None)
         if made:
             snapshot = client.snapshot(config)
+            _fill_cards(workspace, client, snapshot, records, config)
         if made or rebound:
             # With no create and no saved binding, the inputs are the inputs of the start read, so its values stay.
             selected, found = _selection(workspace, records, snapshot, config)
@@ -2622,6 +2691,7 @@ def _apply(workspace, fingerprint, writer, client, part, max_writes):
             sent(identifier)
         if deferred:
             fresh = client.snapshot(config)
+            _fill_cards(workspace, client, fresh, selected, config)
             index = _Markers(fresh, config["writer"])
             for record in selected:
                 if record["id"] in deferred:
@@ -2638,6 +2708,8 @@ def _apply(workspace, fingerprint, writer, client, part, max_writes):
         if active.pop("unverified", None) is not None:
             _checkpoint(workspace, publication, active, pacer.times())  # the check read below checks these writes
         verified = client.snapshot(config) if wrote else snapshot
+        if wrote:
+            _fill_cards(workspace, client, verified, selected, config)
         due = []
         index = _Markers(verified, config["writer"])
         for record in selected:

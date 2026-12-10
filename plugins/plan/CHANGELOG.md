@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.17.42
+
+### Fixed
+
+- The check read finds the Project card of an issue when the Project items list of GitHub does not show it yet: Plan reads the card from the issue (1 `PlanIssueCards` query for each group of 100 issues) and makes no second card. Before, the check of the earlier part failed with `Project field verification failed` while the list was late (PLAN-STORY-787).
+
+### Changed
+
+- The error of a board key names the key: `Project card verification failed` for the card, and `Project field <key> verification failed` for a field, for example `Project field Status verification failed`.
+
 ## 0.17.41
 
 ### Added
