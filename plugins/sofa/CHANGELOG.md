@@ -1,5 +1,11 @@
 # Changelog
 
+## 22.6.238
+
+### Changed
+
+- Station Rule 7 has the list "Written rules: no decision row", with 2 rules: a version bump follows the bump rule of the repository (its bump level, and the place where the PR records the change), and the move of a story to `ready` attaches the merged spec and gives the spec PR as `--approved-by` (STORY-227). A station does not log a decision that only applies 1 of these rules and makes no choice. The PR names the rule on a `- none · rule: <place>: <one line>` line in `## Autonomous decisions`, so the merge gate passes it. What you change: nothing.
+
 ## 22.6.237
 
 ### Changed
