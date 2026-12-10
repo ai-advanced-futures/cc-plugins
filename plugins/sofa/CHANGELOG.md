@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.6.233
+
+`sofa-publish run` runs `plan github sweep` at a poll with no due item, at most 1 time in 60 minutes, with a 180 s time limit (PLAN-STORY-989). The sweep reads the full board and marks an item that differs from Plan, so the next poll applies it. A `budget` outcome waits until 60 minutes before the reset time of the GitHub points. A sweep error is logged, and the run goes on. With a Plan that has no `github sweep`, the run skips the sweep. What you change: nothing.
+
 ## 22.6.232
 
 The plan-auditor makes no story for its own audit, metric report or board writeback PR. It writes `roadmap no story: audit` in the Proofs `process` line of such a PR, and a merged PR is its own only when it also has a head branch that is the `branch` of a work order row of its session. It lists each such PR as `- PR <n>: no story: audit` in its next audit PR, or in the `DONE` of an audit with no PR. `template.test.sh` checks the rule (PLAN-STORY-758).

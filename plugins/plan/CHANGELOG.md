@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.17.53
+
+### Added
+
+- `plan github sweep [--json]` reads the full board and compares each item with Plan (PLAN-STORY-989). It marks each item that differs (reason `sweep`) or that has no issue, card or milestone (reason `missing`), so `github due` gives it to the publisher. It finds a bound item by its saved issue number, also when a person made the issue, as `github apply` does. It takes no store lock and makes no GitHub write. It reads no board when the queue gives `full` or `stale`, when a full apply runs, or when fewer than 1000 GraphQL points are left.
+
+### Changed
+
+- `wanted.json` now holds the compare keys and the bound issue number of each item, and the board config. A `wanted.json` of an older build reads as `stale`, so the next `github due --rebuild` writes it again.
+- A full `github apply` sets `active` in `published.json` until its final hold.
+
 ## 0.17.52
 
 ### Added
