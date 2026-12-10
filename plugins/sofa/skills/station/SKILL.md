@@ -131,6 +131,13 @@ Before you write a line of `Autonomous decisions`, record the decision with no `
 
 When `decision log` prints the warning "names a risky subject", read your decision again. When it adds or changes that subject (an ADR, a tool grant or `allowed-tools`, a permission, a secret or a key, a licence) or accepts a security risk, send 1 `BLOCKED · decision` for your PR, with each such row, before you open the PR. Wait for the `ANSWER`. Then write the D-id of the judge on the line of the row: `- <D-id> (...): <one line> · judge <D-id of the judge>`. When the decision only names the subject (for example it cites an ADR as a source), write `· cite only: <reason>` on its line instead. The architect does not send its own ADR decisions, because the repository records an ADR with no approval step.
 
+Written rules: no decision row. Do not log a decision that only applies 1 of these rules, because the rule already gives the answer:
+
+- A version bump follows the bump rule of the repository: its bump level, and the place where the PR records the change (for example a change file in place of a version).
+- The move of a story to `ready` attaches the merged spec, and gives the spec PR as `--approved-by`.
+
+"Only applies" means that the decision makes no choice beyond the rule. Log a decision that also makes a choice (for example a bump level above the level of the rule), and each decision on a risky subject. In `## Autonomous decisions`, name each rule that you applied on 1 line: `- none · rule: <place>: <one line>`. `<place>` is `station Rule 7`, or the file and the rule number of the repository rule. Start the line with `none`, because the merge gate reads a D-id or `none` at the start of each line of the block.
+
 The author writes the block when it opens the PR. The `product` line says `pending` until the verifier writes it, and the merger does not merge while a line says `pending`. `product` means the proof that the verifier ran the product as a user, not the Product plugin or roadmap backend. For Plan, the `roadmap` value of the process line is the returned Plan item ID.
 
 ## Rule 8 — Reload
