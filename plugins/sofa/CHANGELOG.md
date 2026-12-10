@@ -1,5 +1,11 @@
 # Changelog
 
+## 22.6.240
+
+A user step gives 3 items: the exact commands with the `$ ` prefix, the folder where they run (never the main folder and never `~`), and the check (PLAN-STORY-626, D-9048). Station Rule 5 names the 3 items and no person. New stop: before the orchestrator sends a user step to chores, it checks the 3 items. When 1 item is missing, it sends a `TASK` back to the sender, and the sender adds the missing item. Chores guides the user in the folder of the step and runs the check of the step after each step. The ADLC template goes to version 31: the `30 → 31` step of `MIGRATION.md` names the 3 items in section 4 and section 5, and starts no session.
+
+The next `sofa:start` of a team with a template version lower than 31 runs a migration. The migration also gives a merger row with `claude-haiku-5-5` and `200k` the Sonnet row, `claude-sonnet-5-5` with `300k`, and keeps its `Effort` cell. A merger row with another model stays (PLAN-STORY-647).
+
 ## 22.6.239
 
 `scripts/sofa-state` starts faster. The file is now a short entry, and the store code is `scripts/sofa_state.py`. The entry keeps the compiled code in `__pycache__` as a checked hash pyc, so Python does not compile the store code on each call. The path, the commands, the messages and the exit codes of `sofa-state` do not change, and a changed `sofa_state.py` never runs old code.
