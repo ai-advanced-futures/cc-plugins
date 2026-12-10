@@ -1,6 +1,6 @@
 # ADLC — Agent Development Life Cycle
 
-<!-- sofa-template-version: 26 -->
+<!-- sofa-template-version: 27 -->
 
 This file defines the agent team for this repository.
 The `sofa:start` skill reads this file to start the team.
@@ -194,7 +194,7 @@ Plan store of the factory
        request changes → implementer fixes → the same roles again (max 3 rounds)
        after 3 rounds  → decision-judge → hitl ASK
   → merger: squash merge, also when the PR is behind main; on a conflict the merger updates the branch (a merge, or a rebase with a lease push) and the review roles check the new head → author runs `wrapup`
-  → tester: e2e tests from the verifier scenarios → test PR → reviewer → merger
+  → tester: e2e tests from the verifier scenarios → test PR → reviewer and verifier, at the same time → merger
   → plan-auditor: approved Plan completion after code and required tests merge; Sofa projections and metrics
   → Plan check → the tracker publishes with `sofa-publish run`
 ```
@@ -463,4 +463,4 @@ Each start prompt names the store name of its session. The orchestrator writes i
 
 | Date | Change | Why |
 |---|---|---|
-| `<date>` | Created from the sofa template version 26 | Team setup for `<repo>` |
+| `<date>` | Created from the sofa template version 27 | Team setup for `<repo>` |

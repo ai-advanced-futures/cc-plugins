@@ -4,6 +4,17 @@ The `sofa:start` skill reads this file when `docs/adlc.md` has a lower `sofa-tem
 
 The floor configuration `.claude/sofa-floor.json` has its own revision, not a step of this file. To move it from revision 1 to revision 2 (sofa 22.6.131, PLAN-STORY-667): first update the sofa plugin on each station of the factory, because an older plugin stops on a revision 2 file. Then run `sofa-state floor migrate --write` in a worktree, and merge the file in a PR.
 
+## 26 → 27
+
+The merger reads verdicts and gates, and a test PR goes to a reviewer and a verifier. This step changes only section 3 and section 9, and starts no session. In section 3 of `docs/adlc.md`:
+
+1. In the merger row, when the Skills cell is `station, rebase`, change it to `station`. Keep each other cell text.
+2. In the feature flow, when the merger line has `rebase if needed`, change that line to the merger line of the template.
+3. In the feature flow, when the tester line ends with `test PR → reviewer → merger`, change it to the tester line of the template.
+4. Change each cell and line on its own. Keep a cell or line that has another text, because it is a value of the repository.
+5. Section 9: add the row `Migrated to sofa template version 27; the merger reads verdicts and gates, and a test PR goes to a reviewer and a verifier`.
+6. Set `<!-- sofa-template-version: 27 -->`.
+
 ## 25 → 26
 
 A board round of the Plan backend needs no `SYNC`: the tracker publishes with `sofa-publish run` (PLAN-STORY-983, ADR-0045). This step changes only the feature flow block and section 9, and starts no session.
