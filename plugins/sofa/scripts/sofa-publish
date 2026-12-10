@@ -5,6 +5,12 @@
                            publish until an end, with no SYNC and no compare: 1 preview at the start and after each
                            fingerprint-changed, recovered or unknown-create retry; each other part applies the
                            fingerprint of the last preview. The outcome table of each word is code (PLAN-STORY-983).
+                           Queue form (PLAN-STORY-988, the default when Plan has `github due`): read `github due`, apply
+                           each due item with `github apply --item`, and wait POLL seconds when no item is due. The full
+                           form of 983 runs inside it for `full` and `needs-full`. A run ends at its time limit, or on a
+                           blocked or try-again word.
+  overwrite --writer LOGIN --actor ACTOR ID KEY...
+                           write the Plan value of KEY over a board change of item ID, and end its hold (PLAN-STORY-988)
   recover --actor ACTOR    finish the incomplete write of a stopped part, then check Plan (a command for a person)
   base, step               gone: they exit 2 (PLAN-STORY-983)
 Each Plan step of a run writes 1 JSON line to stdout and to <main folder>/.sofa/publish/log.jsonl. The last line of a
@@ -47,6 +53,8 @@ EXIT = {"done": 0, "blocked": 1, "next-tick": 3}
 DETAIL_LIMIT = 300
 FINGERPRINT = re.compile(r"[0-9a-f]{64}")
 IDENTIFIER = re.compile(r"[A-Za-z0-9._:-]{1,80}")
+# An item ID or a key name that goes into a Plan command: no leading `-`, so it is never read as an option.
+ITEM_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,79}")
 NEXT_AT = re.compile(r"[0-9TZ:.+-]{1,40}")
 ACTIONS = {"create", "update", "check"}
 # The Plan texts of the words, in the order of the outcome table. The first row that matches gives the word.
@@ -59,6 +67,11 @@ KNOWN_TEXTS = (
                         "create outcome is unknown; no duplicate create will be retried")),
 )
 PREVIEW_ARGS = ["github", "preview", "--json"]
+# PLAN-STORY-988, Decision 8: the wait in seconds when no item is due.
+POLL = 60
+DUE_ARGS = ["github", "due", "--json"]
+# The item words that end 1 item with no more call (987 Decision 10, 988 Decision 6).
+ITEM_DONE = ("published", "same")
 # PLAN-STORY-653 (issue 2860): the first line of a Python crash. Only this exact line gives the kind "a Python traceback".
 TRACEBACK = "Traceback (most recent call last):"
 
@@ -198,6 +211,22 @@ class Files:
         self.folder = Path(root) / ".sofa" / "publish"
         self.log = self.folder / "log.jsonl"
         self.lock = self.folder / "run.lock"
+        self.held = self.folder / "held.json"
+
+    def holds(self):
+        """PLAN-STORY-988, Decision 9: {ID: {plan_hash, keys, reason}}. A missing or bad file holds no item."""
+        try:
+            value = json.loads(self.held.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return {k: v for k, v in value.items() if isinstance(v, dict)} if isinstance(value, dict) else {}
+
+    def save_holds(self, holds):
+        """Replace held.json in 1 step: `run` and `overwrite` both write it, so no reader sees a part of a file."""
+        self.folder.mkdir(parents=True, exist_ok=True)
+        temporary = self.held.with_name(f"held.json.{os.getpid()}.tmp")
+        temporary.write_text(json.dumps(holds, sort_keys=True), encoding="utf-8")
+        os.replace(temporary, self.held)
 
     def lines(self):
         try:
@@ -313,6 +342,60 @@ def apply_part(plan, fingerprint, args, writes):
     return found
 
 
+def apply_item(plan, identifier, args, overwrite=()):
+    """Run 1 `github apply --item`. Give the keys of its line: the item word, and the writes or the detail."""
+    found = {"item": identifier, "writes": None}
+    command = ["github", "apply", "--item", identifier, "--writer", args.writer, "--actor", args.actor, "--json"]
+    for key in overwrite:
+        command[-1:-1] = ["--overwrite", key]
+    started = time.monotonic()
+    try:
+        _, result, error = ask(plan, command)
+    except PlanTimeout as exc:
+        found["seconds_apply"] = round(time.monotonic() - started, 1)
+        found["outcome"], found["detail"] = "stopped", one_line(exc)
+        return found
+    found["seconds_apply"] = round(time.monotonic() - started, 1)
+    if error is not None:
+        found["outcome"], found["detail"] = classify(error), error
+        return found
+    word = result.get("outcome")
+    if not isinstance(word, str) or not IDENTIFIER.fullmatch(word):
+        found["outcome"], found["detail"] = "refused", "the item apply gave a result that this script does not know"
+        return found
+    found["outcome"] = word
+    found["writes"] = number(result.get("writes"))
+    next_at = result.get("next_at")
+    found["next_at"] = next_at if isinstance(next_at, str) and NEXT_AT.fullmatch(next_at) else None
+    targets = result.get("targets")
+    found["targets"] = [x for x in targets if isinstance(x, str) and ITEM_ID.fullmatch(x)] if isinstance(targets, list) else []
+    board = result.get("board_changes")
+    found["keys"] = [x for x in board if isinstance(x, str) and ITEM_ID.fullmatch(x)] if isinstance(board, list) else []
+    return found
+
+
+def read_due(plan, args_due=DUE_ARGS):
+    """Run `github due`. Give (result, None), (None, (word, detail)), or (None, None) when this Plan has no `due`."""
+    try:
+        code, out, err = guarded_run(plan, args_due, limit=PREVIEW_LIMIT, runner=run)
+    except PlanTimeout as exc:
+        return None, ("read-stopped", one_line(exc))
+    except PlanFailure as exc:
+        return None, ("refused", one_line(exc))
+    if code == 2 and "invalid choice" in (err or ""):
+        return None, None
+    result = parse(out)
+    if code != 0 or not isinstance(result, dict) or "error" in result:
+        detail = error_text(out, err, plan_call(args_due), code)
+        return None, (classify(detail), detail)
+    due = result.get("due")
+    if not isinstance(due, list) or any(not (isinstance(x, dict) and isinstance(x.get("id"), str)
+                                             and ITEM_ID.fullmatch(x["id"]) and (x.get("plan_hash") is None or isinstance(x["plan_hash"], str)))
+                                         for x in due):
+        return None, ("refused", "the due list has a form that this script cannot read")
+    return result, None
+
+
 def recover_keys(plan, actor):
     """Run Plan `recover`, then `check`. Give the keys of the recover line."""
     started = time.monotonic()
@@ -385,7 +468,7 @@ def command_run(plan, files, args):
     with files.run_lock():
         if read_state(plan.root).get("enabled") is not True:
             raise Usage("publication is disabled")
-        return Run(plan, files, args, writes, minutes).loop()
+        return Run(plan, files, args, writes, minutes).queue()
 
 
 class Run:
@@ -399,6 +482,8 @@ class Run:
         self.calls = 0
         self.counts = {"parts": 0, "writes": 0, "previews": 0, "recovers": 0}
         self.fingerprint = None
+        self.items = None  # the item words of the queue form; None in the full form
+        self.held_ids = []
 
     def line(self, keys):
         return write(self.files, {"command": "run", "run": self.id, "max_writes": self.writes, **keys})
@@ -419,6 +504,9 @@ class Run:
             keys["detail"] = detail
         if next_at is not None:
             keys["next_at"] = next_at
+        if self.items is not None:
+            held = sorted(self.files.holds())
+            keys.update(items=self.items, held=len(held), held_ids=held)
         self.line(keys)
         return EXIT[klass]
 
@@ -436,7 +524,9 @@ class Run:
                    "seconds_preview": round(time.monotonic() - started, 1)})
         return failure
 
-    def loop(self):
+    def loop(self, inner=False):
+        """The full form of 983. Give the exit code of its end. With `inner` (inside the queue form), give None on
+        `published`: the queue form goes on (988 Decision 8)."""
         busy = changed = 0
         recovered_since_part = False
         unknown_since_part = False
@@ -487,7 +577,7 @@ class Run:
                 self.counts["parts"] += 1
                 self.counts["writes"] += keys["writes"] or 0
             if word == "published":
-                return self.end("published", "done")
+                return None if inner else self.end("published", "done")
             if word == "part-done":
                 busy = changed = 0
                 recovered_since_part = unknown_since_part = False
@@ -532,6 +622,165 @@ class Run:
                 need_preview = True
                 continue
             return self.end(word, "blocked", keys.get("detail"))
+
+    def queue(self):
+        """PLAN-STORY-988, Decision 8: the queue form. A Plan with no `github due` gives the full form of 983."""
+        busy = 0
+        fulls = stales = 0
+        needs_full = False
+        while True:
+            if wall() >= self.deadline:
+                return self.end("time-up", "done")
+            found, failure = read_due(self.plan)
+            if found is None and failure is None:
+                if self.items is None:
+                    return self.loop()
+                return self.end("refused", "blocked", "Plan has no github due any more")
+            if self.items is None:
+                self.items = []
+            if failure is not None:
+                word, detail = failure
+                self.line({"outcome": word, "detail": detail, "step": "due"})
+                if word in ("busy", "read-stopped"):
+                    busy += 1
+                    if busy >= 3:
+                        return self.end(word, "next-tick", detail)
+                    pause(POLL)
+                    continue
+                return self.end(word, "blocked", detail)
+            busy = 0
+            if found.get("full") or needs_full:
+                # A second full with no item between: the full apply did not end the full (Decision 7).
+                fulls += 1
+                if fulls > 1 and not needs_full:
+                    return self.end("refused", "blocked", "due gives full after a published full publication")
+                needs_full = False
+                code = self.loop(inner=True)
+                if code is not None:
+                    return code
+                continue
+            if found.get("stale"):
+                stales += 1
+                if stales > 1:
+                    return self.end("refused", "blocked", "due is stale after a rebuild")
+                rebuilt = self.rebuild()
+                self.line({"step": "rebuild", **rebuilt})
+                if rebuilt["outcome"] != "rebuilt":
+                    stales = 0
+                    if rebuilt["outcome"] in ("busy", "read-stopped"):
+                        busy += 1
+                        if busy >= 3:
+                            return self.end(rebuilt["outcome"], "next-tick", rebuilt["detail"])
+                        pause(POLL)
+                        continue
+                    return self.end(rebuilt["outcome"], "blocked", rebuilt["detail"])
+                continue
+            fulls = stales = 0
+            holds = self.files.holds()
+            items = []
+            for entry in found["due"]:
+                hold = holds.get(entry["id"])
+                if hold is not None and hold.get("plan_hash") == entry["plan_hash"]:
+                    if entry["id"] not in self.held_ids:
+                        self.held_ids.append(entry["id"])
+                    continue
+                items.append(entry)
+            if not items:
+                pause(POLL)
+                continue
+            for entry in items:
+                code, more = self.item(entry)
+                if code is not None:
+                    return code
+                needs_full = needs_full or more == "needs-full"
+                if more == "full-active":
+                    code = self.loop(inner=True)
+                    if code is not None:
+                        return code
+
+    def rebuild(self):
+        """`github due --rebuild`: 1 store hold that writes wanted.json again (Decision 3b)."""
+        _, failure = read_due(self.plan, ["github", "due", "--rebuild", "--json"])
+        return {"outcome": "rebuilt"} if failure is None else {"outcome": failure[0], "detail": failure[1]}
+
+    def hold(self, entry, reason, keys=()):
+        holds = self.files.holds()
+        holds[entry["id"]] = {"plan_hash": entry["plan_hash"], "keys": list(keys), "reason": reason}
+        self.files.save_holds(holds)
+        if entry["id"] not in self.held_ids:
+            self.held_ids.append(entry["id"])
+
+    def unhold(self, identifier):
+        holds = self.files.holds()
+        if holds.pop(identifier, None) is not None:
+            self.files.save_holds(holds)
+
+    def item(self, entry):
+        """Apply 1 due item and act on its word (the item table of 988). Give (exit code or None, a full word or None)."""
+        identifier = entry["id"]
+        targeted = recovered = unknown = False
+        busy = 0
+        while True:
+            if wall() >= self.deadline:
+                return self.end("time-up", "done"), None
+            blocked = self.files.log_takes_a_line()
+            if blocked is not None:
+                detail = f"the log cannot take a line ({errno_name(blocked)}); no apply was made"
+                print(json.dumps({"at": now(), "command": "run", "run": self.id, "end": True, "class": "blocked",
+                                  "outcome": "log-not-writable", "detail": detail, **self.counts}, sort_keys=True))
+                return EXIT["blocked"], None
+            waited = self.before_call()
+            keys = apply_item(self.plan, identifier, self.args)
+            keys["seconds_wait"] = waited
+            word = keys["outcome"]
+            self.line({k: v for k, v in keys.items() if v not in (None, [])})
+            self.items.append(word)
+            self.counts["writes"] += keys["writes"] or 0
+            if word in ITEM_DONE:
+                self.unhold(identifier)
+                return None, None
+            if word == "board-change":
+                self.hold(entry, "board-change", keys["keys"])
+                return None, None
+            if word in ("needs-full", "full-active"):
+                return None, word
+            if word == "needs-target":
+                if targeted:
+                    self.hold(entry, "target")
+                    return None, None
+                targeted = True
+                for target in keys["targets"]:
+                    code, more = self.item({"id": target, "plan_hash": None})
+                    if code is not None or more is not None:
+                        return code, more
+                continue
+            if word == "hour-budget":
+                at = timestamp(keys["next_at"]) if keys["next_at"] else None
+                if at is None:
+                    return self.end(word, "blocked", "hour-budget came with no next_at"), None
+                if at > self.deadline:
+                    return self.end("wait", "done", next_at=keys["next_at"]), None
+                pause(max(float(POLL), at - wall()))
+                self.calls = min(self.calls, 1)
+                continue
+            if word in ("busy", "fingerprint-changed"):
+                busy += 1
+                if busy >= 3:
+                    return self.end(word, "next-tick", keys.get("detail")), None
+                continue
+            if word in ("stopped", "incomplete"):
+                code = self.recover(recovered)
+                if code is not None:
+                    return code, None
+                recovered = True
+                continue
+            if word == "unknown-create":
+                if unknown:
+                    return self.end(word, "blocked", keys.get("detail")), None
+                unknown = True
+                pause(RETRY_WAIT)
+                continue
+            return self.end(word, "blocked", keys.get("detail")), None
 
     def recover(self, recovered_since_part):
         """1 recover for each stop (Fact 4). Give None to go on, or the exit code of the end."""
@@ -578,6 +827,24 @@ def command_recover(plan, files, args):
     return 0 if line["outcome"] == "recovered" else 1
 
 
+def command_overwrite(plan, files, args):
+    """PLAN-STORY-988, Decision 9: `github apply --item ID --overwrite KEY...`; end the hold of the item on success.
+    It takes no run.lock: a run is active almost always, and Plan's own GitHub lock keeps 1 writer (a held lock: busy)."""
+    for value in [args.id, *args.keys]:
+        if not ITEM_ID.fullmatch(value):
+            raise Usage("an ID or a key has a form that sofa-publish does not take")
+    if read_state(plan.root).get("enabled") is not True:
+        raise Usage("publication is disabled")
+    keys = apply_item(plan, args.id, args, overwrite=args.keys)
+    line = write(files, {"command": "overwrite", **{k: v for k, v in keys.items() if v not in (None, [])}})
+    if line["outcome"] in ITEM_DONE:
+        holds = files.holds()
+        if holds.pop(args.id, None) is not None:
+            files.save_holds(holds)
+        return 0
+    return 1
+
+
 GONE = "base and step are gone; use run (PLAN-STORY-983)"
 
 
@@ -593,6 +860,11 @@ def main(argv=None):
     run_parser.add_argument("--actor", required=True)
     run_parser.add_argument("--max-writes", type=int)
     run_parser.add_argument("--minutes", type=int)
+    overwrite = commands.add_parser("overwrite")
+    overwrite.add_argument("--writer", required=True)
+    overwrite.add_argument("--actor", required=True)
+    overwrite.add_argument("id")
+    overwrite.add_argument("keys", nargs="+")
     recover = commands.add_parser("recover")
     recover.add_argument("--actor", required=True)
     # The gone commands take any old option and still give the fixed text (REMAINDER refuses a first `--option`).
@@ -610,7 +882,7 @@ def main(argv=None):
         plan = Plan(root, profile)
         plan.check_source()
         files = Files(root)
-        return {"run": command_run, "recover": command_recover}[args.command](plan, files, args)
+        return {"run": command_run, "recover": command_recover, "overwrite": command_overwrite}[args.command](plan, files, args)
     except (Usage, PlanFailure) as exc:
         print(f"sofa-publish: {exc}", file=sys.stderr)
         return 2

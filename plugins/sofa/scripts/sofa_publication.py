@@ -257,6 +257,14 @@ def guarded_run(plan, arguments, *, limit=None, runner=None):
                 result = json.loads(out)
             except (ValueError, TypeError):
                 result = None
+            if "--item" in args:
+                # PLAN-STORY-988: an item apply gives an outcome word, not published and complete. It never moves
+                # last_verified, because it does not verify the full publication.
+                done = isinstance(result, dict) and code == 0 and result.get("outcome") in ("published", "same")
+                saved["last_attempt"] = {"status": "partial" if isinstance(result, dict) and code in (0, 1) and not done
+                                         else "verified" if done else "failed", "at": now()}
+                write_state(plan.root, saved)
+                return code, out, err
             valid = (isinstance(result, dict) and type(result.get("published")) is bool
                      and type(result.get("complete")) is bool)
             verified = valid and code == 0 and result["published"] and result["complete"]

@@ -634,6 +634,15 @@ def _write_bytes(path: Path, data: bytes) -> None:
         Path(temporary).unlink(missing_ok=True)
 
 
+def _drop_queue(beads_dir: Path) -> None:
+    """Remove `plan-github/`, the queue files of PLAN-STORY-988. With no files, the next `due` gives `full: first`."""
+    folder = beads_dir / "plan-github"
+    if folder.is_symlink() or folder.is_file():
+        folder.unlink()
+    elif folder.is_dir():
+        shutil.rmtree(folder)
+
+
 def _restore_rollback(beads_dir: Path, journal: dict) -> None:
     """Remove each name that the restore made, write the old metadata back, then remove the journal."""
     before = journal.get("before")
@@ -722,6 +731,7 @@ class Workspace:
         if self.config["schema_version"] != 1:
             raise PlanError(UNSHARE)
         self.beads_dir = Path(self.config["beads_dir"]).resolve()
+        self.queue_state = None  # "stale" when a write deleted the queue file wanted.json (PLAN-STORY-988)
         self.source_root = Path(self.config["source_root"]).resolve()
         if not self.beads_dir.is_dir() or not self.source_root.is_dir():
             raise PlanError("workspace store or source root is missing; no fallback was selected")
@@ -843,6 +853,7 @@ class Workspace:
                 _restore_rollback(beads_dir, old)
             if any((beads_dir / name).exists() or (beads_dir / name).is_symlink() for name in ("embeddeddolt", "dolt")):
                 raise PlanError("the Beads directory already has a store; use setup")
+            _drop_queue(beads_dir)  # the queue files of an older store are not true for the restored store (PLAN-STORY-988)
             text = metadata_path.read_text(encoding="utf-8")
             try:
                 data = json.loads(text)
@@ -2119,6 +2130,8 @@ class Workspace:
         candidate = copy.deepcopy(record)
         if heal := candidate.pop("heal", None):
             candidate.setdefault("events", []).append(self.heal_event({"heal": heal}))
+            from . import queue
+            queue.stale(self)  # a heal makes the queue stale (PLAN-STORY-988 decision 3d)
         _normalize_title(candidate)
         candidate["revision"] = record.get("revision", 0) + 1
         candidate["pending"] = event
@@ -2168,9 +2181,13 @@ class Workspace:
             raise PlanError(f"Beads read-back of {different[0]} did not match; outcome is not confirmed")
         if observed != expected:
             raise PlanError("Beads read-back did not match the operation; outcome is not confirmed")
+        from . import queue  # PLAN-STORY-988 decision 3a: the queue entries of the written record and its affected set
+        queue.update(self, finished, [finished if other["id"] == finished["id"] else other for other in records])
         return finished
 
     def recover(self) -> list[str]:
+        from . import queue
+        queue.stale(self)  # a recover writes records outside an operation (PLAN-STORY-988 decision 3d)
         records = self.records(allow_incomplete=True)
         importing = self.control().get("import_state")
         if importing and importing.get("status") != "complete":

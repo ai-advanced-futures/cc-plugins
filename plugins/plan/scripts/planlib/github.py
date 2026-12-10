@@ -24,7 +24,7 @@ from mistune.renderers.markdown import MarkdownRenderer
 from mistune.plugins.math import math_in_list, math_in_quote
 from mistune.util import unescape
 
-from . import PlanError, model
+from . import PlanError, model, queue
 from .proc import CommandError, capture
 from .sources import PRD, TRACE_TYPES
 
@@ -842,8 +842,7 @@ class _PublicationText:
     """Render known references without changing their stored identity."""
 
     def __init__(self, workspace, records):
-        prd = PRD(workspace.source_root)
-        pages = list({page["path"]: page for page in [*prd.pages(), *prd.indexes()]}.values())
+        pages = self.prd_pages(workspace)
         self.prd_hash = model.digest(pages)
         self.prd_dirs = {"problems", "personas", "needs", "journeys", "capabilities", "experiences",
                          "scope", "metrics", "business", "gtm", "risks", "constraints", "decisions", "questions"}
@@ -857,7 +856,7 @@ class _PublicationText:
         self.references = {}
         self.ambiguous_references = set()
         canonical = {}
-        self._labels = {}
+        self._labels, self._label_reads, self._reads = {}, {}, []
         for record in [*records, *pages]:
             source = (record.get("path") or "").startswith("prd:/")
             if record.get("path"):
@@ -904,6 +903,16 @@ class _PublicationText:
             parser.inline.register("publication_literal_html", LITERAL_HTML, self.literal_html, before="inline_html")
             parser.inline.register("publication_url", URL.pattern, self.literal_url, before="emphasis")
 
+    @staticmethod
+    def prd_pages(workspace):
+        prd = PRD(workspace.source_root)
+        return list({page["path"]: page for page in [*prd.pages(), *prd.indexes()]}.values())
+
+    @classmethod
+    def prd_digest(cls, workspace):
+        """The PRD hash of the render, from the files only (PLAN-STORY-988 decision 3d)."""
+        return model.digest(cls.prd_pages(workspace))
+
     def literal_url(self, inline, match, state):
         state.append_token({"type": "publication_url", "raw": match[0]})
         return match.end()
@@ -926,16 +935,34 @@ class _PublicationText:
         identity = record.get("path") or record["id"]
         if identity in trail:
             raise PlanError("a reference title needs a plain-English description before publication")
+        for read in self._reads:  # the refs of PLAN-STORY-988 (decision 3): each identity that a label reads
+            read.add(identity)
         if identity in self._labels:
+            for read in self._reads:  # a cached label: also the identities that its title read (the C case of Q11)
+                read.update(self._label_reads.get(identity, ()))
             return self._labels[identity]
-        reader = _PublicationPlain(self, trail | {identity})
-        reader.read(self.title_markdown(self.render(self.title_text(record), trail | {identity})))
-        reader.close()
+        with self.reading() as inner:
+            reader = _PublicationPlain(self, trail | {identity})
+            reader.read(self.title_markdown(self.render(self.title_text(record), trail | {identity})))
+            reader.close()
+        self._label_reads[identity] = inner - {identity}
+        for read in self._reads:
+            read.update(inner)
         title = " ".join("".join(reader.parts).split())
         if not title:
             raise PlanError("a reference needs an English title before publication")
         self._labels[identity] = _title(record, title)
         return self._labels[identity]
+
+    @contextmanager
+    def reading(self):
+        """Collect each identity that `label` reads in the block, also through the title of a referenced record."""
+        read = set()
+        self._reads.append(read)
+        try:
+            yield read
+        finally:
+            self._reads.remove(read)
 
     def reference_key(self, value):
         if value in self.ambiguous_references:
@@ -1832,6 +1859,49 @@ def _wanted(workspace, records, record, found, snapshot, config, display, criter
             "milestone": milestone_id, "type": fields["type"], "managed_labels": sorted(wanted)}
 
 
+RENDER = "1"  # PLAN-STORY-988 decision 1: a new value with each change of the render source; a test pins that source
+
+
+def _plan_side(workspace, records, record, config, display, criteria_by_item):
+    """The Plan side of the wanted value of 1 publishable record (PLAN-STORY-988 decision 1), and the identities that
+    its render read. No board input: no issue, no snapshot, and not the binding keys that an apply writes."""
+    fields, identifier = record["fields"], record["id"]
+    if fields.get("protected"):
+        raise PlanError(f"{identifier}: protected work cannot be published automatically")
+
+    def number(name):
+        bound = model.resolve(records, name)["fields"].get("github") or {}
+        return bound.get("number")
+
+    with display.reading() as refs:
+        with _naming(record):
+            title = display.title(record)
+            if fields["type"] == "Milestone":
+                value = {"title": title, "description": _body(workspace, record, display, ""),
+                         "due_on": fields.get("target_date")}
+            else:
+                state = model.effective_state(record, records) or "backlog"
+                labels = set(fields.get("tags") or [])
+                if config["type_mode"] == "labels":
+                    labels.add("type:" + fields["type"].lower())
+                owner = fields.get("owner") or ""
+                value = {"title": title, "body": _body(workspace, record, display, "", sorted(criteria_by_item.get(identifier, []))),
+                         "state": "closed" if state in CLOSED else "open",
+                         "state_reason": "not_planned" if state == "cancelled" else "completed" if state in CLOSED else "reopened",
+                         "assignees": [owner[6:]] if owner.startswith("human:") else [], "labels": sorted(labels),
+                         "Status": state.replace("_", " ").capitalize(),
+                         "dates": {name: fields[key] for key, name in DATES.items() if fields.get(key) is not None},
+                         "parent": number(fields["parent"]) if fields.get("parent") else None,
+                         "blockers": sorted(number(x) or 0 for x in fields.get("blocked_by") or []),
+                         "milestone": number(fields["milestone"]) if fields.get("milestone") else None,
+                         "type": fields["type"]}
+    return value, sorted(refs - {record.get("path") or identifier})
+
+
+def plan_hash(value):
+    return model.digest({"render": RENDER, "value": value})
+
+
 def _hierarchy(desired, found, snapshot):
     """The board tail of `_desired`: the sub-issue limit, no cycle, the depth and the cross-repository graph check."""
     nodes = {identifier: (issue["id"] if issue else "plan:" + identifier)
@@ -2206,6 +2276,7 @@ def _save_heals(workspace, records):
                 continue
             healed = copy.deepcopy(stored)
             heal = healed.pop("heal")  # the order of `recover`: remove the mark, then add its event
+            queue.stale(workspace)  # a heal makes the queue stale (PLAN-STORY-988 decision 3d)
             healed.setdefault("events", []).append(workspace.heal_event({"heal": heal}))
             stored_records[index] = workspace.finish(healed, stored_records)
             revisions[stored["id"]] = stored_records[index].get("revision", 0)
@@ -2441,6 +2512,7 @@ def _apply(workspace, fingerprint, writer, client, part, max_writes):
     client = client or Gh()
     pacer = client.pacer
     started = pacer.monotonic()  # the SETTLE wait of a prior create counts from here
+    start_time = model.timestamp()  # a mark older than this apply ends with it (PLAN-STORY-988 decision 5)
     with workspace.hold():
         local = _local(workspace)
         pace = workspace.control().get("github_pace") or []
@@ -2712,6 +2784,7 @@ def _apply(workspace, fingerprint, writer, client, part, max_writes):
             _fill_cards(workspace, client, verified, selected, config)
         due = []
         index = _Markers(verified, config["writer"])
+        shown = []  # the queue entries of the check read (PLAN-STORY-988 decision 5)
         for record in selected:
             identifier, wanted = record["id"], desired[record["id"]]
             issue = _find(workspace, record, verified, config["writer"], index)
@@ -2721,6 +2794,8 @@ def _apply(workspace, fingerprint, writer, client, part, max_writes):
             for key, seen, want in _view(record, issue, wanted, found, verified, config):
                 if seen != want and key not in board:
                     raise PlanError(f"{identifier}: {_failure(record, key)}")
+            if not board:
+                shown.append((identifier, issue, wanted))
             if record["fields"]["type"] == "Milestone":
                 continue
             current = current_record(identifier)
@@ -2753,6 +2828,7 @@ def _apply(workspace, fingerprint, writer, client, part, max_writes):
                                "at": model.timestamp(), "items": len(selected)}
         _checkpoint(workspace, publication, None, pacer.times(), complete=True)  # its hold makes the backup push
         succeeded = True
+        _queue_full(workspace, [current_record(r["id"]) for r in records], config, display, shown, found, verified, start_time)
         return {"published": True, "complete": True, "fingerprint": fingerprint, "source_revision": active["source_revision"],
                 "items": len(selected), "writes": pacer.sent, "board_changes": board_changes()}
     except PartEnd as end:
@@ -2772,6 +2848,41 @@ def _apply(workspace, fingerprint, writer, client, part, max_writes):
             except Exception:
                 if error is None:
                     raise
+
+
+def _queue_entry(workspace, record, issue, wanted, found, snapshot, config, value):
+    """The `published.json` entry of 1 item (PLAN-STORY-988 decision 5): the `plan_hash` of the published value, the number,
+    the card, and the digest of each compared key and of `state`, `state_reason` and `Status` as the check read saw them."""
+    keys = {}
+    for key, seen, _want in _view(record, issue, wanted, found, snapshot, config):
+        if key in COMPARED or key in ("state", "state_reason", "Status"):
+            keys[key] = model.digest(_compared(workspace, record, key, seen, issue, wanted))
+    return {"plan_hash": plan_hash(value), "number": issue.get("number"), "card": (issue.get("card") or {}).get("id"),
+            "keys": keys}
+
+
+def _queue_full(workspace, records, config, display, shown, found, snapshot, started):
+    """The final hold of a full apply: the `published.json` entry of each item of its check read, and a full `wanted.json`.
+    A queue file error never fails the apply: it makes the queue stale."""
+    try:
+        records = model.Records(records)
+        criteria = _criteria(records)
+        entries = {}
+        for identifier, issue, wanted in shown:
+            record = model.resolve(records, identifier)
+            value, _refs = _plan_side(workspace, records, record, config, display, criteria)
+            entries[identifier] = _queue_entry(workspace, record, issue, wanted, found, snapshot, config, value)
+        queue.published(workspace, entries, started)
+        # A fresh store read in its own short hold: a Plan write during the apply keeps its `plan_hash` (criterion 333).
+        # This hold writes no record, so it keeps the commit result and the push state of the final hold (PLAN-STORY-674).
+        committed, complete = workspace.commit_result, workspace.apply_complete
+        try:
+            with workspace.hold():
+                queue.rebuild(workspace, workspace.records())
+        finally:
+            workspace.commit_result, workspace.apply_complete = committed, complete
+    except Exception:
+        queue.stale(workspace)
 
 
 # The publication of 1 item (PLAN-STORY-987): `github preview --item` and `github apply --item`.
@@ -2794,9 +2905,10 @@ def apply_item(workspace, identifier, writer, overwrite=(), client=None):
         local = _local(workspace)
     try:
         return _item(workspace, local, identifier, writer, tuple(overwrite), client, True)
-    except PartEnd as end:  # the item form has no part: a used-up hour budget is an error with the time to try again
-        raise PlanError(f"{identifier}: the GitHub write budget of this hour is used up; run the item apply again after "
-                        f"{end.next_at}") from None
+    except PartEnd as end:  # the item form has no part: a used-up hour budget is an outcome with the time to try again
+        record = model.resolve(local[4], identifier)
+        return {"item": record["id"], "number": (record["fields"].get("github") or {}).get("number"),
+                "outcome": "hour-budget", "next_at": end.next_at, "writes": 0, "written": [], "board_changes": []}
 
 
 def _item(workspace, local, identifier, writer, overwrite, client, write):
@@ -2813,6 +2925,9 @@ def _item(workspace, local, identifier, writer, overwrite, client, write):
         return {**result, "outcome": "full-active"}  # 1 writer of `active` at a time (decision 9)
     if binding.get("repo") and binding["repo"] != config["repo"]:
         raise PlanError(f"{identifier}: issue binding belongs to another repository")
+    if write and not overwrite and binding.get("number") and _same(workspace, effective, record, config, display):
+        return {**result, "outcome": "same"}  # no GitHub call (PLAN-STORY-988 decision 6)
+    item_start = model.timestamp()
     login, repository, project = client._rights(config)
     if write and (writer != config["writer"] or login != config["writer"]):
         raise PlanError("only the configured writer authenticated as the actual GitHub viewer can publish")
@@ -2904,8 +3019,28 @@ def _item(workspace, local, identifier, writer, overwrite, client, write):
             new.pop("pushed_hash")
     if new != (record["fields"].get("github") or {}) or pacer.sent:
         _item_save(workspace, record, new, pace=pacer.times())
+    if not board:  # the binding hold of an empty report writes the queue entry (decision 5)
+        try:
+            value, _refs = _plan_side(workspace, model.Records(effective), record, config, display, criteria)
+            entry = (_queue_entry(workspace, record, seen, wanted, found, snapshot, config, value) if not milestone
+                     else {"plan_hash": plan_hash(value), "number": issue.get("number"), "card": None, "keys": {}})
+            queue.published(workspace, {identifier: entry}, item_start)
+        except Exception:
+            queue.stale(workspace)
     return {**result, "number": issue.get("number"), "outcome": outcome, "writes": pacer.sent, "written": keys,
             "board_changes": board}
+
+
+def _same(workspace, effective, record, config, display):
+    """True when the Plan side of the item has the `plan_hash` that an apply published, and the item has no mark."""
+    entry, mark = queue.known(workspace, record["id"])
+    if entry is None or mark is not None:
+        return False
+    try:
+        value, _refs = _plan_side(workspace, model.Records(effective), record, config, display, _criteria(effective))
+    except PlanError:
+        return False
+    return entry.get("plan_hash") == plan_hash(value)
 
 
 def _item_hierarchy(client, config, project, found, record, records, issue):

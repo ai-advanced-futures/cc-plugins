@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.17.46
+
+### Added
+
+- `github due [--rebuild]` lists the items whose wanted value changed since the last apply, with the reason `changed`, `new` or `mark`, parents first. It reads only the files of `<beads>/plan-github/` and takes no store lock. It gives `full: first`, `full: render` or `stale: true` when the files cannot give a list.
+- `github mark ID... --reason TEXT` marks items as due. It maps each ID to the item ID of `wanted.json` (any case), and it refuses an unknown ID and marks nothing.
+- `github apply --item` gives the outcome `same`, with no GitHub call, when the Plan side of the item did not change since the last apply and the item has no mark.
+
+### Changed
+
+- `github apply --item` with a used-up hour budget gives the outcome `hour-budget` with `next_at`, and exits 0. Before, it was an error.
+- A board-only edit no longer shows in an item apply until a mark makes the item due.
+- At its end, a full `github apply` writes `wanted.json` from a new store read in a short hold, so a Plan write made during the apply stays due.
+
 ## 0.17.45
 
 ### Fixed

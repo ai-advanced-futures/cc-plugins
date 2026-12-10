@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.6.209
+
+`sofa-publish run` publishes only the Plan items whose wanted value changed, when Plan has `github due` (PLAN-STORY-988): it applies each due item with `github apply --item`, polls `due` each 60 seconds, and runs the full form only when `due` asks for it. An item with a board change is held in `.sofa/publish/held.json` until its Plan value changes; the new command `sofa-publish overwrite --writer <login> --actor <actor> ID KEY...` writes the Plan value over it. With an older Plan, `run` works as before. What you change: nothing; a tracker that runs `run` gets the queue form after the Plan update.
+
 ## 22.6.208
 
 The Board planned line counts each story. A story with no Plan create event counts from the time the roadmap made it, and a done story counts in the scope no later than its done day (PLAN-STORY-993). Each story in the data has the new field `createdFrom`: `plan-new`, `generated`, `first-action` or `timeline-start`.

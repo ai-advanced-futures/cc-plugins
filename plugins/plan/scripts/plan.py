@@ -29,7 +29,7 @@ def parser():
     root.add_argument("--bd", default=os.environ.get("PLAN_BD", "bd"), help="Beads executable")
     root.add_argument("--actor", default=os.environ.get("PLAN_ACTOR"), help="human:<name> or agent:<id>")
     root.add_argument("--json", action="store_true", help="emit compact JSON (all output is structured)")
-    root.add_argument("--version", action="version", version="plan 0.17.45")
+    root.add_argument("--version", action="version", version="plan 0.17.46")
     commands = root.add_subparsers(dest="command", required=True)
 
     def command(name, help_text, mutation=False):
@@ -136,6 +136,12 @@ def parser():
                              help="send at most --max-writes writes, save a checkpoint, and exit 0 with complete: false when work is left")
     board_apply.add_argument("--max-writes", type=int, default=None,
                              help="the write limit of 1 part, 1 to 400, default 40; only with --part")
+    board_due = board_commands.add_parser("due", help="list the items whose wanted value changed; files only, no store lock")
+    board_due.add_argument("--json", action="store_true", help="print JSON (the default form of Plan output)")
+    board_due.add_argument("--rebuild", action="store_true", help="write the queue file again from 1 store read")
+    board_mark = board_commands.add_parser("mark", help="mark items as due for the next item apply")
+    board_mark.add_argument("ids", nargs="+")
+    board_mark.add_argument("--reason", required=True)
     server = command("server", "show, stop, or move to the local server store (dolt 2.2.0)")
     server_commands = server.add_subparsers(dest="server_command", required=True)
     server_status = server_commands.add_parser("status", help="show the server state; take no lock and start nothing")
@@ -233,6 +239,14 @@ def execute(args):
                 parser().error("--overwrite takes only a compared key: " + ", ".join(unknown))
         if args.github_command == "apply" and args.max_writes is not None and (not args.part or not 1 <= args.max_writes <= github.WRITES_PER_HOUR):
             raise PlanError(f"--max-writes needs --part and a value from 1 to {github.WRITES_PER_HOUR}")
+        if args.github_command in {"due", "mark"}:
+            from planlib import queue  # the queue files only; no store lock (PLAN-STORY-988 decision 4)
+            if args.github_command == "mark":
+                return queue.mark(workspace, args.ids, args.reason), 0
+            if args.rebuild:
+                with workspace.lock():
+                    queue.rebuild(workspace, workspace.records())
+            return queue.due(workspace), 0
         if args.github_command == "preview" and args.item:
             return {**github.preview_item(workspace, args.item), "saved": "local"}, 0
         if args.github_command == "preview":
