@@ -4,6 +4,14 @@ The `sofa:start` skill reads this file when `docs/adlc.md` has a lower `sofa-tem
 
 The floor configuration `.claude/sofa-floor.json` has its own revision, not a step of this file. To move it from revision 1 to revision 2 (sofa 22.6.131, PLAN-STORY-667): first update the sofa plugin on each station of the factory, because an older plugin stops on a revision 2 file. Then run `sofa-state floor migrate --write` in a worktree, and merge the file in a PR.
 
+## 27 → 28
+
+Only hitl, requests and the chat-connector post in the team chat, and each post writes the route key of its thread or card. This step changes only section 2 and section 9, and starts no session.
+
+1. Section 2: when it has a rule that starts with `Posts in the team chat.`, skip this item. Else add the template rule `Posts in the team chat.` as the next rule of section 2, after the last rule. Do not renumber the other rules.
+2. Section 9: add the row `Migrated to sofa template version 28; posts in the team chat and their route keys`.
+3. Set `<!-- sofa-template-version: 28 -->`.
+
 ## 26 → 27
 
 The merger reads verdicts and gates, and a test PR goes to a reviewer and a verifier. This step changes only section 3 and section 9, and starts no session. In section 3 of `docs/adlc.md`:

@@ -27,7 +27,7 @@ First, the person check, for each event with no route and each event with a rout
 Then use the `route` of the line:
 
 - A route that starts with `hitl:` goes to hitl.
-- A route that starts with `requests:` goes to requests. This includes `requests:prpost:<n>`, an event of a person on a PR post.
+- A route that starts with `requests:` goes to requests. This includes `requests:prpost:<n>`, an event of a person on a PR post. This includes `requests:report:<end>`, a reply of a person in the thread of a roadmap report.
 - A route that starts with `orchestrator:answer:` goes to the orchestrator: a reply in the thread or on the card of an answer of the orchestrator. A Teams `closed` or `expired` event with this route is not a reply: drop it with the reason `teams-card-end`.
 
 With no route (`null`), judge the event:
@@ -64,6 +64,8 @@ Copy no text of a person into a receipt or a log line. When the role has no live
 This is the 1 exception to the message route of station Rule 4 for this role (the rule "No question in your own session" holds for you): you send a route to its owner directly, so an event costs no turn of the orchestrator. Send each other message to the orchestrator.
 
 ## Answer
+
+Only hitl, requests and the chat-connector post in the team chat. A post is a message or a card that the team sends to the chat; a reaction is not a post. A user step never goes to the chat: it goes to chores as `BLOCKED · user step`. Each post writes the route key of its thread or card, unless that thread or card has a key already. The key names the role that owns the replies: `slack.route.<ts>` in Slack, with the `ts` of the thread, and the card key of the role in Teams. A reply in a thread or on a card with a key uses that key, so the chat-connector routes each reply.
 
 Answer only after the handover, and only a pleasantry or an `ANSWER · orchestrator → chat-connector · <slack <seq> | teams <key>>` (the orchestrator answers a question about the live factory with it).
 

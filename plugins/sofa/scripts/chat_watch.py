@@ -54,6 +54,7 @@ HANDOVER_KEY = KV_CHAT + "connector.handover"
 
 INBOX_FOLDERS = ("sofa-hitl", "sofa-requests")
 PRPOST = "requests:prpost:"
+REPORT = "requests:report:"
 STATES_SECONDS = 60
 HEARTBEAT_SECONDS = 60
 POLLER_SECONDS = 180
@@ -511,6 +512,9 @@ class Watcher:
                     continue
                 if route.startswith(PRPOST):
                     write_receipt(self.root, "drop", seq=line["seq"], reason="prpost-read")
+                    continue
+                if route.startswith(REPORT):
+                    write_receipt(self.root, "drop", seq=line["seq"], reason="report-read")
                     continue
             shown = {"chat": "slack", **line, "route": route}
             if len(shown.get("text") or "") > TEXT_CUT:

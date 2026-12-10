@@ -28,11 +28,15 @@ The chat-connector watches both chats for the team after the handover. At your s
 
 ## The PR post
 
+Only hitl, requests and the chat-connector post in the team chat. A post is a message or a card that the team sends to the chat; a reaction is not a post. A user step never goes to the chat: it goes to chores as `BLOCKED · user step`. Each post writes the route key of its thread or card, unless that thread or card has a key already. The key names the role that owns the replies: `slack.route.<ts>` in Slack, with the `ts` of the thread, and the card key of the role in Teams. A reply in a thread or on a card with a key uses that key, so the chat-connector routes each reply.
+
 A `TASK` of the chat-connector with the route `requests:prpost:<n>` holds an event of a person on the PR post of PR `<n>`, for example a reply in its Slack thread. hitl writes the post, and you own the events of a person on it. Your watch does not read a thread, so the event is new before and after the handover: do no `ts` compare for it.
 
 - Handle it as a request ("For each request"). Answer a question about the PR in the thread of the post with `sofa-slack post --text-file <file> --thread <ts>`, with the first line `REQUEST · <id>`. Send new work to the planner through the orchestrator.
 - In Teams, answer with `sofa-chat say --card <card id> --text-file <file>`. Do not close the card of a PR post, because hitl sent it.
 - A reaction, and a Teams `answered` or `expired` event, of a PR post never reach you: the chat watch drops them.
+
+A `TASK` of the chat-connector with the route `requests:report:<end>` holds a reply of a person in the thread of the roadmap report of `<end>`. Handle it as a request ("For each request"). Answer in the thread with `sofa-slack post --text-file <file> --thread <ts>`, with the first line `REQUEST · <id>`.
 
 ## For each request
 

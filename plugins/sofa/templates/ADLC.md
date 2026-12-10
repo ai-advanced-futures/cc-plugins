@@ -1,6 +1,6 @@
 # ADLC — Agent Development Life Cycle
 
-<!-- sofa-template-version: 27 -->
+<!-- sofa-template-version: 28 -->
 
 This file defines the agent team for this repository.
 The `sofa:start` skill reads this file to start the team.
@@ -97,6 +97,7 @@ The rules that are the same for all roles are in the `sofa:station` skill, which
     - Each `gh` write (a PR, a comment, an issue, a label, a merge, a body edit): run it as `<skill folder>/scripts/sofa-github gh <args>`. It needs no check, because it always sets the App token and stops when it has no token. Run a plain `gh` write only when the 2 commands of station skill step 3b pass under the same `PATH` as the write: `command -v gh` prints `<skill folder>/scripts/github-shim/gh`, and `gh api installation/repositories --jq .total_count` exits 0 and prints a number. `gh api user` is not an identity check: through the shim, `sofa-github` changes `user` to `users/<bot>`, so it prints the bot each time. `git var GIT_AUTHOR_IDENT` does not prove the `gh` identity either: a plain `gh` can use the login of the person while git uses the App.
     - If a check fails, do not push and do not write. Send `BLOCKED · team` with the output of the check, `command -v gh` and the first 3 `PATH` entries. The orchestrator starts the session again fresh with `dispatch.sh`, not with `--resume` (section 8, "Exception, a fresh restart"), because `dispatch.sh --resume` gives the session no new `--settings`, and only a fresh start gives it the App env.
 6. PR post to Slack. With Slack (section 1), hitl posts each product PR 1 time in the channel, as a courtesy for the human team: a title message, and the details in its thread. The details are the roadmap item, the author role, what the PR does, and the `Attention:` value (1 to 4) and the `Focus:` lines that the reviewer writes in its first `VERDICT` comment. A product PR is the direct result of the work of the team: its Proofs `process` line names a roadmap item, and it is not internal work of the team (a change of only `docs/adlc.md` or `docs/adlc/`, a change of only a brain that learns a merged PR (for example a `knowledge` or a ddd learn), a roadmap or board sync, or a chores PR). A PRD or ADR PR for a roadmap item stays a product PR. A product PR is not the `product` line of the Proofs block. A PR with no roadmap item gets no post. The post asks nothing: it mentions nobody (the exception to rule 4), nobody waits for a reply, and a reply is not a verdict or an approval. The attention value does not change the merge gate. The orchestrator starts each post (`references/roles/orchestrator.md`, "PR post to Slack"), and only when this rule is in `docs/adlc.md`.
+7. Posts in the team chat. Only hitl, requests and the chat-connector post in the team chat. A post is a message or a card that the team sends to the chat; a reaction is not a post. A user step never goes to the chat: it goes to chores as `BLOCKED · user step`. Each post writes the route key of its thread or card, unless that thread or card has a key already. The key names the role that owns the replies: `slack.route.<ts>` in Slack, with the `ts` of the thread, and the card key of the role in Teams. A reply in a thread or on a card with a key uses that key, so the chat-connector routes each reply.
 
 ## 3. Roles
 
@@ -463,4 +464,4 @@ Each start prompt names the store name of its session. The orchestrator writes i
 
 | Date | Change | Why |
 |---|---|---|
-| `<date>` | Created from the sofa template version 27 | Team setup for `<repo>` |
+| `<date>` | Created from the sofa template version 28 | Team setup for `<repo>` |
