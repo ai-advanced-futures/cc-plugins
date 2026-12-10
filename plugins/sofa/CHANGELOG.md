@@ -1,5 +1,8 @@
 # Changelog
 
+## 22.6.232
+
+The plan-auditor makes no story for its own audit, metric report or board writeback PR. It writes `roadmap no story: audit` in the Proofs `process` line of such a PR, and a merged PR is its own only when it also has a head branch that is the `branch` of a work order row of its session. It lists each such PR as `- PR <n>: no story: audit` in its next audit PR, or in the `DONE` of an audit with no PR. `template.test.sh` checks the rule (PLAN-STORY-758).
 ## 22.6.231
 
 `templates/MIGRATION.md`, step 9 → 10, item 1 now quotes the template 9 `Tier:` paragraph. The step replaces the `Tier:` paragraph with the template paragraph only when it has that text, and keeps each other `Tier:` text, because it is a choice of the repository. When a kept paragraph has the words `stop` and `free`, the session shows the user the differences from the template and does not change it. Before, the step gave no template 9 text, so a session could replace a custom `Tier:` text. A file at template version 10 or later runs no step 9 → 10 and does not change. No run that works today stops (PLAN-STORY-747).
