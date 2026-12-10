@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.17.45
+
+### Fixed
+
+- The native test fixtures stop each `dolt sql-server` that they start, also when a test or a fixture setup fails, and the native suite fails when a server of the run is left (PLAN-STORY-1015).
+
 ## 0.17.42
 
 ### Fixed
