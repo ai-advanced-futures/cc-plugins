@@ -33,6 +33,20 @@ It matches the rows by sessionId, never by name, because Claude Code renames a s
 Then it reads the list again until no target has a pid.
 Exit codes of `stop-older`: 0 no other live session of the name; 5 a session still
 runs, a stop failed, or the state cannot be read; 2 a bad argument.
+`duplicates` (PLAN-STORY-964) lists each store name that 2 or more live sessions hold.
+A live row of `claude agents --json --all` (a row with a pid) holds a store name when its
+sessionId starts with the id of the store row of the name (always), or, when no other store
+name holds the sessionId, when it is an id of the name in `sofa-state session ids` whose
+holders are empty or only the name, or when its list name is the store name (D-11453,
+D-11455). It counts jobs (the `id` of a row), so 2 jobs with 1 sessionId are 2 sessions.
+It prints 1 line for each name with 2 or more jobs:
+    duplicate <store name>: <job id> (<sessionId>, pid <pid>, list name <name>, store row yes|shared|no); ...
+`store row shared` marks a store row match whose id or sessionId another store name also holds.
+A live row whose job id is not 8 hexadecimal characters is never in such a line (D-11454):
+    not a job <store name>: <sessionId> (pid <pid>, list name <name>)
+It runs no `claude stop` and writes nothing.
+Exit codes of `duplicates`: 0 no duplicate; 1 a duplicate or a `not a job` line; 5 the sessions or the store cannot
+be read (never "no duplicate"); 2 a bad argument.
 Each child runs in its own process group with a time limit.
 """
 import argparse
@@ -382,6 +396,73 @@ def free_name(args):
     return 0
 
 
+def duplicates(args):
+    """Print each store name that 2 or more live jobs hold (PLAN-STORY-964). Read-only."""
+    try:
+        rows = read_rows(args.limit)
+    except Unread as why:
+        print(f"cannot read the sessions: {why}", file=sys.stderr)
+        return 5
+    live = [row for row in rows if runs(row)]
+    try:
+        names = store_json(["session", "list"], args.limit)
+        ids = {str(n.get("name") or ""): session_ids(str(n.get("name") or ""), args.limit)
+               for n in names if n.get("name")}
+    except Unread as why:
+        print(f"cannot read the store: {why}", file=sys.stderr)
+        return 5
+    store_id = {str(n.get("name") or ""): str(n.get("id") or "") for n in names if n.get("name")}
+
+    def is_row_of(name, sid):
+        own = store_id.get(name, "")
+        return len(own) >= 8 and sid.startswith(own)
+
+    def held_by_other(name, sid):
+        """Another store name holds the sessionId: its store row id, or a holder of the id (D-11453)."""
+        if any(other != name and is_row_of(other, sid) for other in store_id):
+            return True
+        return any(i["id"] == sid and any(h != name for h in (i.get("holders") or []))
+                   for items in ids.values() for i in items)
+
+    def row_mark(name, sid):
+        """yes only when no other name holds the row id or the sessionId (security finding, PR 4322)."""
+        if not is_row_of(name, sid):
+            return "no"
+        return "shared" if held_by_other(name, sid) else "yes"
+
+    found = 0
+    not_jobs = []
+    for name in sorted(ids):
+        known = {i["id"] for i in ids[name] if all(h == name for h in (i.get("holders") or []))}
+        held = []
+        for row in live:
+            sid = str(row.get("sessionId") or "")
+            if is_row_of(name, sid):
+                held.append(row)
+            elif not held_by_other(name, sid) and (sid in known or row.get("name") == name):
+                held.append(row)
+        jobs = {}
+        for row in held:
+            job = str(row.get("id") or "")
+            if SHORT_ID.fullmatch(job):
+                jobs.setdefault(job, row)
+            else:
+                not_jobs.append((name, row))
+        if len(jobs) < 2:
+            continue
+        found += 1
+        parts = []
+        for job, row in jobs.items():
+            sid = str(row.get("sessionId") or "")
+            parts.append(f"{job} ({sid}, pid {row.get('pid')}, list name {row.get('name') or 'no name'}, "
+                         f"store row {row_mark(name, sid)})")
+        print(f"duplicate {name}: " + "; ".join(parts))
+    for name, row in not_jobs:
+        found += 1
+        print(f"not a job {name}: {row.get('sessionId')} (pid {row.get('pid')}, list name {row.get('name') or 'no name'})")
+    return 1 if found else 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="sofa_resume.py")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -402,8 +483,11 @@ def main(argv=None):
     four.add_argument("--base", required=True)
     four.add_argument("--count", type=int, choices=range(1, 100), default=1, metavar="K")
     four.add_argument("--limit", type=seconds, default=30.0)
+    five = sub.add_parser("duplicates")
+    five.add_argument("--limit", type=seconds, default=30.0)
     args = parser.parse_args(argv)
-    return {"check": check, "stop": stop, "stop-older": stop_older, "free-name": free_name}[args.command](args)
+    return {"check": check, "stop": stop, "stop-older": stop_older, "free-name": free_name,
+            "duplicates": duplicates}[args.command](args)
 
 
 if __name__ == "__main__":
