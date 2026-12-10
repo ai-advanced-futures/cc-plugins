@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.6.241
+
+The Board counts a done story whose Plan end date is after the local today on the local today. `sofa-board check-page` no longer fails when a title holds the word claim_token. New tests cover the gaps of PR 4212 (PLAN-STORY-998).
+
 ## 22.6.240
 
 A user step gives 3 items: the exact commands with the `$ ` prefix, the folder where they run (never the main folder and never `~`), and the check (PLAN-STORY-626, D-9048). Station Rule 5 names the 3 items and no person. New stop: before the orchestrator sends a user step to chores, it checks the 3 items. When 1 item is missing, it sends a `TASK` back to the sender, and the sender adds the missing item. Chores guides the user in the folder of the step and runs the check of the step after each step. The ADLC template goes to version 31: the `30 → 31` step of `MIGRATION.md` names the 3 items in section 4 and section 5, and starts no session.
