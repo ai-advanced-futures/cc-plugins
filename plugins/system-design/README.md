@@ -42,6 +42,8 @@ retain regeneration and both checks. Compound commands retain the write-check pa
 | `log OPERATION TEXT` | Write 1 entry file `log/<YYYY-MM-DD>/<HHMMSS>-<4 hex>.md`, so 2 open PRs do not conflict in the log. `log.md` keeps only the older entries. |
 | `log [--since YYYY-MM-DD] [--limit N]` | List the entries of `log/` and of `log.md`, newest first. A skill reads the log only with this command (ADR-0041, decision 4). |
 
+A command that answers from the graph or writes it stops with exit 1 at a page or a folder that it cannot read: a folder or a file with no read access, or frontmatter that does not parse. Only `check` reads such a graph and names each fault as E1. `regen` stops only at a folder or a file that it cannot read. `ask` runs `regen --check` first and gives no answer when it stops.
+
 ## Tests
 
 ```bash

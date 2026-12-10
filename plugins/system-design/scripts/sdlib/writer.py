@@ -8,7 +8,7 @@ import yaml
 
 from sdlib import DataError, UsageError, logbook, manifest, regen, schema
 from sdlib import body as text
-from sdlib.bundle import AREA_TITLES, DEFAULT_DIR, GRAPH, bundle_dir, read, ref, registry_add
+from sdlib.bundle import AREA_TITLES, DEFAULT_DIR, GRAPH, bundle_dir, read_whole, ref, registry_add
 from sdlib.ids import next_id, resolve
 from sdlib.page import dump, ordered, parse, write_text
 
@@ -107,7 +107,7 @@ def _write(root, path, frontmatter, body, type_name) -> None:
 
 
 def _load(root, key):
-    bundle = read(root)
+    bundle = read_whole(root)
     path = resolve(bundle, key)
     page = bundle.pages.get(path) or parse(path)
     if page.error:
@@ -116,7 +116,7 @@ def _load(root, key):
 
 
 def new(root, type_name, title, description, pairs=(), actor=None) -> Path:
-    folder = bundle_dir(root)
+    folder = read_whole(root).dir  # next_id misses the IDs of a folder that it cannot list
     spec = schema.types().get(type_name)
     if spec is None or spec["prefix"] is None:
         names = ", ".join(n for n, s in schema.types().items() if s["prefix"])
@@ -213,4 +213,4 @@ def remove(root, key, actor=None) -> Path:
 
 
 def resolve_key(root, key) -> Path:
-    return resolve(read(root), key)
+    return resolve(read_whole(root), key)

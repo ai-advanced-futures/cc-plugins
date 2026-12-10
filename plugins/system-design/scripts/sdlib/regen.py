@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 
 from sdlib import schema, system_blocks
-from sdlib.bundle import read, read_registry, ref
+from sdlib.bundle import read, read_registry, read_whole, ref
 from sdlib.page import read_text, write_text
 
 LINKS_START = "<!-- LINKS:START (generated, do not edit) -->"
@@ -81,8 +81,10 @@ def page_links(bundle, registry, path, page):
     return out, inverse
 
 
-def expected(root, directory=None) -> dict:
-    bundle = read(root, directory)
+def expected(root, directory=None, stop=None) -> dict:
+    """stop: None reads each page that it can (check); "files" stops at a folder or a file that it
+    cannot read (regen); "pages" also stops at a page that does not parse (regen --check)."""
+    bundle = read(root, directory) if stop is None else read_whole(root, directory, pages=stop == "pages")
     registry = read_registry(root)
     pages = {p: pg for p, pg in bundle.pages.items() if not pg.error}
     lines, inverse, rows = {p: [] for p in pages}, {p: [] for p in pages}, []
@@ -121,16 +123,23 @@ def expected(root, directory=None) -> dict:
     return result
 
 
+def _current(path):
+    try:
+        return read_text(path) if path.is_file() else None
+    except (OSError, UnicodeDecodeError):
+        return None  # a file that cannot be read is stale
+
+
 def _stale(plan) -> list[Path]:
-    return sorted(path for path, text in plan.items() if not path.is_file() or read_text(path) != text)
+    return sorted(path for path, text in plan.items() if _current(path) != text)
 
 
-def differences(root, directory=None) -> list[Path]:
-    return _stale(expected(root, directory))
+def differences(root, directory=None, stop=None) -> list[Path]:
+    return _stale(expected(root, directory, stop))
 
 
 def write(root, directory=None) -> list[Path]:
-    plan = expected(root, directory)
+    plan = expected(root, directory, stop="files")
     changed = _stale(plan)
     for path in changed:
         write_text(path, plan[path])

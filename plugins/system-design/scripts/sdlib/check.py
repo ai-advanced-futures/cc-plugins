@@ -9,7 +9,8 @@ from sdlib.ids import fold
 
 
 def e1(ctx):
-    out = [ctx.issue(ERROR, "E1", p, pg.error) for p, pg in ctx.pages.items() if pg.error]
+    out = [ctx.issue(ERROR, "E1", p, why) for p, why in ctx.unreadable if p not in ctx.pages]
+    out += [ctx.issue(ERROR, "E1", p, pg.error) for p, pg in ctx.pages.items() if pg.error]
     return out + [ctx.issue(ERROR, "E1", p, "the page has no type") for p, pg in ctx.pages.items()
                   if not pg.error and not pg.type]
 

@@ -1,7 +1,7 @@
 ---
 description: Answers a question about the system design from the system-design graph - which component realizes a capability, which interface two components use, which scenarios constrain a component, and why the design is this way - and follows links into the PRD, ADR, and domain graphs. Use for "/system-design:ask", "which component does X", and before a change to a component boundary.
 argument-hint: "<question>"
-allowed-tools: Read, Grep, Glob, Skill(knowledge:ask), Skill(architecture:ask), Bash(git rev-parse --show-toplevel)
+allowed-tools: Read, Grep, Glob, Skill(knowledge:ask), Skill(architecture:ask), Bash(git rev-parse --show-toplevel), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py regen --check), Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py regen --check)
 ---
 
 # Ask the system design
@@ -16,9 +16,27 @@ For a design interview or an open design choice, route to
 answer, route to `system-design:learn`. Ask does not conduct the interview
 or save the findings.
 
+## Check the graph first
+
+Before a page read or `knowledge:ask`, run the read-only check from the project root:
+
+    uv run ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py regen --check
+
+If `uv` is not installed, run `python3` with the same path.
+
+- Exit 0: continue.
+- Exit 1 with `STALE:` lines: show each `STALE:` line. Stop this lookup, because generated
+  links can give a wrong answer. Tell the user to run `system_design.py regen`, then ask again.
+- Exit 1 with an `ERROR:` line: the graph has a page or a folder that `system_design.py`
+  cannot read. Show the line and stop this lookup. Do not answer from the pages that you can
+  read, because the answer can miss a page. Do not offer `regen`, because `regen` does not
+  repair the page or the folder. Tell the user to run `system_design.py check`, then fix each
+  page or folder that it names, then ask again.
+- Exit 2 or another error: stop and show the output.
+
 ## Normal questions
 
-Load `knowledge:ask` with the question unchanged before any design page read or root
+Load `knowledge:ask` with the question unchanged before any design page read or other root
 command. Requires knowledge 2.0.0 or later. This is the normal evidence reader, not a
 fallback. It searches local registered graphs only and accepts no caller-selected nodes
 or filters. A graph name in a question does not restrict search. Use design evidence;

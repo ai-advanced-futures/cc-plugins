@@ -25,7 +25,7 @@ from sdlib.issues import report  # noqa: E402
 
 def cmd_regen(args) -> int:
     if args.check:
-        stale = regen.differences(args.root)
+        stale = regen.differences(args.root, stop="pages")
         for path in stale:
             print(f"STALE: {shown(args.root, path)}")
         return 1 if stale else 0

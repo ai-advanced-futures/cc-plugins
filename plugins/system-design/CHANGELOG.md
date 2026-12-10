@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.21
+
+### Changed
+
+- `system_design.py resolve`, `regen --check`, `set`, `link`, `unlink`, `remove`, `new` and `body` stop with exit 1 and 1 `ERROR:` line at a page whose frontmatter does not parse, a page file that they cannot read, or a folder that they cannot list. Before, they answered or wrote from the rest of the graph, or stopped with a traceback. `regen` stops at a folder or a file that it cannot read. To continue, run `system_design.py check`, then fix each page or folder that it names.
+- `check` names a folder that it cannot list and a page file that it cannot read as E1, with no traceback.
+- `system-design:ask` runs `regen --check` first. It stops at such a page or folder, or at stale generated files, and gives no answer.
+
 ## 0.4.20
 
 ### Changed

@@ -2,12 +2,13 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from sdlib import UsageError
-from sdlib.page import parse
+from sdlib import DataError, UsageError
+from sdlib.page import Page, parse
 
 GRAPH = "system-design"
 DEFAULT_DIR = "docs/system-design"
@@ -23,6 +24,7 @@ class Bundle:
     root: Path
     dir: Path
     pages: dict = field(default_factory=dict)
+    unreadable: list = field(default_factory=list)
 
 
 def shown(root, path) -> str:
@@ -64,10 +66,25 @@ def bundle_dir(root) -> Path:
     return directory
 
 
-def page_files(directory) -> list[Path]:
+def _reason(error) -> str:
+    return getattr(error, "strerror", None) or error.__class__.__name__
+
+
+def _walk(directory, unreadable):
+    def onerror(error):
+        if unreadable is not None:
+            unreadable.append((Path(error.filename), f"cannot read the folder: {_reason(error)}"))
+    for folder, folders, files in os.walk(directory, onerror=onerror):
+        folders.sort()
+        for name in files:
+            if name.endswith(".md"):
+                yield Path(folder) / name
+
+
+def page_files(directory, unreadable=None) -> list[Path]:
     directory = Path(directory)
     out = []
-    for path in directory.rglob("*.md"):
+    for path in _walk(directory, unreadable):
         rel = path.relative_to(directory)
         if path.name == "index.md" or any(part.startswith(".") for part in rel.parts):
             continue
@@ -81,7 +98,36 @@ def page_files(directory) -> list[Path]:
 
 def read(root, directory=None) -> Bundle:
     directory = Path(directory) if directory else bundle_dir(root)
-    return Bundle(Path(root), directory, {path: parse(path) for path in page_files(directory)})
+    unreadable: list = []
+    pages: dict = {}
+    for path in page_files(directory, unreadable):
+        try:
+            pages[path] = parse(path)
+        except (OSError, UnicodeDecodeError) as error:
+            why = f"cannot read the file: {_reason(error)}"
+            pages[path] = Page(path, None, "", "", why)
+            unreadable.append((path, why))
+    folders = [item for item in unreadable if item[0] not in pages]
+    files = [item for item in unreadable if item[0] in pages]
+    return Bundle(Path(root), directory, pages, sorted(folders) + sorted(files))
+
+
+def read_whole(root, directory=None, pages=True) -> Bundle:
+    """The bundle, or exit 1 at the first page or folder that the command cannot read (STORY-232)."""
+    bundle = read(root, directory)
+    faults = list(bundle.unreadable)
+    if pages:
+        for path, page in sorted(bundle.pages.items()):
+            why = page.error or ("" if page.type else "the page has no type")
+            if why and (path, why) not in faults:
+                faults.append((path, why))
+    if faults:
+        path, why = faults[0]
+        why = " ".join(why.split())
+        raise DataError(f"{shown(root, path)}: {why}. The command stops at a page or a folder of the graph that it "
+                        f"cannot read ({len(faults)} in all): run system_design.py check, then fix each file or "
+                        "folder that it names")
+    return bundle
 
 
 def ref(directory, path) -> str:
