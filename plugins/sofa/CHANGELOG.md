@@ -1,5 +1,11 @@
 # Changelog
 
+## 22.6.237
+
+### Changed
+
+- Station step 3b now runs its `gh` checks when the GitHub account of the machine values is a team App account, not only when the env has `SOFA_GITHUB_APP` (STORY-473). A session that lost the App env now fails the check at once with `BLOCKED · team`, so a plain `gh` call no longer runs as the person. A team with no App skips the step.
+
 ## 22.6.236
 
 The `8 → 9` step of `MIGRATION.md` names each kept `always` row of the roles table in the new `Tiers:` paragraph, with the sentence ``<role> is `always`: a choice of this repository.`` before `Each other role`. The table and the paragraph of a migrated `docs/adlc.md` now agree (STORY-47).
