@@ -1,5 +1,11 @@
 # Changelog
 
+## 22.6.236
+
+The `8 → 9` step of `MIGRATION.md` names each kept `always` row of the roles table in the new `Tiers:` paragraph, with the sentence ``<role> is `always`: a choice of this repository.`` before `Each other role`. The table and the paragraph of a migrated `docs/adlc.md` now agree (STORY-47).
+
+The orchestrator runs each Bash command and each subagent as a background task, so that no command blocks its turn.
+
 ## 22.6.235
 
 The ADLC template (version 30) has the rule "A Claude run on the subscription is not money" at the end of section 2, with the text of rule 10 of `docs/adlc.md` and no overage clause (D-9067, D-9071). The MIGRATION step `29 → 30` adds the rule to an installed `docs/adlc.md` at the end of section 2 with the next free number, and skips it when section 2 already has a rule with that title. `template.test.sh` checks the rule and the step. STORY-228.
