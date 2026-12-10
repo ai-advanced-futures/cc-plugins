@@ -2229,7 +2229,8 @@ def _hold(workspace, pacer=None):
         sent = getattr(pacer, "sent", 0) or 0
         if busy.tail is None or sent <= 0:
             raise
-        raise StoreBusy(late_busy_text(sent, busy.tail), tail=busy.tail) from None
+        item = getattr(workspace, "github_item", None)
+        raise StoreBusy(late_busy_text(sent, busy.tail, item), tail=busy.tail) from None
     with _entered(held):
         yield
 
@@ -2509,6 +2510,7 @@ def _queue_part(workspace, client, local, fingerprint, writer, pace, max_writes=
     pacer.load(pace)  # each checkpoint saves the pace: keep the write times
     pacer.sent, pacer.limit = 0, max_writes or PART_WRITES
     workspace.github_pacer = pacer  # a queue part sends no GitHub write, so it keeps the busy text (D-11505)
+    workspace.github_item = None
     intent = active.get("binding_intent")
     if intent:
         _binding(workspace, records, model.resolve(records, intent["id"]), intent["github"], publication, active, pacer.times())
@@ -2575,11 +2577,11 @@ def apply(workspace, fingerprint, writer, client=None, part=False, max_writes=No
     short hold (`workspace.hold()`). The caller holds `plan-github.lock` and no store lock (a caller that holds the store
     lock makes each hold a no-op). A `--part` call with a binding queue of its fingerprint is a queue part (PLAN-STORY-754):
     it saves bindings with no full board read."""
-    workspace.github_guard = workspace.github_pacer = None
+    workspace.github_guard = workspace.github_pacer = workspace.github_item = None
     try:
         return _apply(workspace, fingerprint, writer, client, part, max_writes)
     finally:
-        workspace.github_guard = workspace.github_pacer = None
+        workspace.github_guard = workspace.github_pacer = workspace.github_item = None
 
 
 def _apply(workspace, fingerprint, writer, client, part, max_writes):
@@ -2612,6 +2614,7 @@ def _apply(workspace, fingerprint, writer, client, part, max_writes):
     pacer.load(pace)
     pacer.sent, pacer.limit = 0, ((max_writes or PART_WRITES) if part else None)
     workspace.github_pacer = pacer  # the late busy text of `_hold` (PLAN-STORY-1019)
+    workspace.github_item = None
     source = _source(records, display.prd_hash)
     revisions = {r["id"]: r.get("revision", 0) for r in records}
     bindings = _bindings(records)
@@ -2976,7 +2979,7 @@ def preview_item(workspace, identifier, client=None):
 def apply_item(workspace, identifier, writer, overwrite=(), client=None):
     """Publish 1 item: read it, compare each key with the value that was published last, write, read back, and save the
     binding. The caller holds `plan-github.lock` and no store lock; each store write has its own short hold."""
-    workspace.github_pacer = None
+    workspace.github_pacer = workspace.github_item = None
     with workspace.hold():
         local = _local(workspace)
     try:
@@ -2994,7 +2997,7 @@ def apply_item(workspace, identifier, writer, overwrite=(), client=None):
         return {"item": record["id"], "number": (record["fields"].get("github") or {}).get("number"),
                 "outcome": "hour-budget", "next_at": end.next_at, "writes": 0, "written": [], "board_changes": []}
     finally:
-        workspace.github_pacer = None
+        workspace.github_pacer = workspace.github_item = None
 
 
 def _item(workspace, local, identifier, writer, overwrite, client, write):
@@ -3025,6 +3028,7 @@ def _item(workspace, local, identifier, writer, overwrite, client, write):
             pacer.load(workspace.control().get("github_pace") or [])
         pacer.sent, pacer.limit = 0, None
         workspace.github_pacer = pacer  # the late busy text of `_hold` (PLAN-STORY-1019)
+        workspace.github_item = identifier  # the item form names its own retry (PLAN-STORY-1023)
     milestone = kind == "Milestone"
     # Each target is found from its saved binding; a target with no binding is `needs-target` (decision 3).
     found = {}

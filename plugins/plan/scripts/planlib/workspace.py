@@ -364,9 +364,11 @@ def busy_text(count: int, record: dict | None, alive: bool, wait: float, now: fl
     return f"{BUSY_START} {busy_tail(count, record, alive, wait, now)}"
 
 
-def late_busy_text(sent: int, tail: str) -> str:
-    """The busy text of a store hold of `github apply` after GitHub writes of the same call (PLAN-STORY-1019)."""
-    return f"{LATE_START} ({sent} sent). Run github apply again with the same fingerprint. {tail}"
+def late_busy_text(sent: int, tail: str, item: str | None = None) -> str:
+    """The busy text of a store hold of `github apply` after GitHub writes of the same call (PLAN-STORY-1019). The item
+    form names its own retry, because `github apply --item` takes no fingerprint (PLAN-STORY-1023)."""
+    step = f"Run github apply --item {item} again." if item else "Run github apply again with the same fingerprint."
+    return f"{LATE_START} ({sent} sent). {step} {tail}"
 
 
 def busy_tail(count: int, record: dict | None, alive: bool, wait: float, now: float) -> str:

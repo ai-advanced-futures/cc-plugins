@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.17.50
+
+### Fixed
+
+- The late busy text of `github apply --item` names its own retry: `workspace is busy after GitHub writes (N sent). Run github apply --item <ID> again.`, with the record ID and no fingerprint, because the item form takes no `--fingerprint` (PLAN-STORY-1023). The full and `--part` forms keep the fingerprint text.
+
 ## 0.17.49
 
 ### Changed
