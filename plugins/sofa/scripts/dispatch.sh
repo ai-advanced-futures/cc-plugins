@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Start one background Claude Code session for one role of the team.
 #
-#   dispatch.sh --adlc <path to docs/adlc.md> --role <role> [--n <number>]
+#   dispatch.sh --adlc <main folder>/docs/adlc.md --role <role> [--n <number>]
 #               (--prompt-file <file> | --prompt <text>) [--resume <session id>]
 #               [--cwd <main folder>] [--dry-run]
 #   dispatch.sh --adlc <path to docs/adlc.md> --role <role> --free-name [--count <k>] [--cwd <main folder>]
@@ -9,7 +9,10 @@
 # The script reads the team prefix and the row of the role from the ADLC file,
 # then runs `claude --bg` with the model, effort, compact value and output style
 # of that row, and the --permission-mode of the section 1 row `Permission mode`
-# (`auto` or `bypassPermissions`; `auto` when the row is missing). It prints one
+# (`auto` or `bypassPermissions`; `auto` when the row is missing). The mode comes
+# only from the committed row on HEAD of the main folder: --adlc must be
+# docs/adlc.md of the main folder of --cwd, and the row of the working copy must
+# be the same as the row on HEAD (PLAN-STORY-702), else exit 2. It prints one
 # line: `<session id> <session name>`.
 # On a fresh start, a model of a family (an alias, or `claude-<family>-<n>...`)
 # takes the value of `ANTHROPIC_DEFAULT_<FAMILY>_MODEL` when that variable has a
@@ -72,8 +75,8 @@
 # read (no session started, STORY-386).
 set -euo pipefail
 
-usage='usage: dispatch.sh --adlc <path to docs/adlc.md> --role <role> [--n <number>] (--prompt-file <file> | --prompt <text>) [--resume <session id>] [--cwd <main folder>] [--dry-run]
-       dispatch.sh --adlc <path to docs/adlc.md> --role <role> --free-name [--count <k>] [--cwd <main folder>]'
+usage='usage: dispatch.sh --adlc <main folder>/docs/adlc.md --role <role> [--n <number>] (--prompt-file <file> | --prompt <text>) [--resume <session id>] [--cwd <main folder>] [--dry-run]
+       dispatch.sh --adlc <main folder>/docs/adlc.md --role <role> --free-name [--count <k>] [--cwd <main folder>]'
 
 fail() { echo "dispatch.sh: $*" >&2; exit 2; }
 
@@ -116,24 +119,57 @@ else
   [ -n "$prompt" ] || fail "no prompt: give --prompt-file or --prompt"
 fi
 
-# Section 1 row: | Team prefix | `<prefix>` (session names are ...) |
-prefix="$(sed -n 's/^| *Team prefix *| *`\([^`]*\)`.*/\1/p' "$adlc" | head -1 || true)"
-[ -n "$prefix" ] || fail "no team prefix in $adlc"
+# PLAN-STORY-702 (D-11302): the permission mode comes only from the committed
+# row of docs/adlc.md on HEAD of the main folder. --adlc must name that file,
+# and the row of the working copy must be the same as the row on HEAD, so a
+# session that can write a file cannot start a session in another mode.
+adlc_bad() { fail "--adlc must be docs/adlc.md of the main folder of the repository, got: $adlc"; }
+[ ! -L "$adlc" ] || adlc_bad
+adlc_dir="$(cd "$(dirname "$adlc")" 2>/dev/null && pwd -P)" || adlc_bad
+top="$(git -C "$adlc_dir" rev-parse --show-toplevel 2>/dev/null)" || adlc_bad
+top="$(cd "$top" && pwd -P)" || adlc_bad
+[ "$adlc_dir/$(basename "$adlc")" = "$top/docs/adlc.md" ] || adlc_bad
+git_dir="$(git -C "$top" rev-parse --path-format=absolute --git-dir 2>/dev/null)" || adlc_bad
+common_dir="$(git -C "$top" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || adlc_bad
+[ "$git_dir" = "$common_dir" ] || adlc_bad
+cwd_common="$(git -C "$cwd" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || adlc_bad
+cwd_main="$(cd "$(dirname "$cwd_common")" 2>/dev/null && pwd -P)" || adlc_bad
+[ "$cwd_main" = "$top" ] || adlc_bad
 
 # Section 1 row: | Permission mode | `<auto | bypassPermissions>` ... |
 # /sofa:setup asks for it. With no row, the session starts in auto mode.
-mode="$(sed -n 's/^| *Permission mode *| *`\([^`]*\)`.*/\1/p' "$adlc" | head -1 || true)"
-# A row with no value in backticks (no backticks, empty backticks, or a key in
-# another letter case) is an error, not the default: it must not start a
-# session in a mode that the team did not choose.
-if [ -z "$mode" ] && grep -qi '^| *Permission mode *|' "$adlc"; then
-  fail "Permission mode in $adlc must be a row | Permission mode | \`auto\` | or | Permission mode | \`bypassPermissions\` |, got: $(grep -i -m1 '^| *Permission mode *|' "$adlc")"
+# mode_of <source name> reads the text on stdin and prints the mode.
+mode_of() {
+  local src="$1" text m
+  text="$(cat)"
+  m="$(printf '%s\n' "$text" | sed -n 's/^| *Permission mode *| *`\([^`]*\)`.*/\1/p' | head -1 || true)"
+  # A row with no value in backticks (no backticks, empty backticks, or a key in
+  # another letter case) is an error, not the default: it must not start a
+  # session in a mode that the team did not choose.
+  if [ -z "$m" ] && grep -qi '^| *Permission mode *|' <<<"$text"; then
+    fail "Permission mode in $src must be a row | Permission mode | \`auto\` | or | Permission mode | \`bypassPermissions\` |, got: $(printf '%s\n' "$text" | grep -i -m1 '^| *Permission mode *|')"
+  fi
+  m="${m:-auto}"
+  case "$m" in
+    auto|bypassPermissions) ;;
+    *) fail "Permission mode in $src must be auto or bypassPermissions, got: $m" ;;
+  esac
+  printf '%s\n' "$m"
+}
+head_text=''
+if git -C "$top" rev-parse --verify -q HEAD:docs/adlc.md >/dev/null 2>&1; then
+  head_text="$(git -C "$top" show HEAD:docs/adlc.md 2>&1)" || fail "git show HEAD:docs/adlc.md failed: $head_text"
 fi
-mode="${mode:-auto}"
-case "$mode" in
-  auto|bypassPermissions) ;;
-  *) fail "Permission mode in $adlc must be auto or bypassPermissions, got: $mode" ;;
-esac
+head_mode="$(printf '%s' "$head_text" | mode_of "HEAD:docs/adlc.md")" || exit 2
+file_mode="$(mode_of "$adlc" <"$adlc")" || exit 2
+if [ "$head_mode" != "$file_mode" ]; then
+  fail "the Permission mode of $adlc ($file_mode) differs from the row on HEAD ($head_mode): land the row on main with a pull request, or restore the file"
+fi
+mode="$head_mode"
+
+# Section 1 row: | Team prefix | `<prefix>` (session names are ...) |
+prefix="$(sed -n 's/^| *Team prefix *| *`\([^`]*\)`.*/\1/p' "$adlc" | head -1 || true)"
+[ -n "$prefix" ] || fail "no team prefix in $adlc"
 
 # Roles table: find the columns by header name, then the row of the role.
 # Output: model, effort, compact, style, separated by the unit separator byte

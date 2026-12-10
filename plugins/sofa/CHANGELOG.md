@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.6.230
+
+`dispatch.sh` takes the `Permission mode` only from the committed row of `docs/adlc.md` on `HEAD` of the main folder (PLAN-STORY-702). New stop, exit 2: `--adlc` is not `docs/adlc.md` of the main folder, or the row of the working copy differs from `HEAD`. To fix it, land the row on `main` with a PR, and pass `--adlc docs/adlc.md` from the main folder. The auto mode entry Team sessions says this, and the entry Pinned tool runs now needs exact versions (`uvx ruff@<version>`, `uv pip install -r <tracked file>` or `<name>==<version>`); `npx skills update` is out of its scope (issue 3082). New `requirements-dev.txt` pins the test tools. `sofa-automode` gives a `note:` line when it adds `"$defaults"` to a list, and resolves a settings link first (a link loop stops with no change).
+
 ## 22.6.229
 
 New script `scripts/sofa_watchdog_measure.py`: the read-only stage 1 measure of the API stall watchdog pilot (PLAN-STORY-999, D-11337). It reads Claude Code transcripts and prints, for each file, the stall episodes, the blocked time, the requests, the API errors and the stream aborts of each cause. It prints counts and times only, never message text or a path. The `dispatch.sh` change of the pilot is not in this version: it waits for check C1 and PR 4229.

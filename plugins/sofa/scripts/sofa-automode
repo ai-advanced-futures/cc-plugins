@@ -217,6 +217,22 @@ def read_settings(path):
     return data
 
 
+def settings_target(path, notes, writes=False):
+    """The file that the settings path names. A link to no file adds a note; a link loop or a path that
+    cannot be read fails with no change (PLAN-STORY-702, F4)."""
+    try:
+        return path.resolve(strict=True)
+    except FileNotFoundError:
+        if not path.is_symlink():
+            return path.resolve()
+        target = path.resolve()
+        notes.append(f"the settings file {path} is a link to {target}, which is not there"
+                     + (": apply makes it" if writes else ""))
+        return target
+    except (RuntimeError, OSError) as e:
+        raise Fail(f"the settings file {path} is a link loop or cannot be read ({type(e).__name__}); no change")
+
+
 def merged(settings, mark, lists, notes):
     """Return the autoMode block with the entries of this factory replaced by `lists`.
 
@@ -241,6 +257,8 @@ def merged(settings, mark, lists, notes):
             block.pop(key, None)  # only our entries were there: back to the defaults
             continue
         if DEFAULTS not in kept:
+            if old is not None and kept:
+                notes.append(f'autoMode.{key} had no "$defaults": it is added, and remove keeps it')
             kept.insert(0, DEFAULTS)
         block[key] = kept + new
     return block
@@ -304,7 +322,11 @@ def cmd_render(args):
 
 def cmd_check(args):
     mark, lists = render(args.repo, args.bot, args.repo_alias, args.public_repo)
-    settings = read_settings(args.settings)
+    notes = []
+    target = settings_target(args.settings, notes)
+    for note in notes:
+        print(f"note: {note}")
+    settings = read_settings(target)
     block = settings.get("autoMode") if isinstance(settings.get("autoMode"), dict) else {}
     bad = 0
     for key in LISTS:
@@ -334,8 +356,9 @@ def cmd_check(args):
 
 def cmd_apply(args):
     mark, lists = render(args.repo, args.bot, args.repo_alias, args.public_repo)
-    settings = read_settings(args.settings)
     notes = []
+    target = settings_target(args.settings, notes, writes=True)
+    settings = read_settings(target)
     block = merged(settings, mark, lists, notes)
     if args.classify_all_shell:
         block["classifyAllShell"] = True
@@ -343,7 +366,7 @@ def cmd_apply(args):
         print("no change: the rules are applied and current")
         return 0
     settings["autoMode"] = block
-    copy = write_settings(args.settings, settings, args.at)
+    copy = write_settings(target, settings, args.at)
     for note in notes:
         print(f"note: {note}")
     if copy:
@@ -354,7 +377,11 @@ def cmd_apply(args):
 
 def cmd_remove(args):
     mark = factory_mark(args.repo)
-    settings = read_settings(args.settings)
+    notes = []
+    target = settings_target(args.settings, notes)
+    for note in notes:
+        print(f"note: {note}")
+    settings = read_settings(target)
     if not isinstance(settings.get("autoMode"), dict):
         print("no change: the settings file has no autoMode block")
         return 0
@@ -366,7 +393,7 @@ def cmd_remove(args):
         settings["autoMode"] = block
     else:
         del settings["autoMode"]
-    copy = write_settings(args.settings, settings, args.at)
+    copy = write_settings(target, settings, args.at)
     if copy:
         print(f"copy {copy}")
     print(f"removed the entries with the mark {mark.strip()}")
