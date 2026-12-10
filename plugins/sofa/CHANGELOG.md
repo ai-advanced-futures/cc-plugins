@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.6.229
+
+New script `scripts/sofa_watchdog_measure.py`: the read-only stage 1 measure of the API stall watchdog pilot (PLAN-STORY-999, D-11337). It reads Claude Code transcripts and prints, for each file, the stall episodes, the blocked time, the requests, the API errors and the stream aborts of each cause. It prints counts and times only, never message text or a path. The `dispatch.sh` change of the pilot is not in this version: it waits for check C1 and PR 4229.
+
 ## 22.6.227
 
 The roadmap report of hitl names a blocked story with its open blockers on a new `⛔ Blocked` line, and the `🙋 Needs a person` line holds only a story or feature with an open card or user step of the state store, with that cause (PLAN-STORY-1016). A store that cannot be read gives `🙋 Needs a person: not known (the state store cannot be read)`, and the JSON line gets `blocked` and `store`. What you change: nothing.

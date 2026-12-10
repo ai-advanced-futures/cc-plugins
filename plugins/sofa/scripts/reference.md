@@ -98,6 +98,10 @@ This file holds the behaviour spec of each script in this folder. `CLAUDE.md` of
 - Output: on exit 0 the last line of stdout is the real path and nothing else. Each failure writes 1 line `sofa-worktree: <step>: <cause>` to stderr, then the git output.
 - The command never calls `git worktree remove`, `git branch -D`, a reset, or a forced add.
 
+## sofa_watchdog_measure.py
+
+`sofa_watchdog_measure.py TRANSCRIPT [TRANSCRIPT ...]` reads Claude Code transcripts (JSONL) and prints 1 JSON line for each file, with the file number, not the path (spec PLAN-STORY-999, Decision 3 and Measurements). It skips sidechain records. 1 stall episode starts at the first `system` record with subtype `api_error`, or the first `assistant` record with `isApiErrorMessage`, and ends at the next verified progress: a `user` record with a `tool_result`, or an `assistant` record with text or a tool call that is not an error. Retries and a watcher respawn before the progress stay in the same episode. `blocked_ms` is the sum of the episode times; an episode with no progress ends at the last record and sets `open_episode`. The keys are `requests`, `episodes`, `open_episode`, `blocked_ms`, `api_errors`, `watchdog_aborts`, `watchdog_aborts_after_output`, `stale_connection_aborts` and `timed_out_aborts`. It prints no message text. Exit 0: each file was read. Exit 2: no file, or a file that cannot be read.
+
 ## Floor rule defaults
 
 `.claude/sofa-floor.json` of the main folder holds the rules of the owner. A rule with no value has its default below. A bad value in a strict field stops the read with exit 1.
