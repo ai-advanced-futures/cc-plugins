@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.6.235
+
+The ADLC template (version 30) has the rule "A Claude run on the subscription is not money" at the end of section 2, with the text of rule 10 of `docs/adlc.md` and no overage clause (D-9067, D-9071). The MIGRATION step `29 → 30` adds the rule to an installed `docs/adlc.md` at the end of section 2 with the next free number, and skips it when section 2 already has a rule with that title. `template.test.sh` checks the rule and the step. STORY-228.
+
 ## 22.6.234
 
 `sofa-publish run` tries 1 more time after a GitHub 5xx on the preview (PLAN-STORY-1020) and on an item apply of the queue form (PLAN-STORY-1024). It waits 60 seconds, then makes 1 more preview, or applies the same item 1 more time. There is no duplicate check: a preview makes no write, and for an item the create mark of Plan settles an open create with the same marker read as the unknown-create retry. A second 5xx in a row ends the run blocked with the `first` key and holds no item. A try that cannot start before the deadline ends the run next-tick. Before, each of these 5xx ended the run blocked.
