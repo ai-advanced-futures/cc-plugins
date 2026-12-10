@@ -1,5 +1,14 @@
 # Changelog
 
+## 22.6.242
+
+Each session saves the GitHub GraphQL budget (PLAN-STORY-663).
+
+- Station Rule 3c: each session reads GitHub by REST, reads the same thing at most 1 time in 60 seconds, and on a GraphQL refusal waits for the reset plus 30 seconds with a bounded probe. A passing probe and `gh api rate_limit` give no go-ahead.
+- The merger reads the check run `ci-required` by REST, not with `gh pr checks`, in 1 gate for both proof paths. Only the newest run counts, so a rerun decides. On a second GraphQL refusal of `gh pr merge` it uses 1 REST squash merge with the head commit, then `BLOCKED · team`. A GraphQL refusal is the 1 exception to "1 merge command for each head commit", and the merger reads by REST that the PR is not merged before each second merge command.
+- The orchestrator gives the go-ahead after a GraphQL refusal only at the wait of Rule 3c.
+- Template version 32: section 2 rule 9. The next `sofa:start` of a team below version 32 runs a migration step that adds 1 rule to section 2.
+
 ## 22.6.241
 
 The Board counts a done story whose Plan end date is after the local today on the local today. `sofa-board check-page` no longer fails when a title holds the word claim_token. New tests cover the gaps of PR 4212 (PLAN-STORY-998).
