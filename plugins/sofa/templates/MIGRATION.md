@@ -4,6 +4,14 @@ The `sofa:start` skill reads this file when `docs/adlc.md` has a lower `sofa-tem
 
 The floor configuration `.claude/sofa-floor.json` has its own revision, not a step of this file. To move it from revision 1 to revision 2 (sofa 22.6.131, PLAN-STORY-667): first update the sofa plugin on each station of the factory, because an older plugin stops on a revision 2 file. Then run `sofa-state floor migrate --write` in a worktree, and merge the file in a PR.
 
+## 29 → 30
+
+The rule "A Claude run on the subscription is not money". This step changes only section 2 and section 9 of `docs/adlc.md`, and starts no session.
+
+1. Section 2: when it has a rule with the title "A Claude run on the subscription is not money", skip this item and keep its text. Else add the template rule "A Claude run on the subscription is not money" at the end of the list, with the next free number.
+2. Section 9: add the row `Migrated to sofa template version 30; the rule "A Claude run on the subscription is not money"`.
+3. Set `<!-- sofa-template-version: 30 -->`.
+
 ## 28 → 29
 
 decision-judge decides only from a decision source, and the specifier deletes the specs of a closed feature. This step changes only section 1, the feature flow block, section 4 and section 9, and starts no session.
