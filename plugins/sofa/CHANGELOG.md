@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.6.205
+
+The new command `scripts/sofa-worktree add --repo <main folder> --branch <branch> [--path <path>]` does the 7 steps of station Rule 3 in 1 call, also in a session that is in another worktree, and prints the real path for `EnterWorktree` (PLAN-STORY-723). Station Rule 3 tells a session to run it, and to do the steps by hand only when the command is not in the skill folder.
+
 ## 22.6.202
 
 The reviewer role file has a new section, "Ask the brains before you recommend". Before each recommendation that the spec does not give, also a fix that does not block, the reviewer runs `knowledge:ask`. It does not recommend a change that a page or a human decision disagrees with, it sends `BLOCKED · decision` when it thinks that the page is wrong, and it names the pages it used (or "knowledge:ask found no page") under each recommendation in the PR comment. `template.test.sh` checks the section (T1-T7) and checks `reviewer.md` for private data (T8). PLAN-STORY-684.

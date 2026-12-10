@@ -1,0 +1,147 @@
+#!/usr/bin/env python3
+"""sofa-worktree: make the worktree of an item branch with the 7 steps of station Rule 3 (PLAN-STORY-723).
+
+Usage: sofa-worktree add --repo <main folder> --branch <branch> [--path <path>]
+
+On exit 0 the last line of stdout is the real path of the worktree. Give it to `EnterWorktree`.
+Exit 2: bad input. Exit 3: a git failure. Exit 4: a refusal that needs a person or another role.
+Each failure writes 1 line `sofa-worktree: <step>: <cause>` to stderr, then the git output.
+The command never removes a worktree, deletes a branch, resets, or forces an add.
+"""
+import argparse
+import os
+import subprocess
+import sys
+
+
+class Stop(Exception):
+    def __init__(self, code, step, cause, detail=""):
+        super().__init__(cause)
+        self.code, self.step, self.cause, self.detail = code, step, cause, detail
+
+
+def git(repo, *args):
+    return subprocess.run(["git", *args], cwd=repo, capture_output=True, text=True)
+
+
+def blocks(repo):
+    r = git(repo, "worktree", "list", "--porcelain")
+    if r.returncode != 0:
+        raise Stop(3, "3", "git worktree list failed", r.stderr)
+    out, cur = [], []
+    for line in r.stdout.splitlines():
+        if line == "":
+            if cur:
+                out.append(cur)
+            cur = []
+        else:
+            cur.append(line)
+    if cur:
+        out.append(cur)
+    return out
+
+
+def block_of(bl, real):
+    for b in bl:
+        if b[0] == "worktree " + real:
+            return b
+    return None
+
+
+def is_prunable(b):
+    return any(line == "prunable" or line.startswith("prunable ") for line in b)
+
+
+def real_path(repo, path):
+    """Steps 1 and 2. Return (real path, folder is there)."""
+    if not os.path.isabs(path):
+        path = os.path.join(repo, path)
+    if ".." in path.split(os.sep):
+        raise Stop(2, "1", "the path has a '..' part: " + path)
+    there = os.path.isdir(path)
+    if there:
+        real = os.path.realpath(path)
+    else:
+        parent, last = os.path.split(path.rstrip(os.sep))
+        real = os.path.join(os.path.realpath(parent), last)
+    root = os.path.realpath(os.path.join(repo, ".claude", "worktrees"))
+    if not real.startswith(root + os.sep):
+        raise Stop(2, "2", "the real path is not in " + root + ": " + real)
+    return real, there
+
+
+def add(repo, branch, path):
+    if not os.path.isdir(repo):
+        raise Stop(2, "repo", "--repo is not a folder: " + repo)
+    r = git(repo, "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir", "--show-toplevel")
+    if r.returncode != 0:
+        raise Stop(2, "repo", "not a git repository: " + repo, r.stderr)
+    dirs = r.stdout.split("\n")
+    if len(dirs) < 3 or dirs[0] != dirs[1]:
+        raise Stop(2, "repo", "--repo is a worktree, not the main folder: " + repo)
+    if os.path.realpath(dirs[2]) != os.path.realpath(repo):
+        raise Stop(2, "repo", "--repo is not the top folder of the repository: " + repo)
+    if path is None:
+        path = os.path.join(repo, ".claude", "worktrees", branch.replace("/", "-"))
+    real, there = real_path(repo, path)
+    bl = blocks(repo)
+    mine = block_of(bl, real)
+    if there and mine is not None:
+        if "branch refs/heads/" + branch in mine:
+            return real
+        raise Stop(4, "3", "the worktree holds another branch", "\n".join(mine))
+    r = git(repo, "fetch", "origin")
+    if r.returncode != 0:
+        raise Stop(3, "4", "git fetch origin failed", r.stderr)
+    r = git(repo, "check-ref-format", "--branch", branch)
+    if r.returncode != 0:
+        raise Stop(2, "4", "bad branch name: " + branch, r.stdout + r.stderr)
+    bl = blocks(repo)
+    mine = block_of(bl, real)
+    if mine is not None and is_prunable(mine):
+        others = [b for b in bl if b is not mine and is_prunable(b)]
+        if others:
+            raise Stop(4, "5", "another worktree record is prunable; no prune",
+                       "\n\n".join("\n".join(b) for b in others))
+        r = git(repo, "worktree", "prune")
+        if r.returncode != 0:
+            raise Stop(3, "5", "git worktree prune failed", r.stderr)
+    for b in blocks(repo):
+        if "branch refs/heads/" + branch in b:
+            raise Stop(4, "6", "the branch is checked out in another worktree", "\n".join(b))
+    if git(repo, "rev-parse", "--verify", "--quiet", "refs/heads/" + branch).returncode == 0:
+        r = git(repo, "worktree", "add", "--", real, branch)
+    elif git(repo, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/" + branch).returncode == 0:
+        r = git(repo, "worktree", "add", "-b", branch, "--", real, "origin/" + branch)
+    else:
+        raise Stop(4, "6", "no local branch and no origin/" + branch + "; no worktree from origin/main")
+    if r.returncode != 0:
+        raise Stop(3, "7", "git worktree add failed", r.stdout + r.stderr)
+    real2, there2 = real_path(repo, real)
+    if not there2 or block_of(blocks(repo), real2) is None:
+        raise Stop(3, "7", "the worktree is not in the list after the add: " + real2)
+    return real2
+
+
+def main(argv):
+    p = argparse.ArgumentParser(prog="sofa-worktree")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    a = sub.add_parser("add")
+    a.add_argument("--repo", required=True)
+    a.add_argument("--branch", required=True)
+    a.add_argument("--path")
+    ns = p.parse_args(argv)
+    repo = os.path.abspath(ns.repo)
+    try:
+        real = add(repo, ns.branch, ns.path)
+    except Stop as s:
+        print("sofa-worktree: %s: %s" % (s.step, s.cause), file=sys.stderr)
+        if s.detail:
+            print(s.detail.rstrip("\n"), file=sys.stderr)
+        return s.code
+    print(real)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

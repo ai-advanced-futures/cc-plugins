@@ -83,6 +83,21 @@ This file holds the behaviour spec of each script in this folder. `CLAUDE.md` of
 
 `sofa-no-token '<command>'` runs `sh -c '<command>'` in the current folder and exits with its exit code (STORY-500). With no argument or with 2 or more, it prints a usage line to stderr and exits 2. `--list` prints the named list, 1 name for each line. The child env has no name of the named list, no name that ends in `TOKEN`, `SECRET`, `PASSWORD`, `_KEY`, `APIKEY` or `CREDENTIALS` (any letter case), no `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_<n>`, `GIT_CONFIG_VALUE_<n>` or `GIT_CONFIG_PARAMETERS`, and no `PATH` entry whose last folder is `github-shim`. It sets `GH_CONFIG_DIR` to a new empty folder (removed after the child exits), `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1`, `GIT_TERMINAL_PROMPT=0`, `GCM_INTERACTIVE=never` and `GIT_SSH_COMMAND=false`. It prints no value of a variable. The merger runs the copy of the skill folder. Limit: code of the command runs as the same user, so it can still read key files and the token cache (ADR-0008).
 
+## sofa-worktree
+
+`sofa-worktree add --repo <main folder> --branch <branch> [--path <path>]` makes the worktree of an item branch with the 7 steps of station Rule 3, in 1 call (PLAN-STORY-723). A session that is in another worktree can run it. Tests: `../tests/test_worktree.py`.
+
+- `--repo` must be a folder, and the top folder of the main checkout: `git rev-parse --path-format=absolute --git-dir` equals `--git-common-dir`, and `--show-toplevel` is `<repo>` (a subfolder is refused). Else exit 2. Each git call runs with `cwd=<repo>`, as a list of arguments with no shell, and the path goes after `--`.
+- With no `--path`, the path is `<repo>/.claude/worktrees/<branch>`, with each `/` of the branch changed to `-` (D-11297).
+- Steps 1 and 2: a relative path gets `<repo>` before it. A `..` part exits 2. The real path (`realpath` of the folder, else of the parent folder plus the last part) must start with the real path of `<repo>/.claude/worktrees` and `/`. Else exit 2.
+- Step 3: when the folder is there and the list has its block: with the line `branch refs/heads/<branch>`, print the real path and exit 0 with no other git call; else exit 4 (D-11300).
+- Step 4: `git fetch origin` (a failure exits 3), then `git check-ref-format --branch <branch>` (a refusal exits 2).
+- Step 5: when the block of the path is `prunable`, run `git worktree prune` only when no other block is `prunable`. Else exit 4 and print the other blocks.
+- Step 6: when another worktree holds the branch, exit 4 and print its block (D-11300). Else add from `refs/heads/<branch>`, else with `-b <branch>` from `origin/<branch>`, else exit 4. It never makes the worktree from `origin/main`.
+- Step 7: a failed add exits 3. After the add, steps 1 to 3 run again; when the path is not in the list, exit 3.
+- Output: on exit 0 the last line of stdout is the real path and nothing else. Each failure writes 1 line `sofa-worktree: <step>: <cause>` to stderr, then the git output.
+- The command never calls `git worktree remove`, `git branch -D`, a reset, or a forced add.
+
 ## Floor rule defaults
 
 `.claude/sofa-floor.json` of the main folder holds the rules of the owner. A rule with no value has its default below. A bad value in a strict field stops the read with exit 1.
