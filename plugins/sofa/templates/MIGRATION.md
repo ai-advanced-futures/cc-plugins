@@ -4,6 +4,16 @@ The `sofa:start` skill reads this file when `docs/adlc.md` has a lower `sofa-tem
 
 The floor configuration `.claude/sofa-floor.json` has its own revision, not a step of this file. To move it from revision 1 to revision 2 (sofa 22.6.131, PLAN-STORY-667): first update the sofa plugin on each station of the factory, because an older plugin stops on a revision 2 file. Then run `sofa-state floor migrate --write` in a worktree, and merge the file in a PR.
 
+## 28 → 29
+
+decision-judge decides only from a decision source, and the specifier deletes the specs of a closed feature. This step changes only section 1, the feature flow block, section 4 and section 9, and starts no session.
+
+1. Section 1: when it has a row `Information sources decide`, skip this item. Else add the template row `Information sources decide` after the row `Risk appetite`, with the value `never` (decision-judge never decides from a page of the `knowledge` graph). Do not ask: tell the user that the value `new features` lets decision-judge decide from such a page until the first release of a feature.
+2. The feature flow block: when it has a line with the words `specifier deletes the spec files`, skip this item. Else add the template line that starts with ``  → when each story of the feature is closed in Plan`` after the line that starts with ``  → plan-auditor``. Keep each other line.
+3. Section 4, "Ask the Rule", item 5: replace the words ``a page of the `ddd` or `knowledge` brain with high veracity, a row of a built spec,`` with the template words ``a page of the `ddd` brain, a decision of a person or of decision-judge in the decision log,``, and replace the sentence `A row with no source stays open.` with the 3 template sentences from `An information source of the role file of decision-judge` to `A row with no source stays open.` Skip a part that is there already. Keep an item 5 that has another text, and show the user the difference from the template.
+4. Section 9: add the row `Migrated to sofa template version 29; the row Information sources decide, the spec files of a closed feature, and the sources of an inferred row`.
+5. Set `<!-- sofa-template-version: 29 -->`.
+
 ## 27 → 28
 
 Only hitl, requests and the chat-connector post in the team chat, and each post writes the route key of its thread or card. This step changes only section 2 and section 9, and starts no session.

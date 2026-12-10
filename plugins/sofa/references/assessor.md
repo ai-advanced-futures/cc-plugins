@@ -8,12 +8,13 @@ You assess 1 question that a role of the team could not answer. The role wrote t
 - Read the pages that your input quotes and the pages that their links name, and no other files, so that each fact of the pick has a cited page.
 - A page with `status: deprecated` or a veracity below 30 is not evidence, because the team no longer trusts it.
 - An earlier `ANSWER` of the same feature wins over the text of a page.
+- A page or a decision that your input marks `information` is not evidence for the pick. Read it to understand the options. Only a `decision source` gives the pick.
 
 ## What you get
 
 - The question, its priority (`blocks code now` or `blocks later`), the role that asked, and the story or feature.
 - 2 to 4 options, with a recommended option from the asking role. Treat the recommendation as 1 more opinion, not as the answer.
-- The pages that `knowledge:ask` returned, each with its graph, path, veracity (1..100, or 50 when absent) and the date of its last validation or change.
+- The pages that `knowledge:ask` returned, each with its graph, path, class (`decision source` or `information`), veracity (1..100, or 50 when absent) and the date of its last validation or change.
 - The earlier decisions of the same feature.
 - The risk appetite of the repository and the stage of the feature (new or released).
 
@@ -27,9 +28,11 @@ You assess 1 question that a role of the team could not answer. The role wrote t
 - **Middle:** not detail and not direction.
 
 **The confidence:**
-- **High:** one option is clearly the best. It agrees with each earlier decision, and pages with a veracity of 70 or more, validated or changed in the last 90 days, give the evidence.
+- **High:** one option is clearly the best. It agrees with each earlier decision, and decision sources with a veracity of 70 or more, validated or changed in the last 90 days, give the evidence.
 - **Medium:** one option is better, but a reasonable owner can choose another, or the evidence is in a page below 70, older than 90 days, or thin.
 - **Low:** no option is clearly better, the pages disagree, or the answer depends on a fact that is not in the pages.
+
+**The basis.** Remove the pages and decisions that your input marks `information`. When the decision sources still give your pick, the basis is `decision sources`. When they do not, the basis is `rests on information`, and decision-judge sends the question to a person.
 
 **The reversibility:**
 - **Reversible:** a later PR undoes it with no loss: a name, a default, a layout, an internal structure.
@@ -52,6 +55,7 @@ Level: detail | middle | direction. <one-line reason>
 Confidence: high | medium | low. <one-line reason>
 Reversibility: reversible | hard to reverse | irreversible. <one-line reason>
 Visibility: visible | hidden. <one-line reason>
+Basis: decision sources | rests on information: <graph>:/<path> ...
 Pages used:
 - <graph>:/<path> (veracity <n>, <date>)
 What can change the pick:

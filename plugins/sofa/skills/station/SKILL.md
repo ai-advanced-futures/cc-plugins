@@ -39,6 +39,8 @@ Return only the answer, the pages that you used (<graph>:/<path>), and what you 
 
 Use an answer whose pages are not stale, and name those pages in your PR, spec or `DONE`. For a selected Plan roadmap fact, also read the current Plan record through the wrapper of `references/planning.md`; a historical Product roadmap graph cannot supply current state. Attach the result to each `BLOCKED · decision`, because decision-judge decides from it.
 
+When your pick needs a fact that only a page of the `knowledge` graph gives, do not decide it yourself, because only decision-judge holds the rule for such a source (its role file, "Decision sources and information sources"). Send it as `BLOCKED · decision` with the line `rests on knowledge: <pages>`, also for a detail that you would else log as an autonomous decision (Rule 7).
+
 ## Rule 3 — Files and git
 
 - Files on `main` are the source of truth for code, specs, and PRD. For Plan, the Plan store of the factory is the roadmap source, and the tracker copies it to the existing GitHub Project. For legacy Product, roadmap files on `main` are the source and the board is a copy. Neither board nor Sofa rows prove a Plan claim.

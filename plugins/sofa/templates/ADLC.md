@@ -1,6 +1,6 @@
 # ADLC — Agent Development Life Cycle
 
-<!-- sofa-template-version: 28 -->
+<!-- sofa-template-version: 29 -->
 
 This file defines the agent team for this repository.
 The `sofa:start` skill reads this file to start the team.
@@ -23,6 +23,7 @@ The `sofa:setup` skill fills these values.
 | Orchestrator name | `<prefix>-orchestrator` |
 | Permission mode | `auto` (the `--permission-mode` of each team session that `dispatch.sh` starts: `auto` or `bypassPermissions`; `auto` when the row is missing) |
 | Risk appetite | `<mvp \| early customers \| established>` (section 4, "Decision tables") |
+| Information sources decide | `<never \| new features>` (role file of decision-judge, "Decision sources and information sources": when decision-judge can decide from a page of the `knowledge` graph) |
 | Product docs | `docs/product/prd` (requirements; Plan holds the roadmap) |
 | System design | `docs/product/system-design`, or `none` |
 | ADR folder | `docs/adr`. The list of ADRs and their status is in `docs/adr/README.md` |
@@ -197,6 +198,7 @@ Plan store of the factory
   → merger: squash merge, also when the PR is behind main; on a conflict the merger updates the branch (a merge, or a rebase with a lease push) and the review roles check the new head → author runs `wrapup`
   → tester: e2e tests from the verifier scenarios → test PR → reviewer and verifier, at the same time → merger
   → plan-auditor: approved Plan completion after code and required tests merge; Sofa projections and metrics
+  → when each story of the feature is closed in Plan: specifier deletes the spec files of the feature in 1 document PR (a spec is the work order of its stories; the decisions stay in the decision log)
   → Plan check → the tracker publishes with `sofa-publish run`
 ```
 
@@ -314,7 +316,7 @@ The specifier asks for the rule, not for the value. A spec meets these condition
 2. Each rule card has the block `This answer decides:` with at most 5 lines, in plain words. 1 line can name a group of rows. The lines name each PRD decision and each ADR that changes, each done feature that changes, and each public option that goes away or changes.
 3. Round 1: at most 2 rule cards. A priority question that changes the order of features or a `blocked_by` link goes in the same batch, with the line `owner: planner`. The batch has at most 4 cards. Round 2: at most 2 cards, only for rows that stay open. There is no round 3. After round 2, each open row gets the recommended option with the source `default after round cap`, and the PR body names the row. If that row is hard to undo, send `BLOCKED` with the cause.
 4. A rule answer is 1 row with the source `human:<login>, <date>` or `decision-judge:<D-id>, <date>`. Each row that follows from it has the confidence `inferred`, the source `derived from row <n>`, and a place in the Assumptions list.
-5. Each other inferred row has the option that you would mark `[recommended]` and 1 source that a reviewer can open. The sources, from strong to weak: an accepted ADR, a PRD decision page, a `decided` area of the system design, a page of the `ddd` or `knowledge` brain with high veracity, a row of a built spec, the behavior of the reference program of section 1 at its pinned version, a line of the current code. A weak source does not count if a stronger source disagrees. A row with no source stays open.
+5. Each other inferred row has the option that you would mark `[recommended]` and 1 source that a reviewer can open. The sources, from strong to weak: an accepted ADR, a PRD decision page, a `decided` area of the system design, a page of the `ddd` brain, a decision of a person or of decision-judge in the decision log, the behavior of the reference program of section 1 at its pinned version, a line of the current code. A weak source does not count if a stronger source disagrees. An information source of the role file of decision-judge ("Decision sources and information sources": a page of the `knowledge` graph that names no such decision, a row of the spec of another story) is not a source for a row. Send such a row as `BLOCKED · decision`: decision-judge applies the row `Information sources decide` of section 1. A row with no source stays open.
 6. The body of the spec PR lists the inferred rows with their sources, the stories that need no build, and the spec groups.
 7. The owner of the page decides a change to an accepted ADR or a PRD decision that no card named. Send a `BLOCKED · decision` with the line `revisit: <page>`, the row, and the change that you recommend. A `revisit:` of an ADR goes to the architect; a `revisit:` of a PRD decision goes to the planner.
 
@@ -464,4 +466,4 @@ Each start prompt names the store name of its session. The orchestrator writes i
 
 | Date | Change | Why |
 |---|---|---|
-| `<date>` | Created from the sofa template version 28 | Team setup for `<repo>` |
+| `<date>` | Created from the sofa template version 29 | Team setup for `<repo>` |
