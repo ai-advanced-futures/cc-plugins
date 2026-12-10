@@ -100,7 +100,11 @@ def _compute(workspace, records, selected, display=None):
     for record in selected:
         try:
             value, refs = github._plan_side(workspace, records, record, config, display, criteria)
-            items[record["id"]] = {"plan_hash": github.plan_hash(value), "refs": refs}
+            items[record["id"]] = {"plan_hash": github.plan_hash(value), "refs": refs,
+                                   "keys": github.sweep_keys(workspace, record["id"], value, config),  # PLAN-STORY-989
+                                   "number": (record["fields"].get("github") or {}).get("number")}
+            if "labels" in value:
+                items[record["id"]]["managed"] = value["labels"]
         except PlanError as exc:
             # A record that cannot render is not due: its apply would stop on the same error (D-11392).
             items[record["id"]] = {"plan_hash": None, "refs": [], "error": str(exc)}
@@ -134,7 +138,8 @@ def rebuild(workspace, records):
     items, prd = _compute(workspace, records, selected)
     for record in selected:
         items[record["id"]]["depth"] = _depth(record, records)
-    value = {"render": github.RENDER, "prd": prd, "items": items, "records": _table(records)}
+    value = {"render": github.RENDER, "prd": prd, "items": items, "records": _table(records),
+             "project": github._config(records)}  # the board config of the sweep, which reads no store (PLAN-STORY-989)
     with files_lock(workspace) as folder:
         atomic_json(folder / WANTED, value)
         # D-11511: a mark of an ID that is not in the new items is removed in the same files.lock hold.
@@ -217,7 +222,7 @@ def due(workspace):
         return {"full": "first", "stale": False, "due": []}
     if published.get("render") != github.RENDER or (wanted is not None and wanted.get("render") != github.RENDER):
         return {"full": "render", "stale": False, "due": []}
-    if wanted is None or not isinstance(wanted.get("items"), dict):
+    if wanted is None or not isinstance(wanted.get("items"), dict) or _before_989(wanted):
         return {"full": None, "stale": True, "due": []}
     if wanted.get("prd") != github._PublicationText.prd_digest(workspace):
         return {"full": None, "stale": True, "due": []}
@@ -247,6 +252,57 @@ def due(workspace):
         result["errors"] = {"count": len(errors), "ids": sorted(errors),
                             "note": "these records cannot render, so they are not due; a full apply stops on the same error"}
     return result
+
+
+def _before_989(wanted):
+    """True for a file of a build before PLAN-STORY-989: no `project` block, or an entry with a `plan_hash` and no `keys` or
+    no `number`."""
+    return not isinstance(wanted.get("project"), dict) or any(
+        isinstance(item, dict) and item.get("plan_hash") is not None
+        and (not isinstance(item.get("keys"), dict) or "number" not in item)
+        for item in wanted["items"].values())
+
+
+def sweep_files(workspace):
+    """`wanted.json` and `published.json` for the sweep, in 1 files.lock hold. The caller checked them with `due`."""
+    with files_lock(workspace) as folder:
+        wanted, published = _load(folder, WANTED), _load(folder, PUBLISHED)
+    if wanted is None or published is None or _before_989(wanted):
+        raise PlanError("the queue files changed during the sweep; run the sweep again")
+    return wanted, published
+
+
+def sweep_mark(workspace, marks):
+    """Add the marks of a sweep (PLAN-STORY-989 decision 3) in 1 files.lock hold. An item that is marked keeps its older
+    `since`, and an ID that is no longer wanted gets no mark. None when a full apply started during the sweep."""
+    with files_lock(workspace) as folder:
+        published, wanted = _load(folder, PUBLISHED) or {}, _load(folder, WANTED) or {}
+        if published.get("active"):
+            return None
+        current = _load(folder, MARKS) or {}
+        table = current.setdefault("marks", {})
+        since, added = model.timestamp(), []
+        for identifier, reason in sorted(marks.items()):
+            if identifier in (wanted.get("items") or {}) and identifier not in table:
+                table[identifier] = {"since": since, "reason": reason}
+                added.append(identifier)
+        if added:
+            atomic_json(folder / MARKS, current)
+    return added
+
+
+def active(workspace, on):
+    """Set or clear `active` in `published.json` (PLAN-STORY-989 decision 4): a full apply runs, so the board is half written.
+    With no `published.json` the queue gives `full`, so nothing is written."""
+    with files_lock(workspace) as folder:
+        value = _load(folder, PUBLISHED)
+        if value is None or bool(value.get("active")) == on:
+            return
+        if on:
+            value["active"] = True
+        else:
+            value.pop("active", None)
+        atomic_json(folder / PUBLISHED, value)
 
 
 def mark(workspace, identifiers, reason):

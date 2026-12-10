@@ -176,6 +176,9 @@ def parser():
     board_due = board_commands.add_parser("due", help="list the items whose wanted value changed; files only, no store lock")
     board_due.add_argument("--json", action="store_true", help="print JSON (the default form of Plan output)")
     board_due.add_argument("--rebuild", action="store_true", help="write the queue file again from 1 store read")
+    board_sweep = board_commands.add_parser("sweep", help="read the full board and mark each item that differs from Plan; "
+                                            "no store lock, no GitHub write")
+    board_sweep.add_argument("--json", action="store_true", help="print JSON (the default form of Plan output)")
     board_mark = board_commands.add_parser("mark", help="mark items as due for the next item apply")
     board_mark.add_argument("ids", nargs="+")
     board_mark.add_argument("--reason", required=True)
@@ -370,6 +373,8 @@ def execute(args):
                 parser().error("--overwrite takes only a compared key: " + ", ".join(unknown))
         if args.github_command == "apply" and args.max_writes is not None and (not args.part or not 1 <= args.max_writes <= github.WRITES_PER_HOUR):
             raise PlanError(f"--max-writes needs --part and a value from 1 to {github.WRITES_PER_HOUR}")
+        if args.github_command == "sweep":
+            return github.sweep(workspace), 0  # the queue files and GitHub only; no store lock (PLAN-STORY-989)
         if args.github_command in {"due", "mark"}:
             from planlib import queue  # the queue files only; no store lock (PLAN-STORY-988 decision 4)
             if args.github_command == "mark":

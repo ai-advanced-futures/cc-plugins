@@ -82,6 +82,7 @@ REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 
 RIGHTS = '''query PlanRights($owner:String!, $name:String!, $board:String!, $number:Int!) {
  viewer { login }
+ rateLimit { remaining resetAt }
  repository(owner:$owner,name:$name) { id viewerCanCreateIssues }
  repositoryOwner(login:$board) { ... on ProjectV2Owner {
   projectV2(number:$number) { id viewerCanUpdate fields(first:100) { totalCount nodes {
@@ -158,6 +159,7 @@ ITEM = '''query PlanItem($owner:String!, $name:String!, $number:Int!, $hasIssue:
 # each query. The GitHub GraphQL docs give no own limit for `nodes(ids:)`; 100 is the limit of each connection, and 100 issues
 # with 20 cards of 100 field values each are 200,000 nodes, below the 500,000 nodes of 1 call.
 ISSUE_CARDS_IDS = 100
+RATE = '''query PlanRate { rateLimit { remaining resetAt } }'''
 ISSUE_CARDS = '''query PlanIssueCards($ids:[ID!]!) {
  nodes(ids:$ids) { ... on Issue { id number
   projectItems(first:20) { totalCount nodes { id isArchived project { id number }
@@ -590,6 +592,7 @@ class Gh:
         """The `PlanRights` query and its checks: give the login, the repository and the Project."""
         owner, name = config["repo"].split("/")
         rights = self.graphql(RIGHTS, owner=owner, name=name, board=config["owner"], number=config["number"])
+        self.rate_limit = rights.get("rateLimit")  # the GraphQL budget of the viewer (PLAN-STORY-989 decision 4)
         repository = rights.get("repository") or {}
         project = (rights.get("repositoryOwner") or {}).get("projectV2") or {}
         if repository.get("viewerCanCreateIssues") is not True or project.get("viewerCanUpdate") is not True:
@@ -603,9 +606,9 @@ class Gh:
         """The login of the GitHub viewer, from the `PlanRights` query alone: the writer check of a queue part (PLAN-STORY-754)."""
         return self._rights(config)[0]
 
-    def snapshot(self, config):
+    def snapshot(self, config, rights=None):
         owner, name = config["repo"].split("/")
-        login, repository, project = self._rights(config)
+        login, repository, project = rights or self._rights(config)
         issues, seen, cursor, total = [], set(), None, None
         labels, types = [], {}
         for _ in range(MAX_PAGES):
@@ -2651,6 +2654,10 @@ def _apply(workspace, fingerprint, writer, client, part, max_writes):
         _checkpoint(workspace, publication, active, pacer.times())
     active.setdefault("refused_creates", [])
     active.setdefault("pending_at", {})
+    try:
+        queue.active(workspace, True)  # the board is half written until the final hold (PLAN-STORY-989 decision 4)
+    except Exception:
+        queue.stale(workspace)
     # A key that an earlier part wrote and did not check is our own write, not a board change (PLAN-STORY-987, decision 5).
     rewrite = {identifier: set(keys) for identifier, keys in (active.get("unverified") or {}).items()}
     _check_earlier(workspace, publication, active, selected, found, desired, snapshot, config, pacer)
@@ -2951,6 +2958,7 @@ def _queue_full(workspace, records, config, display, shown, found, snapshot, sta
             value, _refs = _plan_side(workspace, records, record, config, display, criteria)
             entries[identifier] = _queue_entry(workspace, record, issue, wanted, found, snapshot, config, value)
         queue.published(workspace, entries, started)
+        queue.active(workspace, False)  # PLAN-STORY-989 decision 4
         # A fresh store read in its own short hold: a Plan write during the apply keeps its `plan_hash` (criterion 333).
         # This hold writes no record, so it keeps the commit result and the push state of the final hold (PLAN-STORY-674).
         committed, complete = workspace.commit_result, workspace.apply_complete
@@ -2961,7 +2969,139 @@ def _queue_full(workspace, records, config, display, shown, found, snapshot, sta
             workspace.commit_result, workspace.apply_complete = committed, complete
     except Exception:
         queue.stale(workspace)
+        try:
+            queue.active(workspace, False)
+        except Exception:
+            pass
 
+
+# The sweep of the full board (PLAN-STORY-989): files and GitHub reads only, no store lock.
+
+SWEEP_FLOOR = 1000  # GraphQL points that the sweep keeps for the publisher (decision 4)
+IDENTITY = re.compile(r"<!--\s*plan:([^\s<>]+)\s*-->")
+
+
+def sweep_form(workspace, identifier, value, config):
+    """The compare form of each key of the Plan value of 1 item (decision 2). The sweep makes the same form from the board."""
+    record = {"id": identifier}
+    if "description" in value:  # a Milestone
+        return {"title": value["title"], "description": _section(workspace, record, value["description"] or ""),
+                "due_on": value["due_on"]}
+    form = {key: _comparable(key, value[key]) for key in ("title", "state", "assignees", "labels")}
+    form.update(body=_section(workspace, record, value["body"]), Status=value["Status"], parent=value["parent"],
+                blockers=sorted(value["blockers"]), milestone=value["milestone"])
+    if value["state"] == "closed":
+        form["state_reason"] = value["state_reason"]
+    form.update(("date:" + name, date) for name, date in value["dates"].items())
+    if config["type_mode"] == "issue_types":
+        form["type"] = value["type"]
+    return form
+
+
+def sweep_keys(workspace, identifier, value, config):
+    """The `keys` of 1 `wanted.json` entry: the digest of each key of `sweep_form`."""
+    return {key: model.digest(form) for key, form in sweep_form(workspace, identifier, value, config).items()}
+
+
+def _board_form(workspace, identifier, issue, keys, managed, numbers, types):
+    """The form of `sweep_form` from the board: the issue, its card, and the issue numbers of the node IDs."""
+    record = {"id": identifier}
+    if "description" in keys:
+        due = issue.get("due_on")
+        return {"title": issue.get("title"), "description": _section(workspace, record, issue.get("description") or ""),
+                "due_on": due[:10] if isinstance(due, str) else due}
+    card = issue.get("card") or {}
+    form = {"title": issue.get("title"), "body": _section(workspace, record, issue.get("body") or ""),
+            "state": _comparable("state", issue.get("state")), "assignees": sorted(issue.get("assignees") or []),
+            "labels": sorted(x for x in issue.get("labels") or [] if x in managed), "Status": card.get("Status"),
+            "parent": numbers.get(issue.get("parent"), issue.get("parent")),
+            "blockers": sorted(numbers.get(x, 0) for x in issue.get("blocked_by") or []), "milestone": issue.get("milestone")}
+    if form["state"] == "closed":
+        form["state_reason"] = str(issue.get("stateReason") or "").lower()
+    form.update((key, card.get(key[5:])) for key in keys if key.startswith("date:"))
+    if "type" in keys:
+        form["type"] = types.get((issue.get("issueType") or {}).get("id"))
+    return form
+
+
+def _sweep_differs(workspace, identifier, issue, entry, numbers, types):
+    keys = entry["keys"]
+    board = _board_form(workspace, identifier, issue, keys, set(entry.get("managed") or []), numbers, types)
+    return sorted(key for key in set(keys) | set(board) if keys.get(key) != model.digest(board.get(key)))
+
+
+def _identities(workspace, items, writer, text):
+    """{Plan ID: item} of the items of the writer with a Plan marker of this workspace."""
+    found, prefix = {}, workspace.id + ":"
+    for item in items:
+        if not isinstance(item, dict) or not _by_writer(item.get("author"), writer):
+            continue
+        for identity in IDENTITY.findall(item.get(text) or ""):
+            if identity.startswith(prefix):
+                name = identity[len(prefix):].removesuffix(":start").removesuffix(":end")
+                found.setdefault(name, item)
+    return found
+
+
+def sweep(workspace, client=None):
+    """`plan github sweep`: read the full board, compare it with the `keys` of `wanted.json`, and mark each item that differs.
+    No store lock and no GitHub write (decisions 1 to 4)."""
+    state = queue.due(workspace)
+    if state["full"]:
+        return {"sweep": "full", "full": state["full"]}
+    if state["stale"]:
+        return {"sweep": "stale"}
+    wanted, published = queue.sweep_files(workspace)
+    if published.get("active"):
+        return {"sweep": "active"}
+    config = wanted["project"]
+    client = client or Gh()
+    clock = client.pacer.monotonic
+    begin = clock()
+    rights = client._rights(config)
+    rate = client.rate_limit or {}
+    if not isinstance(rate.get("remaining"), int):
+        raise PlanError("GitHub did not give the rate limit")
+    if rate["remaining"] < SWEEP_FLOOR:
+        return {"sweep": "budget", "remaining": rate["remaining"], "reset_at": rate.get("resetAt")}
+    snapshot = client.snapshot(config, rights)
+    issues = _identities(workspace, snapshot["issues"], config["writer"], "body")
+    milestones = _identities(workspace, snapshot["milestones"], config["writer"], "description")
+    by_number = {False: {x["number"]: x for x in snapshot["issues"]}, True: {x["number"]: x for x in snapshot["milestones"]}}
+    for identifier, entry in wanted["items"].items():  # a bound item: by its saved number, with each author, as `_find`
+        bound = by_number["description" in (entry.get("keys") or {})].get(entry.get("number"))
+        if bound is not None:
+            (milestones if "description" in entry["keys"] else issues)[identifier] = bound
+    hidden = [issue["id"] for name, issue in issues.items() if name in wanted["items"] and issue.get("card") is None]
+    if hidden:  # the Project items list can leave out a card (PLAN-STORY-787)
+        cards = client.issue_cards(config, hidden, snapshot["project_id"])
+        for issue in issues.values():
+            if cards.get(issue["id"]):
+                issue["card"] = cards[issue["id"]]
+    numbers = {issue["id"]: issue["number"] for issue in snapshot["issues"]}
+    types = {value: name for name, value in snapshot["issue_types"].items()}
+    marks, errors = {}, 0
+    for identifier, entry in wanted["items"].items():
+        if entry.get("plan_hash") is None:
+            errors += 1
+            continue
+        milestone = "description" in entry["keys"]
+        issue = (milestones if milestone else issues).get(identifier)
+        if issue is None or (not milestone and issue.get("card") is None):
+            marks[identifier] = "missing"
+        elif _sweep_differs(workspace, identifier, issue, entry, numbers, types):
+            marks[identifier] = "sweep"
+    orphans = sorted(set(issues) - set(wanted["items"]))
+    marked = queue.sweep_mark(workspace, marks)
+    if marked is None:
+        return {"sweep": "active"}
+    end = client.graphql(RATE).get("rateLimit") or {}
+    points = rate["remaining"] - end["remaining"] if isinstance(end.get("remaining"), int) else None
+    return {"sweep": "swept", "items": len(wanted["items"]), "marked": len(marked),
+            "missing": sorted(key for key, reason in marks.items() if reason == "missing"),
+            "changed": sorted(key for key, reason in marks.items() if reason == "sweep"), "orphans": orphans,
+            "errors": errors, "points": points if points is not None and points >= 0 else None,
+            "seconds": round(clock() - begin, 1)}
 
 # The publication of 1 item (PLAN-STORY-987): `github preview --item` and `github apply --item`.
 

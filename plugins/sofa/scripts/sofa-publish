@@ -81,6 +81,10 @@ PREVIEW_ARGS = ["github", "preview", "--json"]
 # PLAN-STORY-988, Decision 8: the wait in seconds when no item is due.
 POLL = 60
 DUE_ARGS = ["github", "due", "--json"]
+# PLAN-STORY-989, Decision 6: the sweep of the full board at a poll with no due item, at most 1 time in SWEEP_EVERY seconds.
+SWEEP_ARGS = ["github", "sweep", "--json"]
+SWEEP_EVERY = 3600
+SWEEP_LIMIT = 180  # 2.4 times the measured 76 s
 # The item words that end 1 item with no more call (987 Decision 10, 988 Decision 6).
 ITEM_DONE = ("published", "same")
 # PLAN-STORY-653 (issue 2860): the first line of a Python crash. Only this exact line gives the kind "a Python traceback".
@@ -287,6 +291,20 @@ class Files:
         self.log = self.folder / "log.jsonl"
         self.lock = self.folder / "run.lock"
         self.held = self.folder / "held.json"
+
+    def sweep_state(self):
+        """PLAN-STORY-989: sweep.json. A missing or bad file gives {}: the next poll with no item runs the sweep."""
+        try:
+            value = json.loads((self.folder / "sweep.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return value if isinstance(value, dict) else {}
+
+    def save_sweep(self, value):
+        self.folder.mkdir(parents=True, exist_ok=True)
+        temporary = self.folder / "sweep.json.tmp"
+        temporary.write_text(json.dumps(value) + "\n", encoding="utf-8")
+        os.replace(temporary, self.folder / "sweep.json")
 
     def holds(self):
         """PLAN-STORY-988, Decision 9: {ID: {plan_hash, keys, reason}}. A missing or bad file holds no item."""
@@ -820,6 +838,7 @@ class Run:
                     continue
                 items.append(entry)
             if not items:
+                self.sweep()
                 pause(POLL)
                 continue
             for entry in items:
@@ -831,6 +850,36 @@ class Run:
                     code = self.loop(inner=True)
                     if code is not None:
                         return code
+
+    def sweep(self):
+        """PLAN-STORY-989, Decision 6: run `github sweep` when `last_end` of sweep.json is SWEEP_EVERY seconds old or more,
+        or the file is missing. An error (a GraphQL error, the time-out) is logged with the outcome `error`; the run goes on."""
+        last = self.files.sweep_state().get("last_end")
+        if isinstance(last, (int, float)) and wall() - last < SWEEP_EVERY:
+            return
+        try:
+            code, out, err = guarded_run(self.plan, SWEEP_ARGS, limit=SWEEP_LIMIT, runner=run)
+        except PlanTimeout as exc:
+            code, out, err, result = None, "", "", {"detail": "the sweep did not end in %d s: %s" % (SWEEP_LIMIT, one_line(exc))}
+        except PlanFailure as exc:
+            code, out, err, result = None, "", "", {"detail": one_line(exc)}
+        else:
+            if code == 2 and "invalid choice" in (err or ""):
+                return  # a Plan before PLAN-STORY-989 has no sweep
+            result = parse(out)
+        end = wall()
+        if code == 0 and isinstance(result, dict) and isinstance(result.get("sweep"), str) and "error" not in result:
+            word = result["sweep"]
+            reset = timestamp(result.get("reset_at")) if word == "budget" else None
+            if reset is not None:
+                end = reset - SWEEP_EVERY  # the next sweep starts after the reset of the GraphQL points
+        else:
+            word = "error"
+            if code is not None:
+                result = {"detail": error_text(out, err, plan_call(SWEEP_ARGS), code)}
+        keys = {k: v for k, v in result.items() if k != "sweep"}
+        self.files.save_sweep({"last_end": end, "outcome": word, **keys})
+        self.line({"step": "sweep", "outcome": word, **keys})
 
     def rebuild(self):
         """`github due --rebuild`: 1 store hold that writes wanted.json again (Decision 3b)."""
