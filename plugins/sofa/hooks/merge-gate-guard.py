@@ -27,6 +27,9 @@ import sys
 LEASE_PROCESS = "claude"
 META = set("|&;<>$`(){}'\"\\\n\r")
 WORD = re.compile(r"[0-9]{1,7}|[0-9a-f]{40}|[0-9a-f]{64}|[a-z0-9][a-z0-9-]{0,63}")
+# The name of an installed plugin version folder (PLAN-STORY-1018). Use fullmatch only:
+# re.match accepts "22.6.156-evil".
+VERSION = re.compile(r"[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}")
 
 
 def refuse(why):
@@ -115,6 +118,36 @@ def allowed_bash(cmd, main, ci_wait, plugin_gates=()):
     return True
 
 
+def sibling_versions(root):
+    """The version folders next to the plugin root, at or above its version (PLAN-STORY-1018).
+
+    After a plugin update in a running session, the Skill tool loads a newer version
+    than the hook root. Each name passes VERSION.fullmatch before it becomes a tuple,
+    so a bad name never raises (a hook exit 1 is not a refusal). No realpath: the
+    command text names the root as the skill expanded it.
+    """
+    base = os.path.normpath(root)
+    parent = os.path.dirname(base)
+    name = os.path.basename(base)
+    if not VERSION.fullmatch(name):
+        return []
+    floor = tuple(int(part) for part in name.split("."))
+    try:
+        names = os.listdir(parent)
+    except OSError:
+        return []
+    found = []
+    for entry in names:
+        if entry == name or not VERSION.fullmatch(entry):
+            continue
+        if tuple(int(part) for part in entry.split(".")) < floor:
+            continue
+        path = os.path.join(parent, entry)
+        if os.path.isdir(path) and not os.path.islink(path):
+            found.append(path)
+    return found
+
+
 def main():
     try:
         data = json.load(sys.stdin)
@@ -141,6 +174,9 @@ def main():
     if root:
         ci_wait.add(os.path.join(root, "scripts", "merge-gate-ci-wait"))
         plugin_gates.append(os.path.join(root, "scripts", "merge-gates"))
+        for sibling in sibling_versions(root):
+            ci_wait.add(os.path.join(sibling, "scripts", "merge-gate-ci-wait"))
+            plugin_gates.append(os.path.join(sibling, "scripts", "merge-gates"))
     if not allowed_bash(cmd if isinstance(cmd, str) else "", main, ci_wait, plugin_gates):
         refuse("this command is not 1 gate script with plain arguments")
     sys.exit(0)
