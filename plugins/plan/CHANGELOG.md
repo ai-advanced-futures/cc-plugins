@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.17.49
+
+### Changed
+
+- The publication text finds the names of records and pages with 1 prefix tree, not with 1 alternative for each name (PLAN-STORY-919). On the data of the factory, the CPU of a preview and of the start read of each `github apply` goes from about 15 s to about 3 s. No result, write or error changes. When the tree does not compile, Plan uses the old pattern.
+- `RENDER` is now `2`, because the render source changed (PLAN-STORY-988 decision 1). The rendered text is the same, but `github due` gives `full: render` once, until the next full `github apply`.
+- What you change: nothing.
+
 ## 0.17.48
 
 ### Fixed

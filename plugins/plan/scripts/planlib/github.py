@@ -839,6 +839,41 @@ def _naming(record):
         raise PlanError(f"{record['id']}: {exc}") from None
 
 
+def _name_tree(names):
+    """Join the names as 1 regex that shares each common prefix (PLAN-STORY-919, D-11436).
+
+    A node with 2 or more children is `(?:child|...)`, sorted by character. A node where a
+    name ends and that has children is `(?:children)?`: the greedy `?` tries the longest
+    name first, as the flat alternation sorted longest first does. The build uses an
+    explicit stack, so a long name does not recurse 1 level for each character."""
+    end = object()
+    root: dict = {}
+    for name in names:
+        node = root
+        for char in name:
+            node = node.setdefault(char, {})
+        node[end] = True
+    forms: dict = {}
+    stack = [(root, False)]
+    while stack:
+        node, done = stack.pop()
+        children = sorted(key for key in node if key is not end)
+        if not done:
+            stack.append((node, True))
+            stack.extend((node[key], False) for key in children)
+            continue
+        parts = [re.escape(key) + forms.pop(id(node[key])) for key in children]
+        if not parts:
+            forms[id(node)] = ""
+        elif end in node:
+            forms[id(node)] = "(?:" + "|".join(parts) + ")?"
+        elif len(parts) == 1:
+            forms[id(node)] = parts[0]
+        else:
+            forms[id(node)] = "(?:" + "|".join(parts) + ")"
+    return forms[id(root)]
+
+
 class _PublicationText:
     """Render known references without changing their stored identity."""
 
@@ -887,7 +922,8 @@ class _PublicationText:
         self.references.update(canonical)
         self.canonical = canonical
         self.ambiguous_references.difference_update(canonical)
-        known = "|".join(re.escape(key) for key in sorted(self.references, key=len, reverse=True))
+        flat = "|".join(re.escape(key) for key in sorted(self.references, key=len, reverse=True))
+        known = _name_tree(self.references)
         path_dirs = self.prd_dirs | {key.lstrip("/").split("/", 1)[0] for key in self.references if key.startswith("/") and "/" in key[1:]}
         roots = "|".join(re.escape(name) for name in sorted(path_dirs))
         # At most 16 `../` steps: a longer run would cost 1 scan to its end from each start (issue 3088).
@@ -896,7 +932,12 @@ class _PublicationText:
         source_path = r"(?:" + prefixes + r")(?:(?!" + next_source + r")[^\s`<>()\[\]\"'])+"
         source_names = "|".join(re.escape(name[:-3]) for name in sorted(self.filenames, key=len, reverse=True))
         filename = "(?:" + REFERENCE_ID.pattern + ("|" + source_names if source_names else "") + r")\.md(?:[A-Za-z0-9_.-]*[A-Za-z0-9_-])?"
-        self.pattern = re.compile(r"(?<![A-Za-z0-9/])(?:" + source_path + "|" + filename + "|" + known + "|" + REFERENCE_ID.pattern + r")(?![A-Za-z0-9])")
+        head, tail = r"(?<![A-Za-z0-9/])(?:" + source_path + "|" + filename + "|", "|" + REFERENCE_ID.pattern + r")(?![A-Za-z0-9])"
+        try:
+            self.pattern = re.compile(head + known + tail)
+        except (re.error, RecursionError, OverflowError):
+            # The tree matches the same strings; the flat form is only slower (PLAN-STORY-919, D-11436).
+            self.pattern = re.compile(head + flat + tail)
         plugins = ["table", "strikethrough", "task_lists", "footnotes", "math", math_in_quote, math_in_list]
         self.markdown = mistune.create_markdown(renderer=_PublicationMarkdown(self), plugins=plugins)
         self.title_markdown = mistune.create_markdown(renderer="ast", plugins=plugins)
@@ -1860,7 +1901,7 @@ def _wanted(workspace, records, record, found, snapshot, config, display, criter
             "milestone": milestone_id, "type": fields["type"], "managed_labels": sorted(wanted)}
 
 
-RENDER = "1"  # PLAN-STORY-988 decision 1: a new value with each change of the render source; a test pins that source
+RENDER = "2"  # PLAN-STORY-988 decision 1: a new value with each change of the render source; a test pins that source
 
 
 def _plan_side(workspace, records, record, config, display, criteria_by_item):
