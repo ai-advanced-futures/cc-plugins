@@ -3070,10 +3070,29 @@ def hitl_wait_hours(con, story):
     return round(total, 2)
 
 
+def card_waits(con, story, at):
+    """The wait of each card of STORY and of each build PR of STORY (`PR-<n>`), in the order of `opened_at`. An open
+    ask has no `closed_at`, and its wait runs to AT (PLAN-STORY-636, D-11102)."""
+    names = [story] + [f"PR-{pr}" for pr in build_prs(con, story)]
+    marks = ", ".join("?" for _ in names)
+    waits = []
+    for row in con.execute(f"SELECT id, opened_at, closed_at FROM asks WHERE story IN ({marks}) "
+                           "ORDER BY opened_at, id", names):
+        hours = None
+        if row["opened_at"]:
+            end = parse_iso(row["closed_at"] or at)
+            hours = round((end - parse_iso(row["opened_at"])).total_seconds() / 3600, 2)
+        waits.append({"id": row["id"], "opened_at": row["opened_at"], "closed_at": row["closed_at"],
+                      "wait_hours": hours})
+    return waits
+
+
 def cmd_metrics(con, a):
     """Print the metrics of one story. With --sides, also the measures of each build side of the story (story_sides)
     at the list prices of the floor configuration. With no floor configuration, no call has a price."""
     m = story_metrics(con, a.story)
+    m["hitl_wait_hours"] = hitl_wait_hours(con, a.story)
+    m["card_waits"] = card_waits(con, a.story, a.at or now_iso())
     if a.sides:
         # A second story of a pair (`trial.pair.<story>` is `<commit> with <lead>`) has no work orders of its own:
         # its sides are those of the lead story.
@@ -3094,9 +3113,11 @@ def cmd_metrics(con, a):
         print(json.dumps(m))
         return
     for key, value in m.items():
-        if key in ("sides", "pair", "audit_cost"):
+        if key in ("sides", "pair", "audit_cost", "card_waits"):
             continue
         print(f"{key}: {'' if value is None else value}")
+    for wait in m["card_waits"]:
+        print(f"  card {wait['id']}: {wait['wait_hours']} h" + (" (open)" if wait["closed_at"] is None else ""))
     if m.get("pair"):
         pair = m["pair"]
         print(f"pair: {pair['state']} {pair['commit']}" + (f" ({pair['lead'] or pair['reason']})" if pair["state"] != "counts" else ""))
