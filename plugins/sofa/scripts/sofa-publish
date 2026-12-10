@@ -17,8 +17,12 @@
   base, step               gone: they exit 2 (PLAN-STORY-983)
 Each Plan step of a run writes 1 JSON line to stdout and to <main folder>/.sofa/publish/log.jsonl. The last line of a
 run has `end: true`, the class and the counts. Exit 0: done (published, wait, time-up). Exit 3: try again at the next
-tick (the third fingerprint-changed or busy in a row). Exit 1: blocked (refused, recover-failed, a second stop or a
-second unknown-create with no part between, log-not-writable, each word that the table does not know). Exit 2: the run
+tick (the third fingerprint-changed or busy in a row, or a GitHub 5xx when the 1 more apply cannot start before the
+deadline). Exit 1: blocked (refused, recover-failed, a second stop or a second unknown-create with no part between, a
+second GitHub 5xx with no part-done between, a duplicate check that is not clean or that failed, log-not-writable, each
+word that the table does not know).
+A refused apply with `HTTP 5` and 2 more digits in its detail and no writes (PLAN-STORY-765) gets a duplicate check of
+the new issues of the writer (1 REST page), then 1 more apply after FIVE_XX_WAIT seconds with the same fingerprint. Exit 2: the run
 did not start (a run is active, publication is disabled, a usage error).
 Before each apply, a run opens the log as an append does, with no write. When the log cannot take a line, the run
 makes no apply and prints the line log-not-writable only to stdout (PLAN-STORY-662).
@@ -38,6 +42,7 @@ import sys
 import time
 
 from sofa_plan import Plan, PlanFailure, PlanTimeout, run, selection
+import sofa_publication
 from sofa_publication import guarded_run, read_state
 
 # A part is 1 `github apply --part` call of at most this many writes (D-9100, amends D-9080).
@@ -53,6 +58,10 @@ PACE_MIN, PACE_MAX, PACE_UNKNOWN = 5, 60, 30
 # D-11022: the 3 classes of an end, and their exit codes.
 EXIT = {"done": 0, "blocked": 1, "next-tick": 3}
 DETAIL_LIMIT = 300
+# PLAN-STORY-765: the wait before the 1 more apply after a GitHub 5xx, and the time limit of the duplicate check.
+FIVE_XX_WAIT = 60
+CHECK_LIMIT = 60
+FIVE_XX = re.compile(r"HTTP 5[0-9]{2}")
 FINGERPRINT = re.compile(r"[0-9a-f]{64}")
 IDENTIFIER = re.compile(r"[A-Za-z0-9._:-]{1,80}")
 # An item ID or a key name that goes into a Plan command: no leading `-`, so it is never read as an option.
@@ -108,6 +117,56 @@ def classify(text):
         if any(known in text for known in texts):
             return word
     return "refused"
+
+
+def five_xx(keys):
+    """PLAN-STORY-765: True when the keys of 1 apply line are a GitHub 5xx refusal with no writes."""
+    return (keys.get("outcome") == "refused" and keys.get("writes") is None
+            and isinstance(keys.get("detail"), str) and FIVE_XX.search(keys["detail"]) is not None)
+
+
+def duplicate_check(plan, baseline):
+    """PLAN-STORY-765: look for issues that the writer made after the baseline. Give `clean`, `not clean: #n ...`,
+    or a fixed sentence of a failure. It shows no text of gh (PLAN-STORY-653)."""
+    def failed(cause):
+        return f"the duplicate check failed ({cause})"
+    try:
+        github = read_state(plan.root)["target"]["github"]
+        repo, writer = github["repo"], github["writer"]
+    except (KeyError, TypeError, PlanFailure):
+        return failed("the publication target has no repo or writer")
+    if not (isinstance(repo, str) and isinstance(writer, str)):
+        return failed("the publication target has no repo or writer")
+    try:
+        environment = sofa_publication.app_environment(plan.root)
+    except PlanFailure:
+        return failed("the App environment is not ready")
+    try:
+        code, out, _ = run(["gh", "api", f"repos/{repo}/issues?state=all&sort=created&direction=desc&per_page=100"],
+                           cwd=plan.root, env=environment, limit=CHECK_LIMIT)
+    except PlanTimeout:
+        return failed("timeout")
+    except PlanFailure:
+        return failed("gh could not start")
+    if code != 0:
+        return failed(f"gh exited {code}")
+    page = parse(out)
+    if not isinstance(page, list) or not all(isinstance(x, dict) for x in page):
+        return failed("the reply is not an issue list")
+    found = []
+    for entry in page:
+        made = timestamp(entry.get("created_at"))
+        if made is None:
+            return failed("the reply is not an issue list")
+        user = entry.get("user")
+        if ("pull_request" not in entry and isinstance(user, dict) and user.get("login") == writer
+                and made > baseline):
+            found.append(entry.get("number"))
+    if found:
+        return one_line("not clean: " + " ".join(f"#{n}" for n in found))
+    if page and timestamp(page[-1].get("created_at")) > baseline:
+        return "not clean: the page does not reach the start of the apply"
+    return "clean"
 
 
 def parse(text):
@@ -526,9 +585,9 @@ class Run:
         pause(seconds)
         return seconds
 
-    def end(self, word, klass, detail=None, next_at=None):
+    def end(self, word, klass, detail=None, next_at=None, extra=None):
         keys = {"end": True, "class": klass, "outcome": word, **self.counts,
-                "seconds": round(wall() - self.started, 1)}
+                "seconds": round(wall() - self.started, 1), **(extra or {})}
         if detail is not None:
             keys["detail"] = detail
         if next_at is not None:
@@ -560,6 +619,7 @@ class Run:
         busy = changed = 0
         recovered_since_part = False
         unknown_since_part = False
+        five_xx_first = None
         need_preview = True
         pending_wait = 0.0
         while True:
@@ -597,11 +657,18 @@ class Run:
                 return EXIT["blocked"]
             waited = self.before_call() + pending_wait
             pending_wait = 0.0
+            baseline = wall()
             keys = apply_part(self.plan, self.fingerprint, self.args, self.writes)
             keys = {"fingerprint": self.fingerprint, "seconds_wait": round(waited, 1), **keys}
             word = keys["outcome"]
             if word == "unknown-create":
                 keys["retry"] = not unknown_since_part
+            if five_xx(keys):
+                return_code, five_xx_first = self.five_xx(keys, baseline, five_xx_first)
+                if return_code is not None:
+                    return return_code
+                pending_wait = FIVE_XX_WAIT
+                continue
             self.line(keys)
             if word in ("published", "part-done", "wait"):
                 self.counts["parts"] += 1
@@ -611,6 +678,7 @@ class Run:
             if word == "part-done":
                 busy = changed = 0
                 recovered_since_part = unknown_since_part = False
+                five_xx_first = None
                 continue
             if word == "wait":
                 busy = 0
@@ -652,6 +720,36 @@ class Run:
                 need_preview = True
                 continue
             return self.end(word, "blocked", keys.get("detail"))
+
+    def five_xx(self, keys, baseline, first):
+        """PLAN-STORY-765: the duplicate check and the 1 more apply after a GitHub 5xx refusal with no writes.
+        Give (exit code or None to apply again, the first 5xx of the row)."""
+        check = duplicate_check(self.plan, baseline)
+        keys["duplicate_check"] = check
+        if first is not None:
+            keys["retry"] = False
+            line = self.line(keys)
+            self.end_with_first(line, first)
+            return EXIT["blocked"], first
+        if check != "clean":
+            keys["retry"] = False
+            self.line(keys)
+            return self.end("refused", "blocked", check), first
+        if wall() + FIVE_XX_WAIT > self.deadline:
+            keys["retry"] = False
+            self.line(keys)
+            return self.end("refused", "next-tick", keys.get("detail")), first
+        keys["retry"] = True
+        line = self.line(keys)
+        pause(FIVE_XX_WAIT)
+        # The 5xx wait takes the place of the pace before the 1 more apply, as the wait to next_at does.
+        self.calls = min(self.calls, 1)
+        return None, {"at": line["at"], "detail": keys.get("detail"), "duplicate_check": check}
+
+    def end_with_first(self, line, first):
+        # Through Run.end, so the end line of the queue form also has `items`, `held` and `held_ids`.
+        self.end("refused", "blocked", line.get("detail"),
+                 extra={"duplicate_check": line.get("duplicate_check"), "first": first})
 
     def queue(self):
         """PLAN-STORY-988, Decision 8: the queue form. A Plan with no `github due` gives the full form of 983."""

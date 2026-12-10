@@ -1,5 +1,8 @@
 # Changelog
 
+## 22.6.226
+
+`sofa-publish run` tries a part 1 more time after a GitHub 5xx refusal with no writes (PLAN-STORY-765). Before the try, it checks the newest issues of the repository for an issue that the writer made during the failed apply. A check that is not clean, a failed check, or a second 5xx with no part between ends the run blocked, as before. A 5xx on a preview still ends the run blocked.
 ## 22.6.225
 
 `sofa-publish` gives the word `busy` to the new Plan text `workspace is busy after GitHub writes` (PLAN-STORY-1019), so the loop runs `github apply` again with the same fingerprint and does not end the round as `blocked`.
