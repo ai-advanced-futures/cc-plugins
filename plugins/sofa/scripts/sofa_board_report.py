@@ -117,23 +117,63 @@ def milestone_completed_at(rec, by_id):
     return last
 
 
-def needs_person(records, since, now):
-    """The IDs of each story and feature that is `blocked` now and moved into `blocked` in the window. The title
-    names them on the line `Needs a person`. The report mentions nobody."""
+def link_ids(records):
+    """A function that gives the ID of a Plan link: the ID of the item whose `path` is the link, else the link."""
+    by_path = {r["path"]: r.get("id") for r in records if isinstance(r, dict) and r.get("path")}
+    return lambda x: by_path.get(x, x)
+
+
+def is_item(r):
+    return isinstance(r, dict) and (r.get("fields") or {}).get("type") in ("Story", "Feature")
+
+
+def person_causes(records, store_rows):
+    """{item ID: [cause, ...]} for each open story or feature with an open ask or chore of the state store. A row
+    ties to the item that its target names, or to the longest item ID that starts it with `-`. The row text is
+    never used."""
+    ids = [r["id"] for r in records if is_item(r) and r.get("effective_state") not in CLOSED and r.get("id")]
+    out = {}
+    for row in store_rows or []:
+        t = str(row.get("target") or "")
+        hits = [i for i in ids if t == i or t.startswith(i + "-")]
+        if not hits:
+            continue
+        best = max(hits, key=len)
+        word = "card" if row.get("kind") == "ask" else "user step"
+        out.setdefault(best, []).append("%s %s" % (word, clean(row.get("id"))))
+    return out
+
+
+def needs_person(records, causes):
+    """Each item with a person cause, in the order of the records: work for a person now, with no window."""
+    return [{"id": r["id"], "causes": causes[r["id"]]} for r in records if is_item(r) and r.get("id") in causes]
+
+
+def blocked(records, since, now, person):
+    """Each story and feature that is `blocked` now, moved into `blocked` in the window (a `link` event too), and
+    has no person cause, with its direct open blockers."""
+    ids = link_ids(records)
+    by_id = {r.get("id"): r for r in records if isinstance(r, dict)}
     out = []
     for r in records:
-        if (r.get("fields") or {}).get("type") not in ("Story", "Feature") or r.get("effective_state") != "blocked":
+        if not is_item(r) or r.get("effective_state") != "blocked" or r.get("id") in person:
             continue
         last = None
         for at, before, to in moves(r):
             if to == "blocked" and before != "blocked":
                 last = at
-        if in_window(last, since, now):
-            out.append(r["id"])
+        if not in_window(last, since, now):
+            continue
+        links = list((r.get("fields") or {}).get("blocked_by") or [])
+        links += [x.get("target") or x.get("id") for x in r.get("relationships") or []
+                  if isinstance(x, dict) and x.get("type") == "blocked_by"]
+        by = sorted({ids(x) for x in links if isinstance(x, str) and x})
+        by = [b for b in by if b not in by_id or by_id[b].get("effective_state") not in CLOSED]
+        out.append({"id": r["id"], "by": by})
     return out
 
 
-def build(records, since, now):
+def build(records, since, now, store_rows=(), store_ok=True):
     recs = [r for r in records if isinstance(r, dict) and (r.get("fields") or {}).get("type") in
             ("Story", "Feature", "Milestone")]
     by_id = {r.get("id"): r for r in records if isinstance(r, dict)}
@@ -159,8 +199,13 @@ def build(records, since, now):
     hours = max(1, int((now - since).total_seconds() / 3600 + 0.5))
     return {"since": since, "now": now, "hours": hours, "created": created, "completed": completed,
             "attain": (done, total, done * 100 // total if total else 0), "milestones": open_ms,
-            "needs_person": needs_person(records, since, now),
+            "store_ok": store_ok, **person_lists(records, since, now, store_rows),
             "empty": not any(created[k] or completed[k] for k in created)}
+
+
+def person_lists(records, since, now, store_rows):
+    causes = person_causes(records, store_rows)
+    return {"needs_person": needs_person(records, causes), "blocked": blocked(records, since, now, causes)}
 
 
 def count(d):
@@ -178,8 +223,15 @@ def title_text(rep):
     else:
         lines.append("🧩 Features: ✅ +%d done · 🆕 +%d new · 🏁 Milestones: ✅ +%d done · 🆕 +%d new"
                      % (k["features"], c["features"], k["milestones"], c["milestones"]))
-    if rep["needs_person"]:
-        lines.append("🙋 Needs a person: %s" % ", ".join(clean(x) for x in rep["needs_person"]))
+    if not rep["store_ok"]:
+        lines.append("🙋 Needs a person: not known (the state store cannot be read)")
+    elif rep["needs_person"]:
+        lines.append("🙋 Needs a person: %s" % ", ".join(
+            "%s (%s)" % (clean(x["id"]), ", ".join(x["causes"])) for x in rep["needs_person"]))
+    if rep["blocked"]:
+        lines.append("⛔ Blocked: %s" % ", ".join(
+            "%s (%s)" % (clean(x["id"]), "by " + ", ".join(clean(b) for b in x["by"]) if x["by"]
+                         else "no open blocker in Plan") for x in rep["blocked"]))
     return "\n".join(lines) + "\n"
 
 
@@ -257,4 +309,5 @@ def summary(rep, files):
     return {"since": rep["since"].strftime("%Y-%m-%dT%H:%MZ"), "now": rep["now"].strftime("%Y-%m-%dT%H:%MZ"),
             "hours": rep["hours"], "empty": rep["empty"], "files": files,
             "created": count(rep["created"]), "completed": count(rep["completed"]),
-            "needs_person": rep["needs_person"]}
+            "needs_person": rep["needs_person"], "blocked": rep["blocked"],
+            "store": "ok" if rep["store_ok"] else "unavailable"}

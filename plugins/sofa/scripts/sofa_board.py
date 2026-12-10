@@ -766,17 +766,18 @@ def load_gate(root):
 TITLE_MAX = 300
 
 
-def load_store_rows(root):
+def load_store_rows(root, status=False):
     """The open asks and the open chores of the state store (opened read only), for the Waiting tab.
 
     A row is `{"kind": "ask"|"chore", "id", "target", "text", "priority"}`. The text is the question of an ask or the
     words of a chore; it is None when the store has no `question` column. Never the person, the channel or a login.
-    With no state store, or one that cannot be read, it returns no rows.
+    With no state store, or one that cannot be read, it returns no rows. With `status`, it returns `(rows, ok)`:
+    `ok` is false only when the store file exists and cannot be read (the roadmap report says "not known").
     """
     import sqlite3
     db = os.path.join(root, ".sofa", "state.db")
     if not os.path.exists(db):
-        return []
+        return ([], True) if status else []
     out = []
     try:
         con = sqlite3.connect("file:%s?mode=ro" % db, uri=True, timeout=5)
@@ -792,8 +793,8 @@ def load_store_rows(root):
         finally:
             con.close()
     except sqlite3.Error:
-        return []
-    return out
+        return ([], False) if status else []
+    return (out, True) if status else out
 
 
 MENTION = re.compile(r"(?<![\w.])@[A-Za-z0-9][A-Za-z0-9_-]{0,38}")

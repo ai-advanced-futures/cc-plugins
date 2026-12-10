@@ -1,5 +1,8 @@
 # Changelog
 
+## 22.6.227
+
+The roadmap report of hitl names a blocked story with its open blockers on a new `⛔ Blocked` line, and the `🙋 Needs a person` line holds only a story or feature with an open card or user step of the state store, with that cause (PLAN-STORY-1016). A store that cannot be read gives `🙋 Needs a person: not known (the state store cannot be read)`, and the JSON line gets `blocked` and `store`. What you change: nothing.
 ## 22.6.226
 
 `sofa-publish run` tries a part 1 more time after a GitHub 5xx refusal with no writes (PLAN-STORY-765). Before the try, it checks the newest issues of the repository for an issue that the writer made during the failed apply. A check that is not clean, a failed check, or a second 5xx with no part between ends the run blocked, as before. A 5xx on a preview still ends the run blocked.

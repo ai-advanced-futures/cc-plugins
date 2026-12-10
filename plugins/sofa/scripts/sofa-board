@@ -525,7 +525,9 @@ def cmd_report(a):
         items = sofa_board.strip_tokens(items)
     else:
         items, _ = plan_records(a, root, profile)
-    rep = R.build(items, since, now)
+    rows, store_ok = sofa_board.load_store_rows(root, status=True)
+    rows = [{"kind": r["kind"], "id": r["id"], "target": r["target"]} for r in rows]
+    rep = R.build(items, since, now, store_rows=rows, store_ok=store_ok)
     files = R.write_files(rep, os.path.abspath(a.out))
     print(json.dumps(R.summary(rep, files), ensure_ascii=False))
     return 0
