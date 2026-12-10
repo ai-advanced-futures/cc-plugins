@@ -37,6 +37,7 @@ FORECAST_LIMIT = 900  # seconds; the limit of 1 forecast-job child (PLAN-STORY-9
 MEMO_FILE = "board-live-memo.json"
 JOB_FILE = "board-live-forecast-job.json"
 LOCK_FILE = "board-live-forecast.lock"
+LOCK_GRACE = 10  # seconds; an empty lock younger than this is live (PLAN-STORY-1007)
 
 
 def _load(name, file):
@@ -190,11 +191,17 @@ def lock_live(path, limit=FORECAST_LIMIT, now=None):
     try:
         age = (now or time.time()) - os.stat(path).st_mtime
         with open(path, encoding="utf-8") as f:
-            pid = int(f.read().strip() or 0)
+            text = f.read().strip()
     except FileNotFoundError:
         return False
-    except (OSError, ValueError):
-        pid, age = 0, 0
+    except OSError:
+        text, age = "x", 0
+    if not text and age < LOCK_GRACE:
+        return True  # a new child made the lock and did not write its pid yet (PLAN-STORY-1007)
+    try:
+        pid = int(text or 0)
+    except ValueError:
+        pid = 0
     alive = pid > 0
     if alive:
         try:
@@ -265,28 +272,42 @@ def run_forecast_job(root, limit=FORECAST_LIMIT, simulate=None):
     lock = _sofa(root, LOCK_FILE)
     if not _take_lock(lock, limit):
         return 0
+    held = True
+    tried = None
+    memo_path = _sofa(root, MEMO_FILE)
     old = signal.signal(signal.SIGALRM, _alarm)
     signal.alarm(int(limit))
     try:
         key, args = _read_job(root)
         while True:
-            forecast = simulate(args_from_job(args))
-            memo_path = _sofa(root, MEMO_FILE)
-            memo = load_memo(memo_path)
-            memo.clear()
-            memo[key] = forecast
-            save_memo(memo_path, memo)
-            new_key, new_args = _read_job(root)
-            if new_key == key:
+            try:
+                forecast = simulate(args_from_job(args))
+            except (ValueError, KeyError, TypeError):
+                forecast = None
+            else:
+                memo = load_memo(memo_path)
+                memo.clear()
+                memo[key] = forecast
+                save_memo(memo_path, memo)
+            tried = key
+            key, args = _read_job(root)
+            if key != tried:
+                continue
+            # The writer writes the job file, then reads the lock; so remove the lock, then read the job file.
+            held = False
+            os.remove(lock)
+            key, args = _read_job(root)
+            if key == tried or not _take_lock(lock, limit):
                 break
-            key, args = new_key, new_args
+            held = True
     except (ForecastLimit, OSError, ValueError, KeyError, TypeError):
         pass
     finally:
         signal.alarm(0)
         signal.signal(signal.SIGALRM, old)
-        try:
-            os.remove(lock)
-        except OSError:
-            pass
+        for path in ([lock] if held else []) + ["%s.%d.tmp" % (memo_path, os.getpid())]:
+            try:
+                os.remove(path)
+            except OSError:
+                pass
     return 0

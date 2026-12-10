@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.6.207
+
+The forecast process of `sofa-board live-data` does not start 2 times, runs a job that arrives while it stops, and leaves no `.tmp` file after its time limit (PLAN-STORY-1007).
+
 ## 22.6.206
 
 `sofa-publish base` and `sofa-publish step` stop: they exit 2 with `base and step are gone; use run (PLAN-STORY-983)`. The replacement is `sofa-publish run --writer <login> --actor <actor>`, which publishes Plan to the GitHub Project with no `SYNC` and no compare, and follows the outcome table of the tracker as code until an end (exit 0 done, 3 next tick, 1 blocked, 2 not started). The tracker now starts 1 `run` for a board round, and the orchestrator sends no `SYNC` for a Plan change (ADR-0045). What you change: after the update, give the tracker a fresh restart so that it reads the new role file; a script or a note that calls `base` or `step` must call `run`. Template version 26: the Plan line of the feature flow names `sofa-publish run`.
