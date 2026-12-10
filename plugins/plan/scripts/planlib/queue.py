@@ -137,7 +137,13 @@ def rebuild(workspace, records):
     value = {"render": github.RENDER, "prd": prd, "items": items, "records": _table(records)}
     with files_lock(workspace) as folder:
         atomic_json(folder / WANTED, value)
-    return {"rebuilt": len(items)}
+        # D-11511: a mark of an ID that is not in the new items is removed in the same files.lock hold.
+        marks = _load(folder, MARKS)
+        dropped = sorted(key for key in (marks or {}).get("marks") or {} if key not in items)
+        if dropped:
+            marks["marks"] = {key: row for key, row in marks["marks"].items() if key in items}
+            atomic_json(folder / MARKS, marks)
+    return {"rebuilt": len(items), "dropped_marks": dropped}
 
 
 def stale(workspace):
@@ -221,18 +227,21 @@ def due(workspace):
         if item.get("plan_hash") is None:
             errors.append(identifier)  # D-11441: not due, and not silent
             continue
+        since = None
         if identifier in (marks.get("marks") or {}):
             reason = "mark"
+            since = (marks["marks"][identifier] or {}).get("since")
         elif identifier not in done:
             reason = "new"
         elif done[identifier].get("plan_hash") != item["plan_hash"]:
             reason = "changed"
         else:
             continue
-        rows.append((item.get("depth", 0), identifier, {"id": identifier, "plan_hash": item["plan_hash"], "reason": reason}))
-    for identifier in marks.get("marks") or {}:
-        if identifier not in wanted["items"]:
-            rows.append((0, identifier, {"id": identifier, "plan_hash": None, "reason": "mark"}))
+        row = {"id": identifier, "plan_hash": item["plan_hash"], "reason": reason}
+        if reason == "mark":
+            row["since"] = since
+        rows.append((item.get("depth", 0), identifier, row))
+    # D-11511: a mark of an ID that is not in wanted.json is not a due row.
     result = {"full": None, "stale": False, "due": [row for _depth, _id, row in sorted(rows, key=lambda x: (x[0], x[1]))]}
     if errors:
         result["errors"] = {"count": len(errors), "ids": sorted(errors),

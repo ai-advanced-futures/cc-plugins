@@ -14,7 +14,7 @@ from pathlib import Path
 
 import yaml
 
-from planlib import PlanError, model
+from planlib import ItemError, PlanError, model
 from planlib.proc import scrub
 from planlib.beads import BeadsError, has_marker
 from planlib.migration import apply as import_snapshot, preview
@@ -29,7 +29,7 @@ def parser():
     root.add_argument("--bd", default=os.environ.get("PLAN_BD", "bd"), help="Beads executable")
     root.add_argument("--actor", default=os.environ.get("PLAN_ACTOR"), help="human:<name> or agent:<id>")
     root.add_argument("--json", action="store_true", help="emit compact JSON (all output is structured)")
-    root.add_argument("--version", action="version", version="plan 0.17.46")
+    root.add_argument("--version", action="version", version="plan 0.17.47")
     commands = root.add_subparsers(dest="command", required=True)
 
     def command(name, help_text, mutation=False):
@@ -245,7 +245,8 @@ def execute(args):
                 return queue.mark(workspace, args.ids, args.reason), 0
             if args.rebuild:
                 with workspace.lock():
-                    queue.rebuild(workspace, workspace.records())
+                    rebuilt = queue.rebuild(workspace, workspace.records())
+                return {**queue.due(workspace), "dropped_marks": rebuilt["dropped_marks"]}, 0
             return queue.due(workspace), 0
         if args.github_command == "preview" and args.item:
             return {**github.preview_item(workspace, args.item), "saved": "local"}, 0
@@ -402,7 +403,10 @@ def main(argv=None):
         result, code = execute(args)
     except (PlanError, BeadsError, OSError, ValueError) as exc:
         # The text of an error can hold the credentials of a URL, a token, or the home path (PLAN-STORY-675, issue 2860).
-        print(json.dumps({"error": scrub(str(exc), paths=False), "success": False}, ensure_ascii=True), file=sys.stderr)
+        reply = {"error": scrub(str(exc), paths=False), "success": False}
+        if isinstance(exc, ItemError):
+            reply["item"] = exc.item  # the scope of the failure is 1 record (PLAN-STORY-1022, D-11508)
+        print(json.dumps(reply, ensure_ascii=True), file=sys.stderr)
         return 1
     # 1 line for each record whose copies differ; the call passed (PLAN-STORY-959, row 11).
     for warning in (getattr(getattr(args, "plan_workspace", None), "drift_warnings", None) or {}).values():

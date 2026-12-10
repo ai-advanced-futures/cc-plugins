@@ -8,7 +8,9 @@
                            Queue form (PLAN-STORY-988, the default when Plan has `github due`): read `github due`, apply
                            each due item with `github apply --item`, and wait POLL seconds when no item is due. The full
                            form of 983 runs inside it for `full` and `needs-full`. A run ends at its time limit, or on a
-                           blocked or try-again word.
+                           blocked or try-again word. `item-failed` (a Plan error that names the applied item) holds
+                           the item with the reason `failed` and goes on; `gone` (a record that is not in the store)
+                           holds nothing and reads `due` again (PLAN-STORY-1022).
   overwrite --writer LOGIN --actor ACTOR ID KEY...
                            write the Plan value of KEY over a board change of item ID, and end its hold (PLAN-STORY-988)
   recover --actor ACTOR    finish the incomplete write of a stopped part, then check Plan (a command for a person)
@@ -146,14 +148,28 @@ def plan_call(args):
     return " ".join(words)
 
 
+class ErrorText(str):
+    """The detail of a Plan error, with the `item` of its Plan JSON error reply, or None (PLAN-STORY-1022)."""
+    item = None
+
+
+def item_of(found):
+    """The `item` of a parsed Plan error reply, only when it is an item ID (PLAN-STORY-1022)."""
+    value = found.get("item") if isinstance(found, dict) else None
+    return value if isinstance(value, str) and ITEM_ID.fullmatch(value) else None
+
+
 def error_text(out, err, call, code):
     """The detail of a Plan error. A line that is not a Plan JSON error can hold a path, a NAME=value pair or a token
     (PLAN-STORY-653), so it gives only text of this script: the matched Plan text of KNOWN_TEXTS, or a fixed sentence with
     the Plan call, the exit code and the kind of the text. `known_text` reads `one_line` of the line, as `classify` did in 13.1.1,
     so the word stays the same for each input."""
     for source in [*(err or "").splitlines(), out]:
-        if (found := error_of(parse(source))) is not None:
-            return found
+        parsed = parse(source)
+        if (found := error_of(parsed)) is not None:
+            text = ErrorText(found)
+            text.item = item_of(parsed)
+            return text
     for text in ((err or ""), (out or "")):
         for line in text.splitlines():
             if line.strip():
@@ -357,7 +373,9 @@ def apply_item(plan, identifier, args, overwrite=()):
         return found
     found["seconds_apply"] = round(time.monotonic() - started, 1)
     if error is not None:
-        found["outcome"], found["detail"] = classify(error), error
+        named = getattr(error, "item", None)
+        failed = named is not None and named.lower() == identifier.lower()
+        found["outcome"], found["detail"] = ("item-failed" if failed else classify(error)), str(error)
         return found
     word = result.get("outcome")
     if not isinstance(word, str) or not IDENTIFIER.fullmatch(word):
@@ -455,6 +473,15 @@ def timestamp(text):
     return value.timestamp()
 
 
+def newer_mark(hold, entry):
+    """D-11509: True when a `failed` hold ends at a mark whose `since` is later than the `at` of the hold. Parsed times,
+    never strings. A `since` or an `at` that does not parse counts as later. Other holds keep the rule of 988."""
+    if hold.get("reason") != "failed" or "since" not in entry:
+        return False
+    since, at = timestamp(entry.get("since")), timestamp(hold.get("at"))
+    return since is None or at is None or since > at
+
+
 # ---- the commands ----
 
 def command_run(plan, files, args):
@@ -484,6 +511,8 @@ class Run:
         self.fingerprint = None
         self.items = None  # the item words of the queue form; None in the full form
         self.held_ids = []
+        self.failed = []  # PLAN-STORY-1022: {id, detail} of each item that failed in this run
+        self.hashes = {}  # the plan_hash of each ID of the last due list
 
     def line(self, keys):
         return write(self.files, {"command": "run", "run": self.id, "max_writes": self.writes, **keys})
@@ -506,7 +535,8 @@ class Run:
             keys["next_at"] = next_at
         if self.items is not None:
             held = sorted(self.files.holds())
-            keys.update(items=self.items, held=len(held), held_ids=held)
+            keys.update(items=self.items, held=len(held), held_ids=held, failed=len(self.failed),
+                        failed_items=sorted(self.failed, key=lambda x: x["id"]))
         self.line(keys)
         return EXIT[klass]
 
@@ -676,11 +706,17 @@ class Run:
                     return self.end(rebuilt["outcome"], "blocked", rebuilt["detail"])
                 continue
             fulls = stales = 0
+            self.hashes = {x["id"]: x["plan_hash"] for x in found["due"]}
             holds = self.files.holds()
+            # D-11512: an item that is not due has nothing to hold (deleted, or a full apply published it).
+            kept = {k: v for k, v in holds.items() if k in self.hashes}
+            if kept != holds:
+                self.files.save_holds(kept)
+                holds = kept
             items = []
             for entry in found["due"]:
                 hold = holds.get(entry["id"])
-                if hold is not None and hold.get("plan_hash") == entry["plan_hash"]:
+                if hold is not None and hold.get("plan_hash") == entry["plan_hash"] and not newer_mark(hold, entry):
                     if entry["id"] not in self.held_ids:
                         self.held_ids.append(entry["id"])
                     continue
@@ -700,12 +736,16 @@ class Run:
 
     def rebuild(self):
         """`github due --rebuild`: 1 store hold that writes wanted.json again (Decision 3b)."""
-        _, failure = read_due(self.plan, ["github", "due", "--rebuild", "--json"])
-        return {"outcome": "rebuilt"} if failure is None else {"outcome": failure[0], "detail": failure[1]}
+        found, failure = read_due(self.plan, ["github", "due", "--rebuild", "--json"])
+        if failure is not None:
+            return {"outcome": failure[0], "detail": failure[1]}
+        dropped = found.get("dropped_marks") if isinstance(found, dict) else None
+        dropped = [x for x in dropped if isinstance(x, str) and ITEM_ID.fullmatch(x)] if isinstance(dropped, list) else []
+        return {"outcome": "rebuilt", "dropped_marks": dropped}
 
-    def hold(self, entry, reason, keys=()):
+    def hold(self, entry, reason, keys=(), **extra):
         holds = self.files.holds()
-        holds[entry["id"]] = {"plan_hash": entry["plan_hash"], "keys": list(keys), "reason": reason}
+        holds[entry["id"]] = {"plan_hash": entry["plan_hash"], "keys": list(keys), "reason": reason, **extra}
         self.files.save_holds(holds)
         if entry["id"] not in self.held_ids:
             self.held_ids.append(entry["id"])
@@ -730,6 +770,7 @@ class Run:
                                   "outcome": "log-not-writable", "detail": detail, **self.counts}, sort_keys=True))
                 return EXIT["blocked"], None
             waited = self.before_call()
+            at = now()  # D-11509: before the apply, so a mark written during the apply is later
             keys = apply_item(self.plan, identifier, self.args)
             keys["seconds_wait"] = waited
             word = keys["outcome"]
@@ -738,6 +779,13 @@ class Run:
             self.counts["writes"] += keys["writes"] or 0
             if word in ITEM_DONE:
                 self.unhold(identifier)
+                return None, None
+            if word == "gone":
+                self.unhold(identifier)
+                return None, None
+            if word == "item-failed":
+                self.hold(entry, "failed", (), at=at, detail=keys["detail"])
+                self.failed.append({"id": identifier, "detail": keys["detail"]})
                 return None, None
             if word == "board-change":
                 self.hold(entry, "board-change", keys["keys"])
@@ -750,7 +798,7 @@ class Run:
                     return None, None
                 targeted = True
                 for target in keys["targets"]:
-                    code, more = self.item({"id": target, "plan_hash": None})
+                    code, more = self.item({"id": target, "plan_hash": self.hashes.get(target)})
                     if code is not None or more is not None:
                         return code, more
                 continue

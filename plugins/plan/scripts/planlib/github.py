@@ -24,7 +24,7 @@ from mistune.renderers.markdown import MarkdownRenderer
 from mistune.plugins.math import math_in_list, math_in_quote
 from mistune.util import unescape
 
-from . import PlanError, model, queue
+from . import ItemError, PlanError, model, queue
 from .proc import CommandError, capture
 from .sources import PRD, TRACE_TYPES
 
@@ -1702,7 +1702,7 @@ def _find(workspace, record, snapshot, writer, index=None, card=True):
         body = issue.get("description" if milestone else "body") or ""
         hits = sum(body.count(m) for m in markers)
         if hits > 1 and not (body.count(marker) == 1 and len(markers) > 1 and body.count(markers[1]) == 1):
-            raise PlanError(f"{record['id']}: duplicate issue markers")
+            raise ItemError(record["id"], f"{record['id']}: duplicate issue markers")
         if hits:
             matches.append(issue)
     binding = record["fields"].get("github") or {}
@@ -1711,22 +1711,22 @@ def _find(workspace, record, snapshot, writer, index=None, card=True):
                     else [x for x in collection if x["number"] == binding["number"]])
         matches += numbered
         if not numbered:
-            raise PlanError(f"{record['id']}: bound GitHub identity is missing; refusing replacement")
+            raise ItemError(record["id"], f"{record['id']}: bound GitHub identity is missing; refusing replacement")
     unique = {x["number"]: x for x in matches}
     if len(unique) > 1:
-        raise PlanError(f"{record['id']}: issue binding and markers are ambiguous")
+        raise ItemError(record["id"], f"{record['id']}: issue binding and markers are ambiguous")
     issue = next(iter(unique.values()), None)
     if issue and binding.get("node_id") and binding["node_id"] != (issue.get("node_id") or issue.get("id")):
-        raise PlanError(f"{record['id']}: bound GitHub node identity changed")
+        raise ItemError(record["id"], f"{record['id']}: bound GitHub node identity changed")
     if issue:
         body = issue.get("description" if milestone else "body") or ""
         identities = re.findall(r"<!--\s*plan:([^\s<>]+)\s*-->", body)
         expected = f"{workspace.id}:{record['id']}"
         if any(x not in {expected, expected + ":start", expected + ":end"} for x in identities):
-            raise PlanError(f"{record['id']}: bound issue holds another Plan identity")
+            raise ItemError(record["id"], f"{record['id']}: bound issue holds another Plan identity")
         card_id = binding.get("project_item_id")
         if card and card_id and (issue.get("card") or {}).get("id") != card_id:
-            raise PlanError(f"{record['id']}: bound Project item identity is missing or changed")
+            raise ItemError(record["id"], f"{record['id']}: bound Project item identity is missing or changed")
     return issue
 
 
@@ -2904,6 +2904,14 @@ def apply_item(workspace, identifier, writer, overwrite=(), client=None):
     with workspace.hold():
         local = _local(workspace)
     try:
+        model.resolve(local[4], identifier)
+    except PlanError as exc:
+        if not str(exc).endswith("is not found"):
+            raise
+        # D-11510: the record left the store; no GitHub call, and the next `due` asks for a rebuild.
+        queue.stale(workspace)
+        return {"item": identifier, "outcome": "gone", "writes": 0, "written": [], "board_changes": []}
+    try:
         return _item(workspace, local, identifier, writer, tuple(overwrite), client, True)
     except PartEnd as end:  # the item form has no part: a used-up hour budget is an outcome with the time to try again
         record = model.resolve(local[4], identifier)
@@ -2918,13 +2926,13 @@ def _item(workspace, local, identifier, writer, overwrite, client, write):
     record = model.resolve(effective, identifier)
     kind, identifier = record["fields"]["type"], record["id"]
     if kind not in WORK | {"Milestone"}:
-        raise PlanError(f"{identifier}: only a work item or a milestone can be published")
+        raise ItemError(identifier, f"{identifier}: only a work item or a milestone can be published")
     binding = record["fields"].get("github") or {}
     result = {"item": identifier, "number": binding.get("number"), "outcome": None, "writes": 0, "written": [], "board_changes": []}
     if publication.get("active"):
         return {**result, "outcome": "full-active"}  # 1 writer of `active` at a time (decision 9)
     if binding.get("repo") and binding["repo"] != config["repo"]:
-        raise PlanError(f"{identifier}: issue binding belongs to another repository")
+        raise ItemError(identifier, f"{identifier}: issue binding belongs to another repository")
     if write and not overwrite and binding.get("number") and _same(workspace, effective, record, config, display):
         return {**result, "outcome": "same"}  # no GitHub call (PLAN-STORY-988 decision 6)
     item_start = model.timestamp()
@@ -2958,7 +2966,7 @@ def _item(workspace, local, identifier, writer, overwrite, client, write):
         issue = client.request(f"repos/{config['repo']}/milestones/{number}")
         issue = {**issue, "author": _author(issue)} if isinstance(issue, dict) else None
     if number and not issue:
-        raise PlanError(f"{identifier}: bound GitHub identity is missing; refusing replacement")
+        raise ItemError(identifier, f"{identifier}: bound GitHub identity is missing; refusing replacement")
     snapshot = {"login": login, "repo_id": repository["id"], "project_id": project["id"], "fields": _field_map(project),
                 "labels": labels, "issue_types": types, "issues": [] if milestone or not issue else [issue],
                 "milestones": [issue] if milestone and issue else []}
@@ -2980,7 +2988,7 @@ def _item(workspace, local, identifier, writer, overwrite, client, write):
         if not milestone:
             issue = client.item(config, issue["number"], project["id"])[0]
             if not issue:
-                raise PlanError("a created identity cannot be read back; inspect before retry")
+                raise ItemError(identifier, "a created identity cannot be read back; inspect before retry")
             snapshot["issues"] = [issue]
         else:
             snapshot["milestones"] = [issue]
@@ -2999,17 +3007,17 @@ def _item(workspace, local, identifier, writer, overwrite, client, write):
         seen = client.request(f"repos/{config['repo']}/milestones/{issue['number']}")
         for key, value in wanted.items():
             if ((seen or {}).get(key) or None) != (value or None):
-                raise PlanError(f"{identifier}: {_failure(record, key)}")
+                raise ItemError(identifier, f"{identifier}: {_failure(record, key)}")
         new = {**binding, **_identity(issue)}
     else:
         _item_write(client, config, snapshot, issue, wanted, found, board)
         seen = client.item(config, issue["number"], project["id"])[0]
         if not seen:
-            raise PlanError(f"{identifier}: issue is missing at verification")
+            raise ItemError(identifier, f"{identifier}: issue is missing at verification")
         _find(workspace, record, {**snapshot, "issues": [seen]}, config["writer"]) if binding.get("project_item_id") else None
         for key, value, want in _view(record, seen, wanted, found, snapshot, config):
             if value != want and key not in board:
-                raise PlanError(f"{identifier}: {_failure(record, key)}")
+                raise ItemError(identifier, f"{identifier}: {_failure(record, key)}")
         # The item apply saves `pushed_hash` only when its report is empty (decision 8).
         new = {**binding, **_identity(seen), "project_item_id": (seen.get("card") or {}).get("id") or binding.get("project_item_id"),
                "plan_labels": wanted["managed_labels"], "plan_dates": [x for x in wanted["board"] if x != "Status"],
@@ -3057,7 +3065,7 @@ def _item_hierarchy(client, config, project, found, record, records, issue):
         return None
     above = client.item(config, parent["number"], project["id"])[0]
     if not above:
-        raise PlanError(f"{parent_id}: bound GitHub identity is missing; refusing replacement")
+        raise ItemError(record["id"], f"{parent_id}: bound GitHub identity is missing; refusing replacement")
     if any(node["repo"] != config["repo"] for node in above.get("chain") or []):
         return "foreign-graph"
     if (above.get("children") or 0) >= 100:

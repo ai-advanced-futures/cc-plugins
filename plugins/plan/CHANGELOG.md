@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.17.47
+
+### Changed
+
+- `github apply --item` names the failed item in its error reply, gives `gone` for a record that is not in the store, and `github due --rebuild` removes the marks of items that are not in the store (PLAN-STORY-1022).
+
 ## 0.17.46
 
 ### Added
