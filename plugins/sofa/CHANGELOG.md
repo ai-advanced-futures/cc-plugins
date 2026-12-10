@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.6.225
+
+`sofa-publish` gives the word `busy` to the new Plan text `workspace is busy after GitHub writes` (PLAN-STORY-1019), so the loop runs `github apply` again with the same fingerprint and does not end the round as `blocked`.
+
 ## 22.6.224
 
 `sofa-publish run` holds an item whose apply fails for that item only, goes on with the next item, and names the item in its end line (`failed`, `failed_items`). Before, the run ended blocked on each run (PLAN-STORY-1022). What you change: nothing; the tracker sends `BLOCKED · team` for each failed item. With a Plan before 0.17.47, the run ends blocked as before.

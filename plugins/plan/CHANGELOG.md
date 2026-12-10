@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.17.48
+
+### Fixed
+
+- A store hold of `github apply` that times out after GitHub writes of the same call stops with `workspace is busy after GitHub writes (N sent). Run github apply again with the same fingerprint.`, not with `no operation started` (PLAN-STORY-1019). A hold before the first GitHub write keeps the present text.
+
 ## 0.17.47
 
 ### Changed

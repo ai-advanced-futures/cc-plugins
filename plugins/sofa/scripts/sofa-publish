@@ -63,7 +63,7 @@ ACTIONS = {"create", "update", "check"}
 KNOWN_TEXTS = (
     ("fingerprint-changed", ("publication fingerprint changed; preview again before writing",
                              "GitHub changed after publication; preview again before writing")),
-    ("busy", ("workspace is busy; no operation started",)),
+    ("busy", ("workspace is busy; no operation started", "workspace is busy after GitHub writes")),
     ("incomplete", ("a write is incomplete; run recover before further work",)),
     ("unknown-create", ("a prior create has an unknown outcome; inspect GitHub before recovery",
                         "create outcome is unknown; no duplicate create will be retried")),

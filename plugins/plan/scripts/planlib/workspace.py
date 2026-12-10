@@ -146,7 +146,13 @@ GOOD_PUSH = {"missed": 0, "limit_failures": None, "push_try": None}
 
 
 class StoreBusy(PlanError):
-    """The store lock stayed held by another process for the full wait."""
+    """The store lock stayed held by another process for the full wait.
+
+    `tail` is the holder part of a busy refusal of `store_lock` (PLAN-STORY-1019), else None."""
+
+    def __init__(self, message: str, tail: str | None = None):
+        super().__init__(message)
+        self.tail = tail
 
 
 HIDDEN_KEYS = ("failed_at", "failures", "generation", "limit_failures", "push_try")
@@ -291,6 +297,7 @@ HOLDER_FILE = "holder.json"  # the holder record of the store lock, in WAITS_FOL
 OLD_HOLDER_FILE = "plan-holder.json"  # the place of the holder record in plan 0.16.2 to 0.17.16 (D-10258)
 RETRY_SECONDS = 60  # the retry time of a busy refusal when the holder gives no better time (D-9980)
 BUSY_START = "workspace is busy; no operation started. No roadmap item changed."
+LATE_START = "workspace is busy after GitHub writes"
 BUSY_HINT = "Run lsof on the file plan.lock in the Beads directory to find the process."
 WAITS_FOLDER = "plan-lock"  # the record of the lock waits (PLAN-STORY-867, D-10137)
 WAITS_FILE = "waits.jsonl"
@@ -354,6 +361,16 @@ def _clock(value: float) -> str:
 
 def busy_text(count: int, record: dict | None, alive: bool, wait: float, now: float) -> str:
     """The text of the busy refusal (D-9979): the first sentence, the holder, the retry time, and the lsof hint."""
+    return f"{BUSY_START} {busy_tail(count, record, alive, wait, now)}"
+
+
+def late_busy_text(sent: int, tail: str) -> str:
+    """The busy text of a store hold of `github apply` after GitHub writes of the same call (PLAN-STORY-1019)."""
+    return f"{LATE_START} ({sent} sent). Run github apply again with the same fingerprint. {tail}"
+
+
+def busy_tail(count: int, record: dict | None, alive: bool, wait: float, now: float) -> str:
+    """The part of the busy refusal after its first sentence: the holder, the retry time, and the lsof hint."""
     retry = now + RETRY_SECONDS
     if record is None:
         holder = "Plan cannot name the holder."
@@ -380,7 +397,7 @@ def busy_text(count: int, record: dict | None, alive: bool, wait: float, now: fl
                 state = f"past its limit {_clock(limit_at)}"
             holder = f"The store is held by {words} since {_clock(started)} ({held} s; {state})."
     left = max(round(retry - now), 0)
-    return f"{BUSY_START} {holder} Try again after {_clock(retry)} (in {left} s). {BUSY_HINT}"
+    return f"{holder} Try again after {_clock(retry)} (in {left} s). {BUSY_HINT}"
 
 
 def _write_holder(path: Path, command: str | None, actor: str | None, limit: float | None) -> bool:
@@ -524,7 +541,8 @@ def store_lock(beads_dir: Path, timeout: float | None = None, *, command: str | 
                     # The first sentence is matched by `sofa-publish` (its word `busy`): keep it as it is.
                     alive = last is not None and _pid_runs(last["pid"])
                     _append_wait(beads_dir, _wait_line(arrived, None, "busy", command, actor, seen, last), rotate=False)
-                    raise StoreBusy(busy_text(len(seen), last, alive, timeout, time.time()))
+                    tail = busy_tail(len(seen), last, alive, timeout, time.time())
+                    raise StoreBusy(f"{BUSY_START} {tail}", tail=tail)
                 time.sleep(0.05)
         took = _wall()
         try:
