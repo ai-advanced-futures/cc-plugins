@@ -4,6 +4,16 @@ The `sofa:start` skill reads this file when `docs/adlc.md` has a lower `sofa-tem
 
 The floor configuration `.claude/sofa-floor.json` has its own revision, not a step of this file. To move it from revision 1 to revision 2 (sofa 22.6.131, PLAN-STORY-667): first update the sofa plugin on each station of the factory, because an older plugin stops on a revision 2 file. Then run `sofa-state floor migrate --write` in a worktree, and merge the file in a PR.
 
+## 30 → 31
+
+A user step gives 3 items: the commands, the folder and the check (PLAN-STORY-626). The merger runs on Sonnet (PLAN-STORY-647). This step changes only section 3, section 4, section 5 and section 9, and starts no session.
+
+1. Section 3, the roles table, the row of `merger`: when its `Model` cell is `claude-haiku-5-5` and its `Compact at` cell is `200k`, replace the `Model` cell with `claude-sonnet-5-5` and the `Compact at` cell with `300k`. Change each cell on its own. Keep the `Effort` cell and each other cell. When the row has another model, keep the row, because that model is a choice of this repository. When only 1 of the 2 cells has the old value, keep the row and show it to the user with the template row.
+2. Section 4, the blocker flow: when the line that starts with `- Blocker from any role` already names the commands, the folder and the check, skip this item. Else replace that line with the template line.
+3. Section 5, the row `BLOCKED`: when the row already names the commands, the folder and the check, skip this item. Else add the template sentence `A \`user step\` gives the commands, the folder and the check (station Rule 5).` at the end of its cell.
+4. Section 9: add the row `Migrated to sofa template version 31; a user step gives the commands, the folder and the check, and the merger runs on claude-sonnet-5-5`.
+5. Set `<!-- sofa-template-version: 31 -->`.
+
 ## 29 → 30
 
 The rule "A Claude run on the subscription is not money". This step changes only section 2 and section 9 of `docs/adlc.md`, and starts no session.

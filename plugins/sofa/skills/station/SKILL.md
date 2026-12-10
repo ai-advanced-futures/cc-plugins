@@ -56,7 +56,7 @@ When your pick needs a fact that only a page of the `knowledge` graph gives, do 
   7. When `git worktree add` exits 0, do steps 1 to 3 again, and send `BLOCKED · team` when the line is still not in the list. When it exits with a code that is not 0, or the shell refuses it (for example because your session is in another worktree), send `BLOCKED · team` with the output or the refusal text, and do not call `EnterWorktree` or `ExitWorktree`. Do not call `ExitWorktree` to make the worktree, because `ExitWorktree` needs a request of the user.
 - Read the state of a new item from the selected roadmap and from the `TASK`, and its spec from `main`, not from your conversation, because the conversation can hold an older state or a compaction summary. For Plan, claim assigned eligible work as `agent:<your name>`, and start the work only after Plan returns your claim. Renew its lease and keep its token private as the planning contract states. A claim of another station blocks the work; do not take it over, and run no raw `bd` command.
 - Never read, print or commit secrets or key files, because transcripts, PRs and issues are not private.
-- When GitHub refuses a push or a merge of the team because it changes `.github/workflows/` (the App has no workflows permission), send `BLOCKED · user step` with the exact command for the person. Do not push or merge with the credential of the person yourself, because that brings back the shared account with no person in the step.
+- When GitHub refuses a push or a merge of the team because it changes `.github/workflows/` (the App has no workflows permission), send `BLOCKED · user step` with the 3 items of Rule 5. Do not push or merge with the credential of the person yourself, because that brings back the shared account with no person in the step.
 - Before you use a library, get its documentation with the `find-docs` skill (context7).
 - Write all documents in ASD-STE100 Simplified Technical English.
 
@@ -88,7 +88,12 @@ A loop tick (a `/loop` role) that finds nothing new sends nothing. It runs `sofa
 
 When you cannot continue, set your work order `blocked` with `--waits-for <the cause>`, and send `BLOCKED` to the orchestrator at once, because a workaround hides the cause from the role that can remove it. Give the cause, the work that is done, where the work is (branch, commit, worktree), and 1 tag:
 
-- `user step`: the user must do an action (a login, a token scope, a payment). Give the exact command. The orchestrator sends it to `chores`.
+- `user step`: the user must do an action (a login, a token scope, a payment). Give these 3 items:
+  - The exact commands, each with the `$ ` prefix.
+  - The folder where the commands run. For a step on a PR branch, it is a new worktree or clone of that branch, with the commands that make it. It is never the main folder and never `~`, because a command there can change the work of another session.
+  - The check: the session that needs the step, and how chores checks the result (a REST read or a command).
+
+  The orchestrator sends it to `chores`.
 - `decision`: someone must choose. Give the facts for a card (section 7): the question, 2 or 3 options with pros and cons, your recommended option, and the result of Rule 2. When 1 work order of yours sends 3 or more cards for 1 subject (for example the items of 1 inventory), that is a card series: write the line `Series: <work order>` on each of these cards, with the ID of your work order. The cards of 1 spec round are not a card series (section 4, "Ask the Rule").
 - `team`: another role or a merge must act first.
 

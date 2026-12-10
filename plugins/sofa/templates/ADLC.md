@@ -1,6 +1,6 @@
 # ADLC — Agent Development Life Cycle
 
-<!-- sofa-template-version: 30 -->
+<!-- sofa-template-version: 31 -->
 
 This file defines the agent team for this repository.
 The `sofa:start` skill reads this file to start the team.
@@ -286,7 +286,7 @@ A question with `priority: blocks later` at level `direction` is always `Ask`.
 - A new folder in a PR → designer (router).
 - A new fact (an answer, a result, a retro outcome) → scribe.
 - User changes a role → retro.
-- Blocker from any role → orchestrator → chores (`user step`), decision-judge (`decision`) or the role that must act (`team`).
+- Blocker from any role → orchestrator → chores (`user step`, with the 3 items of station Rule 5: the commands, the folder and the check), decision-judge (`decision`) or the role that must act (`team`).
 
 ### ADR finding flow
 
@@ -340,7 +340,7 @@ Types:
 | `REVIEW` | PR is ready for review, or a review result (`VERDICT: APPROVE` or `VERDICT: CHANGES`, then `Role: <role>`) |
 | `ASK` | A question for a human. Give the facts for the card |
 | `ANSWER` | The answer to an `ASK` or to a `BLOCKED · decision`. From decision-judge it has the line `decided by:` |
-| `BLOCKED` | Cannot continue. Give the cause, where the work is, and 1 tag: `user step`, `decision` or `team` |
+| `BLOCKED` | Cannot continue. Give the cause, where the work is, and 1 tag: `user step`, `decision` or `team`. A `user step` gives the commands, the folder and the check (station Rule 5). |
 | `STATUS` | From the orchestrator: give your state. As a reply: 1 line with what you do now and the next step |
 | `SYNC` | The tracker updates the existing Project from Plan; legacy Product copies roadmap files on `main` to the board. |
 | `RETRO` | User wants a team change |
@@ -467,4 +467,4 @@ Each start prompt names the store name of its session. The orchestrator writes i
 
 | Date | Change | Why |
 |---|---|---|
-| `<date>` | Created from the sofa template version 30 | Team setup for `<repo>` |
+| `<date>` | Created from the sofa template version 31 | Team setup for `<repo>` |
