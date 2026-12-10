@@ -434,8 +434,13 @@ def board_owner(value):
     return "person"
 
 
-# The fields that sofa_board_forecast.simulate reads (also with .get()). The forecast gets only these, so its memo key
-# does not change when another field (a title, an owner, a pull request) changes (PLAN-STORY-900, decision 1).
+def has_key(obj, key):
+    """True when a dict at any depth of OBJ has the key KEY."""
+    if isinstance(obj, dict):
+        return key in obj or any(has_key(v, key) for v in obj.values())
+    return isinstance(obj, list) and any(has_key(v, key) for v in obj)
+
+
 def plan_date(value):
     """VALUE when it is a date YYYY-MM-DD, else None. A Plan date is a UTC date, used as it is (PLAN-STORY-837)."""
     try:
@@ -444,6 +449,8 @@ def plan_date(value):
         return None
 
 
+# The fields that sofa_board_forecast.simulate reads (also with .get()). The forecast gets only these, so its memo key
+# does not change when another field (a title, an owner, a pull request) changes (PLAN-STORY-900, decision 1).
 FORECAST_FIELDS = {
     "story": ("id", "col", "milestone", "feature", "blockedBy", "hasSpec"),
     "feature": ("id", "specDir", "stories", "blockedBy", "milestone"),
@@ -534,7 +541,10 @@ def build_data(cfg, items, prs, desc, reqs, *, now, head, head_time, repo_url, g
         done_day = None
         if state in ("done", "released"):
             # the day of the done line: the day of completedAt, else the Plan date actual_end_date (PLAN-STORY-837)
+            # a Plan date after the local today counts on the local today: the timeline ends there (PLAN-STORY-998)
             done_day = local_day(completed) if completed else plan_date(f.get("actual_end_date"))
+            if done_day and not completed:
+                done_day = min(done_day, now.astimezone(tz).date().isoformat())
         created_at, created_from = story_created(i, evs, now)
         stories.append({
             "id": i["id"], "title": f["title"], "feature": f.get("parent"), "milestone": f.get("milestone"),
@@ -1201,13 +1211,16 @@ def check_page(page_path, node=None):
     text = data_path.read_text(encoding="utf-8")
     if "<" in text:
         fails.append("data.json holds '<'")
-    if "claim_token" in text:
-        fails.append("data.json holds a claim_token")
     try:
         data = json.loads(text)
     except ValueError:
+        # a token can only leak as a key (strip_tokens removes keys), so match the key form, not the word (PLAN-STORY-998)
+        if re.search(r'(?<!\\)"claim_token"\s*:', text):
+            fails.append("data.json holds a claim_token")
         fails.append("data.json is not JSON")
         return fails
+    if has_key(data, "claim_token"):
+        fails.append("data.json holds a claim_token")
     fails += ["data.json holds %s" % n for n in slack_hits("\n".join(strings(data)))]
     if not isinstance(data, dict):
         fails.append("data.json is not a JSON object")
