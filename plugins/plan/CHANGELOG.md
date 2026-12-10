@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.17.52
+
+### Added
+
+- `--claim-token-file PATH` (PLAN-STORY-1026). `claim` writes the claim token to a new 0600 file at PATH and prints no token. `heartbeat`, `release`, `status`, `set`, `body`, `link`, `unlink` and `accept-drift` read the token from the file. `show`, `list` and `ready` take the option and print no token. Plan refuses a symbolic link, a file that is not 0600 or that another user owns, and a missing folder. `--claim-token` and `--claim-token-file` together exit 2.
+
+### Changed
+
+- An argument error of `plan.py` goes through the scrub, and the scrub masks `--claim-token T` (space form) and a bare 32-hex token (PLAN-STORY-1027).
+- Stop: Plan takes no abbreviation of a long option (`allow_abbrev=False`). A short form such as `--claim-t` or `--expected-rev` now exits 2 with `unrecognized arguments`. What you change: write the full option name, for example `--claim-token` or `--expected-revision`.
+
 ## 0.17.50
 
 ### Fixed

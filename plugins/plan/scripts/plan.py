@@ -7,9 +7,13 @@
 from __future__ import annotations
 
 import argparse
+import errno
 import json
 import os
+import re
+import stat
 import sys
+import tempfile
 from pathlib import Path
 
 import yaml
@@ -23,13 +27,39 @@ from planlib.sources import PRD, _json_value, snapshot
 from planlib.workspace import SKIP_PREFIX, Workspace, missed_warning
 
 
+class Parser(argparse.ArgumentParser):
+    """A parser that takes no abbreviation of a long option and scrubs its error text (PLAN-STORY-1027, D-11553, D-11556).
+
+    `add_subparsers` gives this class to each subparser, so the error of a subcommand comes here too."""
+
+    def __init__(self, *args, **kwargs):
+        kwargs["allow_abbrev"] = False
+        super().__init__(*args, **kwargs)
+
+    def error(self, message):
+        self.print_usage(sys.stderr)
+        # The "argument NAME: " prefix of argparse is not a secret pair; scrub only the text after it.
+        name = re.match(r"argument [^:]+: ", message)
+        head = name.group(0) if name else ""
+        self.exit(2, f"{self.prog}: error: {head}{scrub(message[len(head):], paths=False)}\n")
+
+
+def token_options(cmd, legacy=True):
+    """`--claim-token-file PATH`, and `--claim-token` of the old callers, in 1 mutually exclusive group (PLAN-STORY-1026)."""
+    group = cmd.add_mutually_exclusive_group()
+    if legacy:
+        group.add_argument("--claim-token")
+    group.add_argument("--claim-token-file", type=Path, metavar="PATH",
+                       help="read the claim token from this 0600 file (claim writes it); the output holds no token")
+
+
 def parser():
-    root = argparse.ArgumentParser(description=__doc__)
+    root = Parser(description=__doc__)
     root.add_argument("--workspace", type=Path, default=os.environ.get("PLAN_WORKSPACE"), help="explicit profile path; no cwd store discovery")
     root.add_argument("--bd", default=os.environ.get("PLAN_BD", "bd"), help="Beads executable")
     root.add_argument("--actor", default=os.environ.get("PLAN_ACTOR"), help="human:<name> or agent:<id>")
     root.add_argument("--json", action="store_true", help="emit compact JSON (all output is structured)")
-    root.add_argument("--version", action="version", version="plan 0.17.50")
+    root.add_argument("--version", action="version", version="plan 0.17.52")
     commands = root.add_subparsers(dest="command", required=True)
 
     def command(name, help_text, mutation=False):
@@ -61,9 +91,12 @@ def parser():
     listing = command("list", "list work records from Beads")
     listing.add_argument("--type")
     listing.add_argument("--milestone")
+    token_options(listing, legacy=False)
     for name in ("show", "history"):
         cmd = command(name, "read one record by ID or TYPE NUMBER")
         cmd.add_argument("target", nargs="+")
+        if name == "show":
+            token_options(cmd, legacy=False)
     new = command("new", "create one typed record in backlog")
     new.add_argument("--request-id", help="repeat-safe identity for this exact operation")
     new.add_argument("type")
@@ -79,36 +112,40 @@ def parser():
     setter.add_argument("id")
     setter.add_argument("field")
     setter.add_argument("value")
-    setter.add_argument("--claim-token")
+    token_options(setter)
     body = command("body", "replace record text without writing a Markdown file", mutation=True)
     body.add_argument("id")
     body.add_argument("--file", type=Path, required=True)
-    body.add_argument("--claim-token")
+    token_options(body)
     for name in ("link", "unlink"):
         cmd = command(name, "change one typed relationship", mutation=True)
         cmd.add_argument("id")
         cmd.add_argument("relation", choices=sorted(model.RELATIONS))
         cmd.add_argument("target")
-        cmd.add_argument("--claim-token")
+        token_options(cmd)
     accept = command("accept-drift", "accept a reviewed change of 1 traced PRD page", mutation=True)
     accept.add_argument("id")
     accept.add_argument("target")
     accept.add_argument("--approved-by")
-    accept.add_argument("--claim-token")
+    token_options(accept)
     assign = command("assign", "assign work: TYPE NUMBER OWNER or ID OWNER", mutation=True)
     assign.add_argument("target", nargs="+")
     status = command("status", "read or change work state: TYPE NUMBER [STATE]", mutation=True)
     status.add_argument("target", nargs="+")
     status.add_argument("--approved-by")
-    status.add_argument("--claim-token")
+    token_options(status)
     for name in ("claim", "heartbeat", "release", "expire"):
         cmd = command(name, "manage a single-item claim; release does not mark released", mutation=True)
         cmd.add_argument("target", nargs="+")
         cmd.add_argument("--lease", default="30m")
-        cmd.add_argument("--claim-token")
+        if name == "expire":
+            cmd.add_argument("--claim-token")
+        else:
+            token_options(cmd)
     ready = command("ready", "list eligible work using Product state and spec rules")
     ready.add_argument("--type")
     ready.add_argument("--milestone")
+    token_options(ready, legacy=False)
     command("check", "validate the work graph and its requirement traces")
     command("recover", "finish each recorded incomplete write of a stopped command")
     migrate = command("migrate", "preview or copy a fixed roadmap snapshot; never modify source")
@@ -178,6 +215,95 @@ def value(text):
         raise PlanError("value is not valid YAML/JSON") from exc
 
 
+_TOKEN_TEXT = re.compile(r"[0-9a-fA-F]{32}")
+
+
+def _check_token_stat(info, path):
+    if not stat.S_ISREG(info.st_mode):
+        raise PlanError(f"claim token file is not a regular file: {path}")
+    if info.st_uid != os.getuid():
+        raise PlanError(f"claim token file is not owned by the user: {path}")
+    if info.st_mode & 0o777 != 0o600:
+        raise PlanError(f"claim token file mode is {info.st_mode & 0o777:04o}, not 0600: {path}")
+
+
+def check_token_path(path):
+    """Refuse a claim token file before the store read or write of the command (PLAN-STORY-1026, D-11551)."""
+    path = Path(path)
+    if not path.parent.is_dir():
+        raise PlanError(f"claim token file folder not found: {path}")
+    try:
+        info = os.lstat(path)
+    except FileNotFoundError:
+        return
+    if stat.S_ISLNK(info.st_mode):
+        raise PlanError(f"claim token file is a symbolic link: {path}")
+    _check_token_stat(info, path)
+
+
+def read_token(path):
+    """The claim token of a 0600 file of the user; a link or another file is refused, and no content is printed."""
+    check_token_path(path)
+    try:
+        handle = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    except FileNotFoundError:
+        raise PlanError(f"claim token file not found: {path}") from None
+    except OSError as exc:
+        if exc.errno == errno.ELOOP:
+            raise PlanError(f"claim token file is a symbolic link: {path}") from None
+        raise PlanError(f"claim token file cannot be read: {path}: {exc.strerror}") from None
+    with os.fdopen(handle, "r", encoding="utf-8", errors="replace") as source:
+        _check_token_stat(os.fstat(source.fileno()), path)
+        text = source.read(100)
+    token = text.removesuffix("\n")
+    if not _TOKEN_TEXT.fullmatch(token):
+        raise PlanError("claim token file does not hold a claim token")
+    return token
+
+
+def write_token(path, token):
+    """Write the token and 1 line break to a 0600 temporary file in the same folder, then replace the path."""
+    path = Path(path)
+    handle, temporary = tempfile.mkstemp(dir=path.parent, prefix="." + path.name + ".", suffix=".tmp")
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8") as target_file:
+            target_file.write(token + "\n")
+            target_file.flush()
+            os.fsync(target_file.fileno())
+        os.replace(temporary, path)
+    except BaseException:
+        try:
+            os.unlink(temporary)
+        except OSError:
+            pass
+        raise
+
+
+def found_token(value):
+    if isinstance(value, dict):
+        if isinstance(value.get("claim_token"), str):
+            return value["claim_token"]
+        values = value.values()
+    elif isinstance(value, list):
+        values = value
+    else:
+        return None
+    for item in values:
+        token = found_token(item)
+        if token:
+            return token
+    return None
+
+
+def without_tokens(value):
+    """The result with no `claim_token` key at any depth (PLAN-STORY-1026, D-11552)."""
+    if isinstance(value, dict):
+        return {key: without_tokens(item) for key, item in value.items() if key != "claim_token"}
+    if isinstance(value, list):
+        return [without_tokens(item) for item in value]
+    return value
+
+
 def require_profile(args):
     if not args.workspace:
         raise PlanError("select --workspace PROFILE or PLAN_WORKSPACE; no store was selected automatically")
@@ -186,6 +312,11 @@ def require_profile(args):
 
 def execute(args):
     profile = require_profile(args)
+    token_file = getattr(args, "claim_token_file", None)
+    if token_file is not None and args.command == "claim":
+        check_token_path(token_file)
+    elif token_file is not None and args.command not in {"show", "list", "ready"}:
+        args.claim_token = read_token(token_file)
     if args.command == "setup":
         return Workspace.setup(profile, args.beads_dir, args.source_root, args.bd), 0
     if args.command == "restore":
@@ -377,7 +508,18 @@ def execute(args):
         if not args.actor:
             raise PlanError("a claim operation requires a distinct --actor or PLAN_ACTOR")
         if command == "claim":
-            return service.claim(identifier, kind, args.lease, **common), 0
+            result = service.claim(identifier, kind, args.lease, **common)
+            if args.claim_token_file is not None:
+                try:
+                    token = found_token(result)
+                    if not token:
+                        raise PlanError("the claim result holds no claim token")
+                    write_token(args.claim_token_file, token)
+                except (OSError, PlanError) as exc:
+                    cause = exc.strerror if isinstance(exc, OSError) and exc.strerror else str(exc)
+                    raise PlanError(f"claim is saved, but the claim token file was not written: {cause}. "
+                                    "Wait for the lease to end, then run expire.") from None
+            return result, 0
         if command == "heartbeat":
             return service.heartbeat(identifier, kind, args.lease, args.claim_token, **common), 0
         return service.release(identifier, kind, args.claim_token, expired=command == "expire", **common), 0
@@ -433,6 +575,8 @@ def main(argv=None):
         result = {**result, "store_commit": committed}
         print(json.dumps({"warning": "the Dolt commit of this apply failed; the writes are saved, and the next commit "
                                      "records them: " + committed["error"]}, ensure_ascii=True), file=sys.stderr)
+    if getattr(args, "claim_token_file", None) is not None:
+        result = without_tokens(result)
     print(json.dumps(result, ensure_ascii=False, indent=None if args.json else 2, allow_nan=False))
     return code
 

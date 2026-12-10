@@ -54,11 +54,16 @@ _USER_STOPS = "'\"(<[{,;="
 # (D-11276). The value is a quoted text to its closing quote (a quote after a backslash does not close it, and the text can
 # hold a line break) or to the end of the text. Else, for a name that holds `authorization`, `bearer` or `cookie`, the rest of
 # the line; for each other name, the text to the next space (D-11278).
-_SECRET_NAME = (r"(?<![\w.-])(?=[\w.-]*?(?:pass|pwd|secret|token|key|cred|auth|cookie|session|signature|jwt|bearer"
+_SECRET_NAME = (r"(?<![\w.-])(?!(?:--)?claim-token-file(?:=|:[ \t]))(?=[\w.-]*?(?:pass|pwd|secret|token|key|cred|auth|cookie|session|signature|jwt|bearer"
                 r"|(?<![a-z0-9])(?:sig|pat|otp)(?![a-z0-9])))([\w.-]+)(=|:[ \t]+)")
 _QUOTED = r"\"(?:[^\"\\]|\\.)*\"?|'(?:[^'\\]|\\.)*'?"
 _LINE_PAIR = re.compile(r"(?is)(?<![\w.-])(?=[\w.-]*?(?:authorization|bearer|cookie))" + _SECRET_NAME + r"(?:" + _QUOTED + r"|\S[^\r\n]*)")
 _PAIR = re.compile(r"(?is)" + _SECRET_NAME + r"(?:" + _QUOTED + r"|\S+)")
+# PLAN-STORY-1027 (D-11554, D-11557): the space form `--claim-token VALUE`, and a bare claim token: a run of exactly 32 hex
+# characters with no hex character at each side. The name must end after `token`, so `--claim-token-file PATH` stays. Each
+# rule reads each character 1 time (issue 2996).
+_CLAIM_TOKEN_SPACE = re.compile(r"(?<![\w.-])--claim-token[ \t]+[^\s]+")
+_BARE_TOKEN = re.compile(r"(?<![0-9a-fA-F])[0-9a-fA-F]{32}(?![0-9a-fA-F])")
 
 
 def _bare_userinfo(match) -> str:
@@ -80,6 +85,7 @@ def scrub(text: str, paths: bool = True) -> str:
     text = _KEY_BLOCK.sub("<private key>", _USERINFO.sub(r"\1<credentials>@", text))
     text = _PAIR.sub(r"\1\2<secret>", _LINE_PAIR.sub(r"\1\2<secret>", text))
     text = _TOKEN.sub("<token>", _AT_RUN.sub(_bare_userinfo, text))
+    text = _BARE_TOKEN.sub("<token>", _CLAIM_TOKEN_SPACE.sub("--claim-token <token>", text))
     home = os.path.expanduser("~").rstrip("/")
     if len(home) > 1:
         text = re.sub(re.escape(home) + r"(?=/|\b|$)", "~", text)
