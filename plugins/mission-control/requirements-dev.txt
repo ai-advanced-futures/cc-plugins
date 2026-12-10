@@ -2,7 +2,9 @@
 # Each package is one that a file in tests/, lib/ or scripts/ imports and the standard library lacks,
 # or the pinned generator of the brain schema: scripts/gen-schema.sh reads the linkml pins from
 # this file, and tests/unit/test_schema_fresh.py runs it (ADR-069).
+# pytest-xdist gives the CI job its 2 workers (`-n 2`); no file imports it.
 pytest>=8
+pytest-xdist==3.8.0
 pyyaml
 jsonschema>=4.17.0
 ruamel.yaml>=0.17

@@ -67,11 +67,20 @@ pipe_dir="$(mktemp -d)"
 pipe="$pipe_dir/events"
 mkfifo "$pipe"
 watch_pid=""
+# TERM the watch, wait at most 2 seconds for its end, then KILL what is left. The wait
+# looks 10 times in each second, so a watch that ends at once does not cost 2 seconds.
+end_watch() {
+  local polls=0
+  kill -TERM "$watch_pid" 2>/dev/null || true
+  while [ "$polls" -lt 20 ] && kill -0 "$watch_pid" 2>/dev/null; do
+    sleep 0.1
+    polls=$(( polls + 1 ))
+  done
+  if kill -0 "$watch_pid" 2>/dev/null; then kill -KILL "$watch_pid" 2>/dev/null || true; fi
+}
 cleanup() {
   if [ -n "$watch_pid" ] && kill -0 "$watch_pid" 2>/dev/null; then
-    kill -TERM "$watch_pid" 2>/dev/null || true
-    sleep 2
-    if kill -0 "$watch_pid" 2>/dev/null; then kill -KILL "$watch_pid" 2>/dev/null || true; fi
+    end_watch
   fi
   rm -rf "$pipe_dir"
 }
@@ -154,14 +163,18 @@ handle_line() {
   return 0
 }
 
-# `read -t 5` wakes the loop at least every five seconds, so the budget is checked even
-# when the stream is silent.
+# `read -t` wakes the loop at least every five seconds, so the budget is checked even
+# when the stream is silent. The last read waits only for the rest of the budget, so a
+# silent stream ends the wait at the budget and not at the next 5 second mark. The value
+# is a whole number, because `read -t` of bash 3.2 takes no fraction.
 while :; do
   if [ "$SECONDS" -ge "$budget" ]; then outcome="running"; break; fi
+  read_wait=$(( budget - SECONDS ))
+  [ "$read_wait" -gt 5 ] && read_wait=5
   # `read`'s own status is captured here, on the line right after the call: wrapping the
   # read in `if … ; then … fi` and reading `$?` after the `fi` gives the `if` compound's
   # own status (0, when the condition failed and no branch ran), never read's. [inferred]
-  IFS= read -r -t 5 line <&3
+  IFS= read -r -t "$read_wait" line <&3
   rc=$?
   if [ "$rc" -eq 0 ]; then
     handle_line "$line" || break
@@ -189,9 +202,7 @@ if [ -n "$watch_pid" ]; then
   if [ "$outcome" = "eof" ]; then
     wait "$watch_pid"; watch_rc=$?
   else
-    kill -TERM "$watch_pid" 2>/dev/null || true
-    sleep 2
-    if kill -0 "$watch_pid" 2>/dev/null; then kill -KILL "$watch_pid" 2>/dev/null || true; fi
+    end_watch
     wait "$watch_pid" 2>/dev/null || true
   fi
   watch_pid=""

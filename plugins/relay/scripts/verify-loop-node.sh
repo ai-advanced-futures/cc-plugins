@@ -207,6 +207,17 @@ case "$CHILD_TIMEOUT" in ''|*[!0-9]*) CHILD_TIMEOUT=1800 ;; esac
 WATCH_ERROR_PAUSE="${RELAY_VERIFY_WATCH_ERROR_PAUSE:-5}"
 WATCH_ERROR_PAUSE="$(seconds_or_default "$WATCH_ERROR_PAUSE" 5)"
 
+# The wait for the helper to exit after its session settled. The helper only has to close
+# its session and print its fence. A helper that is alive after this wait is ended.
+HELPER_EXIT_SECONDS="${RELAY_VERIFY_HELPER_EXIT_SECONDS:-30}"
+HELPER_EXIT_SECONDS="$(seconds_or_default "$HELPER_EXIT_SECONDS" 30)"
+
+# Each wait loop below has a limit in seconds, and it looks at its condition 10 times in
+# each second. A condition that becomes true after some milliseconds then costs one tick,
+# not one full second. The limit of each loop stays the same.
+POLL_TICK=0.1
+POLLS_PER_SECOND=10
+
 # acpx-wait.sh reports "still running" with 75 (EX_TEMPFAIL). It is deliberately not 3:
 # acpx uses 3 for its own timeout, which this script maps to the child-timeout bucket.
 RELAY_WAIT_RUNNING=75
@@ -274,7 +285,10 @@ helper_pid_is_live() {
   case "$pid" in ''|*[!0-9]*) return 1 ;; esac
   kill -0 "$pid" 2>/dev/null || return 1
   [ "$(ps -o pgid= -p "$pid" 2>/dev/null | tr -d ' ')" = "$pid" ] || return 1
-  ps -o command= -p "$pid" 2>/dev/null | grep -q 'run-claude-\(command\|prompt\)\.sh' || return 1
+  # `-ww`: no limit on the width of the line. Without it, the ps of Linux cuts the
+  # command at COLUMNS characters when the caller has that variable, and a helper with a
+  # long path then does not match.
+  ps -ww -o command= -p "$pid" 2>/dev/null | grep -q 'run-claude-\(command\|prompt\)\.sh' || return 1
   return 0
 }
 
@@ -284,9 +298,9 @@ end_helper_group() {
   local pid="${1:-}" grace="${2:-5}" waited=0
   helper_pid_is_live "$pid" || return 0
   kill -TERM -- "-$pid" 2>/dev/null || true
-  while [ "$waited" -lt "$grace" ]; do
+  while [ "$waited" -lt $(( grace * POLLS_PER_SECOND )) ]; do
     kill -0 "$pid" 2>/dev/null || return 0
-    sleep 1
+    sleep "$POLL_TICK"
     waited=$(( waited + 1 ))
   done
   kill -KILL -- "-$pid" 2>/dev/null || true
@@ -385,19 +399,19 @@ launch_helper() {
   # The pid write races the parent's exit by a few milliseconds.
   local waited=0
   HELPER_PID="$(read_pid "$round_dir" "$tag")"
-  while [ -z "$HELPER_PID" ] && [ "$waited" -lt 5 ]; do
-    sleep 1
+  while [ -z "$HELPER_PID" ] && [ "$waited" -lt $(( 5 * POLLS_PER_SECOND )) ]; do
+    sleep "$POLL_TICK"
     waited=$(( waited + 1 ))
     HELPER_PID="$(read_pid "$round_dir" "$tag")"
   done
   waited=0
-  while [ "$waited" -lt "$READY_SECONDS" ]; do
+  while [ "$waited" -lt $(( READY_SECONDS * POLLS_PER_SECOND )) ]; do
     [ -e "$round_dir/$tag.ready" ] && return 0
     # `kill -0` alone here, not helper_pid_is_live: the pid was created moments ago, so
     # it cannot be a reused one, and the command-name check in that guard reads `perl`
     # during the few milliseconds between the pid write and the exec.
     kill -0 "$HELPER_PID" 2>/dev/null || return 1
-    sleep 1
+    sleep "$POLL_TICK"
     waited=$(( waited + 1 ))
   done
   end_helper_group "$HELPER_PID" 5
@@ -434,7 +448,7 @@ watch_step() {
     fi
     [ "$left" -lt "$slice" ] && slice="$left"
   fi
-  local wait_out wait_rc result events idle cursor reason waited
+  local wait_out wait_rc result events idle cursor reason exit_by
   wait_out="$(bash "$here/acpx-wait.sh" --session "$session" --cwd "$worktree" \
               --cursor-file "$round_dir/$tag.cursor" --budget "$slice" 2>/dev/null)"
   wait_rc=$?
@@ -446,10 +460,11 @@ watch_step() {
   if [ "$wait_rc" -eq 0 ]; then
     # settled or closed. The helper still has to close its session and print its fence,
     # which takes well under a second.
-    waited=0
-    while [ "$waited" -lt 30 ] && helper_pid_is_live "$pid"; do
-      sleep 1
-      waited=$(( waited + 1 ))
+    # The limit is a time on the clock of the shell, not a count of ticks, because the
+    # liveness check starts 3 processes and a count of ticks would run past the limit.
+    exit_by=$(( SECONDS + HELPER_EXIT_SECONDS ))
+    while [ "$SECONDS" -lt "$exit_by" ] && helper_pid_is_live "$pid"; do
+      sleep "$POLL_TICK"
     done
     if helper_pid_is_live "$pid"; then
       end_helper_group "$pid" 5
