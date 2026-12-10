@@ -1,25 +1,28 @@
 #!/usr/bin/env python3
-"""Publish Plan to the GitHub Project in parts, and recover a stopped write (PLAN-STORY-619).
+"""Publish Plan to the GitHub Project in parts, and recover a stopped write (PLAN-STORY-619, PLAN-STORY-983).
 
-Each call makes 1 Plan step and writes 1 JSON line to stdout and to <main folder>/.sofa/publish/log.jsonl.
-  base --sync SUBJECT      save the first preview of a SYNC
-  step --writer LOGIN --actor ACTOR [--max-writes N]
-                           preview, compare with the SYNC preview, publish at most 1 part; after a part with
-                           0 writes, no preview: apply the fingerprint of that part (PLAN-STORY-755)
-  recover --actor ACTOR    finish the incomplete write of a stopped part, then check Plan
-The line holds an outcome word. The role file of the tracker gives the action for each word.
-After an unknown-create of the apply, the line says if 1 more step is permitted (`retry`). That step waits until 31 seconds
-after the unknown-create line.
-A step needs an open SYNC: a published closes it, and only base opens a new one.
-Before its apply, a step opens the log as an append does, with no write. When the log cannot take a line, the step
+  run --writer LOGIN --actor ACTOR [--max-writes N] [--minutes M]
+                           publish until an end, with no SYNC and no compare: 1 preview at the start and after each
+                           fingerprint-changed, recovered or unknown-create retry; each other part applies the
+                           fingerprint of the last preview. The outcome table of each word is code (PLAN-STORY-983).
+  recover --actor ACTOR    finish the incomplete write of a stopped part, then check Plan (a command for a person)
+  base, step               gone: they exit 2 (PLAN-STORY-983)
+Each Plan step of a run writes 1 JSON line to stdout and to <main folder>/.sofa/publish/log.jsonl. The last line of a
+run has `end: true`, the class and the counts. Exit 0: done (published, wait, time-up). Exit 3: try again at the next
+tick (the third fingerprint-changed or busy in a row). Exit 1: blocked (refused, recover-failed, a second stop or a
+second unknown-create with no part between, log-not-writable, each word that the table does not know). Exit 2: the run
+did not start (a run is active, publication is disabled, a usage error).
+Before each apply, a run opens the log as an append does, with no write. When the log cannot take a line, the run
 makes no apply and prints the line log-not-writable only to stdout (PLAN-STORY-662).
 A recover runs 1 time for each stop: recovered and recover-failed both count.
 """
 import argparse
-from collections import Counter
+import contextlib
 from datetime import datetime, timezone
 import errno
+import fcntl
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -27,24 +30,25 @@ import sys
 import time
 
 from sofa_plan import Plan, PlanFailure, PlanTimeout, run, selection
-from sofa_publication import guarded_run
+from sofa_publication import guarded_run, read_state
 
 # A part is 1 `github apply --part` call of at most this many writes (D-9100, amends D-9080).
 PART_WRITES = 10
+# The time limit of 1 run in minutes (D-11019).
+RUN_MINUTES = 55
 # The time limit of 1 preview in seconds. The apply keeps the default limit of `run`.
 PREVIEW_LIMIT = 240
-MAX_PAIRS = 50
-# PLAN-STORY-659: a step after an unknown-create line starts at least 30 seconds after it. The `at` of a line has whole
-# seconds, so the wait is 31 seconds after it, and never more than 31 seconds.
+# PLAN-STORY-659: the apply after an unknown-create starts 31 seconds after it.
 RETRY_WAIT = 31
-# The words that end the 1 retry after an unknown-create. A published needs a new base-saved before the next step.
-PROGRESS = ("base-saved", "part-done")
+# D-11023: the pace before a Plan call, from `plan lock waits`.
+PACE_MIN, PACE_MAX, PACE_UNKNOWN = 5, 60, 30
+# D-11022: the 3 classes of an end, and their exit codes.
+EXIT = {"done": 0, "blocked": 1, "next-tick": 3}
 DETAIL_LIMIT = 300
 FINGERPRINT = re.compile(r"[0-9a-f]{64}")
 IDENTIFIER = re.compile(r"[A-Za-z0-9._:-]{1,80}")
 NEXT_AT = re.compile(r"[0-9TZ:.+-]{1,40}")
 ACTIONS = {"create", "update", "check"}
-GOOD = {"base-saved", "part-done", "wait", "published", "recovered"}
 # The Plan texts of the words, in the order of the outcome table. The first row that matches gives the word.
 KNOWN_TEXTS = (
     ("fingerprint-changed", ("publication fingerprint changed; preview again before writing",
@@ -162,7 +166,7 @@ def ask(plan, args, limit=None):
     return code, None, error_text(out, err, plan_call(args), code)
 
 
-# ---- the preview and the compare ----
+# ---- the preview ----
 
 def readable(preview):
     """True when the preview has the form that Plan 0.4.0 gives."""
@@ -181,80 +185,10 @@ def readable(preview):
     return True
 
 
-def clean(preview):
-    """The preview with the keys that Plan 0.4.0 gives and no other key. The file holds no claim token, and free text (title, body, description) only as the digest that Plan made."""
-    kept = {key: preview[key] for key in ("mode", "fingerprint", "source_revision", "source", "writer") if key in preview}
-    kept["items"] = [{"id": x["id"], "action": x["action"], "number": x.get("number"), "changes": x["changes"]}
-                     for x in preview["items"]]
-    kept["warnings"] = [x for x in preview.get("warnings", []) if isinstance(x, str)]
-    return kept
-
-
 def fingerprint_of(preview):
     value = preview.get("fingerprint")
     return value if isinstance(value, str) and FINGERPRINT.fullmatch(value) else None
 
-
-def is_planned(old, new, sync, current):
-    """The `plan:<ID>` rule (Design 3). `old` is a value of the SYNC preview and `new` the value of the new preview."""
-    if not (isinstance(old, str) and old.startswith("plan:")) or new is None:
-        return False
-    if isinstance(new, str) and new.startswith("plan:"):
-        return False
-    target = old[len("plan:"):]
-    return sync.get(target, {}).get("action") == "create" and current.get(target, {}).get("action") not in (None, "create")
-
-
-def same_value(key, old, new, sync, current):
-    if old == new:
-        return True
-    if key in ("parent", "milestone"):
-        return is_planned(old, new, sync, current)
-    if key == "blockers":
-        if not isinstance(old, list) or not isinstance(new, list) or len(old) != len(new):
-            return False
-        unused = list(old)
-        rest = []
-        for element in new:
-            if element in unused:
-                unused.remove(element)
-            else:
-                rest.append(element)
-        for element in rest:
-            match = next((x for x in unused if is_planned(x, element, sync, current)), None)
-            if match is None:
-                return False
-            unused.remove(match)
-        return True
-    return False
-
-
-def compare(sync_preview, new_preview):
-    """Give the pairs (item, key, cause) where the new preview is not the same changes as the SYNC preview. Row 4."""
-    sync = {x["id"]: x for x in sync_preview["items"]}
-    current = {x["id"]: x for x in new_preview["items"]}
-    found = []
-    for item in sync:
-        if item not in current:
-            found.append((item, "-", "gone-item"))
-    for item, entry in current.items():
-        before = sync.get(item)
-        if before is None:
-            if entry["action"] != "check" or entry["changes"]:
-                found.append((item, "-", "new-item"))
-            continue
-        if before["action"] == "update" and entry["action"] == "create":
-            found.append((item, "-", "update-to-create"))
-        for key, change in entry["changes"].items():
-            if key not in before["changes"]:
-                found.append((item, key, "new-key"))
-            elif not same_value(key, before["changes"][key]["after"], change["after"], sync, current):
-                found.append((item, key, "changed-after"))
-    known = set(sync_preview.get("warnings", []))
-    for warning in new_preview.get("warnings", []):
-        if warning not in known:
-            found.append(("-", "-", "new-warning"))
-    return found
 
 
 # ---- the files ----
@@ -263,7 +197,7 @@ class Files:
     def __init__(self, root):
         self.folder = Path(root) / ".sofa" / "publish"
         self.log = self.folder / "log.jsonl"
-        self.sync = self.folder / "sync-preview.json"
+        self.lock = self.folder / "run.lock"
 
     def lines(self):
         try:
@@ -293,41 +227,29 @@ class Files:
 
     def log_takes_a_line(self):
         """PLAN-STORY-662: open the log with the access of `append`, with no create and no write, and close it. Give the
-        error or None. `step` runs only with an open SYNC, so the log is there (`sync_open` read its `base-saved` line)."""
+        error or None. A log that is not there yet takes a line when its folder takes a new file: `append` makes it."""
         try:
             handle = os.open(self.log, os.O_RDWR | os.O_APPEND)
+        except FileNotFoundError:
+            return None
         except OSError as exc:
             return exc
         os.close(handle)
         return None
 
-    def close_sync(self):
-        """PLAN-STORY-657: a published removes the SYNC preview before its line is written. Give the error or None."""
-        try:
-            os.unlink(self.sync)
-        except FileNotFoundError:
-            return None
-        except OSError as exc:
-            return exc
-        return None
-
-    def save_sync(self, document):
+    @contextlib.contextmanager
+    def run_lock(self):
+        """PLAN-STORY-983, Decision 6: 1 run at a time. No wait: a held lock is a Usage error."""
         self.folder.mkdir(parents=True, exist_ok=True)
-        temporary = self.sync.with_name(self.sync.name + ".tmp")
-        temporary.write_text(json.dumps(document), encoding="utf-8")
-        os.replace(temporary, self.sync)
-
-    def load_sync(self):
+        handle = os.open(self.lock, os.O_RDONLY | os.O_CREAT, 0o600)
         try:
-            document = json.loads(self.sync.read_text(encoding="utf-8"))
-        except FileNotFoundError:
-            raise Usage("no SYNC preview; run base --sync SUBJECT first") from None
-        except (OSError, ValueError):
-            raise Usage("the SYNC preview file cannot be read; run base --sync SUBJECT again") from None
-        preview = document.get("preview") if isinstance(document, dict) else None
-        if not readable(preview) or fingerprint_of(preview) is None:
-            raise Usage("the SYNC preview file has a form that this script cannot read; run base --sync SUBJECT again")
-        return preview
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise Usage("a run is active") from None
+            yield
+        finally:
+            os.close(handle)
 
 
 def errno_name(error):
@@ -335,78 +257,15 @@ def errno_name(error):
     return errno.errorcode.get(error.errno, "no errno")
 
 
-def finish(files, line):
-    """Write the line to stdout and to the log. Give the exit code of its outcome word."""
+def write(files, line):
+    """Write the line to stdout and to the log, with its `at`. Give the line."""
     line = {"at": now(), **line}
-    unclosed = files.close_sync() if line["outcome"] == "published" else None
     print(json.dumps(line, sort_keys=True))
-    try:
-        files.append(line)
-    except OSError as exc:
-        if unclosed is None:
-            raise
-        print(f"sofa-publish: the SYNC stays open after its apply (the removal of the SYNC preview file gave "
-              f"{errno_name(unclosed)}, and the write of the published line gave {errno_name(exc)}); "
-              "run no step until base saves a new SYNC", file=sys.stderr)
-        return 1
-    if unclosed is not None:
-        print(f"sofa-publish: the SYNC preview file was not removed ({errno_name(unclosed)}); "
-              "only the log line closes this SYNC", file=sys.stderr)
-    return 0 if line["outcome"] in GOOD else 1
+    files.append(line)
+    return line
 
 
-def previous_fingerprint(files, sync_preview):
-    for line in reversed(files.lines()):
-        if line.get("outcome") == "base-saved":
-            break
-        if line.get("command") == "step" and isinstance(line.get("fingerprint"), str):
-            return line["fingerprint"]
-    return sync_preview["fingerprint"]
-
-
-NO_PASSED = "the fingerprint of the last log line is not 64 lower-case hexadecimal characters"
-
-
-def skipped_preview(files):
-    """PLAN-STORY-755: (True, fingerprint or None) when the last log line is a step with `part-done` and 0 writes, else
-    (False, None). The fingerprint is None when it is not 64 lower-case hexadecimal characters. The rule reads the last
-    line that is not blank: a line that does not parse (a torn line) gives a preview."""
-    try:
-        text = files.log.read_text(encoding="utf-8")
-    except (OSError, ValueError):
-        return False, None
-    found = [x for x in text.splitlines() if x.strip()]
-    try:
-        last = json.loads(found[-1]) if found else {}
-    except ValueError:
-        return False, None
-    if not isinstance(last, dict):
-        return False, None
-    if not (last.get("command") == "step" and last.get("outcome") == "part-done" and number(last.get("writes")) == 0):
-        return False, None
-    value = last.get("fingerprint")
-    return True, (value if isinstance(value, str) and FINGERPRINT.fullmatch(value) else None)
-
-
-def sync_open(files):
-    """True when the log has a `base-saved` line and no `published` line after the last one (PLAN-STORY-651)."""
-    for line in reversed(files.lines()):
-        if line.get("outcome") == "published":
-            return False
-        if line.get("outcome") == "base-saved":
-            return True
-    return False
-
-
-def closed_by_log(files):
-    """True when a `published` line comes after the last `base-saved` line, or a `published` line and no `base-saved` line."""
-    for line in reversed(files.lines()):
-        if line.get("outcome") in ("published", "base-saved"):
-            return line["outcome"] == "published"
-    return False
-
-
-# ---- the commands ----
+# ---- the Plan steps ----
 
 def read_preview(plan):
     """Run the preview. Give (preview, None) or (None, (outcome word, detail))."""
@@ -423,132 +282,283 @@ def read_preview(plan):
     return result, None
 
 
-def command_base(plan, files, args):
-    subject = " ".join(args.sync.split())[:80]
-    if not subject:
-        raise Usage("give a SYNC subject")
+def apply_part(plan, fingerprint, args, writes):
+    """Run 1 `github apply --part`. Give the keys of its line: the outcome word, and the counts or the detail."""
+    found = {"writes": None, "items_left": None, "stopped": None, "next_at": None}
     started = time.monotonic()
-    preview, failure = read_preview(plan)
-    seconds = round(time.monotonic() - started, 1)
-    if failure:
-        word, detail = failure
-        return finish(files, {"command": "base", "outcome": word, "sync": subject, "detail": detail, "seconds_preview": seconds})
-    files.save_sync({"sync": subject, "at": now(), "preview": clean(preview)})
-    counts = Counter(x["action"] for x in preview["items"])
-    return finish(files, {"command": "base", "outcome": "base-saved", "sync": subject, "fingerprint": preview["fingerprint"],
-                          "counts": {key: counts.get(key, 0) for key in ("create", "update", "check")},
-                          "seconds_preview": seconds})
-
-
-NO_OPEN_SYNC = ("no open SYNC: the round of the SYNC preview gave published, or the log has no base-saved line; "
-                "run base --sync SUBJECT after a new SYNC")
-
-
-def open_unknown(files):
-    """PLAN-STORY-659: the last unknown-create line after the last line of progress (PROGRESS), or None."""
-    for line in reversed(files.lines()):
-        if line.get("outcome") in PROGRESS:
-            return None
-        if line.get("outcome") == "unknown-create":
-            return line
-    return None
-
-
-def retry_wait(line):
-    """The seconds to wait before the step after the unknown-create `line`: until RETRY_WAIT seconds after its `at`, at
-    most RETRY_WAIT. An `at` that cannot be read gives RETRY_WAIT."""
     try:
-        at = datetime.strptime(line["at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
-    except (KeyError, TypeError, ValueError):
-        return RETRY_WAIT
-    return min(RETRY_WAIT, max(0.0, at + RETRY_WAIT - wall()))
+        _, result, error = ask(plan, ["github", "apply", "--fingerprint", fingerprint, "--writer", args.writer,
+                                      "--actor", args.actor, "--part", "--max-writes", str(writes), "--json"])
+    except PlanTimeout as exc:
+        found["seconds_apply"] = round(time.monotonic() - started, 1)
+        found["outcome"], found["detail"] = "stopped", one_line(exc)
+        return found
+    found["seconds_apply"] = round(time.monotonic() - started, 1)
+    if error is not None:
+        found["outcome"], found["detail"] = classify(error), error
+        return found
+    found["writes"] = number(result.get("writes"))
+    found["items_left"] = number(result.get("items_left"))
+    stop = result.get("stopped")
+    next_at = result.get("next_at")
+    found["next_at"] = next_at if isinstance(next_at, str) and NEXT_AT.fullmatch(next_at) else None
+    if result.get("published") is True and result.get("complete") is True:
+        found["outcome"] = "published"
+    elif result.get("complete") is False and stop == "part-limit":
+        found["stopped"], found["outcome"] = stop, "part-done"
+    elif result.get("complete") is False and stop in ("hour-budget", "rate-limit"):
+        found["stopped"], found["outcome"] = stop, "wait"
+    else:
+        found["outcome"], found["detail"] = "refused", "the apply gave a result that this script does not know"
+    return found
 
 
-def command_step(plan, files, args):
-    if not files.sync.exists() and closed_by_log(files):
-        raise Usage(NO_OPEN_SYNC)
-    sync = files.load_sync()
-    if not sync_open(files):
-        raise Usage(NO_OPEN_SYNC)
-    before = previous_fingerprint(files, sync)
+def recover_keys(plan, actor):
+    """Run Plan `recover`, then `check`. Give the keys of the recover line."""
+    started = time.monotonic()
+    found = {"recovered": [], "check_errors": None}
+    detail = None
+    try:
+        code, result, error = ask(plan, ["recover", "--actor", actor, "--json"])
+        if error is not None or code != 0:
+            detail = error or "recover exited with an error"
+        else:
+            ids = result.get("recovered")
+            found["recovered"] = [x for x in ids if isinstance(x, str) and IDENTIFIER.fullmatch(x)] if isinstance(ids, list) else []
+            code, result, error = ask(plan, ["check", "--json"])
+            errors = result.get("errors") if result else None
+            if error is not None:
+                detail = error
+            elif not isinstance(errors, list):
+                detail = "check gave no list of errors"
+            else:
+                found["check_errors"] = len(errors)
+                if errors or code != 0:
+                    detail = "check found errors after recover"
+    except PlanTimeout as exc:
+        detail = one_line(exc)
+    found["seconds"] = round(time.monotonic() - started, 1)
+    found["outcome"] = "recover-failed" if detail else "recovered"
+    if detail:
+        found["detail"] = detail
+    return found
+
+
+def pace_of(plan):
+    """PLAN-STORY-983, Decision 5: the seconds before the next Plan call, from the store lock waits of the last hour."""
+    try:
+        _, result, error = ask(plan, ["lock", "waits", "--hours", "1", "--json"], limit=PREVIEW_LIMIT)
+    except PlanTimeout:
+        return PACE_UNKNOWN
+    if error is not None or not isinstance(result, dict):
+        return PACE_UNKNOWN
+    if result.get("starvation") is True:
+        return PACE_MAX
+    wait = result.get("wait")
+    p90 = wait.get("p90") if isinstance(wait, dict) else None
+    if isinstance(p90, bool) or not isinstance(p90, (int, float)) or p90 < 0:
+        return PACE_UNKNOWN
+    return min(PACE_MAX, max(PACE_MIN, math.ceil(p90)))
+
+
+def timestamp(text):
+    """The Unix seconds of a `next_at` text, or None."""
+    try:
+        value = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except (AttributeError, ValueError):
+        return None
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.timestamp()
+
+
+# ---- the commands ----
+
+def command_run(plan, files, args):
+    """PLAN-STORY-983: publish until an end, with the outcome table of the tracker as code. Give the exit code."""
     writes = args.max_writes if args.max_writes is not None else PART_WRITES
     if not 1 <= writes <= 400:
         raise Usage("--max-writes is a number from 1 to 400")
-    line = {"command": "step", "fingerprint_before": before, "fingerprint": None, "same": None, "difference": None,
-            "writes": None, "items_left": None, "stopped": None, "next_at": None, "max_writes": writes,
-            "seconds_preview": None, "seconds_apply": None, "seconds_wait": None}
-    skip, passed = skipped_preview(files)
-    line["preview_skipped"] = skip
-    if skip and passed is None:
-        line["outcome"], line["detail"] = "refused", NO_PASSED
-        return finish(files, line)
-    earlier = open_unknown(files)
-    if earlier is not None:
-        seconds = retry_wait(earlier)
-        if seconds > 0:
-            pause(seconds)
-        line["seconds_wait"] = round(seconds, 1)
-    if skip:
-        # PLAN-STORY-755: the last part wrote nothing, so apply its fingerprint with no preview and no compare.
-        line["fingerprint"] = line["fingerprint_before"] = passed
-    else:
+    minutes = args.minutes if args.minutes is not None else RUN_MINUTES
+    if not 1 <= minutes <= 240:
+        raise Usage("--minutes is a number from 1 to 240")
+    with files.run_lock():
+        if read_state(plan.root).get("enabled") is not True:
+            raise Usage("publication is disabled")
+        return Run(plan, files, args, writes, minutes).loop()
+
+
+class Run:
+    """The state of 1 run: the counts, the rows in a row, and the lines it writes."""
+
+    def __init__(self, plan, files, args, writes, minutes):
+        self.plan, self.files, self.args, self.writes = plan, files, args, writes
+        self.started = wall()
+        self.id = now()
+        self.deadline = self.started + minutes * 60
+        self.calls = 0
+        self.counts = {"parts": 0, "writes": 0, "previews": 0, "recovers": 0}
+        self.fingerprint = None
+
+    def line(self, keys):
+        return write(self.files, {"command": "run", "run": self.id, "max_writes": self.writes, **keys})
+
+    def before_call(self):
+        """Sleep the pace before each Plan call after the first preview and the first apply of the run (Decision 5)."""
+        self.calls += 1
+        if self.calls <= 2:
+            return 0
+        seconds = pace_of(self.plan)
+        pause(seconds)
+        return seconds
+
+    def end(self, word, klass, detail=None, next_at=None):
+        keys = {"end": True, "class": klass, "outcome": word, **self.counts,
+                "seconds": round(wall() - self.started, 1)}
+        if detail is not None:
+            keys["detail"] = detail
+        if next_at is not None:
+            keys["next_at"] = next_at
+        self.line(keys)
+        return EXIT[klass]
+
+    def preview(self):
+        """Make a preview. Give None, or (word, detail) of a failure. The failure line is written here."""
+        waited = self.before_call()
         started = time.monotonic()
-        preview, failure = read_preview(plan)
-        line["seconds_preview"] = round(time.monotonic() - started, 1)
-        if failure:
-            line["outcome"], line["detail"] = failure
-            return finish(files, line)
-        line["fingerprint"] = preview["fingerprint"]
-        found = compare(sync, preview)
-        line["same"] = not found
-        if found:
-            line["difference"] = {"pairs": [list(x) for x in found[:MAX_PAIRS]], "count": len(found)}
-            line["outcome"] = "difference"
-            return finish(files, line)
-    blocked = files.log_takes_a_line()
-    if blocked is not None:
-        # PLAN-STORY-662: the log cannot take a line, so no apply. The line goes only to stdout: an append would fail too.
-        line["outcome"] = "log-not-writable"
-        line["detail"] = f"the log cannot take a line ({errno_name(blocked)}); no apply was made"
-        print(json.dumps({"at": now(), **line}, sort_keys=True))
-        return 1
-    started = time.monotonic()
-    try:
-        _, result, error = ask(plan, ["github", "apply", "--fingerprint", line["fingerprint"], "--writer", args.writer,
-                                      "--actor", args.actor, "--part", "--max-writes", str(writes), "--json"])
-    except PlanTimeout as exc:
-        line["seconds_apply"] = round(time.monotonic() - started, 1)
-        line["outcome"], line["detail"] = "stopped", one_line(exc)
-        return finish(files, line)
-    line["seconds_apply"] = round(time.monotonic() - started, 1)
-    if error is not None:
-        line["outcome"], line["detail"] = classify(error), error
-        if line["outcome"] == "unknown-create":
-            line["retry"] = earlier is None
-        return finish(files, line)
-    line["writes"] = number(result.get("writes"))
-    line["items_left"] = number(result.get("items_left"))
-    stop = result.get("stopped")
-    next_at = result.get("next_at")
-    line["next_at"] = next_at if isinstance(next_at, str) and NEXT_AT.fullmatch(next_at) else None
-    if result.get("published") is True and result.get("complete") is True:
-        line["outcome"] = "published"
-    elif result.get("complete") is False and stop == "part-limit":
-        line["stopped"], line["outcome"] = stop, "part-done"
-    elif result.get("complete") is False and stop in ("hour-budget", "rate-limit"):
-        line["stopped"], line["outcome"] = stop, "wait"
-    else:
-        line["outcome"], line["detail"] = "refused", "the apply gave a result that this script does not know"
-    return finish(files, line)
+        found, failure = read_preview(self.plan)
+        self.counts["previews"] += 1
+        if failure is None:
+            self.fingerprint = found["fingerprint"]
+            return None
+        word, detail = failure
+        self.line({"outcome": word, "detail": detail, "fingerprint": None, "seconds_wait": waited,
+                   "seconds_preview": round(time.monotonic() - started, 1)})
+        return failure
+
+    def loop(self):
+        busy = changed = 0
+        recovered_since_part = False
+        unknown_since_part = False
+        need_preview = True
+        pending_wait = 0.0
+        while True:
+            if wall() >= self.deadline:
+                return self.end("time-up", "done")
+            if need_preview:
+                failure = self.preview()
+                if failure is not None:
+                    word, detail = failure
+                    if word in ("busy", "read-stopped"):
+                        busy += 1
+                        if busy >= 3:
+                            return self.end(word, "next-tick", detail)
+                        continue
+                    if word == "fingerprint-changed":
+                        changed += 1
+                        if changed >= 3:
+                            return self.end(word, "next-tick", detail)
+                        continue
+                    if word == "incomplete":
+                        outcome = self.recover(recovered_since_part)
+                        if outcome is not None:
+                            return outcome
+                        recovered_since_part = True
+                        continue
+                    return self.end(word, "blocked", detail)
+                busy = 0
+                need_preview = False
+            blocked = self.files.log_takes_a_line()
+            if blocked is not None:
+                # PLAN-STORY-662: the log cannot take a line, so no apply. The line goes only to stdout.
+                detail = f"the log cannot take a line ({errno_name(blocked)}); no apply was made"
+                print(json.dumps({"at": now(), "command": "run", "run": self.id, "end": True, "class": "blocked",
+                                  "outcome": "log-not-writable", "detail": detail, **self.counts}, sort_keys=True))
+                return EXIT["blocked"]
+            waited = self.before_call() + pending_wait
+            pending_wait = 0.0
+            keys = apply_part(self.plan, self.fingerprint, self.args, self.writes)
+            keys = {"fingerprint": self.fingerprint, "seconds_wait": round(waited, 1), **keys}
+            word = keys["outcome"]
+            if word == "unknown-create":
+                keys["retry"] = not unknown_since_part
+            self.line(keys)
+            if word in ("published", "part-done", "wait"):
+                self.counts["parts"] += 1
+                self.counts["writes"] += keys["writes"] or 0
+            if word == "published":
+                return self.end("published", "done")
+            if word == "part-done":
+                busy = changed = 0
+                recovered_since_part = unknown_since_part = False
+                continue
+            if word == "wait":
+                busy = 0
+                at = timestamp(keys["next_at"]) if keys["next_at"] else None
+                if at is None:
+                    continue
+                if at > self.deadline:
+                    return self.end("wait", "done", next_at=keys["next_at"])
+                seconds = max(0.0, at - wall())
+                pause(seconds)
+                pending_wait = seconds
+                # The wait to next_at takes the place of the pace before the next apply.
+                self.calls = min(self.calls, 1)
+                continue
+            if word == "fingerprint-changed":
+                changed += 1
+                if changed >= 3:
+                    return self.end(word, "next-tick", keys.get("detail"))
+                need_preview = True
+                continue
+            if word == "busy":
+                busy += 1
+                if busy >= 3:
+                    return self.end(word, "next-tick", keys.get("detail"))
+                continue
+            if word in ("stopped", "incomplete"):
+                outcome = self.recover(recovered_since_part)
+                if outcome is not None:
+                    return outcome
+                recovered_since_part = True
+                need_preview = True
+                continue
+            if word == "unknown-create":
+                if unknown_since_part:
+                    return self.end(word, "blocked", keys.get("detail"))
+                unknown_since_part = True
+                pause(RETRY_WAIT)
+                pending_wait = RETRY_WAIT
+                need_preview = True
+                continue
+            return self.end(word, "blocked", keys.get("detail"))
+
+    def recover(self, recovered_since_part):
+        """1 recover for each stop (Fact 4). Give None to go on, or the exit code of the end."""
+        if recovered_since_part:
+            return self.end("stopped", "blocked", "a second stop came with no part after the last recover")
+        waited = self.before_call()
+        keys = recover_keys(self.plan, self.args.actor)
+        self.counts["recovers"] += 1
+        self.line({"seconds_wait": waited, **keys})
+        if keys["outcome"] == "recover-failed":
+            return self.end("recover-failed", "blocked", keys.get("detail"))
+        return None
+
+
+def last_run(files):
+    """The lines of the last run: the lines with the `run` value of the last line that has one."""
+    lines = files.lines()
+    ids = [x.get("run") for x in lines if isinstance(x.get("run"), str)]
+    if not ids:
+        return None, []
+    return ids[-1], [x for x in lines if x.get("run") == ids[-1]]
 
 
 def recover_permitted(files):
-    """Row 6: the last outcome is a stop, and no recover came before it in this SYNC with no part between."""
-    outcomes = [x["outcome"] for x in files.lines() if isinstance(x.get("outcome"), str)]
-    for index in range(len(outcomes) - 1, -1, -1):
-        if outcomes[index] == "base-saved":
-            outcomes = outcomes[index + 1:]
-            break
+    """Fact 4: the last outcome of the last run is a stop, and no recover came after its last part."""
+    _, lines = last_run(files)
+    outcomes = [x["outcome"] for x in lines if isinstance(x.get("outcome"), str) and not x.get("end")]
     if not outcomes or outcomes[-1] not in ("stopped", "incomplete"):
         return False
     for word in reversed(outcomes[:-1]):
@@ -561,35 +571,14 @@ def recover_permitted(files):
 
 def command_recover(plan, files, args):
     if not recover_permitted(files):
-        raise Usage("recover is not permitted: the last outcome of this SYNC is not a stop, "
+        raise Usage("recover is not permitted: the last outcome of the last run is not a stop, "
                     "or a recover (recovered or recover-failed) came after its last part")
-    started = time.monotonic()
-    line = {"command": "recover", "recovered": [], "check_errors": None}
-    detail = None
-    try:
-        code, result, error = ask(plan, ["recover", "--actor", args.actor, "--json"])
-        if error is not None or code != 0:
-            detail = error or "recover exited with an error"
-        else:
-            ids = result.get("recovered")
-            line["recovered"] = [x for x in ids if isinstance(x, str) and IDENTIFIER.fullmatch(x)] if isinstance(ids, list) else []
-            code, result, error = ask(plan, ["check", "--json"])
-            errors = result.get("errors") if result else None
-            if error is not None:
-                detail = error
-            elif not isinstance(errors, list):
-                detail = "check gave no list of errors"
-            else:
-                line["check_errors"] = len(errors)
-                if errors or code != 0:
-                    detail = "check found errors after recover"
-    except PlanTimeout as exc:
-        detail = one_line(exc)
-    line["seconds"] = round(time.monotonic() - started, 1)
-    line["outcome"] = "recover-failed" if detail else "recovered"
-    if detail:
-        line["detail"] = detail
-    return finish(files, line)
+    run_id, _ = last_run(files)
+    line = write(files, {"command": "recover", "run": run_id, **recover_keys(plan, args.actor)})
+    return 0 if line["outcome"] == "recovered" else 1
+
+
+GONE = "base and step are gone; use run (PLAN-STORY-983)"
 
 
 def main(argv=None):
@@ -597,16 +586,22 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--repo", required=True)
     commands = parser.add_subparsers(dest="command", required=True)
-    base = commands.add_parser("base")
-    base.add_argument("--sync", required=True)
-    step = commands.add_parser("step")
-    step.add_argument("--writer", required=True)
-    step.add_argument("--actor", required=True)
-    step.add_argument("--max-writes", type=int)
+    for gone in ("base", "step"):
+        commands.add_parser(gone, add_help=False)
+    run_parser = commands.add_parser("run")
+    run_parser.add_argument("--writer", required=True)
+    run_parser.add_argument("--actor", required=True)
+    run_parser.add_argument("--max-writes", type=int)
+    run_parser.add_argument("--minutes", type=int)
     recover = commands.add_parser("recover")
     recover.add_argument("--actor", required=True)
-    args = parser.parse_args(argv)
+    # The gone commands take any old option and still give the fixed text (REMAINDER refuses a first `--option`).
+    args, extra = parser.parse_known_args(argv)
+    if extra and args.command not in ("base", "step"):
+        parser.error("unrecognized arguments: " + " ".join(extra))
     try:
+        if args.command in ("base", "step"):
+            raise Usage(GONE)
         if any(arg.startswith("--workspace") for arg in argv):
             raise Usage("the factory selects the workspace; do not pass --workspace")
         root, backend, profile = selection(args.repo)
@@ -615,7 +610,7 @@ def main(argv=None):
         plan = Plan(root, profile)
         plan.check_source()
         files = Files(root)
-        return {"base": command_base, "step": command_step, "recover": command_recover}[args.command](plan, files, args)
+        return {"run": command_run, "recover": command_recover}[args.command](plan, files, args)
     except (Usage, PlanFailure) as exc:
         print(f"sofa-publish: {exc}", file=sys.stderr)
         return 2
