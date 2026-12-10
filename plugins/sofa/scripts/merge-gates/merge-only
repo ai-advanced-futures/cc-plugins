@@ -7,6 +7,7 @@
 GATE_ARGS=4
 . "$(dirname "$0")/lib/common.sh"
 A=$1; H=$2; B=$3
+[ "$(git rev-parse HEAD)" = "$(git rev-parse "$H^{commit}")" ] || { echo "uncertain: H is not the HEAD of the work folder"; exit 3; }
 git merge-base --is-ancestor "$A" "$H" || d "A is not a commit before H"
 nm=$(git rev-list --first-parent --no-merges "$A..$H") || d "git rev-list --no-merges"
 [ -z "$nm" ] || d "a commit after A that is not a merge: $nm"
