@@ -79,6 +79,28 @@ Use this section only when the `docs/adlc/roles/merger.md` of the repository nam
 - **Fail.** When 1 item fails or gives an error, do not merge. Send `BLOCKED · team` to the orchestrator: "PR <n>, head H needs a review", with the item and its output.
 - **Limit.** `git patch-id` does not read line numbers, so a hunk that the merge moves to another place of the same file, with the same text, also gives `SAME`.
 
+## A document-fix head
+
+- **Scope.** Use this section only when `<skill folder>/scripts/sofa-state floor document-fix --repo <main folder>` prints `allow`, and each file of `git diff --name-only --no-renames <B_c>...H` is under `docs/`, no file is under `docs/product/`, and no file is under `.github/workflows/`. For the new head H, it replaces the gate "The `REVIEW` results ... all say `VERDICT: APPROVE`" of step 1. The other gates of step 1 stay. With `refuse`, a head with a fix after the last `APPROVE` gets a new `VERDICT`.
+- **Steps.** Run `git fetch origin main` and `git fetch origin pull/<n>/head`, and write down B_c (`git rev-parse origin/main`). Then all 3 items must be true:
+  1. For each role that the `TASK` lists, read its last `VERDICT` comment (`gh api --paginate repos/{owner}/{repo}/issues/<n>/comments`). It says `APPROVE` and has a line `Head: <commit>`. Call that commit A of the role. The comment of the reviewer also has 1 line `Fix: <path>` for each file that the fix changes. Write these `Fix:` paths, 1 path on each line, to `<work folder>.fixes`. A comment with no `Head:` line, or a reviewer comment with no `Fix:` line, does not pass. When the roles give different heads, run item 2 for the A of each role whose A is not H.
+  2. `${CLAUDE_PLUGIN_ROOT}/scripts/merge-gates/document-fix <work folder> A H <B_c> <work folder>.fixes` prints `FIX <sha list>` and exits 0. `<work folder>` is a worktree of the merger under `<main folder>/.claude/worktrees/`. With the parallel gates, the check helper runs it (gate `document-fix`).
+  3. `ci-required` on H passes (the `ci-required` gate of step 1).
+- **Merge.** Then merge only H, with the merge command of step 4 (`--match-head-commit H`).
+- **The `REUSE` comment.** Post it only after a REST read (`gh api repos/{owner}/{repo}/pulls/<n> --jq .merged`) prints `true` for H, because a comment before the merge can name a head that does not merge. Post it 1 time with `sofa-github gh api repos/{owner}/{repo}/issues/<n>/comments -f body=...`. The comment has these 5 lines:
+
+  ```
+  REUSE: document-fix
+  Approved head: <A, 40 hex>
+  Merged head: <H, 40 hex>
+  Rule: policies.document_fix=allow
+  Fix commits: <the sha list of the FIX line>
+  ```
+
+- **Fail.** When 1 item fails or gives an error, do not merge. Send `BLOCKED · team` to the orchestrator: "PR <n>, head H needs a review", with the item and its output. When the post of the `REUSE` comment fails, do not merge again and do not post again. Run `sofa-state item set --id <work order> --state waiting --waits-for "reuse comment not posted" --session <your name>`, and send `BLOCKED · team` with the text of the comment.
+- **The product line.** Do not edit the `product` line of the Proofs block. The `REUSE` comment gives the approved head and the merged head; a reuse is never a retest.
+- **Limit.** The gate checks the paths of the fix, not the words. A fix with other words in a named file passes. The `REUSE` comment names the fix commits, so a reader can check the words.
+
 ## Update the branch of a PR
 
 Step 2 (a conflict) and step 4 (a branch that is not up to date) send you here. You change the branch of the author, so the review roles must check the new head before the merge.

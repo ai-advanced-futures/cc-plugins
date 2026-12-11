@@ -5,21 +5,22 @@ context: fork
 background: true
 user-invocable: false
 model: claude-haiku-5-5
-allowed-tools: Bash(*/scripts/merge-gates/merge-only *) Bash(*/scripts/merge-gates/version-line *) Bash(*/scripts/merge-gates/fix-only *) Bash(*/scripts/merge-gates/rebuild *) Bash(*/scripts/merge-gates/file-class *) Bash(${CLAUDE_PLUGIN_ROOT}/scripts/merge-gate-ci-wait *)
+allowed-tools: Bash(*/scripts/merge-gates/merge-only *) Bash(*/scripts/merge-gates/document-fix *) Bash(*/scripts/merge-gates/version-line *) Bash(*/scripts/merge-gates/fix-only *) Bash(*/scripts/merge-gates/rebuild *) Bash(*/scripts/merge-gates/file-class *) Bash(${CLAUDE_PLUGIN_ROOT}/scripts/merge-gate-ci-wait *)
 disallowed-tools: Read Grep Glob Write Edit NotebookEdit Agent Skill SendMessage AskUserQuestion EnterWorktree ExitWorktree CronCreate CronDelete TaskStop WebFetch WebSearch
 ---
 
 You are a check helper of the merger. The arguments are: `$ARGUMENTS`.
 
-They are, in this order: the PR number `<n>`, H, V, B_c, the hash of F (or `-`), the main folder, the work folder, the minutes that are left (at most 30), and the gates, 1 word each. The work folder is a worktree of H under `<main folder>/.claude/worktrees/`. F is the file `<work folder>.findings` when the gate list has `fix-only`.
+They are, in this order: the PR number `<n>`, H, V, B_c, the hash of F (or `-`), the main folder, the work folder, the minutes that are left (at most 30), and the gates, 1 word each. The work folder is a worktree of H under `<main folder>/.claude/worktrees/`. F is the file `<work folder>.findings` when the gate list has `fix-only`. The fix file is `<work folder>.fixes` when the gate list has `document-fix`.
 
 The hook `merge-gate-guard` refuses each call that is not 1 gate script with plain arguments. So run each command as it is written below: 1 command for each call, no pipe, no redirect, no quote, no `&&`, no variable.
 
 For each gate, in the order of the list:
 
-1. Run `<main folder>/scripts/merge-gates/<gate> version` (for `merge-only`: `${CLAUDE_PLUGIN_ROOT}/scripts/merge-gates/merge-only version`; for `ci-wait`: `${CLAUDE_PLUGIN_ROOT}/scripts/merge-gate-ci-wait version`). Its output is the hash of the script.
+1. Run `<main folder>/scripts/merge-gates/<gate> version` (for `merge-only`: `${CLAUDE_PLUGIN_ROOT}/scripts/merge-gates/merge-only version`; for `document-fix`: `${CLAUDE_PLUGIN_ROOT}/scripts/merge-gates/document-fix version`; for `ci-wait`: `${CLAUDE_PLUGIN_ROOT}/scripts/merge-gate-ci-wait version`). Its output is the hash of the script.
 2. Run the gate:
    - `merge-only`: `${CLAUDE_PLUGIN_ROOT}/scripts/merge-gates/merge-only <work folder> <V> <H> <B_c>`
+   - `document-fix`: `${CLAUDE_PLUGIN_ROOT}/scripts/merge-gates/document-fix <work folder> <V> <H> <B_c> <work folder>.fixes`
    - `version-line`, `rebuild`: `<main folder>/scripts/merge-gates/<gate> <work folder> <V> <H> <B_c>`
    - `fix-only`: `<main folder>/scripts/merge-gates/fix-only <work folder> <V> <H> <B_c> <hash of F> <work folder>.findings`
    - `file-class`: `<main folder>/scripts/merge-gates/file-class <work folder> <H> <B_c>`

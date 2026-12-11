@@ -154,7 +154,7 @@ Each PR description, from every role, ends with this block. Each line has a link
 ## Proofs
 - concept: <ADR, system-design page, knowledge page or docs/proofs/<name>> | n/a: plain work, the spec has no unknown
 - process: spec <PR link> · review: <role that reviews>, see the VERDICT comments · roadmap <STORY-nn> · decisions below
-- product: pending | <how the verifier ran it as a user> | n/a: document PR
+- product: pending | <how the verifier ran it as a user> · tested head <40-hex> | n/a: document PR · tested head none
 ## Autonomous decisions
 - <D-id> (<level>, <confidence>, <reversibility>, <visibility>): <one line> | none
 ```

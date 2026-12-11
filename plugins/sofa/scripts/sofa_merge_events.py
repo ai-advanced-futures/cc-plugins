@@ -32,7 +32,8 @@ COLUMNS = ["key", "kind", "source", "at", "log_file", "log_line", "end_at", "pr"
 HELPER_SKILL = "sofa:merge-gate-check"
 HOLD = 2000
 GATE_SCRIPTS = {"merge-only": "merge-only", "version-line": "version-line", "rebuild": "rebuild",
-                "fix-only": "fix-only", "file-class": "file-class", "merge-gate-ci-wait": "ci-wait"}
+                "fix-only": "fix-only", "file-class": "file-class", "merge-gate-ci-wait": "ci-wait",
+                "document-fix": "document-fix"}
 LEASE_VERBS = {"take": re.compile(r"^generation [0-9]+ expires \S+$", re.M),
                "renew": re.compile(r"^generation [0-9]+ expires \S+$", re.M),
                "check": re.compile(r"^generation [0-9]+ ok$", re.M),

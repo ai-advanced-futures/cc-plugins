@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# The document-fix gate of a document PR, gate name document-fix (sofa plugin, ADR-0031, PLAN-STORY-816, D-11749).
+# Usage: document-fix <work folder> <A> <H> <B_c> <fix file>. A = the head of the APPROVE, H = the new head,
+# B_c = the main commit that the merger fetched, fix file = the `Fix:` paths of the APPROVE at A, 1 path on each line.
+# It prints FIX <sha list> (exit 0) when each commit after A that is not a merge changes (M) only paths of the fix file,
+# each under docs/ and not under docs/product/, and each merge after A takes only commits of B_c.
+# Else it prints DIFF (<cause>) (exit 1). A bad call prints uncertain (exit 3).
+# The script reads B_c from its argument, never origin/main. It changes no ref, no worktree and no branch.
+# Limit (D-11750): it checks the paths of the fix, not the words. The REUSE comment names the fix commits.
+GATE_ARGS=5
+. "$(dirname "$0")/lib/common.sh"
+A=$1; H=$2; B=$3; F=$4
+case "$F" in /*) ;; *) echo "uncertain: the fix file is not an absolute path"; exit 3 ;; esac
+[ -s "$F" ] || { echo "uncertain: no fix file or an empty fix file"; exit 3; }
+grep -q '[^[:space:]]' "$F" || { echo "uncertain: the fix file names no path"; exit 3; }
+[ "$(git rev-parse HEAD)" = "$(git rev-parse "$H^{commit}")" ] || { echo "uncertain: H is not the HEAD of the work folder"; exit 3; }
+git rev-parse --verify -q "$B^{commit}" >/dev/null || { echo "uncertain: B_c is not a commit"; exit 3; }
+git merge-base --is-ancestor "$A" "$H" || d "A is not a commit before H"
+oct=$(git rev-list --min-parents=3 "$A..$H") || d "git rev-list --min-parents=3"
+[ -z "$oct" ] || d "a merge with 3 or more parents: $oct"
+ms=$(git rev-list --first-parent --merges "$A..$H") || d "git rev-list --merges"
+for m in $ms; do
+  p2=$(git rev-parse --verify -q "$m^2") || d "no second parent of $m"
+  git merge-base --is-ancestor "$p2" "$B" || d "the merge $m takes $p2, which is not a commit of B_c"
+  # A merge adds no change of its own: its tree is the clean merge of its 2 parents.
+  t=$(git merge-tree --write-tree "$m^1" "$p2" 2>/dev/null) || d "the merge $m has a conflict"
+  [ "$t" = "$(git rev-parse "$m^{tree}")" ] || d "the merge $m adds a change of its own"
+done
+fx=$(git rev-list --reverse --first-parent --no-merges "$A..$H") || d "git rev-list --no-merges"
+[ -n "$fx" ] || d "no fix commit after A"
+for c in $fx; do
+  ns=$(git diff-tree --no-commit-id --no-renames -r --name-status "$c") || d "git diff-tree $c"
+  [ -n "$ns" ] || d "the commit $c changes no file"
+  while IFS=$'\t' read -r st p; do
+    [ "$st" = M ] || d "the commit $c has the status $st for $p"
+    case "$p" in docs/product/*) d "the commit $c changes $p, under docs/product/" ;; docs/*) ;; *) d "the commit $c changes $p, outside docs/" ;; esac
+    grep -Fxq -- "$p" "$F" || d "the commit $c changes $p, which is not a Fix: path"
+  done <<< "$ns"
+done
+echo "FIX" $fx
