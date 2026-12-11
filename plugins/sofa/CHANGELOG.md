@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.6.257
+
+The auto mode entry `Team branch update` permits the update of a pull request branch only in a scratch worktree that `sofa-worktree scratch` made. It no longer names a `git worktree add --detach` in a temporary folder, because the entry `Team worktree rules` blocks that command, and the 2 entries were opposite. The merger role already uses only `sofa-worktree scratch`. Run `sofa-automode apply` again after the update, because `check` now says that the rules are not current.
+
 ## 22.6.256
 
 Scratch worktrees get 1 place and 3 rules. A scratch worktree is a detached copy of a commit that a role uses for a check, for example the verifier for a PR head and the merger for a merge check. Its place is now `/tmp/sofa-worktrees/<name of the main folder>/`.
