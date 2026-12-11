@@ -79,6 +79,18 @@ def _defs() -> dict:
 
 
 @lru_cache(maxsize=None)
+def text_keys(type_name) -> frozenset:
+    """The keys of a page type that hold a single text: the type is `string`, or `string` and `null`,
+    with no `enum`, no `const` and no `$ref` (STORY-50, D-11714). A key with a `pattern` is one."""
+    if type_name not in TYPES:
+        return frozenset()
+    properties = _defs().get(type_name, {}).get("properties", {})
+    return frozenset(key for key, spec in properties.items()
+                     if spec.get("type") in ("string", ["string", "null"])
+                     and not {"enum", "const", "$ref"} & spec.keys())
+
+
+@lru_cache(maxsize=None)
 def _validator(type_name):
     from jsonschema import Draft7Validator
 

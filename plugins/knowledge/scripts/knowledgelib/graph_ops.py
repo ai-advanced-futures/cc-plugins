@@ -10,16 +10,37 @@ import yaml
 
 from knowledgelib import DataError, FileError, UsageError, WriteRefused, graph_regen, links, logbook, manifest, okf, registry
 from knowledgelib.graph import (DEFAULT_DIR, GRAPH, LINK_FIELDS, MANIFEST_BODY, OPERATIONS, SLUG_RE, TYPES,
-                                bundle_dir, manifest_fields, plugin_actor, stamp, validate)
+                                bundle_dir, manifest_fields, plugin_actor, stamp, text_keys, validate)
 
 PROTECTED_KEYS = ("type", "generated", "protected")
 
 
-def parse_set(item) -> tuple[str, object]:
+class _TextTimeLoader(yaml.SafeLoader):
+    """A SafeLoader that reads a date or a time as the text that the person gave, at each depth
+    of a list or a map. A copy of the loader of business-domain dddlib/page.py (STORY-50)."""
+
+
+_TextTimeLoader.yaml_implicit_resolvers = {
+    first: [(tag, regexp) for tag, regexp in resolvers if tag != "tag:yaml.org,2002:timestamp"]
+    for first, resolvers in yaml.SafeLoader.yaml_implicit_resolvers.items()
+}
+
+
+def load_set_value(text):
+    """The value of one `set` or `new --set` item, read as YAML with a date or a time kept as text."""
+    return yaml.load(text, Loader=_TextTimeLoader)
+
+
+def parse_set(item, text_keys=frozenset()) -> tuple[str, object]:
+    """Split KEY=VALUE. A single-text key keeps the value as typed, with the end spaces removed
+    (D-11714). Each other key reads through load_set_value."""
     if "=" not in item:
         raise UsageError(f"{item!r} is not KEY=VALUE")
     key, value = item.split("=", 1)
-    return key.strip(), (yaml.safe_load(value) if value.strip() else "")
+    key = key.strip()
+    if key in text_keys:
+        return key, value.strip()
+    return key, (load_set_value(value) if value.strip() else "")
 
 
 def slugify(title) -> str:
@@ -100,8 +121,9 @@ def _edit(root, key, change, actor, new_body=None) -> Path:
 
 
 def _apply_sets(frontmatter, sets, verb) -> None:
+    keys = text_keys(frontmatter.get("type"))
     for item in sets:
-        key, value = parse_set(item)
+        key, value = parse_set(item, keys)
         if key in PROTECTED_KEYS:
             raise UsageError(f"{verb} does not change {key}. Only a person changes protected.")
         frontmatter[key] = value

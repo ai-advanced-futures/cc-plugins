@@ -232,7 +232,7 @@ def distractor(spec, number):
 def write_page(root, item):
     sets = ["status=stable"]
     if item["kind"] == "Source":
-        sets += ["source_kind=report", "source_published='2041-12-01'",
+        sets += ["source_kind=report", "source_published=2041-12-01",
                  f"resource=raw/{graph_ops.slugify(item['title'])}.md"]
     file = graph_ops.new(root, item["kind"], item["title"], item["sentences"][0], sets, ACTOR)
     path = "/" + file.relative_to(root / graph.DEFAULT_DIR).as_posix()

@@ -16,21 +16,21 @@ SAVE = Path(__file__).resolve().parents[1] / "scripts" / "knowledge_graph.py"
 # (type, title, description, extra --set values, text)
 PAGES = [
     ("Source", "Minutes of the March meeting", "The minutes of the garden committee, March 2031.",
-     ["resource=raw/minutes-2031-03.md", "source_kind=transcript", "source_published='2031-03-14'"],
+     ["resource=raw/minutes-2031-03.md", "source_kind=transcript", "source_published=2031-03-14"],
      "The committee met on 14 March 2031. Ines Okoro led the meeting.\n\n"
      "The committee set the plot fee at 40 florins for each season. Nine members voted for it and two "
      "voted against it.\n\n"
      "The committee did not decide who repairs the east fence. Tomas Vell said that the landowner must "
      "pay for it. The item moved to the next meeting."),
     ("Source", "Treasurer report of June", "The report of the treasurer for the first half of 2031.",
-     ["resource=raw/treasurer-2031-06.md", "source_kind=report", "source_published='2031-06-30'"],
+     ["resource=raw/treasurer-2031-06.md", "source_kind=report", "source_published=2031-06-30"],
      "The treasurer, Ruth Abara, wrote this report on 30 June 2031.\n\n"
      "The garden has 62 plots. 55 plots are let and 7 are empty.\n\n"
      "The report gives the plot fee as 45 florins. This is not the value of the March minutes. The "
      "report does not say when the fee changed.\n\n"
      "The income from fees was 2,475 florins. The water bill was 610 florins."),
     ("Source", "Notice of the fee correction", "A notice that corrects the fee in the treasurer report.",
-     ["resource=raw/notice-2031-07.md", "source_kind=article", "source_published='2031-07-09'"],
+     ["resource=raw/notice-2031-07.md", "source_kind=article", "source_published=2031-07-09"],
      "The committee sent this notice on 9 July 2031.\n\n"
      "The fee in the treasurer report of June is wrong. The plot fee is 40 florins, as the committee "
      "set it in March. The treasurer used the fee of a draft that the committee did not pass.\n\n"
