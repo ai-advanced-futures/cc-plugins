@@ -1,6 +1,6 @@
 # ADLC — Agent Development Life Cycle
 
-<!-- sofa-template-version: 38 -->
+<!-- sofa-template-version: 39 -->
 
 This file defines the agent team for this repository.
 The `sofa:start` skill reads this file to start the team.
@@ -23,6 +23,7 @@ The `sofa:setup` skill fills these values.
 | Orchestrator name | `<prefix>-orchestrator` |
 | Permission mode | `auto` (the `--permission-mode` of each team session that `dispatch.sh` starts: `auto` or `bypassPermissions`; `auto` when the row is missing) |
 | Risk appetite | `<mvp \| early customers \| established>` (section 4, "Decision tables") |
+| Agreement rule | `on, 3` (`off`, `on, 2` or `on, 3`: how many roles must recommend the same option before decision-judge decides a `middle` question with confidence `medium`; section 4, "Decision tables". A missing row is `off`) |
 | Information sources decide | `<never \| new features>` (role file of decision-judge, "Decision sources and information sources": when decision-judge can decide from a page of the `knowledge` graph) |
 | Product docs | `docs/product/prd` (requirements; Plan holds the roadmap) |
 | System design | `docs/product/system-design`, or `none` |
@@ -474,4 +475,4 @@ Each start prompt names the store name of its session. The orchestrator writes i
 
 | Date | Change | Why |
 |---|---|---|
-| `<date>` | Created from the sofa template version 38 | Team setup for `<repo>` |
+| `<date>` | Created from the sofa template version 39 | Team setup for `<repo>` |

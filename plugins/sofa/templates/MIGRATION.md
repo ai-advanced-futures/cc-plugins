@@ -4,6 +4,15 @@ The `sofa:start` skill reads this file when `docs/adlc.md` has a lower `sofa-tem
 
 The floor configuration `.claude/sofa-floor.json` has its own revision, not a step of this file. To move it from revision 1 to revision 2 (sofa 22.6.131, PLAN-STORY-667): first update the sofa plugin on each station of the factory, because an older plugin stops on a revision 2 file. Then run `sofa-state floor migrate --write` in a worktree, and merge the file in a PR.
 
+## 38 → 39
+
+A team turns the agreement rule of decision-judge on or off, and sets the number of roles that must agree (PLAN-STORY-637). This step changes only section 1 and section 9, and starts no session.
+
+1. Section 1: add the row `Agreement rule` of the template right after the row `Risk appetite`. When section 4 of the repository already has an agreement rule paragraph (a paragraph that starts with `Agreement rule`), write the value `on, 3`. Else write the value `off`, so the repository keeps its current behavior.
+2. When the repository has its own text of the agreement rule (a paragraph of section 4 that starts with `Agreement rule`, or a section of `docs/adlc/roles/decision-judge.md`), delete it or change it in this migration so that it gives the same answer as `references/decision-tables.md`, "Agreement rule". Else write a replace statement that names its decision.
+3. Section 9: add the row `Migrated to sofa template version 39; the Agreement rule row of section 1`.
+4. Set `<!-- sofa-template-version: 39 -->`.
+
 ## 37 → 38
 
 The live Board rows name the files that the board-writer publishes (`index.html` and `data.json`, and `live.json` after `/sofa:board live artifact stop`), in place of the old documents `board/state` and `board_parts/*`. This step changes only section 3 and section 9, and starts no session.

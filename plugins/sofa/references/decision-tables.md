@@ -44,3 +44,25 @@ Strict:
 | Direction | Ask | Ask | Ask |
 
 A question with `priority: blocks later` at level `direction` is always `Ask`.
+
+## Agreement rule
+
+Read the row `Agreement rule` of section 1 of `docs/adlc.md`. When the row is `off` or missing, skip this section.
+
+When the row is `on, <n>`, a question at level `middle` with confidence `medium` is `Decide`, in each band, when all of these are true:
+- Its reversibility is `reversible`.
+- The answer changes no ADR.
+- The question is not about a permission, a secret, a public name, money or a delete. These stay `Ask`.
+- decision-judge did not object at step 4 (it objects, for example, when an earlier `ANSWER` of the same feature disagrees with the pick), the card has no line `Human only:`, and no rule of a person that hitl confirmed covers the question (a `RETRO` of hitl, PLAN-STORY-627; an open `hitl.rule.<question ID>` key is not a rule). Each of these stays `Ask`, also when the roles agree.
+- <n> roles recommend the same option. With `on, 3`: the asking role, the role that owns the brain of the question (section 3, "Who writes which file"), and decision-judge. With `on, 2`: the asking role and decision-judge. The pick of the assessor is the recommendation of decision-judge when decision-judge does not object at step 4: the assessor is not 1 more role.
+
+Else use the tables above. decision-judge writes each recommendation in the decision summary.
+
+| Row | Recommendations | Outcome |
+|---|---|---|
+| `off` | asking A, owner A, judge A | the table |
+| `on, 3` | asking A, owner A, judge A | `Decide` |
+| `on, 3` | asking A, owner B, judge A | the table (2 of 3) |
+| `on, 2` | asking A, judge A | `Decide` |
+| `on, 3` | asking A, owner A, judge A, the question deletes data | `Ask` |
+| `on, 3` | asking A, owner A, assessor A, decision-judge objects at step 4 | `Ask` |
