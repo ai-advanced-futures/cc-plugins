@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.2.47
+
+`knowledge_graph.py set` and `new --set` keep the value of a single-text key (`title`, `description`, `resource`, `source_published`, `stale_after` and the other text slots) as typed, with the end spaces removed. A date, a text with `: ` or `#`, and a text that starts with `[`, `-`, `*`, `!`, `@` or `{` no longer stop the command or lose a part. A quoted value now keeps its quote marks: `description='quoted'` writes `'quoted'`. To write a text with no quote marks, give it with no quote marks. A list or a map reads as before, and a date or a time in it stays the text given (STORY-50).
+
 ## 2.2.46
 
 `docs/brain-studio.md` has no `Version` column now. The version PR writes a version only in the files of the plugin that it bumps, so the versions of the other plugins on this page were old, and the row of `mission-control` stopped the version PR. Read the version of a plugin in its `plugin.json` or with `claude plugin list`.
