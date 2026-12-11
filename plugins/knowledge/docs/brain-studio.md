@@ -35,33 +35,33 @@ A member is one of two types.
 
 ### Brain-writers
 
-| Plugin | Version | Used by | Brain (page types) |
-|---|---|---|---|
-| `knowledge` | 2.1.1 | Everyone on the team | Generic graph: Concept, Entity, Synthesis, Source, OpenQuestion. It also owns the standard, the registry, and the general check. |
-| `product` | 6.11.1 | Product managers, owners | The PRD: Capability, Journey, Persona, Problem, Need, Constraint, Decision, Experience, Risk, Metric, and more. It has a second graph for the roadmap. That graph is legacy: the live roadmap is the `plan` plugin. |
-| `architecture` | 1.2.1 | Architects | ADRs, with a `lifecycle` field. |
-| `system-design` | 0.3.0 | Architects | System design: Component, Interface, QualityScenario, Convention, DataEntity, DeploymentNode, and more. |
-| `business-domain` | 2.0.0 | Owners, architects | Domain model: Context, Term, Aggregate, Event, Relationship, Subdomain. |
-| `competitive-intelligence` | 1.12.0 | Strategy leads | Competitors: Competitor, Offer, SwotItem, Moat, Threat, Recommendation, Gap, Run. |
-| `jtbd-market-discovery` | 1.12.0 | Product managers, strategy leads | Jobs To Be Done: Job, JobStep, Outcome, Segment, WtpValidation, Run. |
-| `business-case` | 0.12.0 | Owners, strategy leads | The case: Case, Part, Evidence, Figure, Finding, Review, Decision, Verdict. |
-| `ux-hci-design` | 1.9.0 | UX designers | UX: Persona, Journey, MentalModel, Concept, Screen, StateRule, InteractionRule, Evaluation, EvalFinding. |
-| `value-ip` | 1.4.0 | Strategy leads, owners | Value and IP: Run, Differentiator, Verdict, Gap. |
-| `mission-control` | 3.34.2 | Project leads | Missions: Run, Mission, Dpo, Decision, Lesson, Outcome. |
+| Plugin | Used by | Brain (page types) |
+|---|---|---|
+| `knowledge` | Everyone on the team | Generic graph: Concept, Entity, Synthesis, Source, OpenQuestion. It also owns the standard, the registry, and the general check. |
+| `product` | Product managers, owners | The PRD: Capability, Journey, Persona, Problem, Need, Constraint, Decision, Experience, Risk, Metric, and more. It has a second graph for the roadmap. That graph is legacy: the live roadmap is the `plan` plugin. |
+| `architecture` | Architects | ADRs, with a `lifecycle` field. |
+| `system-design` | Architects | System design: Component, Interface, QualityScenario, Convention, DataEntity, DeploymentNode, and more. |
+| `business-domain` | Owners, architects | Domain model: Context, Term, Aggregate, Event, Relationship, Subdomain. |
+| `competitive-intelligence` | Strategy leads | Competitors: Competitor, Offer, SwotItem, Moat, Threat, Recommendation, Gap, Run. |
+| `jtbd-market-discovery` | Product managers, strategy leads | Jobs To Be Done: Job, JobStep, Outcome, Segment, WtpValidation, Run. |
+| `business-case` | Owners, strategy leads | The case: Case, Part, Evidence, Figure, Finding, Review, Decision, Verdict. |
+| `ux-hci-design` | UX designers | UX: Persona, Journey, MentalModel, Concept, Screen, StateRule, InteractionRule, Evaluation, EvalFinding. |
+| `value-ip` | Strategy leads, owners | Value and IP: Run, Differentiator, Verdict, Gap. |
+| `mission-control` | Project leads | Missions: Run, Mission, Dpo, Decision, Lesson, Outcome. |
 
 ### Feeders
 
-| Plugin | Version | Used by | What it makes, and where it goes |
-|---|---|---|---|
-| `pricing` | 1.13.9 | Product managers, pricing leads | Price and package files in `.pricing/`. It reads the jtbd and competitive-intelligence graphs. |
-| `gtm` | 1.12.6 | Marketing and sales leads | Brand, marketing, and sales files. It reads the jtbd, competitive-intelligence, and value-ip graphs. |
-| `product-finance` | 0.16.0 | Product managers, finance partners | Financial analysis in `.product-finance/`. It reads the jtbd graph. |
-| `strategic-partnerships` | 2.2.1 | Business development leads | A partnership strategy and a go or no-go result. It reads no graph. |
-| `corporate-development` | 0.20.4 | Corporate development leads | An M&A pipeline on one target. It reads the pages of the value-ip graph. |
-| `data-strategy` | 0.3.4 | Data and engineering leaders | A strategy report, a platform ADR file, and a data roadmap. It reads no graph and does not save the ADR with `architecture`. |
-| `aiml` | 0.8.1 | Engineers, engineering leaders | Design and plan files for an AI or ML feature in `.aiml/`. It reads no graph. |
-| `grounded-synthesis` | 0.4.7 | Anyone who checks a draft | A gap report on a draft against its source files. It reads no graph. |
-| `architecture-assess` | 1.0.3 | Architects | Assessments and designs. It is a feeder that writes into two brains, but only through their plugins: `architecture:learn` for each ADR and `system_design.py` for each design page. Each save needs a yes from the person. |
+| Plugin | Used by | What it makes, and where it goes |
+|---|---|---|
+| `pricing` | Product managers, pricing leads | Price and package files in `.pricing/`. It reads the jtbd and competitive-intelligence graphs. |
+| `gtm` | Marketing and sales leads | Brand, marketing, and sales files. It reads the jtbd, competitive-intelligence, and value-ip graphs. |
+| `product-finance` | Product managers, finance partners | Financial analysis in `.product-finance/`. It reads the jtbd graph. |
+| `strategic-partnerships` | Business development leads | A partnership strategy and a go or no-go result. It reads no graph. |
+| `corporate-development` | Corporate development leads | An M&A pipeline on one target. It reads the pages of the value-ip graph. |
+| `data-strategy` | Data and engineering leaders | A strategy report, a platform ADR file, and a data roadmap. It reads no graph and does not save the ADR with `architecture`. |
+| `aiml` | Engineers, engineering leaders | Design and plan files for an AI or ML feature in `.aiml/`. It reads no graph. |
+| `grounded-synthesis` | Anyone who checks a draft | A gap report on a draft against its source files. It reads no graph. |
+| `architecture-assess` | Architects | Assessments and designs. It is a feeder that writes into two brains, but only through their plugins: `architecture:learn` for each ADR and `system_design.py` for each design page. Each save needs a yes from the person. |
 
 ### Not members
 
