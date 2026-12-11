@@ -4,6 +4,15 @@ The `sofa:start` skill reads this file when `docs/adlc.md` has a lower `sofa-tem
 
 The floor configuration `.claude/sofa-floor.json` has its own revision, not a step of this file. To move it from revision 1 to revision 2 (sofa 22.6.131, PLAN-STORY-667): first update the sofa plugin on each station of the factory, because an older plugin stops on a revision 2 file. Then run `sofa-state floor migrate --write` in a worktree, and merge the file in a PR.
 
+## 37 → 38
+
+The live Board rows name the files that the board-writer publishes (`index.html` and `data.json`, and `live.json` after `/sofa:board live artifact stop`), in place of the old documents `board/state` and `board_parts/*`. This step changes only section 3 and section 9, and starts no session.
+
+1. Section 3, the table of roles: in the row that starts with `| board-writer |`, when the last cell names `board_parts`, replace that cell with the cell of the template row. Else skip this item.
+2. Section 3, "Who writes which file": when the row that starts with `| The live Board artifact` names `board_parts`, replace the row with the template row. Else skip this item.
+3. Section 9: add the row `Migrated to sofa template version 38; the live Board rows name the files of the artifact`.
+4. Set `<!-- sofa-template-version: 38 -->`.
+
 ## 36 → 37
 
 Slack and Teams speak as one factory and show the state of a person's Slack message. This step changes section 2, section 9, and chat role overlays when present. It starts no session.

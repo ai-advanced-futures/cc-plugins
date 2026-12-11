@@ -1,6 +1,6 @@
 # ADLC — Agent Development Life Cycle
 
-<!-- sofa-template-version: 37 -->
+<!-- sofa-template-version: 38 -->
 
 This file defines the agent team for this repository.
 The `sofa:start` skill reads this file to start the team.
@@ -118,7 +118,7 @@ Tier: `always` sessions start with the team. `on demand` sessions start at the f
 | scribe | `on demand` | `claude-sonnet-5-5` | `medium` | `300k` | `Concise` | 1 | A `learn:`, `validate` or `lower` task | station, knowledge:learn, knowledge:validate | Facts, answers, results | Pages in the `knowledge` brain, veracity updates |
 | tracker | `on demand` | `claude-haiku-5-5` | `medium` | `200k` | `Concise` | 1 | The orchestrator asks for assignment, claim coordination, or board publication | station, plan:read, plan:assign, plan:publish | Plan item, actual working station, existing Project | Responsibility, claim report, board publication |
 | plan-auditor | `on demand` | `claude-sonnet-5-5` | `high` | `300k` | `Concise` | 1 | Each merge on `main`, and every 30 minutes | station, loop, plan:read, plan:status, wrapup | Merges, selected Plan, state store | Checked Plan corrections, Sofa projections and metrics |
-| board-writer | `on demand` | `claude-haiku-5-5` | `low` | `200k` | `Concise` | 1 | The kv value `board.live.url` is set (`/sofa:board live artifact`); then it runs until `/sofa:board live artifact stop` | station, loop | `sofa-board live-data`, `board.live.versions` | The documents `board/state` and `board_parts/*` of the live Board |
+| board-writer | `on demand` | `claude-haiku-5-5` | `low` | `200k` | `Concise` | 1 | The kv value `board.live.url` is set (`/sofa:board live artifact`); then it runs until `/sofa:board live artifact stop` | station, loop | `sofa-board live-data`, `board.live.versions` | The files `index.html` and `data.json` of the live Board |
 | merger | `on demand` | `claude-sonnet-5-5` | `medium` | `300k` | `Concise` | 1 | All reviews of a PR are in | station | PR number and verdicts | Merged PR, or `BLOCKED` |
 | monitoring | `on demand` | `claude-sonnet-5-5` | `medium` | `300k` | `Concise` | 1 | An environment with logs or metrics exists, or a feature is `done` | station, loop, plan:read, plan:status | Logs, metrics, traces, evals | Checked `released` states, problem reports |
 | scheduler | `cron` | `claude-sonnet-5-5` | — | — | — | — | Every 5 minutes (system cron) | bg-watch | Session states | Restarted sessions |
@@ -167,7 +167,7 @@ The work of each role is in `<skill folder>/references/roles/<role>.md` and, if 
 | Plan responsibility and claim coordination | tracker |
 | GitHub Project publication from Plan; board from `main` for legacy Product | tracker, as the board publisher of section 1 |
 | The Board configuration `.claude/sofa-board.json` (the rules of the owner; a file of the repository) | A person, by a PR (`/sofa:setup`, step 5.8) |
-| The live Board artifact (the documents `board/state` and `board_parts/*`) | board-writer |
+| The live Board artifact (the files `index.html` and `data.json`, and `live.json` after `/sofa:board live artifact stop`) | board-writer |
 | The Done checklist file (the path of the row `Done checklist file`; a file of the repository) | A person, by a PR (`/sofa:setup`, step 5.9) |
 | Plan claims and heartbeats | the actual working station |
 | Roadmap release state | monitoring |
@@ -474,4 +474,4 @@ Each start prompt names the store name of its session. The orchestrator writes i
 
 | Date | Change | Why |
 |---|---|---|
-| `<date>` | Created from the sofa template version 37 | Team setup for `<repo>` |
+| `<date>` | Created from the sofa template version 38 | Team setup for `<repo>` |
