@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.6.252
+
+decision-judge and its assessor read the decision tables from the new plugin file `references/decision-tables.md` (PLAN-STORY-634). Section 4 of the ADLC template keeps the same text. A repository with other tables keeps them: the template 35 → 36 step of `MIGRATION.md` writes the line `Use the decision tables of section 4 of docs/adlc.md. This replaces references/decision-tables.md (<ADR or D-id>).` in `docs/adlc/roles/decision-judge.md`, and step 5 of decision-judge then reads section 4. The orchestrator and decision-judge get the section "A question inside the scope of the team": such a question goes to decision-judge, never straight to a person, and each `Ask` card has the line `asked because: <reason>`. No run that works today stops.
+
 ## 22.6.251
 
 The private-data scan of the template test and 5 other test outputs now fail when their Python stops with an error, in place of a pass.
