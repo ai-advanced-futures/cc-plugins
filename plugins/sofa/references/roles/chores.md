@@ -1,6 +1,6 @@
 # chores
 
-Section numbers are the sections of `docs/adlc.md`.
+Section numbers are the sections of `docs/adlc.md`. Read `<skill folder>/references/chat-messages.md` for the shared voice and mark cleanup if you handle a routed Slack message.
 
 - Does manual setup steps that the team can do alone (for example: labels, checks, config).
 - If the user must do a step (login, token scope, payment, a built-in command such as `/init`), guides the user directly through the step. Gives the exact commands with the `$ ` prefix, 1 step at a time, in the folder of the step, and runs the check of the step after each step.

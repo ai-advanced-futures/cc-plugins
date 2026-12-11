@@ -48,6 +48,10 @@
            the app (reactions.add with the bot token). Print 1 JSON line: channel, ts, name
            and added. When the app already has that reaction on the message, added is false
            and the exit code is 0.
+  unreact --ts TS --name NAME [--channel NAME]
+           Remove the app's reaction NAME from the message TS (reactions.remove with the
+           bot token). Print 1 JSON line: channel, ts, name and removed. When the app has
+           no such reaction on the message, removed is false and the exit code is 0.
 
 The token comes from readiness.slack_token: the environment, else the env block of
 .claude/settings.local.json. It is never printed. The base URL of the Slack API is
@@ -57,7 +61,7 @@ goes to that URL, so only https://slack.com/api/ and an http address on this com
 The Slack calls are in slack_web.py, which sofa-people uses too.
 
 Exit code: 0 on success, 1 on a failed check or a Slack error (for post, replies,
-reactions, react and link: also no channel in docs/adlc.md, a channel that the bot cannot see, and a list
+reactions, react, unreact and link: also no channel in docs/adlc.md, a channel that the bot cannot see, and a list
 that does not end: more than 50 pages, or a cursor that Slack gave 2 times; for
 whoami: also a missing scope), 2 on a usage error or a value that breaks a rule, 3 when there
 is no bot token (the fix is /sofa:setup).
@@ -93,6 +97,7 @@ METHOD_SCOPES = {
     "conversations.replies": ["channels:history", "groups:history"],
     "reactions.add": ["reactions:write"],
     "reactions.get": ["reactions:read"],
+    "reactions.remove": ["reactions:write"],
     "users.info": ["users:read"],
 }
 
@@ -482,6 +487,8 @@ REACTION_NAME_RE = re.compile(r"[a-z0-9_+-]{1,64}")
 
 
 def cmd_react(args):
+    method, unchanged_error, field = ("reactions.remove", "no_reaction", "removed") if args.command == "unreact" else (
+        "reactions.add", "already_reacted", "added")
     token = bot_token(args.root)
     check_ts("--ts", args.ts)
     if not REACTION_NAME_RE.fullmatch(args.name):
@@ -490,17 +497,17 @@ def cmd_react(args):
     name, channel_id = resolve_channel(token, args)
     params = {"channel": channel_id, "timestamp": args.ts, "name": args.name}
 
-    def add():
+    def change():
         try:
-            slack_call(token, "reactions.add", params)
+            slack_call(token, method, params)
             return True
         except SlackError as e:
-            if e.error == "already_reacted":  # the reaction is there: no error
+            if e.error == unchanged_error:
                 return False
             raise
 
-    added = read_call(token, name, add)
-    print(json.dumps({"channel": channel_id, "ts": args.ts, "name": args.name, "added": added}))
+    changed = read_call(token, name, change)
+    print(json.dumps({"channel": channel_id, "ts": args.ts, "name": args.name, field: changed}))
 
 
 # ---------------------------------------------------------------- main
@@ -549,12 +556,13 @@ def main():
     p.add_argument("--channel", help="the channel name (default: Slack of docs/adlc.md)")
     p.add_argument("--root", default=".")
     p.set_defaults(run=cmd_link)
-    p = sub.add_parser("react")
-    p.add_argument("--ts", required=True, help="the time stamp of the message")
-    p.add_argument("--name", required=True, help="the reaction name with no colons, such as saluting_face")
-    p.add_argument("--channel", help="the channel name (default: Slack of docs/adlc.md)")
-    p.add_argument("--root", default=".")
-    p.set_defaults(run=cmd_react)
+    for command in ("react", "unreact"):
+        p = sub.add_parser(command, help="add a reaction as the app" if command == "react" else "remove the app's reaction")
+        p.add_argument("--ts", required=True, help="the time stamp of the message")
+        p.add_argument("--name", required=True, help="the reaction name with no colons, such as saluting_face")
+        p.add_argument("--channel", help="the channel name (default: Slack of docs/adlc.md)")
+        p.add_argument("--root", default=".")
+        p.set_defaults(run=cmd_react)
     args = parser.parse_args()
     try:
         args.run(args)

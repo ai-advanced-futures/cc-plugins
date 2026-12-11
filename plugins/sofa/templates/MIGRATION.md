@@ -4,6 +4,16 @@ The `sofa:start` skill reads this file when `docs/adlc.md` has a lower `sofa-tem
 
 The floor configuration `.claude/sofa-floor.json` has its own revision, not a step of this file. To move it from revision 1 to revision 2 (sofa 22.6.131, PLAN-STORY-667): first update the sofa plugin on each station of the factory, because an older plugin stops on a revision 2 file. Then run `sofa-state floor migrate --write` in a worktree, and merge the file in a PR.
 
+## 36 → 37
+
+Slack and Teams speak as one factory and show the state of a person's Slack message. This step changes section 2, section 9, and chat role overlays when present. It starts no session.
+
+1. Section 2: add the template rule `One voice in chat` if it is absent, with the next unused rule number.
+2. In `PR post to Slack`, replace the requirement to post the author role and file paths with the template wording about review topics in plain words. Keep the PR selection, mention, and merge rules.
+3. Check `docs/adlc/roles/requests.md`, `hitl.md`, `chat-connector.md`, and `chores.md`, when present, because a repository role wins over the plugin role. Add the reference to `<skill folder>/references/chat-messages.md`. Apply the plugin's mark lifecycle to Slack message events, including cleanup after a post or an event with no post. Apply one voice to Slack and Teams text only. Remove `REQUEST · <id>` from chat answers, but keep it in GitHub issue comments when repository checks read it. Keep request IDs in work orders and thread or card mappings. For Teams question cards, use the saved `Asked at` text and retry rules of the plugin role instead of a visible question ID.
+4. Section 9: add the row `Migrated to sofa template version 37; Slack message marks and one voice in chat`.
+5. Set `<!-- sofa-template-version: 37 -->`.
+
 ## 35 → 36
 
 decision-judge and its assessor read the decision tables from the plugin file `references/decision-tables.md` (PLAN-STORY-634). This step changes only section 4 and section 9 of `docs/adlc.md`, and maybe `docs/adlc/roles/decision-judge.md`. It starts no session.
@@ -108,10 +118,10 @@ A board round of the Plan backend needs no `SYNC`: the tracker publishes with `s
 
 HITL cards use a Context-first layout. Each Slack option is a code block. This step changes only section 7 and section 9, and starts no session.
 
-1. Section 7, the card parts: replace the old default title → question → `Related:` context → options list with the template header → `Context:` → question → decides block → options list. Keep an existing Context-first layout. Keep repository rules and show any difference from the template; do not replace the whole section.
+1. Section 7, the card parts: replace the old default title → question → `Related:` context → options list with the template header → `Context:` → question → decides block → options list. Keep an existing Context-first layout. Keep repository rules and show any difference from the template; do not replace the whole section, because it can hold repository-specific behavior.
 2. Section 7, the Slack thread: add the template instructions for the context and option messages. Keep the `Context:` and `This answer decides:` blocks outside code blocks, with verified clickable links. Put each whole option in its own code block, with no bold markup. Keep the top message, owner mentions, quote message, answer line, and answer rules unchanged. Keep an explicit repository layout override and show the difference instead of replacing it.
 3. Section 7: add the template `Links` rule when it has none. Add the Slack exceptions of the `Options` and `Pros and cons` rules, and the example with literal code fences. Replace old unfenced Slack option examples, but keep Markdown card examples for other channels. Do not add an example or a rule that is already there.
-4. Check `docs/adlc/roles/hitl.md`, when it exists, for a layout override. Keep its repository rules and show any difference from the template, because the repository role wins over the plugin role. Do not change its notifications, answer rules, or watch behavior.
+4. Check `docs/adlc/roles/hitl.md`, when it exists, for a layout override. Keep its repository rules and show any difference from the template, because the repository role wins over the plugin role. Do not change its notifications, answer rules, or watch behavior, because this step changes only the card layout.
 5. Section 9: add the row `Migrated to sofa template version 25; Context-first HITL cards and Slack option code blocks`.
 6. Set `<!-- sofa-template-version: 25 -->`.
 
@@ -133,7 +143,7 @@ The section 1 row `Re-ping time`. This step changes only section 1 and section 9
 
 ## 21 → 22
 
-A read at the start of a Slack watch is never its base. This step changes only section 7 and section 9, and starts no session.
+This step changes only section 7 and section 9, and starts no session.
 
 1. Section 7: when section 2 or section 7 holds the words `never its base`, skip this item. Else add the template paragraph that starts with `A read at the start of a Slack watch is never its base`, after the item of the Slack card thread that starts with `In the thread: 1 short message for each option`.
 2. Section 9: add the row `Migrated to sofa template version 22; no read at the start of a Slack watch is its base`.
@@ -189,7 +199,7 @@ The `chat-connector` role watches Slack and Teams for the team and routes each e
 5. Section 9: add the row `Migrated to sofa template version 17; the chat-connector role`.
 6. Set `<!-- sofa-template-version: 17 -->`.
 
-Do not set the key `chat.connector.handover`: only the orchestrator writes it, after the chat handover.
+Do not set the key `chat.connector.handover`, because only the orchestrator writes it after the chat handover.
 
 ## 15 → 16
 
@@ -212,7 +222,7 @@ A card is shorter, and in Slack it is a thread. This step changes only section 7
 
 ## 13 → 14
 
-A repository has 1 factory on 1 machine. This step removes the text for several machines and teams. It is a template update: do not import a roadmap or change the selected backend.
+A repository has 1 factory on 1 machine. This step removes the text for several machines and teams. This template-only step leaves the roadmap and selected backend unchanged.
 
 1. Section 1, the table: add the row ``| Factory | `<app slug>` |`` after `Repository` (ask). The value is the slug of the GitHub App of the factory (the output of `<skill folder>/scripts/sofa-state kv get machine.github-app.slug` on the factory machine), or `none` for a team with no App.
 2. Section 1: remove the sentence `They are the same on each machine that starts the team.`
@@ -232,7 +242,7 @@ A repository has 1 factory on 1 machine. This step removes the text for several 
    - the publisher row: ``| GitHub Project publication from confirmed shared Plan; board from `main` for legacy Product | the configured named tracker publisher |``
 
    Keep each cell and the row when it has another text, because that text is a value of this repository. When a kept cell or row has the word `shared`, or the words `named` and `publisher`, in any case, show the user the differences from the template, and do not change it. Remove `plan:sync` from the skills cell also when you keep the Input or Output cell.
-9. Section 4, the feature flow. Change each line on its own, and never replace the block as a whole. Replace each line below with the template line in its place only when the line has the template 13 text. The leading spaces of a block line are not in its quote.
+9. Section 4, the feature flow. Change each line on its own, and never replace the block as a whole, because it can hold repository-specific lines. Replace each line below with the template line in its place only when the line has the template 13 text. The leading spaces of a block line are not in its quote.
    - the sentence above the block: ``This flow uses confirmed shared Plan state and the retained GitHub Project. Legacy Product keeps its roadmap-file and board-sync instructions in the role files.``
    - the first line of the block: ``shared Plan workspace/control through the approved Git remote``
    - the last line: ``→ Plan check and confirmed shared publication → SYNC to the named GitHub Project publisher``
@@ -253,16 +263,16 @@ A repository has 1 factory on 1 machine. This step removes the text for several 
 
 ## 12 → 13
 
-This is a template update, not a roadmap import or Plan activation. Do not run `migrate --apply`, create a store, change the selected backend, or start Plan writers as part of this step.
+This is a template update, not a roadmap import or Plan activation. Do not run `migrate --apply`, create a store, change the selected backend, or start Plan writers as part of this step, because a template update supplies no approval for those changes.
 
-1. Section 1: if `Roadmap backend` is absent, add `| Roadmap backend | product |`. This preserves the existing factory as explicitly legacy Product. Keep an existing `product` or `plan` choice. An unknown value needs a setup decision; do not infer a choice from installed plugins or profile files.
-2. Section 1: if `Plan workspace` is absent, add `| Plan workspace | .claude/plan/local.json |`. This is an inactive path for a legacy Product factory, not permission to create or import a store. Keep an existing profile choice. Its path is relative to the main checkout, never a worktree.
-3. Add the template's "Plan workspace and activation" subsection if absent (from template version 14, its name is "Plan workspace"). Keep the existing board, Product docs, tools, role skill rows, and legacy Product flows when the selected backend is `product`. Do not replace these rows with the Plan-default rows. Add a note before the flows that the selected backend's instructions in `<skill folder>/references/planning.md` and the shipped role files apply. For an already explicit Plan choice, check the workspace and repository role overrides before a start; the template update itself supplies no activation evidence.
+1. Section 1: if `Roadmap backend` is absent, add `| Roadmap backend | product |`. This preserves the existing factory as explicitly legacy Product. Keep an existing `product` or `plan` choice. An unknown value needs a setup decision; do not infer a choice from installed plugins or profile files, because installation does not select a backend.
+2. Section 1: if `Plan workspace` is absent, add `| Plan workspace | .claude/plan/local.json |`. This is an inactive path for a legacy Product factory, not permission to create or import a store. Keep an existing profile choice. Its path is relative to the main checkout, never a worktree, because all stations use the factory profile.
+3. Add the template's "Plan workspace and activation" subsection if absent (from template version 14, its name is "Plan workspace"). Keep the existing board, Product docs, tools, role skill rows, and legacy Product flows when the selected backend is `product`. Do not replace these rows with the Plan-default rows, because the selected Product backend still owns them. Add a note before the flows that the selected backend's instructions in `<skill folder>/references/planning.md` and the shipped role files apply. For an already explicit Plan choice, check the workspace and repository role overrides before a start; the template update itself supplies no activation evidence.
 4. Keep each repository rule and ownership boundary. Add the planning-contract source distinction: code, specs, and PRD come from `main`; selected Plan work comes from the Plan store of the factory; legacy Product work comes from roadmap pages on `main`. Retain the GitHub Project, its bindings, and its board publisher. Product Proofs lines still mean that the verifier ran the product as a user. Metrics remain in Sofa.
 5. Section 9: add `Migrated to sofa template version 13; roadmap backend preserved`.
 6. Set `<!-- sofa-template-version: 13 -->`.
 
-A later request to use Plan is a separate change that the user approves. Follow `references/planning.md`, "Conversion of a legacy Product factory". A preview or an empty store is not a conversion. Do not run both roadmap backends.
+A later request to use Plan is a separate change that the user approves. Follow `references/planning.md`, "Conversion of a legacy Product factory". A preview or an empty store is not a conversion. Do not run both roadmap backends, because their stores can disagree.
 
 ## 11 → 12
 
