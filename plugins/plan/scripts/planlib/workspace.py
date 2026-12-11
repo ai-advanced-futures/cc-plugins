@@ -1218,7 +1218,10 @@ class Workspace:
         """Append 1 line for 1 push try to plan-lock/pushes.jsonl (PLAN-STORY-759, D-11271). The line has no path, no
         remote and no error text. A failed append or read never fails the push or the command."""
         try:
-            kind = "part" if self.part_push else "round" if self._in_round else "manual" if confirm else "write"
+            # The push of the apply that completes a publication is a round push in both forms (D-11769).
+            round_push = self._in_round or (self.operation in DEFERRED_COMMIT_OPERATIONS
+                                            and self.apply_complete is True)
+            kind = "part" if self.part_push else "round" if round_push else "manual" if confirm else "write"
             outcome = ("pushed" if error is None else
                        "time-limit" if isinstance(error, CommandTimeout) else "failed")
             row = {"at": round(_wall(), 3), "kind": kind, "form": self.backend.form,
@@ -1348,6 +1351,7 @@ class Workspace:
         if self._paused(block):
             return False
         remote = block["remote"]
+        started = time.monotonic()
         limit = self._auto_limit()  # PLAN-STORY-960: the limit grows after a time-limit failure
         deadline = time.monotonic() + limit
         handle = None
@@ -1390,6 +1394,8 @@ class Workspace:
             finally:
                 if handle is not None:
                     handle.release()
+            # A failure before the upload is a try, as in `_push`; plan.lock is held here (D-11770).
+            self._log_push(started, limit, exc, False, self._store_bytes())
             self.backup_result = {"pushed": False, "remote": remote, "error": one_line(error), **self._stale()}
             return False
         return ("push", handle, generation, remote, url, deadline, limit)
@@ -1424,16 +1430,22 @@ class Workspace:
                     self.backend.push(remote, timeout=left())
                 except (PlanError, BeadsError, OSError, ValueError) as exc:
                     error = self._timeout_error(exc, limit)
+                    logged = False
                     if tracked:
                         # PLAN-STORY-960: only an automatic push (no confirm) grows its limit and counts as missed.
                         grew = limit if isinstance(exc, CommandTimeout) and not confirm else None
                         try:
                             with self.state_lock():
                                 self._record_failure(error, grew, count=not confirm)
+                                # Decision 6 of PLAN-STORY-759: only a lock holder rotates the log (D-11768).
+                                self._log_push(started, limit, exc, confirm, size)
+                                logged = True
                                 handle.release()
                         except (PlanError, OSError):
                             pass
-                    self._log_push(started, limit, exc, confirm, size)
+                    if not logged:
+                        # The push lock is still held here: the finally below frees it.
+                        self._log_push(started, limit, exc, confirm, size)
                     if not first:
                         break
                     if error is exc:
@@ -1447,8 +1459,8 @@ class Workspace:
                     if self._generation() == generation:
                         self._save_state(pending=False, last_push_at=model.timestamp(), last_error=None,
                                          failed_at=None, failures=None, **GOOD_PUSH)
-                        handle.release()
                         self._log_push(started, limit, None, confirm, size)
+                        handle.release()
                         break
                     # A write came during the push: its data waits for the pass.
                     self._save_state(last_push_at=model.timestamp(), last_error=None, failed_at=None, failures=None,
@@ -1510,7 +1522,8 @@ class Workspace:
 
     def _server_backup(self, remote: str, limit: float) -> dict:
         """A manual push in the server form: commit in plan.lock, then wait for the push lock inside the time limit."""
-        deadline = time.monotonic() + limit
+        started = time.monotonic()
+        deadline = started + limit
         tracked = (self.config.get("backup") or {}).get("remote") == remote
         generation = None
         with self.lock():
@@ -1531,6 +1544,8 @@ class Workspace:
                         self._record_failure(error, count=False)
                     except (PlanError, OSError):
                         pass
+                # plan.lock is held here, so the rotation is allowed (D-11777).
+                self._log_push(started, limit, exc, True, self._store_bytes())
                 if error is exc:
                     raise
                 raise error from exc
