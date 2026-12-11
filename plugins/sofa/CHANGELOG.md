@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.6.247
+
+The specifier role file has a new section `## IDs`. The roadmap backend gives each story ID, and the specifier makes none. Before the spec and again before the first push, the specifier checks the spec folder on `main` and the open PRs. When another spec of the story exists, it writes no spec file and sends `BLOCKED · team`. An ID from a repository counter takes the next free ID, and the PR body names it (PLAN-STORY-682).
+
 ## 22.6.246
 
 A detached publisher process runs the publish loop (PLAN-STORY-984). `sofa-publish start` starts it, and `stop`, `status`, `resume` and `watch` control it. The tracker no longer starts `sofa-publish run`: it starts the publisher and the monitor `publish-watch`, and acts only on its lines. The orchestrator gets a Publisher check. The ADLC template goes to version 34 (step 33 → 34 of MIGRATION.md).
