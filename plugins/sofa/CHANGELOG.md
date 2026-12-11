@@ -1,5 +1,11 @@
 # Changelog
 
+## 22.6.258
+
+A team turns the agreement rule of decision-judge on or off, and sets the number of roles that must agree, in the new section 1 row `Agreement rule` (`off`, `on, 2` or `on, 3`). `sofa:setup` asks for it. The template version is 39: the MIGRATION step writes `on, 3` when section 4 already has an agreement paragraph, else `off`. A repository with no row keeps the decision tables as before.
+
+`sofa-board check-page` also fails when a string of data.json holds a claim_token key, for example a JSON text of a claim result in an error text. A title that holds only the word claim_token still passes.
+
 ## 22.6.257
 
 The auto mode entry `Team branch update` permits the update of a pull request branch only in a scratch worktree that `sofa-worktree scratch` made. It no longer names a `git worktree add --detach` in a temporary folder, because the entry `Team worktree rules` blocks that command, and the 2 entries were opposite. The merger role already uses only `sofa-worktree scratch`. Run `sofa-automode apply` again after the update, because `check` now says that the rules are not current.
