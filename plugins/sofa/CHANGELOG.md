@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.6.251
+
+The private-data scan of the template test and 5 other test outputs now fail when their Python stops with an error, in place of a pass.
+
 ## 22.6.250
 
 New script `scripts/sofa-pr-body` changes 1 named line or 1 section of a PR body, and keeps the lines that other roles wrote (PLAN-STORY-678).
