@@ -142,11 +142,13 @@ Each PR description, from every role, ends with this block. Each line has a link
 ```
 ## Proofs
 - concept: <ADR, system-design page, knowledge page or docs/proofs/<name>> | n/a: plain work, the spec has no unknown
-- process: spec <PR link> · review <who> · roadmap <STORY-nn> · decisions below
+- process: spec <PR link> · review: <role that reviews>, see the VERDICT comments · roadmap <STORY-nn> · decisions below
 - product: pending | <how the verifier ran it as a user> | n/a: document PR
 ## Autonomous decisions
 - <D-id> (<level>, <confidence>, <reversibility>, <visibility>): <one line> | none
 ```
+
+`review` names the role that reviews, not a status. Do not write `pending`, `waiting` or other status in the `process` line, and do not edit the `process` line after the `APPROVE`. The merger reads the verdict from the `REVIEW` results and their `VERDICT:` comments (merger role file, step 1), not from the body. Only the `product` line says `pending`, until the verifier writes it.
 
 Before you write a line of `Autonomous decisions`, record the decision with no `--id`: `sofa-state decision log --story <story> --level ... --confidence ... --reversibility ... --visibility ... --by <your role> --summary "<1 line>" --basis <source>`. Write the ID that it prints as `<D-id>`. Give `--basis` 1 time for each decision source that gives the pick: `<graph>:/<path>` (a page of the `adr`, `prd`, `system-design` or `ddd` graph), `D-<n>` (a decision of a person or of decision-judge), `plan:<ID>`, `spec` (the spec of your story), `code`, `reference`, or `own-detail` (a reversible detail of your own work that needs no source). The merger does not merge a PR that lists a decision with no valid basis, because `sofa-state decision check` reads each D-id of the block. `decision log` refuses a page of another graph as a basis: send that question to decision-judge (Rule 2). Do not choose a number yourself, because 2 sessions can choose the same number: the state store gives each id from 1 counter. The 4 values are the words of the decision tables (section 4 of `docs/adlc.md`): `--level detail|middle|direction`, `--confidence high|medium|low`, `--reversibility reversible|"hard to reverse"|irreversible`, `--visibility visible|hidden`. Another word exits 2 and writes no row.
 
