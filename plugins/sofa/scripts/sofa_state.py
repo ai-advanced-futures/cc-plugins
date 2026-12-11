@@ -2285,6 +2285,43 @@ def cmd_floor_check(con, a):
     print(f"ok: {name}")
 
 
+def floor_document_fix(repo):
+    """The document-fix route of origin/main (PLAN-STORY-815, ADR-0031): (note or None, refuse|allow). It reads the
+    file with `git show` at origin/main, never the working tree or the head of a PR, so a PR cannot change the route of
+    its own merge. Each failure gives refuse (fail closed); a missing key gives refuse with no note."""
+    try:
+        rc, text, _ = run_git(repo, ["show", f"origin/main:{FLOOR_CONFIG}"])
+    except OSError:
+        rc = 1
+    if rc != 0:
+        return "no floor configuration on origin/main", DOCUMENT_FIX[0]
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return "the floor configuration does not parse", DOCUMENT_FIX[0]
+    if not isinstance(data, dict):
+        return "the floor configuration does not parse", DOCUMENT_FIX[0]
+    policies = data.get(POLICY_SET, {})
+    if not isinstance(policies, dict):
+        return POLICY_ERRORS["set"], DOCUMENT_FIX[0]
+    value = policies.get("document_fix", DOCUMENT_FIX[0])
+    if not isinstance(value, str) or value not in DOCUMENT_FIX:
+        return POLICY_ERRORS["document_fix"], DOCUMENT_FIX[0]
+    return None, value
+
+
+def cmd_floor_document_fix(con, a):
+    """`floor document-fix` (PLAN-STORY-815): print refuse or allow, exit 0. A note goes to stderr."""
+    try:
+        repo = a.repo or main_folder()
+    except (subprocess.CalledProcessError, OSError):
+        repo = None
+    note, value = floor_document_fix(repo) if repo else ("no git repository", DOCUMENT_FIX[0])
+    if note:
+        print(f"floor document-fix: {note}; the route is refuse", file=sys.stderr)
+    print(value)
+
+
 def check_prices(prices, where):
     """Refuse the first bad value of the rule set `prices` with UsageError (exit 1). The message names the key and the
     rule, and counts an item of a list or a table from 1; it holds no value and no key of the file (STORY-488)."""
@@ -5088,7 +5125,11 @@ CLOSED_PAGES = {"done", "released", "cancelled"}
 # STORY-602 adds clear_wait_h: the hours after a decision in which the signal of an accepted or changed recommendation
 # must clear for the action to count as cleared (48: 2 days, so a work order of 1 line can land after the decision).
 POLICY_KEYS = ["goal", "wip_limit", "queue_order", "supply_target_d", "share", "not_moving_h", "share_tolerance_pp",
-               "clear_wait_h"]
+               "clear_wait_h", "document_fix"]
+# PLAN-STORY-815 adds document_fix: the document-fix merge route of ADR-0031. refuse (the default): each merge of a
+# document PR with a fix after the last APPROVE needs an APPROVE at the merge head. allow: the route of "A document-fix
+# head" of the merger role file. The reviewer and the merger read it with `floor document-fix`, from origin/main.
+DOCUMENT_FIX = ["refuse", "allow"]
 CLEAR_WAIT = range(1, 721)
 CLEAR_WAIT_DEFAULT = 48
 NOT_MOVING = range(1, 721)
@@ -5106,7 +5147,8 @@ WIP_LIMIT = range(1, 51)
 POLICY_ERRORS = {
     "set": "policies is not a JSON object",
     "key": "policies holds a key that is not a policy; the policies are goal, wip_limit, queue_order, supply_target_d, "
-           "share, not_moving_h, share_tolerance_pp and clear_wait_h (the fix-rate floor is health.fix_rate_red)",
+           "share, not_moving_h, share_tolerance_pp, clear_wait_h and document_fix (the fix-rate floor is health.fix_rate_red)",
+    "document_fix": "policies.document_fix is not refuse or allow",
     "clear_wait_h": "policies.clear_wait_h is not a whole number of hours from 1 to 720",
     "not_moving_h": "policies.not_moving_h is not a whole number of hours from 1 to 720",
     "share_tolerance_pp": "policies.share_tolerance_pp is not a whole number of points from 0 to 100",
@@ -5153,6 +5195,8 @@ def check_policies(data, where):
         value = data.get(key, default)
         if not (type(value) is int and value in form):
             fail(key)
+    if data.get("document_fix", DOCUMENT_FIX[0]) not in DOCUMENT_FIX:
+        fail("document_fix")
 
 
 def policies_of(sets):
@@ -5172,6 +5216,7 @@ def policies_of(sets):
             "not_moving_h": data.get("not_moving_h", NOT_MOVING_DEFAULT),
             "share_tolerance_pp": data.get("share_tolerance_pp", SHARE_TOLERANCE_DEFAULT),
             "clear_wait_h": data.get("clear_wait_h", CLEAR_WAIT_DEFAULT),
+            "document_fix": data.get("document_fix", DOCUMENT_FIX[0]),
             "fix_rate_floor": red}
 
 
@@ -7697,6 +7742,9 @@ def build_parser():
                "--write replaces the file")
     sp2.add_argument("--config", help=f"the floor configuration (default: <main folder>/{FLOOR_CONFIG})")
     sp2.add_argument("--write", action="store_true", help="replace the file after the strict reader checks it")
+    sp2 = leaf(fl, "document-fix", cmd_floor_document_fix, "print the document-fix route of origin/main: refuse or "
+               "allow (ADR-0031); each failure prints refuse")
+    sp2.add_argument("--repo", help="the main folder (default: the main folder of the current folder)")
     lp = group("loop", "the actions alone of the orchestrator in the operating loop (STORY-601, ADR-0023)")
     sp = leaf(lp, "actions", cmd_loop_actions, "print the queue order, the held work, the spec work and the closes")
     sp.add_argument("--config", help=f"the floor configuration (default: <main folder>/{FLOOR_CONFIG})")

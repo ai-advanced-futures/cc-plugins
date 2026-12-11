@@ -306,8 +306,11 @@ A bad value in a strict field stops the read with exit 1.
 | `not_moving_h` | 72 (whole number, 1 to 720) |
 | `share_tolerance_pp` | 15 (whole number, 0 to 100) |
 | `clear_wait_h` | 48 (whole number, 1 to 720) |
+| `document_fix` | `refuse` (the other value is `allow`; PLAN-STORY-815, ADR-0031) |
 
 The fix-rate floor of the policies is `health.fix_rate_red`.
+
+`sofa-state floor document-fix [--repo <main folder>]` (PLAN-STORY-815) prints the document-fix route of `origin/main`, `refuse` or `allow`; the comment at `floor_document_fix` in `sofa_state.py` gives the rules.
 
 `prices` (PLAN-STORY-667): `checked_at`, `models` and `us_inference_factor` come from `sofa-prices fetch --write`.
 `prices_max_age_d` is a whole number of days, 1 to 365, default 30; a bad value stops the read in revision 1 and in revision 2.

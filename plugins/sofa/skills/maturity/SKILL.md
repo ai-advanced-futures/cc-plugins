@@ -1,6 +1,6 @@
 ---
 name: maturity
-description: 'Assess how mature a sofa factory is in a repository: the three proofs per story, how much the team decides alone, the veracity of the brains, and the quality of the prompts and instructions of the repository. Offers to prompt-fit the prompts, and sets the PR flow of the factory. Use when the user says "sofa maturity", "how mature is the factory", "assess the team".'
+description: 'Assess how mature a sofa factory is in a repository: the three proofs per story, how much the team decides alone, the veracity of the brains, and the quality of the prompts and instructions of the repository. Offers to prompt-fit the prompts, sets the PR flow of the factory, and records the document-fix route. Use when the user says "sofa maturity", "how mature is the factory", "assess the team".'
 metadata:
   internal: true
 ---
@@ -9,7 +9,7 @@ metadata:
 
 Read the data, score it, write 1 report. Change no other file without the user's agreement.
 
-With the argument `pr-flow`, do only Step 0. With no argument, do Step 0, then steps 1 to 4.
+With the argument `pr-flow`, do only Step 0. With the argument `document-fix`, do only Step 0b. With no argument, do Step 0, Step 0b, then steps 1 to 4.
 
 ## Step 0 — The PR flow
 
@@ -39,6 +39,15 @@ The PR flow section of the code-review contract holds 4 keys: `Unattended approv
    - `changed: true` in case (b): run `write --root <that tree>` and commit on its branch, so the contract PR carries the section. Report `PR flow: written in the contract PR (<branch>)`. When that tree is the main checkout, or its branch is the default branch, write and commit nothing there, and report as case (c).
    - Exit 2, 3 or 4 of `write`: report `PR flow: not set (<message>)`. Write nothing.
    - When the worktree, the commit, the push or the PR open fails: report `PR flow: not set (<step> failed: <message>)`, remove the worktree that the run made, and name the branch if it was pushed. No failed step reports `set`, `kept` or `opened`.
+
+## Step 0b — The document-fix route
+
+The document-fix route (ADR-0031) says if a document PR can merge after a reviewed fix with no new `APPROVE`. Its value is the key `policies.document_fix` of `.claude/sofa-floor.json`: `refuse` (the default: each merge needs an `APPROVE` at the merge head) or `allow` (a document-only fix that a `VERDICT` named merges on the `APPROVE` of an earlier head). A missing key means `refuse`. The reviewer and the merger read it on `origin/<default>` with `${CLAUDE_PLUGIN_ROOT}/scripts/sofa-state floor document-fix --repo <main folder>`. Use the rules of Step 0 for: no `AskUserQuestion` tool (with the argument `document-fix`, ask as text and end the turn; with no argument, write nothing and report `Document fix: <value> (kept, no question tool)`), a cancelled or empty answer (write nothing, report `Document fix: <value> (kept)`), and a failed worktree, commit, push or PR open (report `Document fix: not set (<step> failed: <message>)`). In a run with no argument, Step 0b never stops steps 1 to 4, because the assessment does not depend on the route.
+
+1. Read. Run `git -C <main folder> fetch origin <default>`, then `${CLAUDE_PLUGIN_ROOT}/scripts/sofa-state floor document-fix --repo <main folder>`. Its output is the current value. When `git -C <main folder> cat-file -e origin/<default>:.claude/sofa-floor.json` exits with a code that is not 0, report `Document fix: refuse (no floor configuration: run /sofa:setup, step 5.7)`, and write nothing.
+2. Check the merger. When `${CLAUDE_PLUGIN_ROOT}/references/roles/merger.md` has no line `## A document-fix head` (PLAN-STORY-816), do not ask: report `Document fix: refuse (the allow route needs a sofa version with "A document-fix head")`, and write nothing.
+3. Ask with `AskUserQuestion`: "refuse" (recommended, the default: each fix gets a new check) or "allow" (a document-only fix that a `VERDICT` named merges on the earlier `APPROVE`). Before the options, show the precondition of `allow`: each station of the factory must run a sofa version that knows `policies.document_fix`, because an older `sofa-state` stops on a floor configuration that holds the key.
+4. Write. When the answer is the current value and the key is missing or holds `refuse` or `allow`: write nothing, report `Document fix: <value> (kept)`. When the key holds another value, remove it for a `refuse` answer, as below. Else make a worktree from `origin/<default>`. For `allow`, set `policies.document_fix` to `allow` in `.claude/sofa-floor.json` (make the object `policies` when it is not there). For `refuse`, remove the key (and an object `policies` that is then empty), because a missing key is `refuse`. Keep each other key and value. Run `${CLAUDE_PLUGIN_ROOT}/scripts/sofa-state floor check --config <worktree>/.claude/sofa-floor.json`; when it exits with a code that is not 0, report `Document fix: not set (<message>)`, remove the worktree, and write nothing. Commit with the subject `chore: set the document-fix route`, push, and open 1 PR. Report `Document fix: PR <n> opened (<value>)`. The PR is open, not merged. On a running team, send the change to the orchestrator as a `TASK`.
 
 ## Step 1 — Collect
 
