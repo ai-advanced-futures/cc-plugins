@@ -1,6 +1,6 @@
 {
   "name": "sofa",
-  "version": "22.6.252",
+  "version": "22.6.253",
   "types": "./types/index.d.ts",
   "description": "Software factory: a team of Claude Code background sessions that build a product from the PRD and roadmap of a repository. Skills start, station, readiness, setup, maturity; commands for status, requests, pause, resume, handoff, stop and chat; a mod for role colours, the state store and the dashboard.",
   "repository": "https://github.com/ai-advanced-futures/cc-plugins"

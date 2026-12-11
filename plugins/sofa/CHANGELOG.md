@@ -1,5 +1,18 @@
 # Changelog
 
+## 22.6.253
+
+The ADLC template names the files of the live Board artifact (`index.html`, `data.json`, `live.json`) in place of the old documents `board/state` and `board_parts/*` (PLAN-STORY-992). Template version 38: the migration step changes 2 rows of section 3 and starts no session. `scripts/reference.md` names the page adapter `artifact` of the code in place of `snapshot`.
+
+Slack messages from people show 👀 when the chat-connector reads them, then ⏳ when it routes them. The first answer clears the mark. Drops, duplicate events, and events that end with no post also clear their marks. Mark failures do not stop chat work.
+
+- `sofa-slack unreact` removes a bot reaction. A missing reaction is success with `removed: false`; the scope stays `reactions:write`. The auto-mode rule "Team Slack posts" now also allows `sofa-slack unreact --ts <ts> --name <name>`.
+- Slack and Teams messages speak as the factory in the first person singular, without role names, internal IDs, or paths. Requests keep their IDs in the store instead of a chat header. GitHub issue comment markers stay unchanged.
+- Teams question cards use a saved question time instead of a visible question ID. Retries reuse the saved text. PR posts describe the review topics instead of internal roles and file paths.
+- The daily digest lines show no decision ID. hitl keeps the number-to-decision map, so `veto <number>` still works.
+- Chat prompts remove repeated instructions and explain the remaining prohibitions.
+- Template version 37 adds the chat voice rule. Its migration updates chat role overlays while keeping GitHub issue markers and repository rules.
+
 ## 22.6.252
 
 decision-judge and its assessor read the decision tables from the new plugin file `references/decision-tables.md` (PLAN-STORY-634). Section 4 of the ADLC template keeps the same text. A repository with other tables keeps them: the template 35 → 36 step of `MIGRATION.md` writes the line `Use the decision tables of section 4 of docs/adlc.md. This replaces references/decision-tables.md (<ADR or D-id>).` in `docs/adlc/roles/decision-judge.md`, and step 5 of decision-judge then reads section 4. The orchestrator and decision-judge get the section "A question inside the scope of the team": such a question goes to decision-judge, never straight to a person, and each `Ask` card has the line `asked because: <reason>`. No run that works today stops.
