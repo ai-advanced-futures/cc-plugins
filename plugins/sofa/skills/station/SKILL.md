@@ -126,6 +126,8 @@ Then wait for the orchestrator. A `TASK` from the orchestrator tells you the cau
 
 Give each `ASK` or `BLOCKED · decision` a priority line: `priority: blocks code now` or `priority: blocks later`.
 
+A known refusal. When a command refuses, or gives a result that does not match what it says it did, find its row in `<skill folder>/references/refusals.md` before you run it again or take another route. Do the action of the row, and keep its limit. When no row matches, do what your role file says: the map adds no retry and no stop.
+
 ## Rule 6 — The state store
 
 The state store is `.sofa/state.db` in the main folder (`sofa-state` CLI in `<skill folder>/scripts/`; the `sofa-people` CLI of the human team is in the same folder). It supplies data to the dashboard and the story metrics.
