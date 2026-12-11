@@ -67,7 +67,7 @@ Plan pushes its data to `origin` (the ref `refs/dolt/data`) after each content w
 
 - `/sofa:setup` turns the automatic backup on 1 time: `<skill folder>/scripts/sofa-plan --repo <main folder> backup --remote origin --auto on`. `unshare` turns it on by itself. `describe --json` shows the state in `backup`: `remote`, `auto`, `pending`, `last_push_at` and `last_error`.
 - `<skill folder>/scripts/sofa-plan --repo <main folder> backup` pushes 1 time. The `/sofa:stop` command runs it at each stop of the team (`commands/stop.md`).
-- A failed push does not block or undo the write. Plan marks the push as pending, and the next push sends all the data. When a result has `backup.pushed: false`, go on with your work, and name it in your next `STATUS`. Do not run the write again, and do not push by hand. The orchestrator reads `describe` and raises the user step (orchestrator role file, "Backup check").
+- A failed push does not block or undo the write. Plan marks the push as pending, and the next push sends all the data. When a result has `backup.pushed: false`, go on with your work, and name it in your next `STATUS`. Do not run the write again, and do not push by hand. The orchestrator runs `sofa-state backup check` on the `describe` output and raises the user step (orchestrator role file, "Backup check").
 
 Restore on a new machine, with no team live on it (`commands/handoff.md`):
 

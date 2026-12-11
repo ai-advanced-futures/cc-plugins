@@ -93,15 +93,15 @@ If `sofa-state kv get reload.pending` prints names, do a fresh restart of each f
 
 ### Backup check
 
-Do this check only with the backend `plan`. Run `<skill folder>/scripts/sofa-plan --repo <main folder> describe --json` and read `backup`:
+Do this check only with the backend `plan`.
 
-- `auto` is `false`: send 1 `TASK` to chores to run `/sofa:setup`, step 2.4. Send it 1 time: write `sofa-state kv set backup.check auto-off`, and send nothing while the key holds that value.
-- `pending` is `false`: run `sofa-state kv set backup.check ""`.
-- `pending` is `true`, and `sofa-state kv get backup.check` prints nothing or exits 1: run `sofa-state kv set backup.check pending`. Send nothing, because the next push of Plan can send the data.
-- `pending` is `true`, and the key holds `pending`: the push failed across 2 checks. Send 1 user step on the route of a user step (the bullet "Route each `BLOCKED` by its tag") with `last_error` and the command `$ <skill folder>/scripts/sofa-plan --repo <main folder> backup`. Then run `sofa-state kv set backup.check reported`.
-- The key holds `reported`: do nothing.
+- Run `<skill folder>/scripts/sofa-plan --repo <main folder> describe --json > <file>`, then `sofa-state backup check --describe <file>`. The file is a temporary file of the session, not a file of the repository.
+- `auto-off`: send 1 `TASK` to chores to run `/sofa:setup`, step 2.4.
+- `step`: send 1 user step on the route of a user step (the bullet "Route each `BLOCKED` by its tag"), with `last_error` and `last_push_at` of the `describe` output and the command `$ <skill folder>/scripts/sofa-plan --repo <main folder> backup`.
+- `none`: send nothing.
+- When `describe` or `backup check` exits with a code that is not 0, send 1 user step on the same route, with the error line and the command that failed, and run `sofa-state kv set backup.check failed`. Send nothing more while the key holds `failed`. The next check that runs well reads `failed` as a new start, so the check starts again.
 
-A failed backup stops no work, because the Plan store of the factory is complete without it.
+The check sends a step only when data waited 30 minutes with no good push, because a push that reaches its limit and a push that lands some minutes later is a flap, not a stop (PLAN-STORY-1012). A failed backup stops no work, because the Plan store of the factory is complete without it.
 
 ### Follow-up check
 

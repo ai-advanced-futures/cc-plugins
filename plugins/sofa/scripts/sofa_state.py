@@ -2529,6 +2529,66 @@ def cmd_kv_set(con, a):
 KV_LIST_REFUSED = ("decision.", "rows.retired.", "machine.", "chat.entra.", "chat.teams.")
 
 
+# N of `backup check`: data that waited this many seconds with no good push makes 1 user step. It is the
+# `PART_PUSH_AGE` of 1800 seconds of D-11268 and the "about 30 min" of D-9662 (D-11422, PLAN-STORY-1012).
+BACKUP_STEP_AGE = 1800
+
+
+def _backup_time(text):
+    """The datetime of an ISO-8601 time (with Z or an offset), or None for each other value."""
+    if not isinstance(text, str) or not text:
+        return None
+    try:
+        return parse_iso(norm_iso(text))
+    except ValueError:
+        return None
+
+
+def cmd_backup_check(con, a):
+    """Read the `describe --json` output of Plan and the key backup.check, write the key, and print 1 word: none,
+    auto-off or step (PLAN-STORY-1012, D-11421 to D-11423). A step comes only when data waited BACKUP_STEP_AGE seconds
+    with no good push: the wait starts at the later of last_push_at and the first check that saw pending. The key
+    holds no path, no address and no error text."""
+    try:
+        text = sys.stdin.read() if a.describe == "-" else open(a.describe, encoding="utf-8").read()
+        data = json.loads(text)
+    except (OSError, ValueError) as e:
+        raise UsageError(f"backup check: the describe file does not parse ({type(e).__name__})", code=2)
+    backup = data.get("backup") if isinstance(data, dict) else None
+    if not isinstance(backup, dict):
+        raise UsageError("backup check: the describe file has no backup object", code=2)
+    now = parse_iso(a.at)
+    now_text = a.at
+    con.execute("BEGIN IMMEDIATE")
+    row = con.execute("SELECT value FROM kv WHERE key = 'backup.check'").fetchone()
+    key = row["value"] if row else ""
+    word, new = "none", key
+    if backup.get("auto") is False:
+        word = "none" if key == "auto-off" else "auto-off"
+        new = "auto-off"
+    elif backup.get("pending") is not True:
+        new = ""
+    else:
+        last = _backup_time(backup.get("last_push_at"))
+        head, _, tail = key.partition(" ")
+        since = _backup_time(tail) if tail else None
+        if head == "reported" and since is not None:
+            if last is not None and last > since:
+                new = f"pending {now_text}"
+        elif head == "pending" and since is not None:
+            start = max(since, last) if last is not None else since
+            # A last_push_at in the future (a wrong clock) makes now - start negative, so it makes no step.
+            if (now - start).total_seconds() >= BACKUP_STEP_AGE:
+                word, new = "step", f"reported {now_text}"
+        else:
+            new = f"reported {now_text}" if key == "reported" else f"pending {now_text}"
+    if new != key:
+        con.execute("INSERT INTO kv (key, value) VALUES ('backup.check', ?) "
+                    "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (new,))
+    con.commit()
+    print(word)
+
+
 def cmd_kv_list(con, a):
     """Print `<key>\t<value>` for each key that starts with --prefix, in key order. Read only."""
     prefix = a.prefix
@@ -7347,6 +7407,11 @@ def build_parser():
     sp.add_argument("key")
     sp = leaf(v, "list", cmd_kv_list, "print key and value (tab between) for each key with a prefix")
     sp.add_argument("--prefix", required=True)
+
+    b = group("backup", "the backup check of the orchestrator (PLAN-STORY-1012)")
+    sp = leaf(b, "check", cmd_backup_check, "read the describe --json output of Plan and the key backup.check; print "
+              "none, auto-off or step; a step only when data waited 30 minutes with no good push")
+    sp.add_argument("--describe", required=True, help="the file of sofa-plan describe --json; - reads stdin")
 
     sp = leaf(top, "open-work", cmd_open_work, "print the open work of 1 session from the role of its sessions row "
               "(items; hitl cards, digest and follow-up; requests; monitoring watches); read only, exit 1 for no session")
