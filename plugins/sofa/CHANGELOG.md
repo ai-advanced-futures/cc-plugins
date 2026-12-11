@@ -1,5 +1,12 @@
 # Changelog
 
+## 22.6.249
+
+Each card goes through decision-judge (PLAN-STORY-633). The orchestrator sends each `ASK` of a role to decision-judge, the same as a `BLOCKED · decision`, and writes no card. The only exception is the recommendation card `REC-<n>` (D-10318). Template version 35 adds this as rule 10 of section 2 (`MIGRATION.md`, step 31 → 32).
+
+- New stop: hitl sends a card with no `Judge:` line back to the orchestrator as `BLOCKED · team`, and does not post it. This includes a `TASK` that asks hitl to put a question to a person.
+- What you change: send each question for a person through decision-judge. To update `docs/adlc.md`, run `/sofa:start`, which applies the step 34 → 35.
+
 ## 22.6.248
 
 The Board page declares an empty icon, and `sofa-board serve` answers `/favicon.ico` with 204, so the browser console of the Board shows no 404 (PLAN-STORY-994).
