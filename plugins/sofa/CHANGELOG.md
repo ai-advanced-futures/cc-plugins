@@ -1,5 +1,15 @@
 # Changelog
 
+## 22.6.250
+
+New script `scripts/sofa-pr-body` changes 1 named line or 1 section of a PR body, and keeps the lines that other roles wrote (PLAN-STORY-678).
+
+- `sofa-pr-body line --repo <repo> --pr <n> --section <heading> --key <key> --value '<text>'` replaces the 1 line `- <key>:` under `## <heading>`. `sofa-pr-body section --repo <repo> --pr <n> --heading <heading> --file <path>` replaces the lines under `## <heading>` up to the next `## ` heading or the first footer line (a `---` line, an HTML comment line, or the `🤖 Generated with` line), so the footer of the body stays (D-11227).
+- Each try reads the live body, reads it again just before the write, writes, waits 2 seconds, and reads back. A try that sees another write, or a read-back that lost the own part, starts again from a fresh read. GitHub has no compare-and-set for a PR body, so the tool makes a lost write rare, not impossible.
+- New stops: a missing or doubled section or line exits 3 and writes nothing. A body that changed in each of 3 tries exits 4. A failed gh call exits 5 with "gh failed: <step>". Fix the PR body or the gh access, then run the command again.
+- The `--plain-gh` rule: the tool runs each gh call as `sofa-github gh`, so it writes as the App. With no App, `sofa-github gh` fails and the tool exits 5. A team with no App (the `Factory` row of section 1 is `none`) adds `--plain-gh`, which runs `gh` from `PATH` as the person.
+- The station skill (rule 7) and the verifier role tell each role to change the body only with `sofa-pr-body` after the PR opens. The verifier writes its `product` line with it.
+
 ## 22.6.249
 
 Each card goes through decision-judge (PLAN-STORY-633). The orchestrator sends each `ASK` of a role to decision-judge, the same as a `BLOCKED · decision`, and writes no card. The only exception is the recommendation card `REC-<n>` (D-10318). Template version 35 adds this as rule 10 of section 2 (`MIGRATION.md`, step 31 → 32).
