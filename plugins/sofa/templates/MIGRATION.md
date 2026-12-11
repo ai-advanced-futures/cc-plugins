@@ -4,6 +4,15 @@ The `sofa:start` skill reads this file when `docs/adlc.md` has a lower `sofa-tem
 
 The floor configuration `.claude/sofa-floor.json` has its own revision, not a step of this file. To move it from revision 1 to revision 2 (sofa 22.6.131, PLAN-STORY-667): first update the sofa plugin on each station of the factory, because an older plugin stops on a revision 2 file. Then run `sofa-state floor migrate --write` in a worktree, and merge the file in a PR.
 
+## 32 → 33
+
+The scheduler row gives the model and the effort of the bg-watch launcher. This step changes only section 3 and section 9, and starts no session.
+
+1. Section 3, the roles table, the row of `scheduler`: when its `Model` cell is `claude-haiku-5-5`, replace it with `claude-sonnet-5-5`. When its `Effort` cell is `low`, replace it with `—`. Change each cell on its own, and keep each other cell. When a cell has another value, keep it and show the difference from the template to the user, because the retro owns the row.
+2. Section 3: add the template paragraph `Scheduler:` after the paragraph `Output style:` when the file has no paragraph `Scheduler:`.
+3. Section 9: add the row `Migrated to sofa template version 33; the scheduler row gives the bg-watch model and effort`.
+4. Set `<!-- sofa-template-version: 33 -->`.
+
 ## 31 → 32
 
 Each session saves the GitHub GraphQL budget. This step changes only section 2 and section 9, and starts no session.

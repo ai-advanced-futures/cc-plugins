@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.6.243
+
+The merge-only gate script now stops with `uncertain: H is not the HEAD of the work folder` (exit 3) when the H that it gets is not the HEAD of the work folder. Before, swapped H and B_c arguments could give a wrong result. No action is necessary: the merger helper already runs the gate in a work folder at H.
+
 ## 22.6.242
 
 Each session saves the GitHub GraphQL budget (PLAN-STORY-663).

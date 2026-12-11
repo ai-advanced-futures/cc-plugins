@@ -1,6 +1,6 @@
 # ADLC — Agent Development Life Cycle
 
-<!-- sofa-template-version: 32 -->
+<!-- sofa-template-version: 33 -->
 
 This file defines the agent team for this repository.
 The `sofa:start` skill reads this file to start the team.
@@ -119,7 +119,7 @@ Tier: `always` sessions start with the team. `on demand` sessions start at the f
 | board-writer | `on demand` | `claude-haiku-5-5` | `low` | `200k` | `Concise` | 1 | The kv value `board.live.url` is set (`/sofa:board live artifact`); then it runs until `/sofa:board live artifact stop` | station, loop | `sofa-board live-data`, `board.live.versions` | The documents `board/state` and `board_parts/*` of the live Board |
 | merger | `on demand` | `claude-sonnet-5-5` | `medium` | `300k` | `Concise` | 1 | All reviews of a PR are in | station | PR number and verdicts | Merged PR, or `BLOCKED` |
 | monitoring | `on demand` | `claude-sonnet-5-5` | `medium` | `300k` | `Concise` | 1 | An environment with logs or metrics exists, or a feature is `done` | station, loop, plan:read, plan:status | Logs, metrics, traces, evals | Checked `released` states, problem reports |
-| scheduler | `cron` | `claude-haiku-5-5` | `low` | — | — | — | Every 5 minutes (system cron) | bg-watch | Session states | Restarted sessions |
+| scheduler | `cron` | `claude-sonnet-5-5` | — | — | — | — | Every 5 minutes (system cron) | bg-watch | Session states | Restarted sessions |
 | retro | `on demand` | `claude-opus-5-5` | `medium` | `400k` | `Concise` | 1 | The user changes or adds a role | station, wrapup | `RETRO` signal | Updated `docs/adlc.md` on `main` |
 | planner | `on demand` | `claude-opus-5-5` | `medium` | `400k` | `Concise` | 1 | Scope change, gap in PRD or roadmap, new request, milestone done | station, plan:generate, plan:develop, plan:read, product:review, product:explore, wrapup | Gap, change or request | Checked Plan items, or PR that updates PRD |
 | architect | `on demand` | `claude-opus-5-5` | `high` | `400k` | `Concise` | 1 | On request, or when a reviewer reports an ADR finding | station, architecture:*, wrapup | Design question or ADR finding | Answer, ADR verdict, or PR with new or changed ADR |
@@ -145,6 +145,8 @@ Tiers: orchestrator is `always`, because it starts the team. requests is `always
 Compact at: the size of the context window at which the session compacts its conversation by itself (`--autocompact`, section 8). The value comes from the model: `400k` for Opus, `300k` for Sonnet, `200k` for Haiku. A new row, or a row that changes its model, takes the value of its model.
 
 Output style: a built-in style of Claude Code, passed with `--settings '{"outputStyle":"<style>"}'`. The names are `Proactive`, `Concise`, `Explanatory` and `Learning`, case-sensitive.
+
+Scheduler: the row gives the model and the effort of `scripts/bg-watch check`, which the system cron starts. It is not a team session, so it has no `Compact at`, `Output style` or `Count` value. `—` in its `Effort` cell means that the launcher passes no `--effort`: Claude Code uses its default effort, or the effort of a user setting.
 
 Colour: the session colour of each role is in `<skill folder>/references/colours.md`. A row in `docs/adlc/colours.md` (the retro writes it) wins for its role.
 
@@ -468,4 +470,4 @@ Each start prompt names the store name of its session. The orchestrator writes i
 
 | Date | Change | Why |
 |---|---|---|
-| `<date>` | Created from the sofa template version 32 | Team setup for `<repo>` |
+| `<date>` | Created from the sofa template version 33 | Team setup for `<repo>` |
