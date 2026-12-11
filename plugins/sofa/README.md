@@ -1,6 +1,6 @@
 # sofa
 
-Software factory: a team of Claude Code background sessions that build a product from the PRD and roadmap of a repository. Skills start, station, readiness, setup, maturity; commands for status, requests, pause, resume, handoff, stop and chat; a mod for role colours, the state store and the dashboard.
+Software factory: a team of Claude Code background sessions that build a product from the PRD and roadmap of a repository. Skills start, station, readiness, onboarding-check, setup, maturity; commands for status, requests, pause, resume, handoff, stop and chat; a mod for role colours, the state store and the dashboard.
 
 ## Hook switches
 

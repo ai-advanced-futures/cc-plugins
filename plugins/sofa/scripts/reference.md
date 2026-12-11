@@ -261,6 +261,20 @@ It prints no message text.
 Exit 0: each file was read.
 Exit 2: no file, or a file that cannot be read.
 
+## onboarding_check.py
+
+`onboarding_check.py [--repo PATH] [--json]` checks the setup of the person who runs it, for work with the sofa team of a repository.
+Each row has the shape of `readiness.py` (`id`, `area`, `status`, `blocks_start`, `detail`, `fix`); `blocks_start` is always false.
+The rows, in this order: `gh-login`, `repo-access` (REST `gh api repos/<Repository>`, `permissions`), 1 `marketplace-<name>` for each marketplace of `enabledPlugins`, `settings-marketplace` (`unknown`, never `missing`), 1 `plugin-<plugin>@<marketplace>` for each enabled key (an object of `claude plugin list --json` counts with no `projectPath`, or a `projectPath` that is the git root), `uv`, `person-page` (the person pages of the default branch of origin, from the last fetch, with the tag `github:<login>`, case ignored), `person-chat-id`, `person-owns`, `chat-channel` (the skill checks it) and `live-links`.
+With no person page, it also prints 1 object with the id `draft`: the batch line, the request text and the route (the Slack channel of section 1, else `/sofa:request`).
+A `.claude/settings.json` that does not parse gives `settings-marketplace` and `plugins` `unknown`; a default branch that git cannot read gives the 3 person rows `unknown`, with no draft.
+When `person-chat-id` is `ok`, the row also has the key `slack_id`.
+It reads `.claude/settings.json` only, no user or local settings file.
+It reads no store, makes no fetch and writes nothing.
+Exit 0: it ran to the end.
+Exit 2: not a git repository, or no `docs/adlc.md`.
+`READINESS_GH` and `READINESS_CLAUDE` replace `gh` and `claude`.
+
 ## Floor rule defaults
 
 `.claude/sofa-floor.json` of the main folder holds the rules of the owner.
