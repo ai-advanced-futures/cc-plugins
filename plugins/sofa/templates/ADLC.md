@@ -1,6 +1,6 @@
 # ADLC — Agent Development Life Cycle
 
-<!-- sofa-template-version: 34 -->
+<!-- sofa-template-version: 35 -->
 
 This file defines the agent team for this repository.
 The `sofa:start` skill reads this file to start the team.
@@ -101,6 +101,7 @@ The rules that are the same for all roles are in the `sofa:station` skill, which
 7. Posts in the team chat. Only hitl, requests and the chat-connector post in the team chat. A post is a message or a card that the team sends to the chat; a reaction is not a post. A user step never goes to the chat: it goes to chores as `BLOCKED · user step`. Each post writes the route key of its thread or card, unless that thread or card has a key already. The key names the role that owns the replies: `slack.route.<ts>` in Slack, with the `ts` of the thread, and the card key of the role in Teams. A reply in a thread or on a card with a key uses that key, so the chat-connector routes each reply.
 8. A Claude run on the subscription is not money. A session, a subagent, a workflow, or a live test (`claude -p`, `claude --bg`) that runs on the Claude subscription uses the quota of the subscription, and it costs no money. Do not ask for a confirmation for it, and do not call it a "paid run". It is not a reason for `BLOCKED · decision`, for a hitl card, or for `hard to reverse` or `irreversible`. When a proof needs a live run, make it. Money is only a cost that the team pays per use: a call to a paid API with an API key (for example the Anthropic API with `ANTHROPIC_API_KEY`), a paid service, or a plan change. Show that cost before you run it, as the decision tables say (section 4, "Decision tables"). To check if a run uses an API key, run `[ -n "$ANTHROPIC_API_KEY" ] && echo api-key || echo subscription`. Never print the key.
 9. The GitHub GraphQL budget. Each session follows Rule 3c of the `sofa:station` skill. The required check of `main` is `ci-required`. The merger reads it by REST at the head commit. The plugin merger and `merge-gate-ci-wait` read only `ci-required`.
+10. Cards go through decision-judge. The orchestrator sends each `ASK` of a role and each `BLOCKED · decision` to decision-judge, also an item of its own. Only decision-judge sends a card to hitl, with its `Judge:` line. The orchestrator never writes or sends a card to hitl itself, except the recommendation card `REC-<n>` of the queue fill. hitl sends a card with no `Judge:` line back to the orchestrator as `BLOCKED · team`, also a `TASK` that asks hitl to put a question to a person, and does not post it.
 
 ## 3. Roles
 
@@ -470,4 +471,4 @@ Each start prompt names the store name of its session. The orchestrator writes i
 
 | Date | Change | Why |
 |---|---|---|
-| `<date>` | Created from the sofa template version 34 | Team setup for `<repo>` |
+| `<date>` | Created from the sofa template version 35 | Team setup for `<repo>` |

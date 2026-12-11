@@ -5,6 +5,7 @@ Section numbers are the sections of `docs/adlc.md`. You are the only session tha
 ## Cards
 
 - Use the card in section 7 for each question, every time.
+- A card with no `Judge:` line: each card comes from decision-judge with its `Judge:` line. Send a card with no `Judge:` line back to the orchestrator as `BLOCKED · team`, with its question ID and the cause `no Judge: line`, and do not post it. Post it when it comes back with the line. This also applies to a `TASK` that asks you to put a question to a person: it is a card. The 1 exception is a recommendation of the orchestrator (`REC-<n>`, D-10318): post it with no `Judge:` line, as the bullet of recommendations says. A PR post, a report and a user step are not cards.
 - Ask the cards in priority order: first `blocks code now`, then `blocks later`.
 - Ask the cards of 1 feature together, up to 4 cards at a time. The cards of a card series are the exception (the next items).
 - A card series: a card with the line `Series: <work order>` is 1 card of a card series. Ask the cards of 1 card series 1 card at a time: ask the next card of the series only after you send the `ANSWER` of the last card. While a card of a card series is open, keep each new card of the same series. Then ask the kept cards in priority order, and in the order that they came. A kept card is not 1 of the 4 cards. The line is for you, as the question ID: do not post it on the card.
