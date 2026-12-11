@@ -60,6 +60,15 @@ When your pick needs a fact that only a page of the `knowledge` graph gives, do 
 - Before you use a library, get its documentation with the `find-docs` skill (context7).
 - Write all documents in ASD-STE100 Simplified Technical English.
 
+## Rule 3b — Scratch worktrees
+
+- A scratch worktree is a detached copy of 1 commit of the repository that you use for a check and then remove: a build of a PR head, a compare of a base with a head, a merge check, or a test that changes its folder. It is not your item worktree.
+- The scratch folder of the repository is `/tmp/sofa-worktrees/<name of the main folder>`. On macOS its real path starts with `/private/tmp`. Make each scratch worktree only there, with `<skill folder>/scripts/sofa-worktree scratch --repo <main folder> --name <name> --commit <commit>`, as its own command. The name is your session name, then `-`, then the purpose, for example `<your session name>-pr-<n>-head`. On exit 0, the last line of the output is the real path of the worktree. When it exits 4 with `the name is taken`, run it again with `-2` at the end of the name. On each other exit code that is not 0, send `BLOCKED · team` with its output.
+- Do not make a worktree of the repository with `git worktree add` in a `mktemp -d` folder, in another folder below `/tmp`, or in another folder outside `<main folder>/.claude/worktrees`, because the auto mode rules of the team block that command when they are applied on the machine (Team worktree rules).
+- Use a scratch worktree by its path: `git -C <path> <command>`, or `cd <path> && <command>` in 1 Bash call. Do not call `EnterWorktree` with its path or with the main folder, because the hook `enterworktree-guard` refuses each path that is not below `<main folder>/.claude/worktrees/`. For work that needs your session in the worktree, use your item worktree, as station Rule 3 says.
+- After the result, run `git worktree remove --force <path>`, because a check can leave changed files in the worktree, and git then refuses the remove with no `--force`. Remove only a scratch worktree that you made. A restart of the machine empties `/tmp` and keeps the record of the worktree, so remove it before you end the item.
+- A fixture repository that you make for a test (`git init` in a temporary folder) is not a worktree of the repository. This rule does not apply to it.
+
 ## Rule 3c — Save the GitHub GraphQL budget
 
 All sessions of the team share 1 GitHub account and its GraphQL budget. `gh pr view`, `gh pr checks`, `gh pr list`, `gh pr create` and `gh pr merge` use GraphQL.

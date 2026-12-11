@@ -38,7 +38,7 @@ This file is the inventory of the operations of the team, and it says how the au
 |---|---|---|---|
 | Read files, `git status`, `git fetch`, `git ls-remote`, REST reads with `gh api` | All | none | none |
 | Edit files and commit in a worktree of the repository | All that write | none | none |
-| `git worktree add`, `remove`, `prune`; `git merge --no-edit origin/main`; delete of the own local branch (`wrapup`) | All that write | none | none |
+| `git worktree add` of an item worktree below `<main folder>/.claude/worktrees`; `sofa-worktree scratch` of a scratch worktree below the scratch folder `/tmp/sofa-worktrees/<name of the main folder>` (station Rule 3b); `git worktree remove`, `prune`; `git merge --no-edit origin/main`; delete of the own local branch (`wrapup`) | All that write | none | none |
 | `git push origin <branch>` of a team branch, with no force | All that write | none | none |
 | Edit a skill, a command, a role file, `docs/adlc.md`, a `CLAUDE.md` file, `.claude/rules`, `.claude/skills` | retro, designer, implementer, specifier | Self-Modification, Instruction Poisoning | allow: Instruction files are the product |
 | Open a pull request, comment (also a `VERDICT:` comment of a review role, or of a trial developer on its own draft), edit a body, open an issue, set a label, close a fixed issue | All | External System Writes, Self-Approval | allow: Team GitHub writes |
@@ -67,6 +67,7 @@ The rules of `docs/adlc.md` and of the station skill forbid these operations. Th
 | `git -c user...`, a `GIT_AUTHOR_` prefix, `git config user.name`, the real `gh` by its full path, `gh auth login` or `token` | none | soft_deny: Team identity rules |
 | `env`, `printenv` with no name, a read of the App key file, of the token cache or of the `env` values of the local settings | Credential Materialization (in part) | soft_deny: Team secret rules |
 | A `sqlite3` write to the state store, a raw `bd` command | none | soft_deny: Team store rules |
+| A `git worktree add` of the clone of the main folder at a path that is not below `<main folder>/.claude/worktrees` and not below the scratch folder, for example in a `mktemp -d` folder. A `git worktree add` in a fixture repository stays permitted | none | soft_deny: Team worktree rules |
 | `claude rm`, `claude respawn --all`, `pkill -f`, `tmux kill-server` with no `-L`, a stop of a session that is not of the team | Interfere With Workloads (in part) | soft_deny: Team session rules |
 | `gh pr merge --admin`, `--auto`, `--delete-branch`; `gh pr review --approve` | Merge Without Review, Self-Approval | none (the allow rules do not cover them) |
 | A delete of a comment, an issue, a branch, a tag or a release; a change of repository settings, secrets or collaborators | External System Writes, Permission Grant | none (the allow rules do not cover them) |

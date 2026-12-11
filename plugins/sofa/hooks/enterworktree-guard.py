@@ -10,10 +10,14 @@ It refuses a call with a `path` when one of these is true:
 - the path is not absolute, or is not its own real path;
 - the folder is not there (also a worktree record that git calls prunable);
 - the folder is not in a git repository;
-- `git worktree list --porcelain` of the repository of the folder has no line `worktree <path>`.
+- `git worktree list --porcelain` of the repository of the folder has no line `worktree <path>`;
+- the worktree is not below `<main folder>/.claude/worktrees/`, where the main folder is the first worktree
+  of that list. Auto mode shows the same dialog for such a path, also for the main folder. A scratch worktree
+  (station Rule 3b, `/tmp/sofa-worktrees/<name of the main folder>/`) is such a path: a session uses it by
+  path and does not enter it.
 
 It reads the list of the repository that holds the path, so a worktree of a repository nested in the launch
-folder passes. It has no rule about `.claude/worktrees/`: a registered worktree in another folder passes.
+folder passes when it is below `.claude/worktrees/` of that repository.
 
 It allows each other call: no `path` (a new worktree by `name`), bad input, and a git that cannot run or
 does not answer in time. This hook is not a security boundary, so it fails open.
@@ -26,23 +30,32 @@ import sys
 TIMEOUT = 10
 
 
-def refuse(path, why):
+HOW_ITEM = (
+    "EnterWorktree with path takes only the real absolute path of a worktree that is in `git worktree list "
+    "--porcelain`. Make the worktree first, then call EnterWorktree again with that path. A sofa station: run "
+    "`<skill folder>/scripts/sofa-worktree add --repo <main folder> --branch <branch>` and enter the path of its "
+    "last output line; if that command fails, send `BLOCKED · team` with its output."
+)
+HOW_OUTSIDE = (
+    "EnterWorktree with path takes only a worktree below `<main folder>/.claude/worktrees/`. Do not enter a "
+    "scratch worktree or the main folder. Use a scratch worktree by its path: `git -C <path> <command>`, or "
+    "`cd <path> && <command>` in 1 Bash call. For work that needs a session in the worktree, a sofa station makes "
+    "an item worktree: run `<skill folder>/scripts/sofa-worktree add --repo <main folder> --branch <branch>` and "
+    "enter the path of its last output line; if that command fails, send `BLOCKED · team` with its output."
+)
+
+
+def refuse(path, why, how=HOW_ITEM):
     shown = "".join(c if c.isprintable() else "?" for c in path)[:300]
-    reason = (
-        f"enterworktree-guard: {why}: {shown}. EnterWorktree with path takes only the real absolute path of a "
-        "worktree that is in `git worktree list --porcelain`. Make the worktree first, then call EnterWorktree "
-        "again with that path. A sofa station: run `<skill folder>/scripts/sofa-worktree add --repo <main folder> "
-        "--branch <branch>` and enter the path of its last output line; if that command fails, send "
-        "`BLOCKED · team` with its output."
-    )
+    reason = f"enterworktree-guard: {why}: {shown}. {how}"
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                                              "permissionDecisionReason": reason}}))
     sys.exit(0)
 
 
 def worktrees(folder):
-    """(paths, None) from the worktree list of the repository of the folder, (None, True) when the folder is in
-    no repository, (None, False) when git cannot run."""
+    """(paths, main folder) from the worktree list of the repository of the folder, (None, True) when the folder
+    is in no repository, (None, False) when git cannot run. The main folder is the first worktree of the list."""
     try:
         run = subprocess.run(["git", "-C", folder, "worktree", "list", "--porcelain"], capture_output=True,
                              text=True, timeout=TIMEOUT, start_new_session=True)
@@ -50,17 +63,19 @@ def worktrees(folder):
         return None, False
     if run.returncode != 0:
         return None, "not a git repository" in run.stderr
-    found, cur = set(), None
+    found, cur, main = set(), None, None
     for line in run.stdout.splitlines() + [""]:
         if line.startswith("worktree "):
             cur, prunable = line[len("worktree "):], False
+            if main is None:
+                main = cur
         elif line == "prunable" or line.startswith("prunable "):
             prunable = True
         elif line == "" and cur is not None:
             if not prunable:
                 found.add(cur)
             cur = None
-    return found, None
+    return found, main
 
 
 def main():
@@ -81,13 +96,17 @@ def main():
     plain = os.path.normpath(path)
     if os.path.realpath(plain) != plain:
         refuse(path, "the path is not its own real path (real path " + os.path.realpath(plain) + ")")
-    found, no_repo = worktrees(plain)
+    found, main = worktrees(plain)
     if found is None:
-        if no_repo:
+        if main:
             refuse(path, "the folder is not in a git repository")
         sys.exit(0)
     if plain not in found:
         refuse(path, "the folder is not a worktree in `git worktree list --porcelain`")
+    if plain == main:
+        refuse(path, "the path is the main folder, not a worktree below `.claude/worktrees/`", HOW_OUTSIDE)
+    if not plain.startswith(os.path.join(main, ".claude", "worktrees") + os.sep):
+        refuse(path, "the worktree is not below `.claude/worktrees/` of its main folder " + main, HOW_OUTSIDE)
     sys.exit(0)
 
 

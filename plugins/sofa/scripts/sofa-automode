@@ -9,8 +9,9 @@
   remove  Copy the settings file, then take the rules of this factory out of it.
 
 The rules are the prose entries of ../references/auto-mode.json, with the values of
-the factory in the place of <repo>, <prefix>, <bot>, <channel>, <main folder> and
-<public repo>. The values come from docs/adlc.md (Repository, Team prefix, Slack)
+the factory in the place of <repo>, <prefix>, <bot>, <channel>, <main folder>,
+<public repo> and <scratch folder> (the scratch folder of station Rule 3b:
+<real path of /tmp>/sofa-worktrees/<name of the main folder>). The values come from docs/adlc.md (Repository, Team prefix, Slack)
 and from 3 keys of the state store: machine.github-app.slug (the bot),
 automode.repo-alias (a second name of the repository on GitHub, after a rename) and
 automode.public-repo (the public repository where the users report faults).
@@ -170,8 +171,10 @@ def factory_values(repo, bot, alias=None, public=None):
     if public and public.lower() in [n.lower() for n in names]:
         raise Fail(f"the public repository {public} is a name of the repository {name}", public_code)
     repo_text = names[0] if len(names) == 1 else f"{names[0]} (also with the name {' or '.join(names[1:])})"
+    # The scratch folder of station Rule 3b, as `sofa-worktree scratch` makes it.
+    scratch = os.path.join(os.path.realpath("/tmp"), "sofa-worktrees", os.path.basename(os.path.realpath(str(repo))))
     return {"<repo>": repo_text, "<prefix>": prefix, "<bot>": bot_text, "<channel>": channel,
-            "<main folder>": str(repo), "<public repo>": public}, name
+            "<main folder>": str(repo), "<public repo>": public, "<scratch folder>": scratch}, name
 
 
 def render(repo, bot, alias=None, public=None):

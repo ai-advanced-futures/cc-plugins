@@ -1,17 +1,26 @@
 #!/usr/bin/env python3
-"""sofa-worktree: make the worktree of an item branch with the 7 steps of station Rule 3 (PLAN-STORY-723).
+"""sofa-worktree: make the worktree of an item branch with the 7 steps of station Rule 3 (PLAN-STORY-723),
+or a scratch worktree in the scratch folder of the repository (station Rule 3b).
 
 Usage: sofa-worktree add --repo <main folder> --branch <branch> [--path <path>]
+       sofa-worktree scratch --repo <main folder> --name <name> --commit <commit>
 
-On exit 0 the last line of stdout is the real path of the worktree. Give it to `EnterWorktree`.
+`add`: on exit 0 the last line of stdout is the real path of the worktree. Give it to `EnterWorktree`.
+`scratch`: makes a detached worktree of <commit> at <real path of /tmp>/sofa-worktrees/<name of the main
+folder>/<name>. On exit 0 the last line of stdout is its real path. Use it by path. Do not enter it.
 Exit 2: bad input. Exit 3: a git failure. Exit 4: a refusal that needs a person or another role.
 Each failure writes 1 line `sofa-worktree: <step>: <cause>` to stderr, then the git output.
 The command never removes a worktree, deletes a branch, resets, or forces an add.
 """
 import argparse
 import os
+import re
+import stat
 import subprocess
 import sys
+
+SCRATCH_ROOT = "sofa-worktrees"
+SCRATCH_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
 
 
 class Stop(Exception):
@@ -70,7 +79,7 @@ def real_path(repo, path):
     return real, there
 
 
-def add(repo, branch, path):
+def check_repo(repo):
     if not os.path.isdir(repo):
         raise Stop(2, "repo", "--repo is not a folder: " + repo)
     r = git(repo, "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir", "--show-toplevel")
@@ -81,6 +90,58 @@ def add(repo, branch, path):
         raise Stop(2, "repo", "--repo is a worktree, not the main folder: " + repo)
     if os.path.realpath(dirs[2]) != os.path.realpath(repo):
         raise Stop(2, "repo", "--repo is not the top folder of the repository: " + repo)
+
+
+def scratch_folder(repo):
+    """The scratch folder of the repository: <real path of /tmp>/sofa-worktrees/<name of the main folder>."""
+    return os.path.join(os.path.realpath("/tmp"), SCRATCH_ROOT, os.path.basename(os.path.realpath(repo)))
+
+
+def own_folder(path):
+    """Make the folder with mode 700 when it is not there. Refuse a link, a file, and a folder of another user."""
+    try:
+        os.mkdir(path, 0o700)
+    except FileExistsError:
+        pass
+    except OSError as e:
+        raise Stop(3, "folder", "cannot make " + path + ": " + e.strerror)
+    st = os.lstat(path)
+    if stat.S_ISLNK(st.st_mode) or not stat.S_ISDIR(st.st_mode):
+        raise Stop(4, "folder", "not a real folder: " + path)
+    if st.st_uid != os.getuid():
+        raise Stop(4, "folder", "the folder belongs to another user: " + path)
+    if stat.S_IMODE(st.st_mode) != 0o700:
+        os.chmod(path, 0o700)
+
+
+def scratch(repo, name, commit):
+    check_repo(repo)
+    if not SCRATCH_NAME.fullmatch(name):
+        raise Stop(2, "name", "--name is not 1 to 100 of A-Z a-z 0-9 . _ - with a letter or a digit first: " + name)
+    if commit.startswith("-"):
+        raise Stop(2, "commit", "--commit starts with -: " + commit)
+    r = git(repo, "rev-parse", "--verify", "--quiet", commit + "^{commit}")
+    if r.returncode != 0:
+        raise Stop(2, "commit", "not a commit of the repository: " + commit, r.stderr)
+    sha = r.stdout.strip()
+    folder = scratch_folder(repo)
+    own_folder(os.path.dirname(folder))
+    own_folder(folder)
+    path = os.path.join(folder, name)
+    if os.path.lexists(path):
+        raise Stop(4, "name", "the name is taken, use another name: " + path)
+    if block_of(blocks(repo), path) is not None:
+        raise Stop(4, "name", "the list has a record of this path, use another name: " + path)
+    r = git(repo, "worktree", "add", "--detach", "--", path, sha)
+    if r.returncode != 0:
+        raise Stop(3, "add", "git worktree add failed", r.stdout + r.stderr)
+    if not os.path.isdir(path) or block_of(blocks(repo), path) is None:
+        raise Stop(3, "add", "the worktree is not in the list after the add: " + path)
+    return path
+
+
+def add(repo, branch, path):
+    check_repo(repo)
     if path is None:
         path = os.path.join(repo, ".claude", "worktrees", branch.replace("/", "-"))
     real, there = real_path(repo, path)
@@ -130,10 +191,14 @@ def main(argv):
     a.add_argument("--repo", required=True)
     a.add_argument("--branch", required=True)
     a.add_argument("--path")
+    c = sub.add_parser("scratch")
+    c.add_argument("--repo", required=True)
+    c.add_argument("--name", required=True)
+    c.add_argument("--commit", required=True)
     ns = p.parse_args(argv)
     repo = os.path.abspath(ns.repo)
     try:
-        real = add(repo, ns.branch, ns.path)
+        real = scratch(repo, ns.name, ns.commit) if ns.cmd == "scratch" else add(repo, ns.branch, ns.path)
     except Stop as s:
         print("sofa-worktree: %s: %s" % (s.step, s.cause), file=sys.stderr)
         if s.detail:
