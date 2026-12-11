@@ -1,5 +1,11 @@
 # Changelog
 
+## 22.6.254
+
+New `PreToolUse` hook `enterworktree-guard`. It refuses `EnterWorktree` with a `path` that is not the real absolute path of a worktree in `git worktree list --porcelain`. The session gets the cause as a tool error and can make the worktree, so a station in auto mode does not wait on a dialog that a person must answer (D-9415).
+
+New stop: a session that has the sofa plugin now gets this refusal for a relative path, a path through a symbolic link, a folder that is not there, and a folder that is not a worktree. Before this change, a person could answer the dialog. Give the real absolute path of a worktree, or set `CC_PLUGINS_SOFA_ENTERWORKTREE_GUARD_ENABLED=0` to turn the hook off.
+
 ## 22.6.253
 
 The ADLC template names the files of the live Board artifact (`index.html`, `data.json`, `live.json`) in place of the old documents `board/state` and `board_parts/*` (PLAN-STORY-992). Template version 38: the migration step changes 2 rows of section 3 and starts no session. `scripts/reference.md` names the page adapter `artifact` of the code in place of `snapshot`.
