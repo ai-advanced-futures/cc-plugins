@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.8.1
+
+`sofa-state decision log` refuses a `--summary` that is empty, holds only spaces, or holds a new line or another control character. It exits 2 with `decision log: --summary is empty, holds only spaces, or holds a control character or a new line; no decision written.` and writes no row. This is a new stop: a caller that logged such a summary now writes 1 line of text. A long summary still writes a row.
+
 ## 22.8.0
 
 In allow mode of the document-fix route, the merger checks a fix after an `APPROVE` with the new gate `merge-gates/document-fix`, merges it on that approval, and posts 1 `REUSE: document-fix` comment on the PR after the merge. The reviewer writes 1 `Fix: <path>` line for each fixed file in its `APPROVE`. The Proofs `product` line now names the tested head: `· tested head <40-hex>` on a code PR, and `n/a: document PR · tested head none` on a document PR.
