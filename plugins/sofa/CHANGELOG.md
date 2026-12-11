@@ -1,5 +1,14 @@
 # Changelog
 
+## 22.7.0
+
+The document-fix route (PLAN-STORY-815, ADR-0031). The floor configuration has a new policy `policies.document_fix`: `refuse` (the default) or `allow`. The new command `sofa-state floor document-fix` prints the route of `origin/main`, and prints `refuse` on each failure. `/sofa:maturity` has a new Step 0b (argument `document-fix`) that asks the route and opens a PR. The reviewer and the merger read the route from the command, and no longer state it on their own: with `refuse`, a fix of a document PR after the last `APPROVE` needs a new `APPROVE` at the merge head.
+Precondition before you set `allow`: each station of the factory must run this sofa version or a later one, because an older `sofa-state` stops on a floor configuration that holds the key `policies.document_fix`.
+
+A station reads `references/refusals.md`, a map of 24 known refusals of sofa, Plan, gh and Claude Code, before it runs a refused command again or takes another route.
+Each row gives the message, its source, the meaning, the next action, the owner and the limit, and names the text that owns the rule.
+Station Rule 5 names the map; when no row matches, the station does what its role file says.
+
 ## 22.6.260
 
 New skill `/sofa:onboarding-check`: it shows a new engineer each setup item that is missing (the GitHub login and write access, the marketplaces and plugins, uv, the person page and the chat), with its fix, and a draft request for a person page. It writes nothing.

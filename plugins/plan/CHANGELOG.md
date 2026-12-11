@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.17.56
+
+The push log of the server form rotates `pushes.jsonl` only while a lock is held, marks the push that ends a `github apply` round as `round`, and logs a failed try before the upload. `cli.md` gives the part-push condition of `single-factory.md`.
+
 ## 0.17.55
 
 A long `github apply` round pushes the backup 1 time at the end of a part when the last good push is older than 30 minutes, also after `github apply --item` with a write. Each push try writes 1 line to `plan-lock/pushes.jsonl`, and the new command `backup pushes [--hours N]` reports the tries, the times, and the store size.
