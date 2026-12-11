@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.6.248
+
+The Board page declares an empty icon, and `sofa-board serve` answers `/favicon.ico` with 204, so the browser console of the Board shows no 404 (PLAN-STORY-994).
+
 ## 22.6.247
 
 The specifier role file has a new section `## IDs`. The roadmap backend gives each story ID, and the specifier makes none. Before the spec and again before the first push, the specifier checks the spec folder on `main` and the open PRs. When another spec of the story exists, it writes no spec file and sends `BLOCKED · team`. An ID from a repository counter takes the next free ID, and the PR body names it (PLAN-STORY-682).
