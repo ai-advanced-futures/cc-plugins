@@ -1,3 +1,12 @@
+# NOTES (moved from reference.md; a new note goes as a comment at its test case or function, not here)
+# `slack_web.py`: the Slack Web API calls of `sofa-slack` and `sofa-people` (a module, not a command).
+# It holds the base URL rule (`SOFA_SLACK_API`), the redirect stop, `slack_call`, and `slack_pages` with its limit of 50 pages and its stop on a repeated cursor.
+# `slack-listen` also sends its app token to `apps.connections.open` through `slack_call`, not through the `WebClient` of the SDK, so the app token never follows a redirect (ADR-0022).
+# A call that fails gives 1 line that starts with the Slack method: `<method>: Slack answered HTTP <code>` (no reason text, no header, no reply body) or `<method>: no answer from Slack (<class>)` (a time-out or another network error).
+# The time-out is 20 seconds; `SOFA_SLACK_TIMEOUT` (a number of seconds greater than 0, a test setting) sets another value, and a bad value stops the call with exit 2.
+# For an address on this computer (the test mode), `slack_call` uses no proxy, so the token does not go to a proxy in clear text; for `https://slack.com/api/` the proxy settings of the person stay.
+# `Fail` is the one error class of both scripts.
+# END NOTES
 """slack_web: the Slack Web API calls of sofa-slack, sofa-people and slack-listen.
 
 The base URL is SOFA_SLACK_API (default https://slack.com/api/), so a test can use a fake API.

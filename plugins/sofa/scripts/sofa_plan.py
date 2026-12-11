@@ -1,3 +1,15 @@
+# NOTES (moved from reference.md; a new note goes as a comment at its test case or function, not here)
+# `sofa_plan.py`: selects `Roadmap backend` and `Plan workspace` from the main checkout, resolves installed Plan, and checks `describe`, `check`, and `list`.
+# Plan has no shared mode: `describe` has no `shared`, `distributed_claims` or `automatic_publish` key, and the script reads none.
+# `still_shared` reads the profile JSON, and `validate` raises `the Plan profile is still shared; run sofa-plan unshare (see references/planning.md)` before each Plan call, so dispatch and the snapshot stop too.
+# Station settings bind the absolute profile as `PLAN_WORKSPACE`.
+# `run` takes an optional `limit`; without it, each command stops after `SOFA_PLAN_TIMEOUT` seconds, with `DEFAULT_TIMEOUT` (300) as the default.
+# A time limit raises `PlanTimeout`, a `PlanFailure` subtype.
+# It does not create or import a store.
+# Callers are readiness, dispatch, the wrapper, and the Plan snapshot reader.
+# `plan_script` finds Plan in `installed_plugins.json` (scopes local, project and managed, then user), and when that gives no `plan.py`, in `claude plugin list --json` (30 seconds, the same scopes).
+# A Plan entry with no text `installPath` is skipped in both sources; only a file that cannot be read sets the registry error.
+# END NOTES
 """Select the roadmap backend of one factory. Never create or import a store."""
 import argparse
 import json

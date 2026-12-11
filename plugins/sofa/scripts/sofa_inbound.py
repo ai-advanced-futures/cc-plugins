@@ -1,4 +1,12 @@
 #!/usr/bin/env python3
+# NOTES (moved from reference.md; a new note goes as a comment at its test case or function, not here)
+# `sofa_inbound.py` (PLAN-STORY-628): `check --repo <path>` and `set --repo <path>` print 1 JSON object `{status, word, scope, settable, detail, fix}`, and `set` also `copy` (the copy path, or `null` for a new file).
+# It reads the managed settings files, `~/.claude/settings.json`, and `.claude/settings.json` and `.claude/settings.local.json` of the main folder, in that order; a managed preferences file gives `unknown`.
+# `check` exits 0.
+# `set` writes `"crossSessionInbound": "accept"` to the user file with the `read_settings` and `write_settings` of `sofa-automode` (a copy first): exit 0 when the result is `ok`, 3 when `settable` is false (no write), 1 when the write fails or the result is not `ok`, 2 for a usage error.
+# The output holds no other key, no unknown value and no path of the machine.
+# Tests set `SOFA_INBOUND_MANAGED_DIR` and `SOFA_INBOUND_PREFS_DIR` to read made-up folders.
+# END NOTES
 """sofa_inbound: the effective crossSessionInbound value of Claude Code (PLAN-STORY-628).
 
 Claude Code delivers a message from another session of the same person only when the

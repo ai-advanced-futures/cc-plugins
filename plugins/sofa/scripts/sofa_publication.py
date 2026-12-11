@@ -1,3 +1,16 @@
+# NOTES (moved from reference.md; a new note goes as a comment at its test case or function, not here)
+# `sofa_publication.py`: optional Plan-to-GitHub publication controls.
+# `sofa-plan publication status|preview|enable|disable` reads or saves local approval in the ignored `.sofa/github-publication.json` file.
+# Enable needs `--fingerprint` from the setup preview.
+# `guarded_run(plan, args, *, limit=None)` supplies the factory App environment for GitHub commands.
+# Before each apply, it holds the local publication lock and checks enablement and the approved target.
+# Both `sofa-plan` and `sofa-publish` use it.
+# It preserves `(code, out, err)`, Plan error text, partial results, and `PlanTimeout`, so the part loop keeps its outcome and retry rules.
+# Only a complete verified result advances `last_verified`.
+# Local Plan work remains available when publication is disabled or fails.
+# `../references/publication.md` gives setup and recovery steps.
+# Tests: `../tests/test_publication.py`.
+# END NOTES
 """Optional factory publication. Approval is local; Plan owns targets and bindings."""
 import argparse
 from contextlib import contextmanager

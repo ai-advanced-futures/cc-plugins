@@ -1,4 +1,70 @@
 #!/usr/bin/env python3
+# NOTES (moved from reference.md; a new note goes as a comment at its test case or function, not here)
+# `sofa-publish --repo <main folder> run|overwrite|recover` (PLAN-STORY-619, PLAN-STORY-983, PLAN-STORY-988): the tracker publishes Plan to the GitHub Project in parts, with no `SYNC` and no compare (ADR-0045).
+# `run --writer <login> --actor <actor> [--max-writes N] [--minutes M]` (`PART_WRITES` 10, 1 to 400; `RUN_MINUTES` 55, 1 to 240) holds the non-waiting lock `.sofa/publish/run.lock` (a held lock: exit 2 `a run is active`), reads the publication switch (`read_state`; off: exit 2 `publication is disabled`, no Plan call), and loops with the outcome table of the tracker as code.
+# It makes a preview (time limit `PREVIEW_LIMIT`, 420 seconds: `PLAN_LOCK_WAIT` 240 plus `READ_ALLOWANCE` 180, PLAN-STORY-852; the `lock waits` read has `WAITS_LIMIT`, 240 seconds) at the start and after each `fingerprint-changed`, `recovered` or `unknown-create` retry, and applies each other part with the fingerprint of its last preview (`github apply --part`).
+# Before each Plan call after the first preview and the first apply, it sleeps a pace from `plan lock waits --hours 1 --json`: `min(60, max(5, ceil(wait.p90)))`, 60 for `starvation` true, 30 for a failed read (`pace_of`).
+# A `wait` with `next_at` before the deadline sleeps to `next_at` in place of the pace; after the deadline it ends, done.
+# The third `fingerprint-changed`, or the third `busy`/`read-stopped`, in a row ends, next-tick (exit 3).
+# A `stopped` or `incomplete` runs Plan `recover` and `check` 1 time; a second stop with no part between, or `recover-failed`, ends, blocked (exit 1).
+# An `unknown-create` gets 1 more apply after `RETRY_WAIT` (31) seconds with a new preview (`retry` key); a second ends, blocked.
+# `refused`, `log-not-writable` and each other word end, blocked.
+# At the deadline it ends `time-up`, done (exit 0).
+# Each Plan step writes 1 JSON line to stdout and to `<main folder>/.sofa/publish/log.jsonl` with `command: run` and `run` (the start time); the end line has `end: true`, `class`, and the counts `parts`, `writes`, `previews`, `recovers` and `seconds`.
+# Before each apply, `run` opens the log with the access of the append and no write (`log_takes_a_line`); when it cannot take a line, it makes no apply and prints the end line `log-not-writable` only on stdout, with the `errno` name and no path (PLAN-STORY-662).
+# Each other file error gives exit 1 and 1 fixed line with the `errno` name.
+# The `detail` of a Plan error is the `error` text of a Plan JSON reply, the Plan text of `KNOWN_TEXTS` that a line holds, the text of a `PlanFailure`, or the fixed sentence `Plan <call> exited <code> with <kind>; sofa-publish does not show its text` (PLAN-STORY-653).
+# `recover --actor <actor>` is for a person: it runs only when the last outcome of the last run (the lines with the `run` value of the last line) is `stopped` or `incomplete`, with no `recovered` or `recover-failed` after its last part.
+# `base` and `step` exit 2 with `base and step are gone; use run (PLAN-STORY-983)`, with no Plan call.
+# Exit 2 (no log line, no Plan call) also for a use error such as `--workspace` or a factory that uses Product.
+# A `refused` apply line whose `detail` has `HTTP 5` and 2 more digits and whose `writes` is null (`five_xx`, PLAN-STORY-765) gets a duplicate check: 1 `gh api` page of the 100 newest issues of the repository of the saved publication target, with the App environment and a time limit of `CHECK_LIMIT` (60) seconds.
+# The check is not clean when the page has an issue (no `pull_request` key) of the writer of the target made after the start of the failed apply, or when the oldest entry of the page is after that start; a failed read gives `the duplicate check failed (<cause>)` with no `gh` text.
+# The line gets the keys `duplicate_check` and `retry`.
+# With a clean check, `run` sleeps `FIVE_XX_WAIT` (60) seconds in place of the pace and applies again with the same fingerprint and no new preview; when that apply cannot start before the deadline, it ends, next-tick.
+# A check that is not clean or failed ends, blocked.
+# A second 5xx with no `part-done` between ends, blocked, and its end line has the keys `duplicate_check` (of the second 5xx) and `first` (`at`, `detail`, `duplicate_check` of the first 5xx).
+# A preview 5xx gets 1 more preview after 60 seconds, with no duplicate check, because a preview makes no write; its row is separate from the apply row (PLAN-STORY-1020).
+# An item apply 5xx of the queue form (`refused`, `writes` null) gets 1 more apply of the same item after 60 seconds, with no duplicate check: the item create mark of Plan settles an open create with the same marker read as the unknown-create retry, and a check would find the issue that the same call made before the 5xx (PLAN-STORY-1024).
+# Each line of such a 5xx has `retry`.
+# A second 5xx in a row of the preview or of 1 item ends the run blocked with `first` (`at`, `detail`) and holds no item; a 1 more try that cannot start before the deadline ends it next-tick.
+# Queue form (PLAN-STORY-988, the default when Plan has `github due`; a Plan that refuses `due` as an invalid choice gets the full form above): `run` reads `github due --json` and applies each due item with `github apply --item ID`.
+# With no due item it runs the sweep (below), sleeps `POLL` (60) seconds and reads `due` again.
+# The sweep (PLAN-STORY-989): at a poll with no due item, when `last_end` of `.sofa/publish/sweep.json` is `SWEEP_EVERY` (3600) seconds old or more, or the file is missing or bad, `run` runs `github sweep --json` with a time limit of `SWEEP_LIMIT` (180) seconds.
+# It writes `last_end`, the outcome and the counts to `sweep.json` and 1 log line with `step: sweep`.
+# `budget` sets `last_end` to `reset_at` minus 3600 seconds.
+# A Plan error or the time limit gives the outcome `error`, sets `last_end`, and the run goes on.
+# A Plan that refuses `sweep` as an invalid choice gets no sweep and no line.
+# `full` in `due`, or a `needs-full` item, runs the full form, and its `published` goes on in place of an end.
+# `stale` runs `github due --rebuild` 1 time; stale again ends blocked, and so does `full` again after a `published` full form.
+# Item words: `published` and `same` go to the next item; `board-change` holds the item in `.sofa/publish/held.json` (its `plan_hash` and keys, replaced in 1 step) until `due` gives a new `plan_hash`; `needs-target` applies each target, then the item 1 more time, and a second `needs-target` holds it with reason `target`; `full-active` runs the full form; `hour-budget` sleeps to `next_at` before the deadline, else ends `wait` with `next_at`, done; the Plan error words follow the table of the full form; each other word ends blocked.
+# `item-failed` (PLAN-STORY-1022: a Plan error reply whose `item` is the applied ID, with no regard to case; an `item` that is not an item ID is dropped) holds the item with the reason `failed`, `at` (the time before the apply) and `detail`, and goes on with the next item; the hold ends at a new `plan_hash` or at a mark row whose `since` is later than `at` (parsed times; a time that does not parse counts as later).
+# `gone` (a record that is not in the store) ends the hold of the item and reads `due` again.
+# After each due list that is not `full` or `stale`, `run` removes each hold whose ID is not in the list.
+# The `rebuild` line gives `dropped_marks`.
+# A `needs-target` target is held with the `plan_hash` of its due row.
+# Each item apply writes 1 line with `item`, the word and `writes`; the end line also has `items` (the item words), `held`, `held_ids`, `failed` and `failed_items` (`{id, detail}` of each item that failed in this run, sorted by ID).
+# A due ID with a leading `-` ends blocked with no apply.
+# `overwrite --writer <login> --actor <actor> ID KEY...` runs `github apply --item ID --overwrite KEY...`, ends the hold of the item on `published` or `same` (exit 0, else 1), and takes no `run.lock`.
+# An item apply sets `last_attempt` (`verified` on `published` or `same`, `partial` on a Plan word, else `failed`) and never moves `last_verified`.
+# The role file of the tracker gives the action for each end class.
+#
+# `sofa-publish --repo <main folder> start|stop|status|resume|serve|watch` (PLAN-STORY-984): the publisher process, in the form of `slack-listen` (ADR-0022, ADR-0045 decisions 1 and 4).
+# `start --writer <login> --actor <actor>` saves the 2 values in `.sofa/publish/publisher.json` (mode 600, no token), starts `serve` with `start_new_session` (output to `.sofa/publish/publisher.log`), and waits up to 20 seconds for a heartbeat of the new pid: `started pid N`, exit 0.
+# When a process holds `.sofa/publish/publisher.lock` (`flock`, not `run.lock`), it starts nothing, prints `running pid N`, and exits 0.
+# `serve` holds the lock and runs `run` in its own process again and again by the serve table: `time-up` at once (`running`); `wait` at `next_at`, else after 1 tick of 300 seconds (`waiting`); `published` of the full form (no `items` key) after 3600 seconds; next-tick after 1 tick; blocked: no run until `resume` (`blocked`); not started `a run is active` after 1 tick; `publication is disabled` each tick (`disabled`); another not-started cause after 1 tick; `stopped-by-signal` ends `serve` (`stopping`).
+# An uncaught exception in `run` ends it blocked with the exception class name as `detail`.
+# A not-started end gets the start time as its `run` id.
+# The third next-tick or other not-started end in a row gets `in_a_row` 3.
+# After a `published` end, `serve` saves kv `tracker.plan.published` (`run`, `at` and the counts).
+# A thread writes kv `publish.publisher.heartbeat` (`at`, `pid`, `state`, `script`, `last_end`) each 60 seconds and at each state change.
+# SIGTERM sets the stop flag: each wait of `run` and of `serve` ends at once, a Plan call that runs goes to its end, and no next Plan call starts; the run ends `stopped-by-signal`, done.
+# `stop` sends SIGTERM to the holder of the lock, waits up to 330 seconds, and sends no SIGKILL: `stopped`, exit 0, else `not running` or `still running pid N`, exit 1.
+# `status` prints the heartbeat and the pid of the holder, and exits 1 when no process holds the lock or the heartbeat is older than 180 seconds.
+# `resume` (only in the state `blocked`) writes `.sofa/publish/resume`, and the next tick of `serve` runs `run` again.
+# `watch` (the monitor `publish-watch`) prints `{"type": "watch-start", ...}`, then each 30 seconds 1 JSON line for each new unhandled outcome: `publisher-blocked` (key: the `run` id of `last_end`), `publisher-held` (an ID of `held.json` and its `plan_hash`), `publisher-attention` and `publisher-not-started` (`in_a_row` 3), and `publisher-stale` (heartbeat older than 180 seconds or none, again each 600 seconds).
+# It keeps the printed keys in memory only.
+# `start`, `stop`, `status`, `resume` and `watch` make no Plan check, so a monitor never exits on a Plan fault.
+# END NOTES
 """Publish Plan to the GitHub Project in parts, and recover a stopped write (PLAN-STORY-619, PLAN-STORY-983).
 
   run --writer LOGIN --actor ACTOR [--max-writes N] [--minutes M]

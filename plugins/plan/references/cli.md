@@ -1,32 +1,79 @@
 # Reference: Plan commands
 
-The Plan skills use the Python command line that ships with Plan. The Beads store is the write backend. Product PRD files are read-only input.
+The Plan skills use the Python command line that ships with Plan.
+The Beads store is the write backend.
+Product PRD files are read-only input.
 
 ## User-facing text
 
 This rule covers all Plan questions, replies, reports, item views, saved prose, and published GitHub issue and board text.
 
-Use `AskUserQuestion` for every question or confirmation to the user, including missing inputs. Keep each skill's rules for when to ask and when to use supplied values or defaults.
+Use `AskUserQuestion` for every question or confirmation to the user, including missing inputs.
+Keep each skill's rules for when to ask and when to use supplied values or defaults.
 
-Only Milestones, Features, and Stories appear with IDs. Each mention includes both its exact returned ID and its English title. Unsaved proposals have titles but no invented IDs.
+Only Milestones, Features, and Stories appear with IDs.
+Each mention includes both its exact returned ID and its English title.
+Unsaved proposals have titles but no invented IDs.
 
-Describe all PRD concepts and other Plan types in plain English: the relevant behavior, need, or constraint. Their IDs, aliases, and source paths stay out of visible text, source links, and quoted output so the explanation makes sense without a lookup. External links keep their destinations; their visible labels follow this rule. Code examples with commands or other literal content keep their text and arguments. A standalone source reference in inline code follows the display rule. Explain the code's purpose in nearby prose; do not use code blocks for reference lists. A missing source that Plan data or the PRD names (a trace, a link, a path with a PRD prefix) is a reported gap, not an invented description: publication stops and the error names the record and the reference. An ID or a path that no Plan record, PRD page or alias holds (a made-up example) stays as written.
+Describe all PRD concepts and other Plan types in plain English: the relevant behavior, need, or constraint.
+Their IDs, aliases, and source paths stay out of visible text, source links, and quoted output so the explanation makes sense without a lookup.
+External links keep their destinations; their visible labels follow this rule.
+Code examples with commands or other literal content keep their text and arguments.
+A standalone source reference in inline code follows the display rule.
+Explain the code's purpose in nearby prose; do not use code blocks for reference lists.
+A missing source that Plan data or the PRD names (a trace, a link, a path with a PRD prefix) is a reported gap, not an invented description: publication stops and the error names the record and the reference.
+An ID or a path that no Plan record, PRD page or alias holds (a made-up example) stays as written.
 
-Stored references, command arguments, and internal helper handoffs keep the actual source IDs, canonical paths, relationships, and code-written hashes. Resolve aliases to the source identity, such as `CAPABILITY-10`, rather than shortening IDs or changing stored references. Full helper records and CLI JSON are internal evidence; present their meaning under this rule. Reports retain each refusal's cause and each warning. Operational values, such as actors, claim tokens, and publication fingerprints, retain their exact form.
+Stored references, command arguments, and internal helper handoffs keep the actual source IDs, canonical paths, relationships, and code-written hashes.
+Resolve aliases to the source identity, such as `CAPABILITY-10`, rather than shortening IDs or changing stored references.
+Full helper records and CLI JSON are internal evidence; present their meaning under this rule.
+Reports retain each refusal's cause and each warning.
+Operational values, such as actors, claim tokens, and publication fingerprints, retain their exact form.
 
 ## Invocation and workspace
 
-Every command runs from the target repository. The command prefix is:
+Every command runs from the target repository.
+The command prefix is:
 
 ```text
 uv run ${CLAUDE_PLUGIN_ROOT}/scripts/plan.py --workspace PROFILE
 ```
 
-`PROFILE` is an explicit workspace profile file path configured by setup, such as `.claude/plan/local.json`; it is not a discovered store name. `DIR` is an existing initialized Beads directory, usually the selected workspace's `.beads` directory. `ROOT` is the source repository root, which holds `docs/product/prd/`. Setup checks the selected store rather than initializing another one. `PLAN_WORKSPACE` can supply the profile when `--workspace` is absent. An explicit profile takes priority. A skill keeps the same profile for its whole run. A missing or unclear profile is a setup decision, not a reason to choose an unrelated store.
+`PROFILE` is an explicit workspace profile file path configured by setup, such as `.claude/plan/local.json`; it is not a discovered store name.
+`DIR` is an existing initialized Beads directory, usually the selected workspace's `.beads` directory.
+`ROOT` is the source repository root, which holds `docs/product/prd/`.
+Setup checks the selected store rather than initializing another one.
+`PLAN_WORKSPACE` can supply the profile when `--workspace` is absent.
+An explicit profile takes priority.
+A skill keeps the same profile for its whole run.
+A missing or unclear profile is a setup decision, not a reason to choose an unrelated store.
 
-The command's `--help` is the source for exact arguments. Output is structured JSON; `--json` makes that output compact. `--actor ACTOR` or `PLAN_ACTOR` identifies the executing actor. State and claim changes require an explicit actor. Shell examples for the user have a `$ ` prefix; the prefix is not part of the executed command.
+The command's `--help` is the source for exact arguments.
+Output is structured JSON; `--json` makes that output compact.
+`--actor ACTOR` or `PLAN_ACTOR` identifies the executing actor.
+State and claim changes require an explicit actor.
+Shell examples for the user have a `$ ` prefix; the prefix is not part of the executed command.
 
-A workspace is local to one machine. With the automatic push on, the result of a content write has a `backup` block: `pushed: true`, or `pushed: false` with `error`. A failed push does not change the exit code of the write. A write and its automatic push hold the store lock for at most the lock budget, `PLAN_LOCK_TIMEOUT` minus 20 seconds (220 by default). The push at the end of a `github apply` round holds a new lock of its own, after the apply frees its lock (see below). The push gets the time that is left, at most `PLAN_BACKUP_TIMEOUT`; with less than 10 seconds left, it is skipped and the data stays pending. The `backup` block of a failed or skipped push also has `pending` and `last_push_at`. The error text of a push has no credentials, no token and no absolute path. A command that cannot get the store lock in `PLAN_LOCK_TIMEOUT` seconds (240 by default) stops with `workspace is busy; no operation started. No roadmap item changed.`, then 1 sentence that names the holder (the command, and its actor when the command gave `--actor`; a queue of commands; a stopped command; or no record), a retry time (`Try again after HH:MM:SSZ (in N s)`), and the hint: run `lsof` on the file `plan.lock` in the Beads directory to find the process. The 1 exception is a store hold of `github apply` after GitHub writes of the same call (see "Late busy" in "Pace, parts and errors"). The text has no pid and no path. The holder record is `plan-lock/holder.json` in the Beads directory, and it exists only while a command holds the lock. Git ignores the folder `plan-lock/` by its own `.gitignore`. Each call for the store lock appends 1 line to `plan-lock/waits.jsonl` in the Beads directory: the time it came, the time it got the lock, the time it let go, the command, the actor, and the holders it saw. `lock waits` reads the file. In the server form, `list`, `show`, `history`, `ready` and `check` read with no store lock when the server answers. When such a read sees a write in the middle, it tries again for `PLAN_READ_RETRY` seconds (0 to 60, default 5), and then waits for the store lock. `PLAN_READ_RETRY=0` makes each read wait for the store lock. A value that is not a number, or is out of range, gives 5. [One factory on one machine](single-factory.md) gives the rules for sessions, claims, backup, restore, and the migration from shared mode.
+A workspace is local to one machine.
+With the automatic push on, the result of a content write has a `backup` block: `pushed: true`, or `pushed: false` with `error`.
+A failed push does not change the exit code of the write.
+A write and its automatic push hold the store lock for at most the lock budget, `PLAN_LOCK_TIMEOUT` minus 20 seconds (220 by default).
+The push at the end of a `github apply` round holds a new lock of its own, after the apply frees its lock (see below).
+The push gets the time that is left, at most `PLAN_BACKUP_TIMEOUT`; with less than 10 seconds left, it is skipped and the data stays pending.
+The `backup` block of a failed or skipped push also has `pending` and `last_push_at`.
+The error text of a push has no credentials, no token and no absolute path.
+A command that cannot get the store lock in `PLAN_LOCK_TIMEOUT` seconds (240 by default) stops with `workspace is busy; no operation started.
+No roadmap item changed.`, then 1 sentence that names the holder (the command, and its actor when the command gave `--actor`; a queue of commands; a stopped command; or no record), a retry time (`Try again after HH:MM:SSZ (in N s)`), and the hint: run `lsof` on the file `plan.lock` in the Beads directory to find the process.
+The 1 exception is a store hold of `github apply` after GitHub writes of the same call (see "Late busy" in "Pace, parts and errors").
+The text has no pid and no path.
+The holder record is `plan-lock/holder.json` in the Beads directory, and it exists only while a command holds the lock.
+Git ignores the folder `plan-lock/` by its own `.gitignore`.
+Each call for the store lock appends 1 line to `plan-lock/waits.jsonl` in the Beads directory: the time it came, the time it got the lock, the time it let go, the command, the actor, and the holders it saw.
+`lock waits` reads the file.
+In the server form, `list`, `show`, `history`, `ready` and `check` read with no store lock when the server answers.
+When such a read sees a write in the middle, it tries again for `PLAN_READ_RETRY` seconds (0 to 60, default 5), and then waits for the store lock.
+`PLAN_READ_RETRY=0` makes each read wait for the store lock.
+A value that is not a number, or is out of range, gives 5. [One factory on one machine](single-factory.md) gives the rules for sessions, claims, backup, restore, and the migration from shared mode.
 
 ## Commands
 
@@ -77,71 +124,283 @@ The following table gives the command forms after the prefix:
 | `github mark ID... --reason TEXT` | Mark items as due for the next item apply. Each ID must name a publishable item of `wanted.json` (any case); an unknown ID stops the command, and it marks nothing. No store lock | `marked`, `since` |
 | `github apply --fingerprint HASH --writer LOGIN --actor ACTOR [--part [--max-writes N]]` | Publish the accepted preview as the configured writer, all at once or in parts. The board read and each GitHub call run with no store lock: only `plan-github.lock` stays held for the full call | Verified bindings and publication result (`complete`), a partial result with `next_at`, or a refusal with its cause |
 
-The creation options are `--description TEXT`, `--body-file PATH`, `--parent ID`, `--milestone ID`, repeatable `--trace PRD_REF`, `--item ID`, `--target-date DATE`, `--spec PATH`, and `--size SIZE`. Repeatable `--set FIELD=YAML` sets accepted fields, and `--link FIELD=TARGET` adds accepted relationships. Each option is used only for a type that accepts it. Parent, Milestone, and Criterion item references use IDs returned by Plan, not Product roadmap paths. `Criterion` and `AcceptanceCriterion` both name the criterion type. New execution Run records are outside planning; migration preserves existing Run evidence.
+The creation options are `--description TEXT`, `--body-file PATH`, `--parent ID`, `--milestone ID`, repeatable `--trace PRD_REF`, `--item ID`, `--target-date DATE`, `--spec PATH`, and `--size SIZE`.
+Repeatable `--set FIELD=YAML` sets accepted fields, and `--link FIELD=TARGET` adds accepted relationships.
+Each option is used only for a type that accepts it.
+Parent, Milestone, and Criterion item references use IDs returned by Plan, not Product roadmap paths.
+`Criterion` and `AcceptanceCriterion` both name the criterion type.
+New execution Run records are outside planning; migration preserves existing Run evidence.
 
-`status` accepts `--approved-by REF` for a transition that requires approval. `claim` and `heartbeat` accept `--lease 30m` to request a lease. A claim returns a `claim_token`. That exact token is required for heartbeat, release, and changes to held work through `status`, `set`, `body`, `link`, `unlink`, and `accept-drift`. A stale token is refused. Each of these commands also accepts `--claim-token-file PATH` in place of `--claim-token`; give only 1 of the 2, or the command exits 2. The file must be a regular 0600 file of the same user, not a symbolic link, and hold only the token. With the file option the output holds no token, also for `show`, `list` and `ready` (PLAN-STORY-1026). Plan takes no abbreviation of a long option: write each option name in full (PLAN-STORY-1027). `in-progress` and `in-review` map to stored `in_progress` and `in_review`.
+`status` accepts `--approved-by REF` for a transition that requires approval.
+`claim` and `heartbeat` accept `--lease 30m` to request a lease.
+A claim returns a `claim_token`.
+That exact token is required for heartbeat, release, and changes to held work through `status`, `set`, `body`, `link`, `unlink`, and `accept-drift`.
+A stale token is refused.
+Each of these commands also accepts `--claim-token-file PATH` in place of `--claim-token`; give only 1 of the 2, or the command exits 2.
+The file must be a regular 0600 file of the same user, not a symbolic link, and hold only the token.
+With the file option the output holds no token, also for `show`, `list` and `ready` (PLAN-STORY-1026).
+Plan takes no abbreviation of a long option: write each option name in full (PLAN-STORY-1027).
+`in-progress` and `in-review` map to stored `in_progress` and `in_review`.
 
-A requirement drift is a trace whose PRD page changed after Plan stored the trace. `check` gives a drift warning for it. Review the change, then run `accept-drift ID TARGET`: it stores the hash of now, and the history keeps the actor, the approval and both hashes. A `human:` actor needs no approval. An `agent:` actor needs `--approved-by` with a hitl card link or a D-id. Plan checks the form of the approval, not who made it. The next change of the page gives a new drift. `link` refuses a page that the item already traces with another hash, and its message names `accept-drift`. To move a trace to a new page, unlink it, then link it. Limit: an agent can still clear a drift in 2 calls, `unlink` and then `link`, with no approval. Plan does not stop this path. Its history has 2 events and no hashes, so a review can see it. Use `accept-drift`, because it keeps the approval and both hashes (D-9293, D-9300). `check` gives no drift warning for an item whose state is `cancelled`. An item that leaves `cancelled` shows its drift again. A missing page is an error in each state. `check` compares the resolved milestone records, so a bare ID and a `/milestones/` path of the same milestone are 1 milestone.
+A requirement drift is a trace whose PRD page changed after Plan stored the trace.
+`check` gives a drift warning for it.
+Review the change, then run `accept-drift ID TARGET`: it stores the hash of now, and the history keeps the actor, the approval and both hashes.
+A `human:` actor needs no approval.
+An `agent:` actor needs `--approved-by` with a hitl card link or a D-id.
+Plan checks the form of the approval, not who made it.
+The next change of the page gives a new drift.
+`link` refuses a page that the item already traces with another hash, and its message names `accept-drift`.
+To move a trace to a new page, unlink it, then link it.
+Limit: an agent can still clear a drift in 2 calls, `unlink` and then `link`, with no approval.
+Plan does not stop this path.
+Its history has 2 events and no hashes, so a review can see it.
+Use `accept-drift`, because it keeps the approval and both hashes (D-9293, D-9300).
+`check` gives no drift warning for an item whose state is `cancelled`.
+An item that leaves `cancelled` shows its drift again.
+A missing page is an error in each state.
+`check` compares the resolved milestone records, so a bare ID and a `/milestones/` path of the same milestone are 1 milestone.
 
-Existing-record mutations accept `--expected-revision NUMBER` to refuse a stale item view. Creation and existing-record mutations accept `--request-id TEXT` to identify one exact operation. Creation has no expected revision because the record does not exist yet. A retry with the same request ID and unchanged payload returns the original `operation` and `operation.result`, plus the current `record` view. `operation.result` holds the revision, state, owner, and claim token at that operation; the current record can have changed. The claim token is in `operation` only for the holder of the current claim of the record, and never when the call gives `--claim-token-file`. Each other caller gets `operation` with no `claim_token`. This is not a full historical record snapshot. Reusing the ID for another operation is refused. Actor, workspace, payload, and any claim token stay part of the same work attempt.
+Existing-record mutations accept `--expected-revision NUMBER` to refuse a stale item view.
+Creation and existing-record mutations accept `--request-id TEXT` to identify one exact operation.
+Creation has no expected revision because the record does not exist yet.
+A retry with the same request ID and unchanged payload returns the original `operation` and `operation.result`, plus the current `record` view.
+`operation.result` holds the revision, state, owner, and claim token at that operation; the current record can have changed.
+The claim token is in `operation` only for the holder of the current claim of the record, and never when the call gives `--claim-token-file`.
+Each other caller gets `operation` with no `claim_token`.
+This is not a full historical record snapshot.
+Reusing the ID for another operation is refused.
+Actor, workspace, payload, and any claim token stay part of the same work attempt.
 
-Before you continue work from a replay, compare `operation.result.revision` with `record.revision`. If they differ, get a fresh view and the current claim needed for that work. An earlier claim token does not prove current ownership.
+Before you continue work from a replay, compare `operation.result.revision` with `record.revision`.
+If they differ, get a fresh view and the current claim needed for that work.
+An earlier claim token does not prove current ownership.
 
-`migrate --source PATH` selects a source roadmap when the default is not intended. Preview is the default. A Git source is read from a committed snapshot, with `HEAD` as the default, rather than concurrent uncommitted edits. An explicit non-Git source folder is read as files. Apply copies the roadmap into Beads with a stable source mapping; it leaves the Product roadmap files unchanged. A repeated apply of the same snapshot uses that mapping rather than creating duplicate items. `--revision COMMIT` selects a fixed Git snapshot, and `--fingerprint HASH` on apply refuses a source different from the accepted preview. Apply needs a target that is empty or holds an incomplete import of that same snapshot. Migration is not an ongoing source sync.
+`migrate --source PATH` selects a source roadmap when the default is not intended.
+Preview is the default.
+A Git source is read from a committed snapshot, with `HEAD` as the default, rather than concurrent uncommitted edits.
+An explicit non-Git source folder is read as files.
+Apply copies the roadmap into Beads with a stable source mapping; it leaves the Product roadmap files unchanged.
+A repeated apply of the same snapshot uses that mapping rather than creating duplicate items.
+`--revision COMMIT` selects a fixed Git snapshot, and `--fingerprint HASH` on apply refuses a source different from the accepted preview.
+Apply needs a target that is empty or holds an incomplete import of that same snapshot.
+Migration is not an ongoing source sync.
 
-Preview returns a `mappings` row for each record with `source_id`, `source_path`, and the preserved `plan_id`. Apply and repeat apply also return each `beads_id`. Preview reads no Beads data. A failed Git check stops the copy; it does not select uncommitted files.
+Preview returns a `mappings` row for each record with `source_id`, `source_path`, and the preserved `plan_id`.
+Apply and repeat apply also return each `beads_id`.
+Preview reads no Beads data.
+A failed Git check stops the copy; it does not select uncommitted files.
 
-Import keeps each Product claim and gives it a Plan `claim_token`. A resumed copy keeps the token already saved in Beads. The holder reads that token through `show ID --actor <holder>`. A read by another actor, or with no actor, gives no token before a change or heartbeat. A tokenless claim from an older import permits no held-work changes or renewal; after its lease ends, use `expire`, then claim eligible work again.
+Import keeps each Product claim and gives it a Plan `claim_token`.
+A resumed copy keeps the token already saved in Beads.
+The holder reads that token through `show ID --actor <holder>`.
+A read by another actor, or with no actor, gives no token before a change or heartbeat.
+A tokenless claim from an older import permits no held-work changes or renewal; after its lease ends, use `expire`, then claim eligible work again.
 
-The Project summary uses its title, description, and body. `prd:/product.md` is a summary, not a trace target. Traces name typed requirement pages, such as a Capability or Scope. A full PRD path must match that exact path. Bare IDs and aliases can find a page at its current path. Moving a page leaves a broken stored trace until you remove that trace and add its current target.
+The Project summary uses its title, description, and body.
+`prd:/product.md` is a summary, not a trace target.
+Traces name typed requirement pages, such as a Capability or Scope.
+A full PRD path must match that exact path.
+Bare IDs and aliases can find a page at its current path.
+Moving a page leaves a broken stored trace until you remove that trace and add its current target.
 
 ## GitHub Project publication
 
-`github configure` requires one Project record and an existing GitHub Project. It preserves imported `github` values. `--type-mode labels` or `--type-mode issue_types` selects an explicit representation; an existing choice is not silently replaced.
+`github configure` requires one Project record and an existing GitHub Project.
+It preserves imported `github` values.
+`--type-mode labels` or `--type-mode issue_types` selects an explicit representation; an existing choice is not silently replaced.
 
-`github preview` makes no board change. In the server form, its GitHub calls run after the store read, with no store lock; its store read also tries again when the store lock was held during the read. The embedded form runs the full preview in the store lock. `github configure` and `github apply` first take `plan-github.lock` in the Beads directory with 1 try; when another call holds it, the command stops with `workspace is busy; no operation started. No roadmap item changed. another github apply or github configure runs on this workspace; try again after it ends.` Apply then holds no store lock during its board read and its GitHub calls (PLAN-STORY-985). It reads the records, the config and the control row in 1 short store lock at its start, and each store write (each checkpoint, each batch of bindings, the save after an error) takes its own short store lock. Each such lock makes 1 Dolt commit. In each store lock, apply checks that the active publication and the Project config are the ones that it last read or saved; else it stops with `publication changed during apply; preview again before writing`. A Plan write of another session can run between 2 store locks of apply: a binding keeps that write, because it changes only the `github` field of the stored record. Apply requires its fingerprint, the configured writer, and the same actual GitHub login. A caller-provided writer alone grants nothing, so a session that `gh` authenticates as a person cannot publish as the factory account. The command uses `gh` from the current `PATH`, so Sofa's authentication wrapper remains in use. The `gh` child stays in the process group of Plan, so a caller that stops the Plan group also stops `gh`. At its own time limit, Plan stops `gh` and each process below it.
+`github preview` makes no board change.
+In the server form, its GitHub calls run after the store read, with no store lock; its store read also tries again when the store lock was held during the read.
+The embedded form runs the full preview in the store lock.
+`github configure` and `github apply` first take `plan-github.lock` in the Beads directory with 1 try; when another call holds it, the command stops with `workspace is busy; no operation started.
+No roadmap item changed. another github apply or github configure runs on this workspace; try again after it ends.` Apply then holds no store lock during its board read and its GitHub calls (PLAN-STORY-985).
+It reads the records, the config and the control row in 1 short store lock at its start, and each store write (each checkpoint, each batch of bindings, the save after an error) takes its own short store lock.
+Each such lock makes 1 Dolt commit.
+In each store lock, apply checks that the active publication and the Project config are the ones that it last read or saved; else it stops with `publication changed during apply; preview again before writing`.
+A Plan write of another session can run between 2 store locks of apply: a binding keeps that write, because it changes only the `github` field of the stored record.
+Apply requires its fingerprint, the configured writer, and the same actual GitHub login.
+A caller-provided writer alone grants nothing, so a session that `gh` authenticates as a person cannot publish as the factory account.
+The command uses `gh` from the current `PATH`, so Sofa's authentication wrapper remains in use.
+The `gh` child stays in the process group of Plan, so a caller that stops the Plan group also stops `gh`.
+At its own time limit, Plan stops `gh` and each process below it.
 
-Publication reads Markdown and the PRD to turn source references into English titles. Paths that start with `../` and enter a PRD folder identify PRD sources. Use repository paths for other files. A bare source filename must match one page. Markdown formatting can change. Code commands and external link destinations stay unchanged. A missing bundle, missing or ambiguous reference, or a title that cannot be resolved without a cycle stops publication rather than exposing an ID. The preview fingerprint includes the PRD evidence, so a source change needs a fresh accepted preview even after a partial publication. Hidden identity markers and existing user-written text outside the managed section stay unchanged.
+Publication reads Markdown and the PRD to turn source references into English titles.
+Paths that start with `../` and enter a PRD folder identify PRD sources.
+Use repository paths for other files.
+A bare source filename must match one page.
+Markdown formatting can change.
+Code commands and external link destinations stay unchanged.
+A missing bundle, missing or ambiguous reference, or a title that cannot be resolved without a cycle stops publication rather than exposing an ID.
+The preview fingerprint includes the PRD evidence, so a source change needs a fresh accepted preview even after a partial publication.
+Hidden identity markers and existing user-written text outside the managed section stay unchanged.
 
-Each apply compares each key except the state, the close reason and the Status with the value that it published last (the `published` map of the binding; for the body, only the managed section). A value that changed on GitHub and is not the Plan value is a board change: the apply reports it in `board_changes` and does not write it, until Plan changes the value or `github apply --item ID --overwrite KEY` writes it. The preview gives `board: true` for such a key. A body with no full managed section is not a board change. An item with no `published` map gets the Plan value for each key. An item apply refuses with `full-active` while a full publication is active, gives `needs-target` for a parent, blocker or milestone with no binding, and gives `needs-full` for a parent change, a parent chain in another repository, a parent with 100 sub-issues, or a depth of 8 (PLAN-STORY-987).
+Each apply compares each key except the state, the close reason and the Status with the value that it published last (the `published` map of the binding; for the body, only the managed section).
+A value that changed on GitHub and is not the Plan value is a board change: the apply reports it in `board_changes` and does not write it, until Plan changes the value or `github apply --item ID --overwrite KEY` writes it.
+The preview gives `board: true` for such a key.
+A body with no full managed section is not a board change.
+An item with no `published` map gets the Plan value for each key.
+An item apply refuses with `full-active` while a full publication is active, gives `needs-target` for a parent, blocker or milestone with no binding, and gives `needs-full` for a parent change, a parent chain in another repository, a parent with 100 sub-issues, or a depth of 8 (PLAN-STORY-987).
 
-An item apply gives `same` with no GitHub call when the Plan side of the item has the `plan_hash` that the last apply published and the item has no mark. A board-only edit therefore shows only after a mark. With a used-up hour budget, it gives `hour-budget` with `next_at` and exits 0. A full apply and an item apply with an empty report write `published.json`; an apply removes a mark only when the mark is older than the start of the apply. A store write updates `wanted.json` for the written record and the records that read it; a new, removed or renamed record, a heal, a recover, a write of the Project record, or a new PRD makes the file stale, and `due` then gives `stale: true` until `--rebuild` (PLAN-STORY-988).
+An item apply gives `same` with no GitHub call when the Plan side of the item has the `plan_hash` that the last apply published and the item has no mark.
+A board-only edit therefore shows only after a mark.
+With a used-up hour budget, it gives `hour-budget` with `next_at` and exits 0.
+A full apply and an item apply with an empty report write `published.json`; an apply removes a mark only when the mark is older than the start of the apply.
+A store write updates `wanted.json` for the written record and the records that read it; a new, removed or renamed record, a heal, a recover, a write of the Project record, or a new PRD makes the file stale, and `due` then gives `stale: true` until `--rebuild` (PLAN-STORY-988).
 
-Publication records stable issue and Project item bindings. A marker counts only in an issue or milestone that the configured writer made: REST `user.login` (an issue) or `creator.login` (a milestone), or GraphQL `author.login`, where GraphQL names an App with no `[bot]`. The board read and the marker read skip an item of another account: they do not bind it, do not count it for the 1-match rule, and do not stop. A bound issue keeps its binding with no author check. Limit: a migration that changes the writer must bind each issue of the old writer first, because the marker in an issue of the old writer with no binding no longer counts, and apply then creates a new issue. A human owner maps to a GitHub assignee. An agent owner appears as `Plan owner` in the managed issue text and has no GitHub assignee; the Plan claim stays unchanged. Missing board fields, status options, labels, or issue types are reported rather than silently omitted. A partial or uncertain result must not be reported as a complete board update. Reuse the recorded attempt; do not create replacement issues or modify Product roadmap files. The publisher does not pull issue state or assignees into Plan.
+Publication records stable issue and Project item bindings.
+A marker counts only in an issue or milestone that the configured writer made: REST `user.login` (an issue) or `creator.login` (a milestone), or GraphQL `author.login`, where GraphQL names an App with no `[bot]`.
+The board read and the marker read skip an item of another account: they do not bind it, do not count it for the 1-match rule, and do not stop.
+A bound issue keeps its binding with no author check.
+Limit: a migration that changes the writer must bind each issue of the old writer first, because the marker in an issue of the old writer with no binding no longer counts, and apply then creates a new issue.
+A human owner maps to a GitHub assignee.
+An agent owner appears as `Plan owner` in the managed issue text and has no GitHub assignee; the Plan claim stays unchanged.
+Missing board fields, status options, labels, or issue types are reported rather than silently omitted.
+A partial or uncertain result must not be reported as a complete board update.
+Reuse the recorded attempt; do not create replacement issues or modify Product roadmap files.
+The publisher does not pull issue state or assignees into Plan.
 
 ### Pace, parts and errors
 
-- Pace: apply waits 1 second between the starts of 2 writes, and sends at most 400 writes in each 3,600 seconds. The start times are saved in the workspace, so the limit holds across calls, parts and fingerprints. A read has no wait.
-- Why 400: GitHub allows 500 content writes an hour, and the sessions of 1 team share 1 App installation. The 100 writes that remain stay for the other sessions.
-- What counts as a write: each `gh api` call with the method `POST`, `PATCH`, `PUT` or `DELETE`, except a GraphQL query, and each GraphQL call whose text starts with `mutation`. A read of the board or of the issues is not a write.
+- Pace: apply waits 1 second between the starts of 2 writes, and sends at most 400 writes in each 3,600 seconds.
+  The start times are saved in the workspace, so the limit holds across calls, parts and fingerprints.
+  A read has no wait.
+- Why 400: GitHub allows 500 content writes an hour, and the sessions of 1 team share 1 App installation.
+  The 100 writes that remain stay for the other sessions.
+- What counts as a write: each `gh api` call with the method `POST`, `PATCH`, `PUT` or `DELETE`, except a GraphQL query, and each GraphQL call whose text starts with `mutation`.
+  A read of the board or of the issues is not a write.
 - Checkpoint: apply saves its progress after each 10 writes (a batch of 10 writes), and when the call ends.
-- Board reads: apply reads the whole board 1 time at its start, 1 time after it made an issue or a milestone (the read after creates; a part at its write limit does not make it, see Part limit), 1 time after a create reply failed, and 1 time after a card add failed. A call that sent a GitHub write reads the whole board 1 more time to check the result (the check read). A call that sent no GitHub write uses its start read as the check read. A queue part (see Bindings) makes no full board read: it sends only the `PlanRights` query, which gives the GitHub viewer, to check the writer. A card add returns the item ID, and apply writes the fields of the card from it.
-- `--part [--max-writes N]`: send at most N writes (1 to 400; default 40 writes), save a checkpoint, and exit 0. `--max-writes` without `--part` is refused before any GitHub call.
-- Part limit: a part has no time budget (PLAN-STORY-985, D-11169), because its GitHub calls hold no store lock. A part ends at its write limit, at the pace of 400 writes for each hour, or at a rate limit. Apply saves the due bindings of a part in 1 batch (PLAN-STORY-986): 1 store lock, 1 `bd import --allow-stale` of the export rows with only the Plan metadata, the title and `updated_at` changed, and 1 Dolt commit. The batch counts as 1 write against the write limit of a part, so a full part with 1 write left saves all its due bindings and writes no `binding_queue`. A record with a drift or a heal mark is saved alone, as before. A stop inside the batch leaves `binding_batch` in the checkpoint, and the next apply finds each row saved or not saved and continues. A part at its write limit leaves the check read and the read after creates to the next part, which reads the new issues and milestones in its start read (PLAN-STORY-712). The first write or the first binding of a call always starts, so each part makes progress. A call that stops at its limit returns `stopped: part-limit`.
-- Lock time of 1 part: the store lock is held only for the start read of the store and for each store write, not for a board read, a GitHub call or a rate-limit wait. `plan-github.lock` is held for the full call. A call that ends with `complete: false` makes no backup push: the data stays pending, and the result has `backup` with `pushed: false` and an error that starts with `push skipped: a github apply part`. The 1 exception is the part push: when the last good push is older than 30 minutes, or there is none, the call pushes 1 time at its end, after its last store hold (`single-factory.md`, "A `github apply` round"). The call that ends with `complete: true` pushes when the store lock of its last checkpoint ends, in a new lock of its own (`single-factory.md`, "A `github apply` round").
-- Bindings: after the check read, apply saves the binding of each item whose saved binding is different (the card ID, the managed labels and dates, and the hash of the published values). A call that sent no GitHub write uses its start read as the check read, so a full part that has only bindings left reads the board 1 time, and a queue part reads it 0 times.
-  - The binding queue: a part of Plan before PLAN-STORY-986 that stopped at its write limit (`part-limit`) in its binding loop saved in its checkpoint, under `binding_queue`, the fingerprint and each due binding that it did not save (the item ID, the card ID, the managed labels and dates, and the hash), in order. It saves no queue after an error, `hour-budget` or `rate-limit`.
-  - The queue part: the next `--part` call with the same fingerprint, no pending or refused create and no `unverified` key is a queue part. It checks the writer with the `PlanRights` query alone (another login gives the error of the writer check, and the queue stays), makes no full board read and no GitHub write, and saves all the bindings of the queue in 1 batch (PLAN-STORY-986). An entry whose binding the record already holds gets no row. It returns `published: false`, `complete: false`, `writes: 0`, `items_left` and `bindings_left` equal to the entries that are left, `creates_left: 0`, `stopped: part-limit` and `next_at: null`.
-  - The last check: the part that saves the last entry returns `bindings_left: 0` and `complete: false`. The next part is a full part: it reads the board, writes a card again when a person changed it during the queue parts, and returns `complete: true`.
-  - A Plan edit (also a claim or a release) changes the source, so the next call is a full part. A heartbeat (a lease renewal) and a save that changes no content do not change the source, so the next call stays a queue part. A full part reads the board and refuses the old fingerprint as before. A fingerprint that is not the one of the checkpoint, with the same source, is refused with no board read. A full part drops the queue after its fingerprint check. An apply with no `--part` is a full part and ignores the queue.
-- The check of the earlier part: a call that ends before its check read (a stop at the write limit, `hour-budget` or `rate-limit`) saves in its checkpoint, under `unverified`, each item whose writes it sent completely. For each changed key of the item it saves the digest of the board value before the write and the digest of the written value, not the text. The start read of the next call checks each saved key 1 time, before any write, and then removes it:
+- Board reads: apply reads the whole board 1 time at its start, 1 time after it made an issue or a milestone (the read after creates; a part at its write limit does not make it, see Part limit), 1 time after a create reply failed, and 1 time after a card add failed.
+  A call that sent a GitHub write reads the whole board 1 more time to check the result (the check read).
+  A call that sent no GitHub write uses its start read as the check read.
+  A queue part (see Bindings) makes no full board read: it sends only the `PlanRights` query, which gives the GitHub viewer, to check the writer.
+  A card add returns the item ID, and apply writes the fields of the card from it.
+- `--part [--max-writes N]`: send at most N writes (1 to 400; default 40 writes), save a checkpoint, and exit 0.
+  `--max-writes` without `--part` is refused before any GitHub call.
+- Part limit: a part has no time budget (PLAN-STORY-985, D-11169), because its GitHub calls hold no store lock.
+  A part ends at its write limit, at the pace of 400 writes for each hour, or at a rate limit.
+  Apply saves the due bindings of a part in 1 batch (PLAN-STORY-986): 1 store lock, 1 `bd import --allow-stale` of the export rows with only the Plan metadata, the title and `updated_at` changed, and 1 Dolt commit.
+  The batch counts as 1 write against the write limit of a part, so a full part with 1 write left saves all its due bindings and writes no `binding_queue`.
+  A record with a drift or a heal mark is saved alone, as before.
+  A stop inside the batch leaves `binding_batch` in the checkpoint, and the next apply finds each row saved or not saved and continues.
+  A part at its write limit leaves the check read and the read after creates to the next part, which reads the new issues and milestones in its start read (PLAN-STORY-712).
+  The first write or the first binding of a call always starts, so each part makes progress.
+  A call that stops at its limit returns `stopped: part-limit`.
+- Lock time of 1 part: the store lock is held only for the start read of the store and for each store write, not for a board read, a GitHub call or a rate-limit wait.
+  `plan-github.lock` is held for the full call.
+  A call that ends with `complete: false` makes no backup push: the data stays pending, and the result has `backup` with `pushed: false` and an error that starts with `push skipped: a github apply part`.
+  The 1 exception is the part push: when the last good push is older than 30 minutes, or there is none, the call pushes 1 time at its end, after its last store hold (`single-factory.md`, "A `github apply` round").
+  The call that ends with `complete: true` pushes when the store lock of its last checkpoint ends, in a new lock of its own (`single-factory.md`, "A `github apply` round").
+- Bindings: after the check read, apply saves the binding of each item whose saved binding is different (the card ID, the managed labels and dates, and the hash of the published values).
+  A call that sent no GitHub write uses its start read as the check read, so a full part that has only bindings left reads the board 1 time, and a queue part reads it 0 times.
+  - The binding queue: a part of Plan before PLAN-STORY-986 that stopped at its write limit (`part-limit`) in its binding loop saved in its checkpoint, under `binding_queue`, the fingerprint and each due binding that it did not save (the item ID, the card ID, the managed labels and dates, and the hash), in order.
+    It saves no queue after an error, `hour-budget` or `rate-limit`.
+  - The queue part: the next `--part` call with the same fingerprint, no pending or refused create and no `unverified` key is a queue part.
+    It checks the writer with the `PlanRights` query alone (another login gives the error of the writer check, and the queue stays), makes no full board read and no GitHub write, and saves all the bindings of the queue in 1 batch (PLAN-STORY-986).
+    An entry whose binding the record already holds gets no row.
+    It returns `published: false`, `complete: false`, `writes: 0`, `items_left` and `bindings_left` equal to the entries that are left, `creates_left: 0`, `stopped: part-limit` and `next_at: null`.
+  - The last check: the part that saves the last entry returns `bindings_left: 0` and `complete: false`.
+    The next part is a full part: it reads the board, writes a card again when a person changed it during the queue parts, and returns `complete: true`.
+  - A Plan edit (also a claim or a release) changes the source, so the next call is a full part.
+    A heartbeat (a lease renewal) and a save that changes no content do not change the source, so the next call stays a queue part.
+    A full part reads the board and refuses the old fingerprint as before.
+    A fingerprint that is not the one of the checkpoint, with the same source, is refused with no board read.
+    A full part drops the queue after its fingerprint check.
+    An apply with no `--part` is a full part and ignores the queue.
+- The check of the earlier part: a call that ends before its check read (a stop at the write limit, `hour-budget` or `rate-limit`) saves in its checkpoint, under `unverified`, each item whose writes it sent completely.
+  For each changed key of the item it saves the digest of the board value before the write and the digest of the written value, not the text.
+  The start read of the next call checks each saved key 1 time, before any write, and then removes it:
   - The written value is on the board, or Plan has a new value for the key: no error.
-  - The board shows the value from before the write: GitHub took the write and did not keep it. The call ends with the error of the check read (for example `GitHub title verification failed; no publication success checkpoint`) and sends no write. The next call writes the item again, and the call after it gives the error again when GitHub again does not keep the write: each try is 1 write and 1 error.
-  - The board shows another value (a person's edit on GitHub, or a value that GitHub changed, for example a cut body): no error. The call writes the Plan value over it and saves the key again, so a value that GitHub changes in the same way each time gives the error at the next check.
-  The error of a board key names the key: `Project card verification failed` when the issue has no card, and `Project field <key> verification failed` for a field (for example `Project field Status verification failed`). When the Project items list does not show the card of an issue, each board read reads the card from the issue (1 `PlanIssueCards` query for each group of 100 issues), so a list that is late gives no error and no second card. An archived card does not count.
-  An item that a call wrote only in part is not saved: the next call writes its keys that are still different, and then saves it. A call that starts its own check read clears `unverified`, because that read checks the same writes, and a complete publication removes the checkpoint. A new preview and `recover` do not change it. A limit: when a person sets a key back to the value from before the write between 2 calls, the next call gives the error 1 time, because the values do not show who made the change.
-- Store commits: apply keeps the store writes of 1 store lock in the Dolt working set and makes 1 Dolt commit when that lock ends, also when the call ends with an error. So a call makes 1 Dolt commit for each checkpoint, each batch of bindings, and each binding that is saved alone. A stop (an interrupt) makes no commit. Each write is saved before the commit, and each later Plan command reads it. A failed commit does not fail the apply: the output gets `store_commit` with the error and stderr gets a warning, and the next commit of any Plan command records the writes.
-- A call that has work left returns `complete: false`, `items_left`, `creates_left`, `bindings_left`, `stopped` (`part-limit`, `hour-budget` or `rate-limit`) and `next_at` (a UTC time on the clock of this machine, or `null` when the next call can start now). `items_left` counts the items with GitHub work left, the creates that are left, and the bindings that the check read found. An item with no issue or milestone counts 2 times, 1 time for its create and 1 time for its other GitHub work, so `items_left` falls by 1 with each create and by 1 with each item that the write phase finishes. `creates_left` counts only the items with no issue or milestone, also a pending or refused create. `bindings_left` counts only those bindings; it is `null` when the call stopped before the check, so `items_left` can be 0 while the check is still due. With `rate-limit` it also returns `github_error` (`kind`, `status`, `retry_after`). Without `--part`, such a call exits 1 with the error "publication is partial; run apply again with the same fingerprint". Run apply again with the same fingerprint after `next_at`. With `rate-limit`, `next_at` is the time of this machine when the call ended plus the wait in GitHub time, so a caller on the same machine compares it with its own clock. With `hour-budget`, it is 1 hour after the oldest write of the last hour, on the clock of this machine. A result with `complete: false` is not a published board.
-- The record of a part: a call that ends with `complete: false` and no error writes the publication record `last` with `complete: false`, the fingerprint, the progress and the time. Only a record with `complete: true` (or a record of Plan 0.6.2 or earlier, which has no `complete` key) lets apply accept the fingerprint of an earlier preview with no write.
-- A Plan edit between 2 calls changes the fingerprint, and apply refuses the old one. A claim and a release are Plan edits for this rule, because they change the state or the holder. A heartbeat (a lease renewal) and a save that changes no content are not: the source leaves out `claim.heartbeat_at` and `claim.lease_expires_at`, and the fingerprint uses the digest of each binding, not the revision of each record (PLAN-STORY-981). After a Plan edit, get and accept a new preview, then run apply with the new fingerprint. The new preview keeps the checkpoint, so the work that is done stays done. A caller that renews a lease between 2 parts keeps its fingerprint; a caller that claims or releases between 2 parts needs a new preview. A checkpoint of Plan 0.17.23 or earlier has no binding digests, so the first apply after the update refuses its fingerprint 1 time.
-- Rate limit: when GitHub refuses a call with a rate limit, apply waits at most 60 seconds, then runs the call 1 more time. The wait is in GitHub time: the `retry-after` seconds, else `x-ratelimit-reset` (a GitHub time) minus GitHub time now, plus 30 seconds, else 60 seconds. GitHub time now is the `Date` of the newest GitHub reply of the call plus the seconds that passed on this machine since that reply, as for the pending mark below. So a machine clock that is ahead of GitHub time or behind it does not change the wait, and the call ends only when the wait of GitHub is more than 60 seconds. Limit: the wait can be longer by the time of 1 reply and by less than 1 second, never shorter. When no reply of the call has a valid `Date`, apply uses the machine clock in place of GitHub time, so a machine clock that is ahead of GitHub or behind it makes that wait shorter or longer. If the wait is longer, or the second run is refused, the call ends. A refused create is checked by its marker before apply creates it again. The marker read looks back to 120 seconds before the pending mark. The mark is in GitHub time: apply takes the `Date` header of the newest GitHub reply of the call (only the form `Tue, 17 Nov 2026 13:06:08 GMT`, and only when it is within 1 day, 86,400 seconds, of the machine clock), and adds the seconds that passed on this machine since that reply. Apply caps the mark at the machine clock: the mark is never later than the machine clock at mark time. A `Date` that is more than 1 day ahead of the machine clock or behind it is not GitHub time: apply uses it as a reply with no valid `Date`. So a machine clock that is ahead of GitHub time by at most 1 day does not move the mark. A machine clock behind GitHub time makes the mark early by that difference: the read is longer, and it can reach the stop of 100 pages. A machine clock that is more than 1 day off gets the read with no time stop. Limit: when the `Date` comes from the clock of GitHub, the mark can be early by the time of 1 reply (at most 60 seconds) and by less than 1 second, or by the time that the machine clock is behind GitHub, never late. A `Date` that does not come from that clock (a proxy, a wrong `GH_HOST` server) and that is ahead of it, inside the bound, makes the mark late only when the machine clock is also more than 120 seconds ahead of GitHub: the marker read can then miss the issue, and apply creates it 1 more time; the call then ends with "issue binding and markers are ambiguous", and a person must act. A change of the machine clock of more than 120 seconds during the call can move it. When no reply of the call has a valid `Date`, the marker read has no time stop: it reads each page of the issue list, at most 100 pages. Apply then binds the issue of the writer with the marker, or creates it 1 more time. When the list has more than 100 pages, the call ends with "create outcome is unknown; no duplicate create will be retried" or binds the issue that a full read finds.
-- Prior create: apply marks a create as pending before it sends it. When a call ends with no reply to the create (the caller stopped it, or GitHub gave a failed reply and the read back found no issue), the next apply resolves it. When the board read at the start of the call finds the issue of the writer with the marker, apply binds it. Else apply waits until 30 seconds have passed since the start of the call, because GitHub ends each request after 10 seconds, and then makes the marker read of the rate-limit retry (back to 120 seconds before the pending mark; each page, at most 100, when the mark is null or more than 1 day ahead of the machine clock, because an earlier version saved such a mark from a far `Date`). It binds the 1 issue of the writer that holds the marker, or it creates the issue 1 time when no issue of the writer holds it. When more than 1 issue of the writer holds the marker, or the read cannot complete (more than 100 pages, an invalid list), the call ends with "a prior create has an unknown outcome; inspect GitHub before recovery" and the cause in parentheses, and it creates nothing. A rate limit of the read ends the call with `stopped: rate-limit`, and the next call reads again. The wait is inside the time limit of the caller. `recover` does not read GitHub. Limit: a `gh` that outlives a stop of the Plan process alone can send the create after the wait; the next read then finds 2 issues and stops. A mark that plan 0.17.33 or earlier saved from a `Date` ahead inside the bound stays, and the read can miss that 1 issue.
-- Late busy (PLAN-STORY-1019): each store write of apply has its own short store hold. When such a hold cannot get the store lock in `PLAN_LOCK_TIMEOUT` seconds after the call sent 1 or more GitHub writes, the call exits 1 with `workspace is busy after GitHub writes (N sent). Run github apply again with the same fingerprint.` (`github apply --item` gives `Run github apply --item <ID> again.` in place of the fingerprint sentence, with the record ID, because the item form takes no fingerprint; its next step is the same item call, PLAN-STORY-1023), then the holder, the retry time and the `lsof` hint of the busy text. `N` is the number of GitHub writes of the call. The writes stay on GitHub, and the checkpoint keeps the progress that the call saved. Run `github apply` again with the same fingerprint after the retry time: it sends only the writes that are still due. `recover` is not the next step, because a late busy leaves no pending write to finish. A hold that cannot get the store lock before the first GitHub write of the call keeps the text `workspace is busy; no operation started. No roadmap item changed.` A queue part sends no GitHub write, so it keeps that text also after it saved bindings. `sofa-publish` gives the word `busy` to both texts.
-- Error kinds: the message names 1 kind and no text of GitHub. The kinds are `rate-limit`, `secondary-rate-limit`, `timeout`, `http`, `graphql`, `network` and `other`. The message also gives the HTTP status and the `retry-after` seconds when GitHub sent them. Apply tests a failed call in this order, and the first match gives the kind: (1) `rate-limit`, when the header `x-ratelimit-remaining` is 0 or a GraphQL error has the type `RATE_LIMITED`; (2) `secondary-rate-limit`, when the status is 403 or 429 and the reply has a `retry-after` header, or the message says "secondary rate limit"; (3) `rate-limit`, when the message says "API rate limit exceeded"; (4) `timeout`, when GitHub says it could not respond in time; (5) `http`, for another status of 400 or more; (6) `graphql`, for a status 200 reply with errors; (7) `network`, when there is no status and the text names a connection failure; (8) `other`. The message patterns are a second sign only, because the headers are the signs that GitHub documents.
+  - The board shows the value from before the write: GitHub took the write and did not keep it.
+    The call ends with the error of the check read (for example `GitHub title verification failed; no publication success checkpoint`) and sends no write.
+    The next call writes the item again, and the call after it gives the error again when GitHub again does not keep the write: each try is 1 write and 1 error.
+  - The board shows another value (a person's edit on GitHub, or a value that GitHub changed, for example a cut body): no error.
+    The call writes the Plan value over it and saves the key again, so a value that GitHub changes in the same way each time gives the error at the next check.
+  The error of a board key names the key: `Project card verification failed` when the issue has no card, and `Project field <key> verification failed` for a field (for example `Project field Status verification failed`).
+  When the Project items list does not show the card of an issue, each board read reads the card from the issue (1 `PlanIssueCards` query for each group of 100 issues), so a list that is late gives no error and no second card.
+  An archived card does not count.
+  An item that a call wrote only in part is not saved: the next call writes its keys that are still different, and then saves it.
+  A call that starts its own check read clears `unverified`, because that read checks the same writes, and a complete publication removes the checkpoint.
+  A new preview and `recover` do not change it.
+  A limit: when a person sets a key back to the value from before the write between 2 calls, the next call gives the error 1 time, because the values do not show who made the change.
+- Store commits: apply keeps the store writes of 1 store lock in the Dolt working set and makes 1 Dolt commit when that lock ends, also when the call ends with an error.
+  So a call makes 1 Dolt commit for each checkpoint, each batch of bindings, and each binding that is saved alone.
+  A stop (an interrupt) makes no commit.
+  Each write is saved before the commit, and each later Plan command reads it.
+  A failed commit does not fail the apply: the output gets `store_commit` with the error and stderr gets a warning, and the next commit of any Plan command records the writes.
+- A call that has work left returns `complete: false`, `items_left`, `creates_left`, `bindings_left`, `stopped` (`part-limit`, `hour-budget` or `rate-limit`) and `next_at` (a UTC time on the clock of this machine, or `null` when the next call can start now).
+  `items_left` counts the items with GitHub work left, the creates that are left, and the bindings that the check read found.
+  An item with no issue or milestone counts 2 times, 1 time for its create and 1 time for its other GitHub work, so `items_left` falls by 1 with each create and by 1 with each item that the write phase finishes.
+  `creates_left` counts only the items with no issue or milestone, also a pending or refused create.
+  `bindings_left` counts only those bindings; it is `null` when the call stopped before the check, so `items_left` can be 0 while the check is still due.
+  With `rate-limit` it also returns `github_error` (`kind`, `status`, `retry_after`).
+  Without `--part`, such a call exits 1 with the error "publication is partial; run apply again with the same fingerprint".
+  Run apply again with the same fingerprint after `next_at`.
+  With `rate-limit`, `next_at` is the time of this machine when the call ended plus the wait in GitHub time, so a caller on the same machine compares it with its own clock.
+  With `hour-budget`, it is 1 hour after the oldest write of the last hour, on the clock of this machine.
+  A result with `complete: false` is not a published board.
+- The record of a part: a call that ends with `complete: false` and no error writes the publication record `last` with `complete: false`, the fingerprint, the progress and the time.
+  Only a record with `complete: true` (or a record of Plan 0.6.2 or earlier, which has no `complete` key) lets apply accept the fingerprint of an earlier preview with no write.
+- A Plan edit between 2 calls changes the fingerprint, and apply refuses the old one.
+  A claim and a release are Plan edits for this rule, because they change the state or the holder.
+  A heartbeat (a lease renewal) and a save that changes no content are not: the source leaves out `claim.heartbeat_at` and `claim.lease_expires_at`, and the fingerprint uses the digest of each binding, not the revision of each record (PLAN-STORY-981).
+  After a Plan edit, get and accept a new preview, then run apply with the new fingerprint.
+  The new preview keeps the checkpoint, so the work that is done stays done.
+  A caller that renews a lease between 2 parts keeps its fingerprint; a caller that claims or releases between 2 parts needs a new preview.
+  A checkpoint of Plan 0.17.23 or earlier has no binding digests, so the first apply after the update refuses its fingerprint 1 time.
+- Rate limit: when GitHub refuses a call with a rate limit, apply waits at most 60 seconds, then runs the call 1 more time.
+  The wait is in GitHub time: the `retry-after` seconds, else `x-ratelimit-reset` (a GitHub time) minus GitHub time now, plus 30 seconds, else 60 seconds.
+  GitHub time now is the `Date` of the newest GitHub reply of the call plus the seconds that passed on this machine since that reply, as for the pending mark below.
+  So a machine clock that is ahead of GitHub time or behind it does not change the wait, and the call ends only when the wait of GitHub is more than 60 seconds.
+  Limit: the wait can be longer by the time of 1 reply and by less than 1 second, never shorter.
+  When no reply of the call has a valid `Date`, apply uses the machine clock in place of GitHub time, so a machine clock that is ahead of GitHub or behind it makes that wait shorter or longer.
+  If the wait is longer, or the second run is refused, the call ends.
+  A refused create is checked by its marker before apply creates it again.
+  The marker read looks back to 120 seconds before the pending mark.
+  The mark is in GitHub time: apply takes the `Date` header of the newest GitHub reply of the call (only the form `Tue, 17 Nov 2026 13:06:08 GMT`, and only when it is within 1 day, 86,400 seconds, of the machine clock), and adds the seconds that passed on this machine since that reply.
+  Apply caps the mark at the machine clock: the mark is never later than the machine clock at mark time.
+  A `Date` that is more than 1 day ahead of the machine clock or behind it is not GitHub time: apply uses it as a reply with no valid `Date`.
+  So a machine clock that is ahead of GitHub time by at most 1 day does not move the mark.
+  A machine clock behind GitHub time makes the mark early by that difference: the read is longer, and it can reach the stop of 100 pages.
+  A machine clock that is more than 1 day off gets the read with no time stop.
+  Limit: when the `Date` comes from the clock of GitHub, the mark can be early by the time of 1 reply (at most 60 seconds) and by less than 1 second, or by the time that the machine clock is behind GitHub, never late.
+  A `Date` that does not come from that clock (a proxy, a wrong `GH_HOST` server) and that is ahead of it, inside the bound, makes the mark late only when the machine clock is also more than 120 seconds ahead of GitHub: the marker read can then miss the issue, and apply creates it 1 more time; the call then ends with "issue binding and markers are ambiguous", and a person must act.
+  A change of the machine clock of more than 120 seconds during the call can move it.
+  When no reply of the call has a valid `Date`, the marker read has no time stop: it reads each page of the issue list, at most 100 pages.
+  Apply then binds the issue of the writer with the marker, or creates it 1 more time.
+  When the list has more than 100 pages, the call ends with "create outcome is unknown; no duplicate create will be retried" or binds the issue that a full read finds.
+- Prior create: apply marks a create as pending before it sends it.
+  When a call ends with no reply to the create (the caller stopped it, or GitHub gave a failed reply and the read back found no issue), the next apply resolves it.
+  When the board read at the start of the call finds the issue of the writer with the marker, apply binds it.
+  Else apply waits until 30 seconds have passed since the start of the call, because GitHub ends each request after 10 seconds, and then makes the marker read of the rate-limit retry (back to 120 seconds before the pending mark; each page, at most 100, when the mark is null or more than 1 day ahead of the machine clock, because an earlier version saved such a mark from a far `Date`).
+  It binds the 1 issue of the writer that holds the marker, or it creates the issue 1 time when no issue of the writer holds it.
+  When more than 1 issue of the writer holds the marker, or the read cannot complete (more than 100 pages, an invalid list), the call ends with "a prior create has an unknown outcome; inspect GitHub before recovery" and the cause in parentheses, and it creates nothing.
+  A rate limit of the read ends the call with `stopped: rate-limit`, and the next call reads again.
+  The wait is inside the time limit of the caller.
+  `recover` does not read GitHub.
+  Limit: a `gh` that outlives a stop of the Plan process alone can send the create after the wait; the next read then finds 2 issues and stops.
+  A mark that plan 0.17.33 or earlier saved from a `Date` ahead inside the bound stays, and the read can miss that 1 issue.
+- Late busy (PLAN-STORY-1019): each store write of apply has its own short store hold.
+  When such a hold cannot get the store lock in `PLAN_LOCK_TIMEOUT` seconds after the call sent 1 or more GitHub writes, the call exits 1 with `workspace is busy after GitHub writes (N sent).
+  Run github apply again with the same fingerprint.` (`github apply --item` gives `Run github apply --item <ID> again.` in place of the fingerprint sentence, with the record ID, because the item form takes no fingerprint; its next step is the same item call, PLAN-STORY-1023), then the holder, the retry time and the `lsof` hint of the busy text.
+  `N` is the number of GitHub writes of the call.
+  The writes stay on GitHub, and the checkpoint keeps the progress that the call saved.
+  Run `github apply` again with the same fingerprint after the retry time: it sends only the writes that are still due.
+  `recover` is not the next step, because a late busy leaves no pending write to finish.
+  A hold that cannot get the store lock before the first GitHub write of the call keeps the text `workspace is busy; no operation started.
+  No roadmap item changed.` A queue part sends no GitHub write, so it keeps that text also after it saved bindings.
+  `sofa-publish` gives the word `busy` to both texts.
+- Error kinds: the message names 1 kind and no text of GitHub.
+  The kinds are `rate-limit`, `secondary-rate-limit`, `timeout`, `http`, `graphql`, `network` and `other`.
+  The message also gives the HTTP status and the `retry-after` seconds when GitHub sent them.
+  Apply tests a failed call in this order, and the first match gives the kind: (1) `rate-limit`, when the header `x-ratelimit-remaining` is 0 or a GraphQL error has the type `RATE_LIMITED`; (2) `secondary-rate-limit`, when the status is 403 or 429 and the reply has a `retry-after` header, or the message says "secondary rate limit"; (3) `rate-limit`, when the message says "API rate limit exceeded"; (4) `timeout`, when GitHub says it could not respond in time; (5) `http`, for another status of 400 or more; (6) `graphql`, for a status 200 reply with errors; (7) `network`, when there is no status and the text names a connection failure; (8) `other`.
+  The message patterns are a second sign only, because the headers are the signs that GitHub documents.
 
 ## Creation examples
 
-The following examples show the shape of Plan writes. `PROFILE` is the selected workspace. `MILESTONE_ID`, `EPIC_ID`, `FEATURE_ID`, and `STORY_ID` are IDs returned by earlier Plan commands. Each PRD reference must exist in the configured source.
+The following examples show the shape of Plan writes.
+`PROFILE` is the selected workspace.
+`MILESTONE_ID`, `EPIC_ID`, `FEATURE_ID`, and `STORY_ID` are IDs returned by earlier Plan commands.
+Each PRD reference must exist in the configured source.
 
 Create a Milestone, including a future phase with no children:
 
@@ -173,10 +432,20 @@ Create a separate Criterion for the Story:
 $ uv run ${CLAUDE_PLUGIN_ROOT}/scripts/plan.py --workspace PROFILE new Criterion --title "A full day has no available slots" --description "The day view states that no slot is available when every slot is taken." --item STORY_ID
 ```
 
-A Feature criterion uses `--item FEATURE_ID` in the same way. Every criterion gets its own returned ID.
+A Feature criterion uses `--item FEATURE_ID` in the same way.
+Every criterion gets its own returned ID.
 
 ## Result handling
 
-A successful command returns the value that the summary uses. Mutations return a `record` and an `operation`; creation's assigned ID is `record.id`. `show` returns the record directly. Stored fields are under `fields`, and `effective_state` is the current blocker-derived state. A nonzero exit means the requested operation did not complete; the command's error is the next action. A failed creation has no assumed ID. A failed status request has no assumed state. A failed check leaves the run partial. A warning is shown even when the command exits with 0.
+A successful command returns the value that the summary uses.
+Mutations return a `record` and an `operation`; creation's assigned ID is `record.id`.
+`show` returns the record directly.
+Stored fields are under `fields`, and `effective_state` is the current blocker-derived state.
+A nonzero exit means the requested operation did not complete; the command's error is the next action.
+A failed creation has no assumed ID.
+A failed status request has no assumed state.
+A failed check leaves the run partial.
+A warning is shown even when the command exits with 0.
 
-Trace hashes, actual dates, derived progress, and claim times come from Plan code. The Plan interface supplies the model checks that direct `bd` writes bypass.
+Trace hashes, actual dates, derived progress, and claim times come from Plan code.
+The Plan interface supplies the model checks that direct `bd` writes bypass.

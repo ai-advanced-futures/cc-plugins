@@ -1,4 +1,330 @@
 #!/usr/bin/env python3
+# NOTES (moved from reference.md; a new note goes as a comment at its test case or function, not here)
+# `sofa-state` and `sofa_state.py`: `sofa-state` is the program that each caller starts, by its path or through a symbolic link.
+# It is a short entry.
+# The store code is `sofa_state.py`, next to it.
+# The entry runs that code in its own namespace, so a call and a load of `sofa-state` by its path (`SourceFileLoader`) give the names, the messages and the exit codes of `sofa_state.py`.
+# Python compiles a script on each run, so the entry keeps the compiled code in `__pycache__` as a checked hash pyc (PEP 552): each run reads `sofa_state.py` and compares the hash of its bytes with the hash in the cache.
+# A changed `sofa_state.py` thus never runs old code, also when the change keeps the size and the time of the file.
+# The entry compiles the source when the cache is missing, is of another Python, or does not agree with the source, and it writes the cache again (a file of its own process, then 1 rename).
+# It writes no cache with `PYTHONDONTWRITEBYTECODE` set, and a cache that cannot be written (a read-only folder) is not an error.
+# Each part below that names `sofa-state` gives the behaviour of the code in `sofa_state.py`.
+#
+# `sofa-state`: the SQLite state store of the team (WAL mode, `.sofa/state.db` in the main folder by default, also when it runs in a worktree).
+# An id is `D-` and 1 to 9 ASCII digits (`fullmatch`); `--id` refuses another form with exit 2, and only such ids count for the next id.
+# `decision log` with no `--id` takes the next id in 1 write transaction (`BEGIN IMMEDIATE` before each read), and prints the id.
+# The next id is the highest `D-<n>` of the store plus 1 (`next_decision_id`, 3 digits at least): a local counter, because a repository has 1 factory.
+# It makes no git call and no network call, and it needs no repository.
+# The ids of an older store stay valid: its key `decision.block` (the block that sofa 11 and before reserved with a tag `refs/tags/sofa-decision-block/<k>` on `origin`) is not read, and no command reads or pushes a tag.
+# The key `decision.floor` (a whole number) is a floor: the next id is above the highest id and above the floor.
+# `decision floor` prints `floor <n|none>` and `next D-<n>`; `--set N` writes the floor and refuses an N below the highest id of the store (exit 2).
+# `--from-tags` is gone (exit 2); a store of sofa 11 sets its floor with `--set N`.
+# A floor that is no number stops `decision log` (exit 1).
+# A store that holds `D-999999999` exits 1 with `the store holds D-999999999, so no decision id is free; no decision written.` The command `decision block` is gone (exit 2).
+# `kv set` refuses the key `line.label` with a value that is not in the form `[a-z0-9][a-z0-9-]{0,31}` (exit 2, the line gives the form and not the value, nothing written; PLAN-STORY-732), a key that starts with `floor.viewer.` when the caller is a team session (`caller_names`; exit 2, PLAN-STORY-779), and a key that starts with `decision.` (the store id `decision.store`) or `rows.retired.` (exit 2; the second prefix is for the 4 row leaves of STORY-503, see below).
+# The git calls of the script (the roadmap read of `snapshot take`, the private values of the row leaves, the main folder) run with a copy of the environment that has no repository key (`REPO_ENV_KEYS`: the 13 keys of `git rev-parse --local-env-vars` other than `GIT_CONFIG_PARAMETERS` and `GIT_CONFIG_COUNT`, and `GIT_NAMESPACE`; issues 1845 and 1865), plus `GIT_TERMINAL_PROMPT=0` and an empty `GIT_ASKPASS`, each in its own process group with a time limit of 60 seconds (`SOFA_GIT_TIMEOUT`, a number greater than 0, a test setting; a bad value exits 2).
+# `git_reason` gives the detail of a failed git step: the first `! ` line of its stderr, then `, ` and the first `remote:` line; else the first line; else `git exited <rc>`.
+# `snapshot take` refuses a store id that is not 16 hex digits (`store_id` checks the value that it returns, STORY-536).
+# `decision log` refuses an `--id` that exists with exit 2, and only `--replace` writes over a row.
+# After the commit, `decision log` checks `--summary` against `RISKY_SUBJECTS` (STORY-226, D-10454): the subjects `ADR`, `tool grant`, `permission`, `secret or key`, `licence` and `security`, each a list of regular expressions with `re.IGNORECASE`.
+# On a match it prints 1 line to stderr, `sofa-state: decision <D-id> names a risky subject (<subject>, ...): ... send BLOCKED · decision before the PR opens (station Rule 7)`; stdout stays the id and the exit code stays 0.
+# `--by decision-judge` and `--by hitl` get no warning, and `--by architect` skips the subject `ADR` only.
+# `decision risky --id <D-id>` prints the same subjects of a stored row, joined with `, `, or nothing, and exits 0 (exit 1 for an id that is not in the store).
+# `--level`, `--confidence`, `--reversibility` and `--visibility` take only the values of the decision tables (`detail|middle|direction`, `high|medium|low`, `reversible|hard to reverse|irreversible`, `visible|hidden`); another value exits 2 and writes nothing.
+# The merge lease and the gate results (PLAN-STORY-896, ADR-0038): the holder of the merge lease is the first process above the call whose first command word has the base name `claude`, as its process ID and its `ps -o lstart=` start time; with no such process, each `lease` and `gate` write exits 1.
+# `lease take --station <name> [--ttl 60m]` reads and writes in 1 `BEGIN IMMEDIATE` transaction: it takes the 1 row of `merge_lease` when the row is empty, expired, of a process that is gone, or of the caller; another holder gets the next generation, and the caller keeps its generation.
+# Else it exits 3.
+# In the same transaction it writes the row of the caller in `merge_lease_holders` and removes only the rows of processes that are gone (D-10393).
+# `lease renew [--ttl]` and `lease release` are for the holder only (exit 3 else); `release` sets `expires_at` to now and keeps the holder and its row of `merge_lease_holders`.
+# `lease check` exits 0 only when the caller is the holder, its row of `merge_lease_holders` has the generation of the merge lease, and the merge lease did not expire.
+# `lease show [--json]` prints the merge lease and each row of `merge_lease_holders` with `alive`.
+# `gate start|end|get --pr --head --gate --inputs --script-version`: the key is the PR, the head (40 lowercase hex characters), the gate name, the inputs (a JSON object, stored sorted and compact) and the script version.
+# `gate start` needs `lease check` (exit 3 else) and writes a `started` row with the holder and the generation.
+# `gate end --result pass|fail|uncertain [--detail]` ends a started row of the caller only (exit 3 for no row, a row of another holder, or an ended row); `--detail` is 1 line of at most 300 characters with no token form (exit 2 else).
+# `gate get [--json]` prints `pass`, `fail`, `uncertain`, `running` (a started row of the live holder of the merge lease, of its generation), `unfinished` (any other started row) or `none`, and exits 0 only for `pass`.
+# `prune` also removes gate results whose `started_at` is older than 14 days.
+# The request ledger (PLAN-STORY-680, ADR-0043): the table `request_keys (key, command, fingerprint, at)`.
+# `message log --request K`, `item trip --request K` and `item close` write 1 time for each key.
+# The key is the first 16 hex digits of the sha256 of the command, a zero byte and K.
+# The fingerprint is the sha256 of the command and its values, with no `--at` and no `--request`.
+# In 1 `BEGIN IMMEDIATE` transaction: with no row, the step writes and adds the row; with a row of the same fingerprint, it writes nothing and exits 0; with another fingerprint, it writes nothing, exits 2 and prints `sofa-state: the request <8 hex> was used for another step; nothing written.` K has 1 to 128 characters and no control character (exit 2 else).
+# `prune` removes the rows older than N days.
+# `item close --id W --state done|cancelled|waiting [--waits-for T] --session N --type TYPE --to NAME --subject S [--request K]` does the `item set` of W (the same guards) and the `message log` from N in 1 transaction, and prints nothing on stdout.
+# With no `--request`, K is W, TYPE and the round: the count of the `item_history` rows of W whose new state is `backlog`, `ready`, `in progress`, `in review`, `fix round` or `blocked`.
+# `--pr` with any of these flags exits 2.
+#
+# `sofa-state decision check --body-file <file or -> [--head <commit>] [--root <folder>]`: the merge gate of the merger.
+# It reads the last block `## Autonomous decisions` of a PR body and the leading D-id of each line that starts with `- `.
+# A finding is: no heading, no line, a line with no leading D-id that does not start with `none`, a D-id that is not in the store, a row with a veto, and a row of a role that was logged after `decision.basis.since` and has no valid basis.
+# A line with `· judge <D-id>` of a valid judge or person row passes.
+# A page of a basis must be a file under the folder of its graph in `<root>/.claude/knowledge.json`, in the root folder or in the commit of `--head`.
+# It prints 1 line `fail: ...` for each finding and the line `decision check: <n> decision(s) checked, <m> finding(s)`.
+# Exit 0: no finding.
+# Exit 1: a finding.
+# Exit 2: it could not read the body, the body is empty, or it could not read `--head` or the graphs.
+# `decided_by`, `--replace` and the basis are words that a session gives, so the check is a consistency check and not a security boundary.
+#
+# `sofa-state report [--json]` (STORY-401): the first line of the text is `bot <slug>[bot]`, then 1 empty line, then the section `sessions`; `--json` has the top-level key `bot` before the 5 keys `sessions`, `items`, `open_asks`, `queue` and `decisions_24h`.
+# It names no instance, because a repository has 1 factory (the key `instance` of sofa 11 is gone).
+# `store_bot` reads only 1 key of the `kv` table: `machine.github-app.slug` (the slug pattern of `sofa-github`, `SLUG_RE`, a copy of `Values.slug`; the bot is `<slug>[bot]`).
+# A key that is missing, or a value that does not `fullmatch` the pattern (empty, spaces, a new line), gives `?` in the text and `null` in the JSON, because an empty cell or a guess hides that the value is unknown.
+# `report` reads no other `machine.` key, so the key path of the App is not in its output, and it makes no `gh`, `git` or network call.
+# No script reads or writes the key `machine.instance`; `kv` stays generic, and a `machine.*` value of the store is still a private value for the snapshot guard.
+#
+# `sofa-state snapshot take [--config PATH] [--out PATH]` (STORY-443): 1 versioned, scrubbed JSON snapshot of the line, for the views of the floor.
+# Version 1 has the keys `schema_version`, `taken_at`, `line.store` (the kv `decision.store`), `rules`, `rules_digest` (`sha256:` and the SHA-256 of the 3 rule sets as read), `nulled`, the 5 sections of `report` (`sessions`, `items`, `open_asks`, `queue`, `decisions_24h`) with the same rows and order, the 2 keys `roadmap` and `defects` (STORY-519, ADR-0018), the key `verdicts` (STORY-448), the key `usage` (STORY-445), the key `factory` (STORY-452), the key `bugs` (STORY-446), the key `stalls` (STORY-603), the key `needs` (STORY-449), the key `open_chores` (STORY-459), the key `quality` (STORY-455), the key `cost` (STORY-454), the key `value` (STORY-521), the key `kpis` (STORY-450), the keys `period` and `replay` (STORY-453), the key `signals` (STORY-598), the key `recommendations` (STORY-600), and the key `loop` (STORY-602; 29 keys in all), and `line.label` (the kv `line.label`; a value that is not `[a-z0-9][a-z0-9-]{0,31}` gives `line-` and the first 6 hex digits of the store id, and `nulled` counts it (PLAN-STORY-732); with no key it is `line-` and the first 6 hex digits of the store id).
+# `snapshot publish` and `snapshot lines` (STORY-444, ADR-0012, ADR-0013) are gone, because a repository has 1 factory: no command pushes to or reads `refs/sofa-floor/<store id>`, `snapshot take` makes no call to `origin`, and the team makes no forced push.
+# `roadmap` holds `commit`, `committed_at` (UTC, the time of the commit) and the lists `milestones`, `features` and `stories`.
+# A work item (a milestone, a feature or a story) has `id`, `stream` and the fields of its page: `state` (the 9 page words `backlog`, `ready`, `claimed`, `in_progress`, `in_review`, `blocked`, `done`, `released` and `cancelled`; a milestone has none), `milestone` (a feature and a story), `feature` (a story), `target_date` (a milestone) and the 4 dates `planned_start_date`, `planned_end_date`, `actual_start_date` and `actual_end_date` (a feature and a story).
+# Each list is in the order of the number of its id.
+# `read_roadmap` reads the roadmap only from the commit that `refs/remotes/origin/main` names in the repository of the store.
+# It reads that ref with `for-each-ref --format=%(refname) %(objecttype) %(objectname)` and keeps only the line of the exact name, because the pattern of `for-each-ref` also gives each ref under it (`refs/remotes/origin/main/x`), and `rev-parse --verify refs/remotes/origin/main` gives the commit of a branch `refs/heads/refs/remotes/origin/main` when the ref does not exist (STORY-579).
+# A ref that names no commit exits 1 with `for-each-ref: the ref names no commit`.
+# It checks the form `<folder>/.sofa/state.db` with no git, then runs `rev-parse --show-toplevel` through `Git.run` with `LC_ALL=C`: only the answer `fatal: not a git repository`, or a top level that is another folder, gives a null roadmap, and each other failure (for example `dubious ownership`, exit 128) exits 1.
+# It uses local git calls only: `for-each-ref`, `show -s --no-show-signature` (so `log.showSignature=true` adds no gpg line to the time), `ls-tree -r -z` and one `cat-file --batch` with `GIT_NO_LAZY_FETCH=1`, in byte mode (`run_git` has the argument `binary`).
+# `page_fields` gives no field for a page that has an opening `---` and no closing `---`.
+# It never reads a work tree, the index or `HEAD`, and it makes no fetch.
+# It reads the pages `docs/product/roadmap/{milestones,features,stories}/<PREFIX>-<n>.md` only.
+# A reader of 8 top-level frontmatter lines (`state`, `parent`, `milestone` and the 5 dates) reads the page, with no YAML library; it reads no title, description, owner, `github` block or body.
+# An empty value, `null` and `~` mean no value.
+# A value of another form is `null` and `nulled` counts it.
+# A key that the page does not have is `null` and counts nothing.
+# `milestone` is the id of the link `/milestones/MILESTONE-<n>.md`, and `feature` is the id of the link `parent: /features/FEATURE-<n>.md`; a link of another form is `null` and counts.
+# `roadmap` is `null`, and `defects` is `{"no_stream": null}` (never a count of 0), in 3 cases only: the store is not `<top level of a repository>/.sofa/state.db`, the repository has no `refs/remotes/origin/main`, or the commit holds no page.
+# A git call that fails or does not end in `SOFA_GIT_TIMEOUT` exits 1 with 1 line `sofa-state: cannot read the roadmap: <step>: <reason>; no snapshot written`, no output and no file; so does a page blob that the repository does not hold (`cat-file: a page blob is not in the repository`), also when git exits 0.
+# The read runs after the floor configuration and the store id, before the read transaction.
+# The stream of an item comes only from the 2 maps of `rules.streams`: a milestone has its own entry; a feature has its own entry, else the stream of its milestone; a story has the stream of its feature, else (its feature has no page at the commit) the stream of its own `milestone` link, else `null`.
+# `defects.no_stream` is `{"count": <n>, "ids": [...]}` for each milestone and then each feature with no stream (each group in the order of the number).
+# A defect never changes an exit code.
+# `SNAPSHOT_FIELDS` is the allowlist of fields and their forms; a field that is not there goes nowhere (not `sessions.id` and `colour`, `items.branch` and `worktree`, `decisions.decided_by` and `summary`, nor the tables `messages`, `trips`, `interactions`, `usage`, `heartbeats` and `kv`).
+# `items[].waits_for` (STORY-511) is the reason of a work order in `waiting` or `blocked`, else `null`: 1 line (each run of white space is 1 space), then each link (`<scheme>://...`) is `[hidden]`, then each path and each private value of the guard (any letter case), then the text is cut to 120 characters (119 and `…`).
+# The hide comes before the cut, so a cut never leaves a part of a private value.
+# A text value that does not `fullmatch` its form is `null` and `nulled` counts it.
+# After that, a guard (`private_values`) looks in each string and number of the snapshot and of the rule sets of the file, in each key of the rule sets of the file, and in each key of the snapshot that is not at a place of `SNAPSHOT_LAYOUT` (the full JSON text, but not the key names that the snapshot writes; a boolean and null have no text of a value; STORY-579, D-7676).
+# `SNAPSHOT_LAYOUT` holds the place of each key that `build_snapshot` writes, as a tuple of names (`("items", "id")`; a list adds no name).
+# A key is skipped only by its place, never by its text: a key of the file, a key of data in the snapshot (a milestone id of `rules.streams.milestones`) and each value are searched, also when their text is a key name of the script.
+# So a login that is a part of a key name (`anne` in `planned_start_date`, `tori` in `stories`) takes a snapshot, and a login that is a part of the word of a roadmap id (`miles` in `MILESTONE-1`), of a key of the file (`miles` in `streams.milestones`) or of a word that the script writes as a value (`line` in the default label `line-<6 hex digits>`) still stops it.
+# The guard looks for each session id (not an id that is its own name: that name is in the snapshot on purpose; an id of the form of a UUID is always searched), worktree, `HOME`, main folder, folder of the store, `human:<login>` login and `machine.*` value (4 characters or more, any letter case), and a hit exits 1 with `the snapshot holds <kind>; no snapshot written (in <where>)`, no output, no file.
+# `<where>` is a path of names of the script (`WHERE_NAMES`: the section and the field, `items.id`), `the snapshot`, or `the floor configuration set <name>`, never the value.
+# `<where>` holds only names of `WHERE_NAMES`: a key of the store or of the file adds a part only when its text is such a name, and below any other key the path stops, so no other text of the store or of the file goes into `<where>` (STORY-485).
+# The floor configuration is `<main folder>/.claude/sofa-floor.json` or `--config`: an object with exactly `schema_version` (the whole number 1), `health`, `streams` and `prices` (each an object; `{}` in version 1 except `health.snapshot_max_age_seconds`, a whole number from 60 to 86400, else `null`, and `streams`; D-7032).
+# `streams` has 2 fields: `milestones` (an object `{"MILESTONE-<n>": "<stream>"}`) and `features` (an object `{"FEATURE-<n>": "<stream>"}`), with `<stream>` one of `product`, `quality` and `operations`.
+# A `MapForm` of `RULE_FIELDS` keeps each entry of that form, and `nulled` counts each other entry, or a field that is not an object.
+# Another key of `streams` is not read and is not counted.
+# `.claude/sofa-floor.json` is read from the main folder, and only the roadmap comes from `origin/main`; a bad file exits 1 with 1 line and no snapshot.
+# The line names the file as `.claude/sofa-floor.json`, or as `the file of --config` when `--config` is given, and names the check that failed.
+# It never holds the path of the file, or a key or other text read from the file (STORY-488).
+# `--out` writes through a temporary file and `os.replace`.
+# `snapshot take` writes `decision.store` only when the key is absent (`store_id` reads it first; the `INSERT OR IGNORE` runs only then).
+# It makes 1 try: it stops at the first "locked" or "busy" error of the store (after the busy timeout of 5 seconds) with exit 1 and the output line `sofa-state: the store is locked by another writer; no snapshot written`, and writes no stdout and no `--out` file.
+# Each other command keeps its 25 tries.
+# After the store id is read or written, each read (the sections and the guard) runs in 1 read transaction, so 1 snapshot shows 1 state of the store.
+# Rule of change: a new key, section or field keeps `schema_version`; a removed or renamed key or a changed type adds 1; a reader ignores an unknown key.
+# A story that adds a key, a section or a field to `build_snapshot` adds its place to `SNAPSHOT_LAYOUT` in the same change (a missing place only makes the guard search that key).
+#
+# `sofa-state usage scan --name <station> [--id <session id>]` (STORY-445, spec `docs/superpowers/specs/2026-11-25-STORY-445-the-team-store-records-the-token-usage-of-each-session-and-each-work-order-design.md`): writes each priced API call of the Claude Code session logs of a station to `usage_calls`, 1 row for each message id, and 1 row for each advisor entry of a message (the largest count of each kind wins), with the model, the 4 token counts, the time and the work order of the station (its started work order that was updated last, when the call is not older than it; else no work order, the overhead of the line).
+# The logs are `<CLAUDE_CONFIG_DIR or ~/.claude>/projects/*/<id>.jsonl` and `<id>/subagents/*.jsonl` for each id of `usage_logs` (`SOFA_LOGS_DIR` in the tests).
+# `session upsert` and `--id` add the ids, so a restart keeps the earlier logs.
+# `usage_files` keeps the read offset of each log by the sha256 of its path, so a scan reads only new full lines, and a shorter log is read again.
+# The Stop hook of the mod runs it after each turn.
+# The snapshot key `usage` (`usage_section`) gives the totals (`calls`, `input`, `output`, `cache_read`, `cache_write`) of `line`, `overhead`, `periods` (`day`, `week`, `month`), `models`, and `features` and `milestones` (by the roadmap prefix of the work order; null with no roadmap).
+# The ids of `usage_logs` are private values of the guard.
+# The rename of a row changes `usage_calls.item`, `usage_calls.session` and `usage_logs.name`.
+# PLAN-STORY-823: the scan also writes each subagent start to `usage_children` (1 row for each agent id, with the session, item and job of a call at that time).
+# A start is a log line whose `toolUseResult` is an object with a non-empty string `agentId`, except a split-pane teammate (`status` `teammate_spawned` and `is_splitpane` `true`).
+# `found` is 1 when the scan lists `agent-<id>.jsonl` under a session id of the station; the update also sets `found` on a row of another station with that id, and no write sets it back to 0.
+# The back-fill: a log with `usage_files.children` with no value (a log that a scan read before the build) is read again for starts only, from byte 0 to its offset, 1 file for each commit, for at most `BACKFILL_SECONDS` (15; `SOFA_BACKFILL_SECONDS` in the tests) and at least 1 file.
+# While such logs wait, the scan prints a second line, `usage scan: <k> logs wait for the back-fill`.
+# Operator step, before a reader uses the sides of a story whose work ran before the update: for each station of the story, run `sofa-state usage scan --name <station>` until it prints no second line.
+# The rename of a row also changes `usage_children.item`, `usage_children.job` and `usage_children.session`.
+# PLAN-STORY-822 (spec `docs/superpowers/specs/2026-12-05-PLAN-STORY-822-the-usage-scan-records-each-advisor-call-design.md`): an advisor call is an entry of `message.usage.iterations` with the `type` `advisor_message`; the top-level usage of the line leaves it out.
+# The scan writes 1 row of `usage_calls` for each such entry, with the key `<message id>#advisor-<n>` (`<n>` counts only the advisor entries of the list, from 1), the `model` of the entry (null when it has none), and the `session`, `item`, `job` and `at` of the parent row of the message id when the store has it, else the values that the scan gives the parent call.
+# All the input tokens of the entry (`input_tokens`, `cache_read_input_tokens`, `cache_creation_input_tokens`) go into `input`, the `output_tokens` into `output`, and the cache columns are 0, so the cost is the full input price of the advisor model.
+# A `<synthetic>` line, a line with no message id or usage, and an `iterations` value that is not a list give no advisor row.
+# The column `usage_files.advisor` is 1 when the advisor rows of the log are written; a new log row gets 1.
+# The back-fill reads a log with `children` or `advisor` with no value 1 time, and writes the missing starts and the missing advisor rows, never a plain call.
+# The line `usage scan: <n> new calls ...` counts the new advisor rows of the live scan, and not the back-filled rows.
+# Limit: a log that is deleted before its back-fill cannot give its advisor calls, and nothing shows it.
+# Operator step after the update: for each name of `sofa-state session list --json`, run `SOFA_BACKFILL_SECONDS=600 sofa-state usage scan --name <name>` until it prints no second line.
+#
+# `sofa-state merge scan|events|report` (PLAN-STORY-972, spec `docs/superpowers/specs/2026-12-08-PLAN-STORY-972-merger-events-design.md`): telemetry of the merger only; no command of this group changes `merge_lease`, `gate_results` or the merge flow.
+# `merge_events` is append-only: each write is `INSERT OR IGNORE` by `key`, and `prune` keeps it.
+# Each time is `YYYY-MM-DDTHH:MM:SS.fffZ` (`mev.log_time`), also the `--since` and `--until` values.
+# Store events: after the commit of `lease take`, `lease release`, `gate start` and `gate end`, the script appends `lease-take`, `lease-release`, `gate-start` or `gate-end` on its own connection (timeout 1 s).
+# A failed append prints `merge events: <cause>; no event` to stderr, and the exit code and stdout of the command do not change.
+# Gate key: `store:gate:<pr>:<head>:<gate>:<sha256 of inputs and script version>:<start|end>:<at>`; lease key: `store:lease:<verb>:<holder>:<generation>:<at>`.
+# `merge scan --name <station> | --backfill` reads the logs of the station (or of each station), then the subagent logs of the known helpers, from the offset of `merge_scan_files` (`file`, `offset`, `line`).
+# It reads only `user`, `assistant`, `system` and `attachment` lines (an attachment only as a `queued_command` with a task notification), so an `api-request-blob` copy gives no event.
+# It pairs each tool use with its result; an unpaired use within the last 2000 lines holds the offset, so the next scan reads it again.
+# The log kinds: `lease-call` (a simple command whose first word ends in `/sofa-state`, then `lease <verb>`; text, a heredoc body or a `grep` that only names it is no call; more than 1 in 1 call gets the key suffix `:lease:<i>`), `merge-call` (`gh pr merge <n>`, or `gh api -X PUT .../pulls/<n>/merge`), `api-call` (a first command `gh api` or `gh pr`), `gate-call` (a gate script in a helper log), `helper-dispatch` (the Skill `sofa:merge-gate-check`; B_c is the 4th word of the arguments; a background start is at its tool result, a foreground start at its tool use), `helper-end` (a task notification of a known agent id, not a `b...` background shell, or the tool result of a foreground start) and `compaction`.
+# A compound call is split into simple commands (`cd` and `VAR=` are dropped, `$VAR` of the same call is expanded).
+# `merge-gate-ci-wait` exit 2 with `start ci-wait again` is `pending`.
+# The Stop hook of the mod runs `merge scan --name <station>` after `usage scan`.
+# `merge events [--pr --kind --since --until --json]` prints the rows in `at`, then `log_line` order.
+# `merge report [--since --until --json]` takes the PRs of the merge calls in the window and the closed `PR-<n>-merge` items updated in the window.
+# The `merged` time and head come from the store, else from `gh api repos/{owner}/{repo}/pulls/<n>` (`SOFA_MERGED_FIXTURE` in the tests), and are stored as a `merged` event.
+# A cycle runs from queue-ready (the first `item_history` row of `PR-<n>-merge`; else the first event, marked `partial: no queue-ready`) to `merged`.
+# Each second goes to 1 class, in this order: merge, integration (from the last `lease renew` of the session after its previous merge call), API wait, CI wait, helper run, queue wait.
+# A span with no end is `not measured`, never 0.
+# `counts` gives `retries`, `uncertain`, `pending ci-wait`, `cache reuse`, `helper_union`, `helper_sum` and `max_concurrency`.
+# Cache reuse (spec section 6, item 3): a gate of the merged head whose last `gate-end` `pass` before the last merge call ended before the last `lease-take` before that call, or before the last `compaction` of the session of that call; each cycle lists these gates in `reused`.
+# The rule compares times, not generations, because `lease release` removes the lease row and the next take of the same holder gets generation 1 again.
+# Store event times and keys keep the milliseconds when `--at` is not given.
+# A failed `merged` read gives the note `unavailable: REST read failed (<cause>)`, with the first stderr line of `gh` (a token form is hidden).
+# Known limit: `gh pr merge ...; echo $?` exits 0, so such a refused merge counts as `ok`; with no `merged` event it gives no cycle and no incident.
+# Incidents (PLAN-STORY-973, spec section 5): the report checks each merge whose `merged_by` (REST, or the detail of a kept `merged` event) is the bot of the store (`machine.github-app.slug`) and whose `merged_at` is not before the first `helper-dispatch` of the store.
+# C is the log of the last `merge-call` of the PR before `merged_at`, or up to 120 s after it, because the REST time has whole seconds and the local clock can lead GitHub (D-11529); the events of C are in `log_line`, then `id` order.
+# `incident-no-helper`: no `helper-dispatch` of the station of C for the PR and its head (`no dispatch`), or no `helper-end` `completed` of such a dispatch before the merge-call (`no completion`).
+# `incident-no-lease`: in C before the merge-call, no `lease take`, or no `lease check` after the last compaction, `lease release` and earlier merge-call (`no lease take`, `no lease check`).
+# Only a missing call is an incident: calls that all have the result `error` give the note `unavailable: lease result error`.
+# A merge with no merge-call in the scanned logs gives the note `unavailable: no log` and no incident (D-11526).
+# The incident row has the key `incident:<kind>:<pr>:<head>`, the session (else `unavailable`), the station, `at` = `merged_at`, and the detail; `merge_events` keeps it.
+# The report lists the incidents of the window (`incidents` in `--json`).
+# The check only records: it stops no merge.
+# File classes and compare (PLAN-STORY-974, spec section 6): the report also takes the PRs that `gh api repos/{owner}/{repo}/pulls?state=closed&sort=updated&direction=desc` lists with `merged_at` in the window (at most 10 pages; the list has no `merged_by`, so it gives only the numbers; a failed read gives the note `unavailable: REST list read failed (<cause>)`; fixture key `_list`).
+# Each cycle gets `class` (the `class <name>` stdout of the `file-class` gate of a helper of the PR and head, else the rule of `scripts/merge-gates/file-class` on `pulls/<n>/files`, else `unavailable: <cause>`), `class_source`, `sofa_version` and `claude_version` (the `version` field of the log line of the last merge-call), `compactions` (of that session in the cycle), `refusals` (merge-calls with result `error`) and `queue_length` (open `PR-*-merge` items at queue-ready).
+# `file_classes` gives the samples of each class and, for each measure, the merges with a value and the merges with none, with the reasons.
+# `merge compare --before T1..T2 --after T3..T4 [--json]` normalizes each time to the `...Z` form (a bare date is 00:00:00Z) and exits 2 on a bad time or T2 before T1.
+# For each class it gives the samples of each side and the median change of each measure only with 5 or more samples on each side, else `not measured: fewer than 5 samples`.
+# A side with no log or store merge event at or before its end is `not measured: no merge event in the window (before the build)`.
+# The confounders of each side: `queue_length` (median), `class_mix`, `sofa_versions`, `claude_versions`, `compactions_per_merge` and `refusals`; a confounder with a source and no value is `unavailable: <cause>`.
+#
+# `sofa-state metrics --story <id> --sides [--config <file>] [--json]` (sofa 21.1.0, the attribution of 22.6.0): the measures of each build side of a story (`developer`: `<story>-dev*`; `line`: `<story>-build*`; each with the `PR-<n>-*` work orders of its PRs).
+# `story_sides` gives the time (`hours`, `hours_to_approval`, `held_hours` from `held_hours`), the trips, the defects, the `audit.PR-<n>.<role>` keys, and the calls, tokens and USD of the phases `build`, `review` and `after` with `model_price` and `call_usd`.
+# Each call goes to at most 1 work order: `call_order` reads the active spans of its station (`session_spans`: `in progress` and `fix round` rows of `item_history`, with a margin of `SPAN_SLACK_SECONDS`; the span of a `<story>-dev` work order runs to its close), then the item of the call, then its job (`job_phase`, counted in `inferred_calls`; a `build` or `review` call after the end of the side is `calls_after_end`).
+# Do not give a call to a side by its item or its job when a span of its station names another work order, because the usage scan writes the item at the end of a turn and a station keeps its job until its next `TASK`.
+# An audit work order (`_AUDIT_ORDER`, also with 2 PR numbers) is of no side: `audit_cost`.
+# `pair_of` reads `trial.pair.<story>` (`<commit>`, `<commit> with <lead>`, `<commit> void <cause>`), and a story with `with` gets the sides of its lead (`sides_of`).
+# `coverage` is `incomplete` for a call with no price (never count it as 0 USD), for a work order that was active and has no call (`orders_without_calls`), and for a subagent start with no log (`missing_child_logs`, PLAN-STORY-823), because a reader then compares 2 sides on a wrong sum.
+# A start with no log (`usage_children` with `found` 0) goes to a work order by the rule of a call; it is not a call, so `calls`, `usd`, the tokens and `orders_without_calls` do not change.
+# `audit_cost` has `missing_child_logs` of the audit work orders.
+# The text form prints `  missing_child_logs: <n>` and, when `<n>` is above 0, `  usd and tokens are a lower bound (missing subagent logs: <n>)`.
+# An advisor row (PLAN-STORY-822) is a call of its side, at the full input price of its model; an advisor model with no price is unpriced, never 0.
+# The end of a side (`ended_at`, PLAN-STORY-771) is the largest close time of its `build` and `review` work orders, and only when each of them is closed: the close time of 1 work order is the `at` of its last `item_history` row that goes to a closed state from an open state (`close_times`); a change from 1 closed state to another is not a close, and a closed work order with no such row keeps its `updated_at`.
+# The `audit` of a side (PLAN-STORY-772) has 1 entry for each key `audit.PR-<n>.<role>` of each PR of the side, with the JSON key `PR-<n>.<role>` and the text line `  audit PR-<n> <role>: <b> blocking, <nb> non-blocking`.
+# The `defects` of a side, `review_defects` and `hitl_wait_hours` also count the rows whose `story` is exactly `PR-<n>` for a build PR of the story (`build_prs`), with `NOT_VOIDED`.
+#
+# `sofa-state metrics --story <id> [--at <time>] [--json]` (PLAN-STORY-636): plain `metrics` also gives `hitl_wait_hours` (the closed asks) and `card_waits`, 1 entry for each ask of the story and of its build PRs in the order of `opened_at`, with `id`, `opened_at`, `closed_at` and `wait_hours` (2 decimals).
+# The wait of an open ask runs to `--at`, else to now.
+# The text form prints `  card <id>: <wait_hours> h`, with ` (open)` for an open ask.
+#
+# `sofa-state ask ack --id <ask> --by human:<login> --channel slack|teams|claude|page` (STORY-447, spec `docs/superpowers/specs/2026-11-26-STORY-447-the-team-store-records-who-acknowledged-each-need-and-when-design.md`): the first acknowledgement of a need (an ask to hitl) in the table `need_acks`; a later one writes nothing and prints when the first came.
+# `--by` that is not `human:<login>` exits 2, an unknown ask exits 1.
+# Each row of the snapshot section `open_asks` has `acknowledged_at`, and the snapshot holds no person; the login is a private value of the guard.
+#
+# `sofa-state ask open ... --question <text> [--option <text>]... [--recommend <n> --reason <text>] [--channel slack|teams|claude]` (STORY-458, spec `docs/superpowers/specs/2026-11-26-STORY-458-the-team-store-keeps-the-words-and-the-options-of-each-question-design.md`): keeps the words of a card in `asks` (`question`, `reason`, `channel`) and `ask_options` (1 row for each option in order, `recommended`).
+# Each text has 1 to 2000 characters and no control character but a new line or a tab; at most 6 options; each refusal exits 2 and names the option, not the text.
+# Each open ask of the snapshot has `question`, `reason`, `channel`, `options` and `answer` (`options`, `typed`, or null with no words).
+# `hide_card_texts` replaces each path and each private value of the guard in these texts with `[hidden]` before the guard runs.
+#
+# `sofa-state open-work --name <name> [--json]` (STORY-490, spec `docs/superpowers/specs/2026-12-05-STORY-490-sofa-hitl-requests-and-monitoring-keep-their-open-work-in-the-state-store-design.md`): the open work of 1 session, from the role of its `sessions` row.
+# Read only: it opens no write transaction, and a missing store is no session.
+# The JSON has `name`, `role` and `items` (each work order of the name that is not closed: `id`, `state`, `waits_for`, `left_over_at`). hitl also gets `cards` (each ask with no `closed_at`: `id`, `channel`, `thread` from `hitl.thread.<ts>`, `options` (the `ask_options` rows), `options_posted` (the `hitl.option.` values that start with `<id>:`), `last_read` (`hitl.<thread>`), `interjected` (`hitl.interject.<thread>`)), `digest_last` (the latest date of the `slack.route.` values `hitl:digest:<date>` and of the `hitl.digest.<card id>` values) and `followup_last` (of `hitl:followup:<date>`). requests also gets `requests` (each open work order `requests.request-<id>`: `id`, `request`, `waits_for`) and `people_last` (`requests.people.last`). monitoring also gets `watches` (each open work order `<feature>-release`: `id`, `feature`, `watch` (the parsed JSON of `monitoring.watch.<feature>`), `asked` (`monitoring.ask.<feature>`)) and `sent` (each `monitoring.sent.<env>` as `{env: JSON}`).
+# A value that is not JSON stays text.
+# Each missing key is `null`.
+# With no `--json`, 1 line for each part.
+# A name with no `sessions` row exits 1 with 1 line on stderr.
+#
+# `sofa-state backup check --describe FILE` (PLAN-STORY-1012, spec `docs/superpowers/specs/2026-12-09-PLAN-STORY-1012-a-flap-of-the-automatic-plan-backup-push-makes-no-user-step-design.md`): reads `backup` (`auto`, `pending`, `last_push_at`) of the `sofa-plan describe --json` output (`-` reads stdin) and the key `backup.check`, writes the key in 1 transaction with the clock of `--at`, and prints 1 word, exit 0.
+# Rows: a file that does not parse or has no `backup` object exits 2 and changes no key; `auto` false prints `auto-off` 1 time (key `auto-off`), then `none`; `pending` not true empties the key, `none`; `reported <t>` and a `last_push_at` after `<t>` gives `pending <now>`, `none`; `reported <t>` else `none`; a key that is not `pending <t>` or `reported <t>` (empty, `auto-off`, `failed`, the old `pending`, a `<t>` that does not parse) gives `pending <now>` (the old `reported` gives `reported <now>`), `none`; `pending <t>`: `start` is the later of `<t>` and `last_push_at` (a value that is not a time counts as none, a future time counts as now), and `now - start` of `BACKUP_STEP_AGE` (1800 s, D-11422) or more gives `reported <now>` and `step`, else `none`.
+# The key holds no path, no address and no error text.
+#
+# `sofa-state chore open|done|list` (STORY-459, spec `docs/superpowers/specs/2026-11-28-STORY-459-each-step-that-only-a-person-can-do-is-a-chore-record-in-the-team-store-design.md`): the table `chores` holds each step that only a person can do: the station that waits for it, the work order, the words, `open` or `done`, the times and who did it.
+# The chores station writes it (`chores.step-<card id>`).
+# A done chore does not open again (exit 2), and `done` of a chore that is not open exits 1.
+# The snapshot key `open_chores` gives each open chore, the oldest first, with its words hidden as the words of a card, and no person.
+#
+# `sofa-state item set`, `item list` and `item migrate`, and the restart mark (STORY-502): the rows of the `items` table stay true.
+# An item row is a work order of 1 role or a roadmap row.
+# A roadmap row has an id of the form `(STORY|FEATURE|MILESTONE)-<n>`, follows the page on `main`, and only the plan-auditor writes it.
+# Each other id (`PR-<n>-review`, `STORY-502-spec`) is a work order.
+# The states are 12 words, in 4 stages (`STATE_STAGES`): `open` (`backlog`, `ready`, `in progress`, `in review`, `fix round`), `on hold` (`waiting`, `blocked`), `shipped` (`released`) and `closed` (`done`, `merged`, `cancelled`, `superseded`).
+# `merged` is `closed`, not `shipped`.
+# `item set` refuses another word with exit 2 and 1 line on stderr; for a known old word the line names the new word, for example `(use "in progress")`.
+# The check is in `cmd_item_set`, not in argparse.
+# `--state` is optional on an existing row (the row keeps its state), and a new row with no `--state` exits 2.
+# `--id` must `fullmatch` `[A-Za-z0-9][A-Za-z0-9._:-]{0,79}`, else exit 2.
+# The write is 1 `BEGIN IMMEDIATE` transaction, and a refusal rolls back everything, also the map.
+# Guards, in this order, each exit 2: (1) the reopen guard: a closed row (`done`, `merged`, `released`, `cancelled`, `superseded`) goes to an open state only with `--reopen`; (2) the session guard: `--session <name>` must be a name of the caller; (3) the owner guard: a work order of another session needs `--take-over`, which needs `--session`; a roadmap row is outside it.
+# The caller is the set of `sessions` rows whose `id` is `$CLAUDE_CODE_SESSION_ID` (`caller_names`).
+# When the variable is not set or is empty, or no row has that id, the caller is unknown and the session guard and the owner guard do not run; the reopen guard and the holder rule still run, so a terminal, a cron job and the copy of `MIGRATION.md` follow them.
+# The guards stop a mistake and are no security boundary: a session can unset the variable, `--take-over` is a plain flag, and `session upsert --name <other> --id <new>` has no check of the caller and marks the started work orders of that name left over (STORY-46 checks only the form: `session upsert` refuses an `--id` that does not have the form of a session id with exit 2 and writes no row; an empty `--id` keeps the stored id, and exits 2 for a name with no stored id; `--no-id` writes a row with no session id, for the copy of MIGRATION.md step 11; it does not check that the id is the id of the caller, because the SessionStart hook of the mod writes the row with the id of its event).
+# The help of `item set` and `session upsert` and station rule 6 say this.
+# `--session` of `item set` must also `fullmatch` `_NAME` (`[a-z0-9][a-z0-9._-]{0,63}`, the form of `session upsert --name`), else exit 2 (`''` on a roadmap row still clears it); the check comes after the holder rule.
+# `plain()` changes each control character and U+2028 and U+2029 to `?`, and `table()` applies it to each cell, so a stored value cannot forge a line of `report` or `item list`.
+# The holder rule: after the write a work order has a `session` that is not empty (only spaces count as empty); a new work order with no `--session`, `--session ''` on a work order, and a write with no `--session` to an old work order with no session exit 2.
+# A roadmap row is outside the holder rule.
+# Each `item set` clears `left_over_at` and `state_was`.
+# `map_old_states` maps the known old words (`in_progress`, `building`, `spec`, `claimed`, `in_review`, `review`, `ready to merge`, `fix round <n>`, `waits`, an empty state, `NULL`, `specified`, `approved`, `changes requested`) to the new words in the write transaction of `item set` and `session upsert`, and writes only `state` and `state_was` (the first old word), never `updated_at` or `session`.
+# After the commit, `item set` (for each row except its own id) and `session upsert` print 1 line on stderr for each row that the map changed: `<id>: <old> -> <new>` (`NULL` for no state, `""` for an empty one); a refusal rolls the map back and prints nothing, and stdout has no new line (D-7349).
+# It never runs in `open_db` or in a read command, because the snapshot needs no write lock.
+# `item migrate [--dry-run]` also maps each other word to `blocked` and prints `<old> -> <new>: <count>`, `fallback blocked: <id> (<old word>)` and `open rows: <n>`; `--dry-run` rolls back.
+# The columns `items.left_over_at` and `items.state_was` come from `ALTER TABLE ADD COLUMN` in `open_db`, and a `duplicate column name` error counts as done (2 processes can race).
+# A store from an older version is changed once, also by a read command.
+# `session upsert` keeps the stored id when `--id` is empty, and a new row with an empty `--id` gets `NULL`.
+# When the stored id and `--id` both have the form of a session id and differ (a restart), it sets `since` to `--at` and sets `left_over_at` to `--at` on each work order of that name whose state is started (`in progress`, `in review`, `fix round`, `waiting`, `blocked`) and whose `updated_at` is before `--at`; a roadmap row gets no mark.
+# `item list [--session NAME] [--open] [--json]` is a read command with the columns `id`, `state`, `pr`, `branch`, `worktree`, `waits`, `left over`; `report` shows `<state> (left over)`.
+# `metrics` reads the roadmap row of a story and its work orders (each id that starts with `<story>-`): the first `picked_up_at` of the work orders (that of the roadmap row only when the story has no work order), `released_at` of the roadmap row, and the trips of all.
+# The snapshot has the new fields `items[].left_over_at` and `items[].stage` (the stage of the state, computed in `build_snapshot` from `STATE_STAGES`, `null` for a state outside the list); `state_was` is not in it, and `schema_version` stays 1.
+# A work order (not a roadmap row) that `--state` sets to `waiting` or `blocked` needs a `waits_for` after the write: no `--waits-for` and no stored text, `--waits-for ''`, or only white space exits 2 with `item <id>: --state <state> needs --waits-for <what it waits for> (owner rule 7); no change` (STORY-511, D-10485).
+# A stored text passes; `--waits-on` alone does not; a write with no `--state` is not checked.
+#
+# `sofa-state item remove --id <id>`, `item rename --id <id> --to <new id>`, `session remove --name <name>` and `session rename --name <name> --to <new name>` (STORY-503, ADR-0016): the 4 leaves remove or rename 1 row of `items` or `sessions` by its key, so `snapshot take` writes a snapshot again after the guard refused `items.id` or `sessions.name`.
+# Only the person who runs the team runs them, in their own terminal.
+# No team session and no role file runs one.
+# Each leaf takes `--db` and `--at`.
+# `--at` names the store copy, and it ends the 24-hour window of `decisions_24h.story` in the check of a remove. **Match:** the key that is the same text, else each key that is equal in any letter case (`casefold`, as the guard compares).
+# It must match exactly 1 row, else exit 1 (2 keys that differ only in letter case are 2 rows).
+# For 0 rows, the message adds that `report` cuts a cell at 28 characters and that `report --json` gives the full key. **Only a refused row:** the key must `fullmatch` the form of its field (`_ID` for an item, `_NAME` for a session) and hold a value of `private_values` in any letter case, else exit 1.
+# So a leaf cannot change a row that the guard accepts. **The checks, in this order, before the store copy:** (1) for a rename, `--to` must `fullmatch` the form of its field, else exit 2; then `BEGIN IMMEDIATE`. (2) The key matches 1 row. (3) The key has its form and the guard refuses it. (4) A remove: no other place of the snapshot holds the key (for an item: `sessions.item`, `queue`, `open_asks.story` and `decisions_24h.story`; for a session: `items.session`), else exit 1 with each place and its count of rows.
+# A place compares in any letter case, and only the exact text when the key has a twin (another key of the table that is the same in any letter case). (5) A rename: an item keeps the roadmap prefix of the old id (`(STORY|FEATURE|MILESTONE)-<n>-` at its start, or no prefix) and `--to` is not a bare roadmap id.
+# For a session with a role, its team form `<team prefix>-<role>` holds no private value (else exit 1), and `--to` is `<team prefix>-<role>` or `<team prefix>-<role>-<n>` (else exit 2).
+# The team prefix is the line `Team prefix` of `docs/adlc.md` in the parent of the `.sofa` folder; with no prefix or no role, only `_NAME` applies.
+# `--to` holds no private value and is no key of the table in any letter case.
+# No reference column of the table holds `--to` in any letter case (exit 1 with each column and its count), because the rename would merge 2 histories.
+# `usage` does not hold the old key in 2 letter cases for 1 session or 1 item (exit 1), because `UNIQUE(session, item)` would break.
+# The checks read the private values 1 time, after `BEGIN IMMEDIATE`: 1 `git rev-parse` call (2 when the common folder of git is not `.git`) with the time limit `SOFA_GIT_TIMEOUT`; on the limit, exit 1 with `git did not end after <n> seconds`, and a value that is not a number exits 2 before the lock. **The store copy:** after the checks, in the same transaction, the leaf copies the store to `<absolute store path>.copy-<--at with no "-" and no ":">`, for example `state.db.copy-20261113T100000Z`.
+# The file is made first with `O_CREAT`, `O_EXCL` and mode 600, so it is never looser than the store and never replaces a file.
+# When the name is taken, the leaf tries `-2` to `-99` (then exit 1 with `is there already; no change`).
+# The SQLite backup API fills the copy through a second connection, because the store runs in WAL mode (a plain file copy can miss the rows of `state.db-wal`) and a connection that holds a write transaction cannot run a backup.
+# A copy that cannot be made exits 1 with `the copy <file name> cannot be made (<reason>); no change` (the file cannot be created) or `the copy <file name> cannot be made; no change` (the backup fails).
+# After the commit, the leaf prints `copy <absolute path>`.
+# It deletes no older copy.
+# A failure after the copy deletes that copy and writes no row. **The change:** a remove deletes the 1 row and prints `removed 1 row of <table>`; the history (`trips`, `usage`, `heartbeats`, `messages`, `interactions`, the closed asks and the older decisions) keeps the old key.
+# A rename updates the key row and each reference column that holds the old key, in any letter case (only the exact text when the old key has a twin), and prints `renamed 1 row of <table>, and <n> references to the key in other rows`.
+# The 8 columns of an item are `sessions.item`, `queue.item`, `trips.item`, `usage.item`, `messages.subject`, `asks.story`, `decisions.story` and `interactions.story`.
+# The 5 columns of a session are `items.session`, `heartbeats.name`, `usage.session`, `messages.from_name` and `messages.to_name`.
+# The `kv` keys that name a session (`reload.pending`, `colour.restart.<name>`, `ready.restart.<name>`) keep the old name.
+# Each leaf also writes the key `rows.retired.<table>.<digest>` (next bullet) in the same transaction.
+# A story that adds a snapshot field that holds a key adds it to `ROW_TABLES` in the same change. **The lock:** the 4 leaves make 1 try (`lock_tries=1`), as `snapshot take` does.
+# When another writer holds the lock, they exit 1 after about 5 seconds with `<group> <leaf>: the store is locked by another writer; no change (try again)`.
+# Each other `sqlite3` error after the copy exits 1 with `the store gave an error (<SQLite code name>)`, never the SQLite text, and an `IntegrityError` exits 1 with `the change breaks a unique key of the store`.
+# Each message starts with `sofa-state: ` and the 2 words of the leaf, holds `no change`, and names no key and no folder.
+# Exit codes: 0; 2 for a `--to` with a bad form; 1 for each other check and error.
+# A leaf sends no message and makes no network call. **An undo:** `report --json` with `--db <copy path>` shows an old row.
+# `item set` or `session upsert` writes it again with a new key that holds no private value (a work order also needs `--session` with its holder), and the old key is refused.
+# Never copy a copy over the store, because the sessions write to it.
+#
+# `sofa-state interaction list --story <id> [--json]` and `interaction void --id <n> --by <role> --reason <text>` (STORY-525): `interactions` is append-only, so a wrong row is voided with 1 new row in `interaction_voids` (`interaction` is `UNIQUE` and `NOT NULL`: 1 void row at most for 1 interaction), and the first row never changes.
+# `list` prints the rows of 1 story in id order with `void_at`, `void_by` and `void_reason` (empty for a row with no void), writes nothing, and exits 0 for a story with no row.
+# `void` takes `--id` as ASCII digits from 1 to 9223372036854775807 (else exit 2 with the argparse line `not a whole number from 1 to ...`, no traceback), strips `--reason`, and runs these checks in this order: (1) `--reason` is empty after the strip: exit 2. (2) `--reason` has more than 200 characters (`VOID_REASON_MAX`, Python `len`) after the strip: exit 2 with `interaction void: --reason has more than 200 characters; no change` (PLAN-STORY-623, D-10813). (3) `--reason` holds a value of `private_values` (the casefold test of `holds_private`): exit 2 with `interaction void: --reason holds <kinds> of the snapshot guard; no change`, where `<kinds>` is each kind found, in the order of `private_values`, joined by `, ` (D-10814).
+# The message names the limit or the kind, never the text or the value.
+# Check 3 reads `private_values` with the `git_timeout` limit before `BEGIN IMMEDIATE`: a bad `SOFA_GIT_TIMEOUT` exits 2, and a git call over the limit exits 1, each with the lead `interaction void:` and `; no change`.
+# There is no token check: the help says that the reason holds no personal value and no token, and gitleaks of the export stays the token gate (D-10815). (4) The caller is known (`$CLAUDE_CODE_SESSION_ID` names a `sessions` row) and `--by` is not the role of that session: exit 2. (5) No row has the id: exit 1. (6) `--by` is not the logger of the row (`interactions.by_whom`) and not `plan-auditor`: exit 2. (7) The row has a void row already: exit 1.
+# Each refusal writes no row.
+# So a station voids only its own rows, and `plan-auditor` voids any row.
+# Checks 5 to 7 and the write run in 1 `BEGIN IMMEDIATE` transaction, so 2 voids of 1 row never both pass check 7 (the second exits 1 with the line of check 7, not a `UNIQUE` line). **The limit:** this is a consistency guard, not a security boundary, as the guards of `item set` are: a call with no known caller, or with the id of another session, is not stopped, and the logger is a text that the logger gave, so it proves no person. **The rule for each reader:** each reader of `interactions` that counts rows skips a voided row (`NOT_VOIDED`).
+# Today only `story_metrics` (`hitl_questions` and `review_defects`) and `story_sides` (`defects`) count; a new reader adds `NOT_VOIDED` too, else it counts a void row again.
+# The snapshot holds no `interactions` field, so it needs no change.
+#
+# `sofa-state item close --pr <n>` and `item sweep` (STORY-510, spec `docs/superpowers/specs/2026-12-05-STORY-510-a-landed-pr-closes-its-open-work-orders-design.md`): a PR on `origin/main` (`read_landed`) closes each open work order whose `pr` is that PR: `merged` for a row with a branch, else `done`.
+# A roadmap row, a `closed` row, and a row with a history row after the landed time to an open state (a reopen, or a row made after the landed time) stay.
+# The write is 1 `BEGIN IMMEDIATE` transaction and adds 1 `item_history` row with the cause `pr-close` (`item close`) or `pr-sweep` (`item sweep` and `snapshot take`); the role is the role of the caller, null when the caller is unknown.
+# `item close` exits 2 when the PR is not on `origin/main`.
+# `snapshot take` sweeps with `--at`; a locked store gives 1 line and no write.
+# A later `item set --state done` on a row that the close made `merged` keeps `merged`.
+# The floor draws 1 merged mark for each PR.
+# END NOTES
 """sofa-state: the SQLite state store of sofa.
 
 Many sessions write at the same time, so the database runs in WAL mode with a

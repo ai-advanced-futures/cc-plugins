@@ -1,3 +1,14 @@
+# NOTES (moved from reference.md; a new note goes as a comment at its test case or function, not here)
+# `sofa_live.py` (slice B of the sofa Board, spec `docs/superpowers/specs/2026-12-02-sofa-board-is-a-product-dashboard-with-its-own-server-and-live-artifact-design.md`, ADR-0024): the code that the live views of the floor and of the Board share.
+# It names neither dashboard, and it imports only the standard library.
+# `split_parts(text, limit)` cuts a text in parts whose document `{"n", "html"}`, as `write_parts` writes it, has at most `limit` bytes (PLAN-STORY-783: it counts the JSON escape of each character, never cuts inside a character, and raises `ValueError` when `limit` has no room for the next character), and `LIVE_PART_BYTES` (180 KiB) is the size of a part document.
+# `digest16(text)` is the first 16 hex digits of the SHA-256.
+# `write_parts(out_dir, parts, file_name)` writes each part as `json.dumps({"n", "html"})` in the file that `file_name(n)` names.
+# `sse_event(name, data)` and `stream_events(handler, step, pause, beat_every)` are the server-sent events of a local live server: the headers, the loop, a comment line after 15 seconds with no byte, and a quiet end when the client goes away.
+# `join_parts_js(collection, id_expr, what)` gives the lines of a live artifact page that read the parts into `parts`.
+# `sofa-floor` loads it by its path (as it loads `sofa-state`) and keeps its names `LIVE_PART_BYTES` and `LIVE_ARTIFACT_JS`; the move changed no output of the floor.
+# Tests: `../tests/test_sofa_live.py` and `../tests/test_floor_views.py`.
+# END NOTES
 """The code that the live views of the sofa dashboards share: the floor (`sofa-floor`) and the Board (`sofa-board`).
 
 It names neither dashboard. It holds only what both need to send a page its data while the page is open:

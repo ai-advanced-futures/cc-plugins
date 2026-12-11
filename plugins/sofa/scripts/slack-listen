@@ -1,4 +1,19 @@
 #!/usr/bin/env python3
+# NOTES (moved from reference.md; a new note goes as a comment at its test case or function, not here)
+# `slack-listen` and `slack_listen.py` (STORY-526): the Slack listener of the chat-connector.
+# `slack-listen` is a PEP 723 script that pins `slack-sdk==3.47.0`; `slack-listen.lock` (a `uv lock --script` file with the hashes) is the lock that `start` runs it with.
+# `start` runs `run` in a new session and waits up to 20 seconds for a heartbeat with the state `connected`; when the listener ends first, or no connected heartbeat comes, it exits 1 and names `.sofa/slack-listen.log`.
+# `run` keeps 1 Socket Mode connection under the lock `.sofa/slack-listen.pid.lock`, acks each envelope, keeps each human event of the channel (a message, a reply, a reaction) once in the spool `.sofa/slack-events.jsonl` (mode 600, rotates above 1 MiB), writes a gap line for an outage over 5 seconds (at a first start, with no listen mark, it spools 1 `gap` line with `from` `null`), and reads the missed events with a recovery poll of `conversations.history` and `conversations.replies` (14 days at most).
+# The listener gives an event no route: `chat-watch` reads the route of each spool line.
+# `kv_get` gives `None` only for a missing key (exit 1 and `sofa-state: no key <key>`); each other failed read is a `Fail`, so a store error at the connect is no first start (the mark stays and the recovery poll runs when the store reads again).
+# `status` prints the listener heartbeat, the last seq of the spool and the process of the listener (exit 1 with no heartbeat); `stop` stops the listener.
+# The heartbeat and the listen mark are in the store (`slack.listen.heartbeat`, `slack.listen.mark`), written only through `sofa-state`.
+# The watch of the spool is `chat-watch`.
+# No file and no output holds a token.
+# Exit 3 when `SLACK_BOT_TOKEN` (`xoxb-`) or `SLACK_APP_TOKEN` (`xapp-`) is missing.
+# `readiness.py` has the item `slack-socket` (`check_slack_socket`, area human), which never blocks a start.
+# Tests: `../tests/slack-listen.test.sh`.
+# END NOTES
 # /// script
 # requires-python = ">=3.10"
 # dependencies = ["slack-sdk==3.47.0"]

@@ -1,4 +1,34 @@
 #!/usr/bin/env python3
+# NOTES (moved from reference.md; a new note goes as a comment at its test case or function, not here)
+# `sofa-github`: the GitHub App identity of the team (STORY-148).
+# `check` gets an installation token (`--no-cache` always calls GitHub, and the command writes the token cache) and prints the login `<slug>[bot]`, the expiry time and the permissions.
+# `check` and `settings` use the same test: exit 3 when the store has no App value, exit 2 when it has some of the 5 values only.
+# `settings --output-style <style>` prints the `--settings` JSON of a team session: the output style and an `env` object that puts `github-shim/` first on `PATH` (and removes each other `github-shim` folder from it, because the shims of 2 copies of sofa would start each other), a `permissions.deny` list that stops the Read tool on the key file and on the token cache, sets `GH_CONFIG_DIR` to the empty folder `gh-config-empty` next to the state store (the command makes it, mode 700), so a plain real `gh` that a login shell puts before the shim has no login and stops with `gh auth login` (fail closed), while `sofa-github gh` sets `GH_TOKEN` and still works, sets the git credential helper `sofa-github credential`, sends git over https, sets the commit identity to the App, and names the state store (`SOFA_STATE_DB`) so the helper finds it from any folder.
+# It exits 3 when the store has no App values.
+# `gh` runs the real `gh` with `GH_TOKEN` for that 1 command, refuses `gh auth token`, `login`, `logout`, `refresh`, `switch`, `setup-git`, `git-credential` and `status -t`, and `gh alias`, `gh extension` (also `ext`) and `gh config set`, and changes `gh api user` to `gh api users/<slug>[bot]`.
+# `credential get|store|erase` is the git helper.
+# `git commit|push|fetch|pull|merge|ls-remote ...` (STORY-384) runs the real git (`SOFA_GITHUB_GIT`, else `git` on `PATH`, with `os.execvpe`) as the App, for a session with no App env: it drops each inherited `GIT_CONFIG_*` value and `GIT_CONFIG_PARAMETERS`, `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM`, `GIT_CONFIG_NOSYSTEM`, `GIT_ASKPASS`, `SSH_ASKPASS`, `GIT_SSH`, `GIT_SSH_COMMAND`, `GIT_EXEC_PATH`, `GIT_PROXY_COMMAND`, `GIT_TRACE_REDACT` and the 4 identity values, then sets the git values of `settings` (1 function, `git_env`, builds them for both commands) and `SOFA_STATE_DB` when `--db` is given.
+# It puts no token in the env or in an argument.
+# It refuses with exit 2 and a text that says a team session does not run the form: an option before the subcommand, each other subcommand, `GIT_DIR` or `GIT_WORK_TREE` in the env, `push --receive-pack` and `--exec`, `fetch`, `pull` and `ls-remote --upload-pack`, `ls-remote --exec` (a hidden name of `--upload-pack`) and `-u`, `commit --author` and `--no-reset-author`, `pull --rebase` and `-r`, and `merge` and `pull` `-s` / `--strategy` with a name that is not `ort`, `recursive`, `resolve`, `octopus`, `ours` or `subtree` (git runs another name as the program `git-merge-<name>`).
+# A long option of 3 or more characters that is a prefix of a refused option is refused, as git reads it as that option.
+# An argument with 1 `-` is a group of short options: the letters are read from left to right up to the first letter that takes a value (`git <sub> -h` of git 2.54: commit `F m c C t U S u`, push `o`, fetch `j o`, pull `s X o S j`, merge `s X m F S`, ls-remote `o`), and the rest of the argument is that value.
+# A `--` stops the scan.
+# `commit` with `--amend`, `-C`, `-c`, `--reuse-message` or `--reedit-message` (also in a group, a stuck form or a prefix) and no `--reset-author` gets `--reset-author` after `commit`; `pull` gets `--no-rebase`, so a rebase setting in the config does not replay a commit with an older author.
+# A git that does not start gives exit 2 and `git could not start`.
+# The machine values are in the state store (`sofa-state kv`, keys `machine.github-app.*`).
+# The key path must be absolute (`~` is expanded); a relative path gives exit 2, because the signing and the deny rule would name 2 files (security issue #789).
+# `get_token` checks the key path and the key file (a regular file with mode 600) before it reads the token cache, so `check`, `gh` and `credential get` give exit 2 for a bad key also when the cache holds a valid token (STORY-229).
+# The JWT is signed with `openssl dgst -sha256 -sign`, so the key never goes into the memory of the script, and the key file must be a regular file with mode 600.
+# The token is cached in `.sofa/github-app-token.json` (mode 600, under a lock) and used while more than 600 seconds are left.
+# No output holds the JWT or the key.
+# Only `credential get` prints the token, on purpose, and only `settings` prints the key path (in a deny rule).
+# A shell command of a session can still read the key file; the ADR on the GitHub App key records this residual risk.
+# The token goes only to `https://api.github.com` or an http address on this computer (`SOFA_GITHUB_API`), and a redirect stops the call.
+# `github-shim/gh` runs `sofa-github gh`.
+# `gh` passes the count `SOFA_GITHUB_DEPTH` (1 more than it got) to the gh that it starts, and a call that gets 3 or more exits 2 with `starts sofa-github again` and the path of the gh that it found, and a value that is not a number exits 2 with `not a number` and the fix `unset SOFA_GITHUB_DEPTH`, because a gh wrapper that is not in a `github-shim` folder (as `<main folder>/.sofa/bin/gh`) and that runs `sofa-github gh` would start it with no end.
+# The fix is the real `gh` before the wrapper on `PATH`, `SOFA_GITHUB_GH`, or (when no wrapper starts it and the value leaked into the env) `unset SOFA_GITHUB_DEPTH`.
+# Do not put `.sofa/bin` on `PATH`.
+# END NOTES
 """sofa-github: the GitHub App identity of a sofa team.
 
   check [--no-cache] [--db PATH]

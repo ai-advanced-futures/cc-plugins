@@ -1,4 +1,12 @@
 #!/usr/bin/env python3
+# NOTES (moved from reference.md; a new note goes as a comment at its test case or function, not here)
+# `sofa-people`: the human team in the `knowledge` brain.
+# `draft` gathers people from GitHub, CODEOWNERS, git log and Slack, `add` writes a confirmed batch through the knowledge save code, and `list` reads the person pages.
+# The git source of `draft` runs `git log --no-show-signature`, so with `log.showSignature=true` the lines of a signature check (an OpenPGP or an SSH signature) do not become people (STORY-584).
+# The Slack source of `draft` reads `conversations.list` and `conversations.members` with `slack_pages` (it stops after 50 pages or a repeated cursor), then calls `users.info` once for each member, and not `users.list`.
+# Its source line is `unavailable` when a call fails, with the cause of `slack_call`.
+# `references/human-team.md` holds the page format.
+# END NOTES
 """sofa-people: the human team of a sofa repository, in the knowledge brain.
 
   draft  Gather the people from GitHub collaborators, CODEOWNERS, git log and the

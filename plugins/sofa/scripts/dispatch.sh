@@ -1,4 +1,30 @@
 #!/usr/bin/env bash
+# NOTES (moved from reference.md; a new note goes as a comment at its test case or function, not here)
+# `dispatch.sh`: starts one background Claude Code session for one role.
+# It reads the model, effort, and other values of the role from the ADLC file, and the `--permission-mode` from the section 1 row `Permission mode` (`auto` or `bypassPermissions`; `auto` when the row is missing; any other value, and a row with no value in backticks, exits 2).
+# `--adlc` must be `docs/adlc.md` of the main folder of the repository of `--cwd` (not a link, not a linked worktree), else exit 2.
+# The mode comes from the row of `docs/adlc.md` on `HEAD`; when the row of the file differs, exit 2 (PLAN-STORY-702).
+# On a fresh start, a model of a family (the exact alias `opus`, `sonnet`, `haiku` or `fable`, or a full ID `claude-<family>-<n>[-<n>...]`) takes the value of `ANTHROPIC_DEFAULT_<FAMILY>_MODEL` as 1 argument, with no `eval`, when that variable has a character that is not a space.
+# An unset, empty or only-spaces variable keeps the row model, and each other model (a `[1m]` suffix, `opusplan`, another letter case, a word after the version, a provider ID) stays as it is.
+# `ANTHROPIC_MODEL`, `ANTHROPIC_DEFAULT_MODEL` and `CLAUDE_CODE_SUBAGENT_MODEL` never take the place of the family.
+# `--dry-run` prints the row model and 1 stderr line that names the variable, never its value.
+# A resume passes no model, and the store record keeps the row model.
+# A fresh start reads the store name line of the prompt: the first line that starts with `Your store name is `.
+# When the name of that line is not `<prefix>-<role>` (no `--n`) or `<prefix>-<role>-<n>` (`--n <n>`), or the line has no name, the script exits 2 before it stops or starts a session, also on `--dry-run`, and stderr names the `--n` to give.
+# A prompt with no such line starts as before, and a resume does not read the line.
+# Why: with no `--n`, an extra session of a role got the session name of the first session of the role, so 2 sessions had the same name, and the stop of the older sessions of that name stopped a session with work.
+# `dispatch.sh --adlc <file> --role <role> --free-name [--cwd <main folder>]` starts no session and takes no `--n`, no prompt, no `--resume` and no `--dry-run` (exit 2).
+# It prints the lowest free session name of the role: `<prefix>-<role>`, then `<prefix>-<role>-2`, `-3`, and so on (`sofa_resume.py free-name`).
+# A name is in use when a session with a `pid` has it as its name in `claude agents --json --all`, when the id of its store row is the `sessionId` of such a session (a store id of 8 characters matches the start), or when `sofa-state item list --open` has an item of the name.
+# The store row of a stopped session with no open item does not keep its name, so the numbers of a role do not only grow.
+# With `--count <k>` (1 to 99; another value, or `--count` with no `--free-name`, exits 2) it prints the k lowest free names, 1 on each line, from 1 read.
+# The command keeps no name, so 2 runs before a start print the same name.
+# It exits 5 with no name on stdout when `claude agents` or the store cannot be read.
+#
+# `dispatch.sh` also runs `sofa-github settings` (exit 3: the output style alone; any other non-zero exit stops the start with exit 2).
+# On a resume it runs it too, only for its exit code (STORY-386).
+# `readiness.py` has the item `github-app`.
+# END NOTES
 # Start one background Claude Code session for one role of the team.
 #
 #   dispatch.sh --adlc <main folder>/docs/adlc.md --role <role> [--n <number>]

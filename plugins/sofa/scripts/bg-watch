@@ -1,4 +1,11 @@
 #!/usr/bin/env python3
+# NOTES (moved from reference.md; a new note goes as a comment at its test case or function, not here)
+# `bg-watch`: the scheduler launcher.
+# `python3 bg-watch check` starts Sonnet 5.5 in auto mode with per-run settings, every shell command checked, no permission prompts, and no bypass fallback.
+# It offers only Bash, SendMessage, and ToolSearch.
+# It changes no user settings and preserves the Claude exit code.
+# It does not change the permissions of the sessions that the watcher restarts.
+# END NOTES
 """Start one bg-watch check with Sonnet and per-run auto mode settings."""
 
 import json

@@ -1,4 +1,14 @@
 #!/usr/bin/env python3
+# NOTES (moved from reference.md; a new note goes as a comment at its test case or function, not here)
+# `sofa-floor terminal|artifact|serve` (STORY-452, spec `docs/superpowers/specs/2026-11-26-STORY-452-the-terminal-view-the-published-artifact-and-the-local-live-page-read-the-same-snapshot-design.md`): the 3 views of the floor.
+# Each takes 1 snapshot with `sofa-state snapshot take` (`--db`, `--config`; `--snapshot FILE` reads a file instead), builds 1 view model (`view_model`) and renders it.
+# Each level, state and run state comes from the snapshot; the view adds words and the age against `rules.health.snapshot_max_age_seconds` (default 1800 s) (the live artifact: the limit plus `LIVE_OLD_MARGIN`, in its page script).
+# `terminal` prints the text view (each level with its shape and word; colour only on a terminal, not with `--no-color` or `NO_COLOR`).
+# `artifact --out FILE` writes 1 self-contained HTML page with its copy of the snapshot (`page_snapshot`, OUT-50: the snapshot as given, but `items` keeps only each work order that is not closed and each closed one that the page shows, and the key `page_copy` gives the count that it left out, and the count of each state for the work orders and the roadmap rows (`left_out_by_state`)) and the line that it is not live.
+# `serve` serves the live page on 127.0.0.1 (`--port`, default a free port; first output line `floor page: <address>`): a snapshot each `--interval` seconds (default 10) and each new row of `messages` go to the page by server-sent events, with the type, the sender and receiver stations and the time, and with no subject, because a subject is free text.
+# A failure gives 1 line `sofa-floor: ...` and exit 1.
+# The snapshot key `factory` gives `run` (`running`, `paused`, `not running`: no live session) and `last_handoff_at` (the last row of `messages`).
+# END NOTES
 """sofa-floor: the 3 views of the factory floor (STORY-452). Each view reads 1 snapshot of `sofa-state snapshot take`.
 
   terminal   the terminal view (the /sofa-dashboard pane shows it with --no-color)

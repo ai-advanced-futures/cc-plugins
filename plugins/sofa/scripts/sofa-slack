@@ -1,4 +1,27 @@
 #!/usr/bin/env python3
+# NOTES (moved from reference.md; a new note goes as a comment at its test case or function, not here)
+# `sofa-slack`: the Slack app of the team.
+# `manifest` prints the app manifest, `icon-check` and `icon-find` check the app icon, and `whoami` calls `auth.test` with the bot token and compares the `x-oauth-scopes` header with the manifest scopes (exit 1 and `missing scopes:` when a scope is missing).
+# No output holds the token, because transcripts and PRs are not private.
+# The token goes only to `https://slack.com/api/` or an http address on this computer (`SOFA_SLACK_API`), and a redirect stops the call, because `urllib` keeps the `Authorization` header on a redirect.
+# `icon-find` skips a path that is not a regular file.
+# `post` posts a text file to the channel of `docs/adlc.md` as the app, and fails with `not posted as the app` when the reply has no `bot_id`.
+# `post` opens the text file by a walk from `/`, 1 part at a time with `O_NOFOLLOW` (each folder with `O_PATH` or `O_SEARCH` when the system has it, so a folder with search and no read works, and the last part with `O_NONBLOCK`), checks it with `fstat`, and exits 2 with no Slack call for a path with a symbolic link or a `..` part, a file that is not regular, a file over 40000 bytes, a text that holds the bot token, or a text with a secret shape (a Slack token or app token, a Slack webhook URL, a GitHub, Anthropic, AWS or Google key, or a private key block).
+# The message of a shape names the rule and the line, not the value.
+# The secret check is a guard against a mistake, not a filter: it does not find a secret that is split over 2 lines or that holds a zero-width character.
+# The walk follows only a link that root owns directly under `/` (as `/tmp` and `/var` of macOS), because only root can make it (STORY-93, security issue #354).
+# The caller gives a text file that it wrote itself.
+# `replies` and `reactions` read a thread and the reactions of a message as the app (hitl reads only with them), print 1 JSON line for each item.
+# Each `reactions` line holds the `ts` of the message, and a message with no reaction gives 1 line with `name` null and `count` 0 (D-10006).
+# `react` adds 1 reaction (`--name`, such as `saluting_face`, checked with `fullmatch` of `[a-z0-9_+-]{1,64}`) to 1 message as the app (`reactions.add`, scope `reactions:write`), and prints 1 JSON line with `added`; `already_reacted` is exit 0 with `"added": false`.
+# `unreact` uses the same options, validation, channel search, retry rules, and exit codes as `react`; it removes the app's own reaction (`reactions.remove`, bot scope `reactions:write`) and prints 1 JSON line with `channel`, `ts`, `name`, and `removed`.
+# `no_reaction` is exit 0 with `"removed": false`.
+# The channel search of `post`, `replies`, `reactions`, `react`, and `unreact` and the thread read of `replies` stop with exit 1 after 50 pages or a repeated cursor (`slack_pages`).
+# A time stamp value (`--thread`, `--oldest`, `--ts`) is checked with `fullmatch` and takes only the digits 0 to 9, so a final new line or a non-ASCII digit gives exit 2.
+# A `missing_scope` error names the needed scope and `/sofa:setup`.
+# `METHOD_SCOPES` holds each Slack method that a script calls and its bot scopes; the manifest scopes come from it.
+# `link` prints the link of a message (`chat.getPermalink`, no scope).
+# END NOTES
 """sofa-slack: the Slack app of a sofa team.
 
   manifest --name PREFIX --repo OWNER/NAME

@@ -1,4 +1,25 @@
 #!/usr/bin/env python3
+# NOTES (moved from reference.md; a new note goes as a comment at its test case or function, not here)
+# `readiness.py`: checks if a repository is ready for a sofa team.
+# The item `teams` (area human, `check_teams`) runs `sofa-chat show` and `sofa-chat check` (timeout 60 s) only when the state store of the main folder exists; exit 3 of `check` is `missing`, exit 1 is `wrong`, and it blocks the start only when the target is `teams`.
+# A repository has 1 factory on 1 machine.
+# The item `factory-machine` (area team, `check_factory_machine`) reads the row `Factory` of `docs/adlc.md` section 1 and the key `machine.github-app.slug` of the state store of the main folder (a read with no write, no git call and no network call; the letter case does not count).
+# It is `ok` with no row (`docs/adlc.md has no Factory row`), with `none` (`the Factory row is none (a team with no App)`), and with the slug of this machine (`this machine is the factory <slug>`).
+# It is `unknown`, and does not block, for a placeholder (`the Factory row is a placeholder`).
+# It is `wrong`, and blocks the start, when the row names a slug and this machine has another slug or none: the detail is `this repository's factory is <slug>; this machine is <other slug|not set up>`, and the fix is `start the factory only on its machine (/sofa:setup, step 2.4)`.
+# It is a check and no lock.
+# For a selected Plan whose profile has a `sharing` block, `roadmap-backend` is `wrong` with the detail `the Plan profile is still shared` and the fix `sofa-plan unshare (see references/planning.md)`; the item reads the profile JSON and makes no Plan call.
+# The item `operator-page` takes the login only from the active account of `gh auth status`; it does not read the key `machine.instance` of an older store, so it is `unknown` (not blocking) in a team session.
+# The optional `github-publication` item reports disabled, ready, verified, partial, failed, or blocked publication separately and does not block local factory work.
+# The script changes no file that git tracks (the `github-app` item writes the token cache in `.sofa/`).
+#
+# `readiness.py`, item `cross-session-inbound` (area claude, PLAN-STORY-628): the effective `crossSessionInbound` value of Claude Code, from `sofa_inbound.py` (loaded with `SourceFileLoader`).
+# It never blocks.
+# When `sofa_inbound.py` is not there, the item is `unknown` with the fix `update the sofa plugin`.
+#
+# `readiness.py`, item `definition-of-done` (slice H of the sofa Board): the file that `gates.file` or the row `Done checklist file` names passes the strict reader of `sofa_board.py` (`missing`, `wrong` or `unknown`; the fix is `/sofa:setup`, step 5.9; it never blocks, makes no Plan or GitHub call and writes no file).
+# `skills/setup/SKILL.md` asks for it in step 3 (the rows `Definition of done` and `Exemptions`) and in step 5.9, in plain words.
+# END NOTES
 """Check if a repository is ready for a sofa team. It changes no file that git tracks.
 
 The 1 write is the token cache of the GitHub App check (.sofa/github-app-token.json).

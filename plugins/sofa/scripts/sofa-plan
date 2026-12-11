@@ -1,4 +1,14 @@
 #!/usr/bin/env python3
+# NOTES (moved from reference.md; a new note goes as a comment at its test case or function, not here)
+# `sofa-plan --repo <main folder> <Plan command args>`: forwards arguments to installed Plan with the selected absolute profile and main-folder working directory.
+# It refuses another `--workspace` and preserves the command's exit code; no Product fallback runs.
+# With `--redact NAME` before the command (PLAN-STORY-781), it prints the JSON output with no key `claim_token` at any depth and writes the full output to `<main folder>/.sofa/redact/NAME` (mode 0600, folder mode 0700) only when Plan exits 0; output that is not JSON goes only to the file, with exit 2.
+# It refuses with exit 2, before the Plan call, a name that is not a plain file name, a file that git does not ignore, no `.sofa` folder, a `.sofa/redact` that is a link or a file, and a `github` or `publication` command.
+# A failed Plan command keeps its exit code and writes no file.
+# It handles `publication` locally and uses `guarded_run` for GitHub commands.
+# Other commands, including `backup --remote origin` and `unshare`, pass unchanged (`unshare` also on a profile that is still shared).
+# With no profile it runs no Plan command and exits 2; `publication disable` still stops publication.
+# END NOTES
 """Run Plan with the selected main repository profile, without a shell."""
 import argparse
 import json

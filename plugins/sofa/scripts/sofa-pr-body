@@ -1,4 +1,16 @@
 #!/usr/bin/env python3
+# NOTES (moved from reference.md; a new note goes as a comment at its test case or function, not here)
+# `sofa-pr-body line|section --repo <owner/name> --pr <n> ... [--plain-gh]` (PLAN-STORY-678): changes 1 named line or 1 section of a PR body.
+# `line --section <heading> --key <key> --value <text>` makes the 1 line `- <key>: ...` under `## <heading>` into `- <key>: <text>`; a value with a line break exits 2.
+# `section --heading <heading> --file <path>` replaces the lines under `## <heading>` up to the next `## ` heading or the first footer line outside a fence (`---`, a line that starts with `<!--`, or `🤖 Generated with`; D-11227) with the text of the file, and puts 1 empty line before that next line.
+# A `## ` line inside a fenced code block is not a heading, and a trailing `\r` is not part of a match; the tool keeps the line ends of the body.
+# Each of at most 3 tries reads the body (a `null` body is empty), makes the new body (equal: `unchanged`, exit 0, no write), reads again and starts a new try when the 2 reads differ, writes with `gh api -X PATCH --input <temporary file of mode 600>` (removed in all cases), waits `SOFA_PR_BODY_WAIT` seconds (default 2), and reads back: the try passes when the read-back holds the own part.
+# Each gh call runs `<own folder>/sofa-github gh api`; `--plain-gh` runs `gh api` from `PATH`; `SOFA_PR_BODY_GH` names a program that replaces both (tests). stdout: 1 JSON line `{"pr", "result": written|unchanged, "tries"}`. stderr: fixed words only, never the body, the gh output or the environment.
+# Exit 3: a missing or doubled section or line, no write.
+# Exit 4: the body changed during each try.
+# Exit 5: `gh failed: <step>`.
+# GitHub has no compare-and-set for a PR body, so a write of another role that lands after the own read-back can still be lost.
+# END NOTES
 """Change 1 named line or 1 section of a PR body, and keep the other lines of the live body.
 
 line    --repo OWNER/NAME --pr N --section HEADING --key KEY --value TEXT [--plain-gh]

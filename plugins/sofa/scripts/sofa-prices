@@ -1,4 +1,12 @@
 #!/usr/bin/env python3
+# NOTES (moved from reference.md; a new note goes as a comment at its test case or function, not here)
+# `sofa-prices fetch [--write] [--config PATH] [--source FILE] [--today DATE]` (spec `docs/superpowers/specs/2026-11-29-sofa-prices-the-retail-api-prices-of-the-claude-models-design.md`): reads the retail API prices of the Claude models from the Markdown pricing page of the Claude docs (section "Model pricing"), and prints them as a price table (a dry run); `--write` writes `prices.models` and `prices.checked_at` into the floor configuration, atomically, and keeps each other key.
+# A model id is the name in lower case with each note in parentheses gone ("Claude Opus 5.5" -> `claude-opus-5-5`); a model with prices for long prompts gets `long_context_threshold` and `long_context_factor`.
+# PLAN-STORY-670: each model of the section "Fast mode pricing" gets `fast_factor` (its fast price over its standard price, the same for input and output, else a failure); the first `<number>x multiplier` of the section "Data residency pricing" gives `us_inference_factor`, which `--write` writes and the dry run prints.
+# A page with no such section gives no key and 1 stderr line.
+# A failure exits 1 and writes nothing.
+# `model_price` of sofa-state finds the price of a dated model id or a model with a context mark.
+# END NOTES
 """sofa-prices: read the retail API prices of the Claude models from the public price page of Anthropic, and write
 them into the price table of the floor configuration (`prices.models` and `prices.checked_at` of
 .claude/sofa-floor.json). The cost card of STORY-454 prices each call with this table.

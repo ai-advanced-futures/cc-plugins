@@ -1,4 +1,30 @@
 #!/usr/bin/env python3
+# NOTES (moved from reference.md; a new note goes as a comment at its test case or function, not here)
+# `sofa_resume.py check --session <full id>|stop --id <short id>` (PLAN-STORY-721, spec `docs/superpowers/specs/2026-12-01-PLAN-STORY-721-sofa-the-resume-command-refuses-a-session-whose-process-still-runs-design.md`): `dispatch.sh --resume` runs `sofa-github settings` (for its exit code only), then `check`, then the Plan check, also on `--dry-run` (STORY-386 changed this order).
+# `check` needs the full lower-case id (exit 2), reads the row of `claude agents --json --all` 2 times `DISPATCH_RESUME_SETTLE` seconds apart, exits 3 on a row with a `pid`, and exits 4 when the state cannot be read (no answer in `DISPATCH_RESUME_LIMIT` seconds, an exit code that is not 0, no JSON, no list, no row, 2 rows).
+# With `--need-app` (the store has App values: `sofa-github settings` exited 0), `check` also reads the job file `<jobs dir>/<job id>/state.json` (`DISPATCH_JOBS_DIR`, else `$CLAUDE_CONFIG_DIR/jobs`, else `~/.claude/jobs`) and exits 6 when the `--settings` of its `respawnFlags` has no `env.SOFA_GITHUB_APP` `"1"`, or when the file or the value cannot be read (STORY-386).
+# On exit 0, `check` prints 1 line to stdout: the job id of the row (its field `id`).
+# After the resume, `dispatch.sh` reads a printed id as the woken session when its first 8 characters are that job id or the first 8 characters of the session id; each other printed id is a copy (PLAN-STORY-876).
+# `stop` runs `claude stop <short id>` for a copy that Claude Code started.
+# Each child runs in its own process group.
+#
+# `sofa_resume.py duplicates [--limit SECONDS]` (PLAN-STORY-964, spec `docs/superpowers/specs/2026-12-09-PLAN-STORY-964-a-check-finds-2-live-sessions-with-1-store-name-design.md`): a read-only check that the orchestrator runs at its start, at each fill of the queue and after each start with `dispatch.sh` (`references/roles/orchestrator.md`, "Duplicate sessions").
+# It reads `claude agents --json --all`, `sofa-state session list --json` and `sofa-state session ids --name <name> --json` for each store name.
+# A row with a `pid` holds a store name when its `sessionId` starts with the id of the store row of the name (always, also when 2 names share the id), or, only when no other store name holds the `sessionId`, when it is an id of the name whose `holders` are empty or only the name (as `stop-older`), or when its list name is the store name (D-11453, D-11455, spec PR 4328).
+# A store name with 2 or more live jobs (different job ids, also with 1 `sessionId`) gives 1 stdout line: `duplicate <store name>: <job id> (<sessionId>, pid <pid>, list name <name>, store row yes|no); ...`.
+# A live row whose job id is not 8 hexadecimal characters (an interactive session) is never in a `duplicate` line: it gives 1 line `not a job <store name>: <sessionId> (pid <pid>, list name <name>)` after the `duplicate` lines (D-11454).
+# `store row yes` marks each row whose `sessionId` starts with the id of the store row.
+# Exit 0: no duplicate.
+# Exit 1: 1 or more duplicates or `not a job` lines.
+# Exit 5: the sessions or the store cannot be read, with the cause on stderr; never "no duplicate".
+# Exit 2: a bad argument.
+# It runs no `claude stop` and writes nothing.
+#
+# `sofa_resume.py stop-older --name <name>` and `sofa-state session ids --name <name> [--json]` (PLAN-STORY-768, spec `docs/superpowers/specs/2026-12-04-PLAN-STORY-768-sofa-a-fresh-start-stops-each-older-live-session-of-the-store-name-by-its-id-design.md`): `dispatch.sh` with no `--resume` runs `stop-older` after the dry-run exit and before the start.
+# `session ids` reads the full ids of the name in `usage_logs` (oldest first; `--json` adds `at` and `holders`, the other `sessions` rows that name the id), opens the store read-only, and prints nothing for a missing store.
+# `stop-older` keeps each id that no other name holds and that is not `CLAUDE_CODE_SESSION_ID`, reads `claude agents --json --all`, runs `claude stop <job id>` for each row with a `pid`, and reads again until no such row has a `pid`.
+# A failure at any step exits 5, and `dispatch.sh` then starts no session and exits 5.
+# END NOTES
 """The checks of `dispatch.sh --resume` (PLAN-STORY-721).
 
     sofa_resume.py check --session <full session id> --name <store name> [--settle SECONDS] [--limit SECONDS] [--need-app]
