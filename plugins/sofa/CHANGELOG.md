@@ -1,5 +1,11 @@
 # Changelog
 
+## 22.6.246
+
+A detached publisher process runs the publish loop (PLAN-STORY-984). `sofa-publish start` starts it, and `stop`, `status`, `resume` and `watch` control it. The tracker no longer starts `sofa-publish run`: it starts the publisher and the monitor `publish-watch`, and acts only on its lines. The orchestrator gets a Publisher check. The ADLC template goes to version 34 (step 33 → 34 of MIGRATION.md).
+
+The `process` line of the Proofs block (station Rule 7) now names the role that reviews: `review: <role that reviews>, see the VERDICT comments`. Do not write `pending` or other status in that line, and do not edit it after the `APPROVE`. Only the `product` line says `pending` (STORY-107).
+
 ## 22.6.245
 
 A flap of the automatic Plan backup push makes no user step. The backup check of the orchestrator now runs the new leaf `sofa-state backup check` on the `describe --json` output. The leaf prints `step` only when data waited 30 minutes with no good push: the wait starts at the later of `last_push_at` and the first check that saw `pending`. A time-out and a push that lands some minutes later, and `pending` that stays `true` after good pushes, send nothing. A real stop sends exactly 1 step, and a later stop gets its own step. PLAN-STORY-1012.
