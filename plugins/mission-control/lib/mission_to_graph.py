@@ -37,6 +37,11 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
+try:
+    import fcntl
+except ImportError:  # no flock on this system: the checks run with no lock
+    fcntl = None
+
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -528,8 +533,40 @@ def run_checks(root) -> dict:
     finding names its path relative to the root. The knowledge plugin is found and run with the
     helpers of scripts/brain_read.py; when it cannot be, one SKIP line says the general check did not run."""
     root = Path(os.path.abspath(root))  # the general check runs from the folder of the knowledge plugin
-    graph = Graph(root)
     findings = []
+    handle = read_lock(root, findings)
+    try:
+        return checks_of(root, findings)
+    finally:
+        if handle is not None:
+            os.close(handle)
+
+
+def read_lock(root, findings):
+    """Take the shared lock of the graph for both checks, so a write of another save cannot run between
+    them. The child `check` takes the shared lock too, and 2 shared locks do not block each other. A write
+    that starts while the checks run (a queued writer) waits until both checks end. Never take the
+    exclusive lock here: the child `check` would then wait for this process forever.
+
+    Return the open handle, or None when the checks run with no lock."""
+    if fcntl is None:
+        return None
+    try:
+        handle = os.open(root, os.O_RDONLY)
+    except OSError as error:
+        findings.append("WARN: the checks ran with no read lock of the graph: %s" % (error.strerror or error))
+        return None
+    try:
+        fcntl.flock(handle, fcntl.LOCK_SH)
+    except OSError as error:
+        os.close(handle)
+        findings.append("WARN: the checks ran with no read lock of the graph: %s" % (error.strerror or error))
+        return None
+    return handle
+
+
+def checks_of(root, findings) -> dict:
+    graph = Graph(root)
     done = graph.run("check")
     findings += [line for line in graph.relative(done.stdout + done.stderr).splitlines() if line.startswith(FINDING)]
     checks = {"brain": "ok" if done.returncode == 0 else "failed"}

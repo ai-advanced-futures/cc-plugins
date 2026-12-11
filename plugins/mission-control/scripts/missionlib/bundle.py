@@ -64,8 +64,10 @@ def registry_add(root, name, path) -> bool:
 
 
 @contextlib.contextmanager
-def lock(root):
-    """Hold the write lock of the graph, so two writes at the same time cannot take the same ID.
+def lock(root, shared=False):
+    """Hold the lock of the graph. A write holds the exclusive lock, so two writes at the same time cannot
+    take the same ID. A read holds the shared lock (`shared=True`), so it waits for a running write and
+    never sees a page file whose generated parts are not written yet. Reads do not block each other.
 
     The lock is on the project folder itself, so it leaves no file behind. A folder that does not exist has
     nothing to lock: `init` makes it, and each other write stops at the missing registry entry (exit 2).
@@ -85,7 +87,7 @@ def lock(root):
         raise UsageError(f"cannot lock the project folder: {error.strerror or error}") from error
     try:
         try:
-            fcntl.flock(handle, fcntl.LOCK_EX)
+            fcntl.flock(handle, fcntl.LOCK_SH if shared else fcntl.LOCK_EX)
         except OSError as error:
             raise UsageError(f"cannot lock the project folder: {error.strerror or error}") from error
         yield

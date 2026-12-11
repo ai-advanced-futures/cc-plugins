@@ -256,10 +256,12 @@ def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     args.root = args.root.resolve()
     try:
-        if args.writes:
-            with lock(args.root):
-                return args.run_command(args)
-        return args.run_command(args)
+        # A write holds the exclusive lock, and each other command holds the shared lock. `regen --check`
+        # writes nothing, so it holds the shared lock: the general check of the knowledge plugin runs it
+        # while run_checks of a save holds the shared lock, and the exclusive lock would wait forever.
+        reads = not args.writes or getattr(args, "check", False) is True
+        with lock(args.root, shared=reads):
+            return args.run_command(args)
     except UsageError as error:
         print(f"ERROR: {error}", file=sys.stderr)
         return 2
