@@ -262,6 +262,11 @@ def make_handler(live, port_of):
                     self.send_error(503)
                     return
                 self.reply(200, sofa_board.data_lines(data).encode("utf-8"), "application/json")
+            elif path == "/favicon.ico":
+                # No icon: 204 with no body. RFC 9110 section 8.6: a 204 has no Content-Length.
+                self.send_response(204)
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
             elif path == "/events":
                 seen = {"version": -1}
 
