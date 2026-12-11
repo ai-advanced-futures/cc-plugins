@@ -1,6 +1,6 @@
 # ADLC — Agent Development Life Cycle
 
-<!-- sofa-template-version: 35 -->
+<!-- sofa-template-version: 36 -->
 
 This file defines the agent team for this repository.
 The `sofa:start` skill reads this file to start the team.
@@ -231,6 +231,8 @@ any role: BLOCKED · decision (with the result of knowledge:ask) → orchestrato
 ```
 
 ### Decision tables
+
+decision-judge and its assessor read `<skill folder>/references/decision-tables.md`. The text below is the same text, so a reader of this file sees it. The risk appetite of section 1 sets the points. To use other tables, write the line `Use the decision tables of section 4 of docs/adlc.md. This replaces references/decision-tables.md (<ADR or D-id>).` in `docs/adlc/roles/decision-judge.md`, then change the tables below.
 
 The assessor of `decision-judge` gives each question a **level** (`detail`, `middle`, `direction`) and a **confidence** (`high`, `medium`, `low`). A caution band selects the table. Points:
 
@@ -471,4 +473,4 @@ Each start prompt names the store name of its session. The orchestrator writes i
 
 | Date | Change | Why |
 |---|---|---|
-| `<date>` | Created from the sofa template version 35 | Team setup for `<repo>` |
+| `<date>` | Created from the sofa template version 36 | Team setup for `<repo>` |

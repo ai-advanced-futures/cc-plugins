@@ -4,6 +4,18 @@ The `sofa:start` skill reads this file when `docs/adlc.md` has a lower `sofa-tem
 
 The floor configuration `.claude/sofa-floor.json` has its own revision, not a step of this file. To move it from revision 1 to revision 2 (sofa 22.6.131, PLAN-STORY-667): first update the sofa plugin on each station of the factory, because an older plugin stops on a revision 2 file. Then run `sofa-state floor migrate --write` in a worktree, and merge the file in a PR.
 
+## 35 → 36
+
+decision-judge and its assessor read the decision tables from the plugin file `references/decision-tables.md` (PLAN-STORY-634). This step changes only section 4 and section 9 of `docs/adlc.md`, and maybe `docs/adlc/roles/decision-judge.md`. It starts no session.
+
+1. Section 4: add the template line that starts with `decision-judge and its assessor read` right after the heading `### Decision tables`. Keep the tables of the repository below it.
+2. Compare the text of section 4 of `docs/adlc.md`, from `The assessor of \`decision-judge\` gives each question` to `is always \`Ask\`.`, with the same text of `<skill folder>/references/decision-tables.md` (remove the whitespace at line ends).
+   - When they are the same, write nothing more.
+   - When they differ, find the D-id or the ADR that made the change of the repository, in `log.md` or in the section 9 change log. Write this line in `docs/adlc/roles/decision-judge.md` (make the file when it does not exist): `Use the decision tables of section 4 of docs/adlc.md. This replaces references/decision-tables.md (<ADR or D-id>).`
+   - When you find no D-id and no ADR, write no line, and send `BLOCKED · decision` with 2 options: keep the tables of the repository (then write the line with the D-id of the answer), or take the tables of the plugin (then copy the plugin text into section 4).
+3. Section 9: add the row `Migrated to sofa template version 36; decision-judge reads references/decision-tables.md`.
+4. Set `<!-- sofa-template-version: 36 -->`.
+
 ## 34 → 35
 
 Cards go through decision-judge (PLAN-STORY-633). This step changes only section 2 and section 9, and starts no session.

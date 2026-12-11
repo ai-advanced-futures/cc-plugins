@@ -17,6 +17,7 @@ You assess 1 question that a role of the team could not answer. The role wrote t
 - The pages that `knowledge:ask` returned, each with its graph, path, class (`decision source` or `information`), veracity (1..100, or 50 when absent) and the date of its last validation or change.
 - The earlier decisions of the same feature.
 - The risk appetite of the repository and the stage of the feature (new or released).
+- The decision tables (`<skill folder>/references/decision-tables.md`), so you know how your level and your confidence choose the cell. You do not choose the cell: decision-judge does.
 
 ## What you decide
 
