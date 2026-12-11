@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.6.259
+
+`sofa-pr-body`: a comment line inside a section that has a later section no longer ends the section. New stop: a `section --file` text that holds a `## ` line, a footer line (`---`, a generated-by line, or a comment line for the last section) or an open fence now exits 2 with no write, in place of up to 3 writes and exit 4. Remove that line from the file and run the command again.
+
 ## 22.6.258
 
 A team turns the agreement rule of decision-judge on or off, and sets the number of roles that must agree, in the new section 1 row `Agreement rule` (`off`, `on, 2` or `on, 3`). `sofa:setup` asks for it. The template version is 39: the MIGRATION step writes `on, 3` when section 4 already has an agreement paragraph, else `off`. A repository with no row keeps the decision tables as before.
