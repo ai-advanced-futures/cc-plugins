@@ -81,6 +81,9 @@ def parser():
                          help="the limit of each bd and git child of the restore, in seconds (default 1800)")
     command("unshare", "convert a profile and a store from the removed shared mode to local, one time")
     backup = command("backup", "push the Plan data to one Git remote, or save the automatic push setting")
+    backup.add_argument("report", nargs="?", choices=("pushes",),
+                        help="pushes: show the push log (plan-lock/pushes.jsonl); take no lock and push nothing")
+    backup.add_argument("--hours", type=int, help="the window of backup pushes in hours, 1 to 720 (default 24)")
     backup.add_argument("--remote", help="name of the Git remote that receives refs/dolt/data; default: the profile's backup remote")
     backup.add_argument("--timeout", help="time limit of this push in seconds, from 1 to 3600; default: PLAN_BACKUP_TIMEOUT")
     backup.add_argument("--auto", choices=("on", "off"),
@@ -352,6 +355,15 @@ def execute(args):
     service = Service(workspace, args.actor)
     command = args.command
     if command == "backup":
+        if args.report == "pushes":
+            if args.remote or args.timeout is not None or args.auto:
+                raise PlanError("backup pushes takes only --hours")
+            hours = 24 if args.hours is None else args.hours
+            if not 1 <= hours <= 720:
+                raise PlanError("backup pushes --hours needs a number from 1 to 720")
+            return workspace.backup_pushes(hours), 0
+        if args.hours is not None:
+            raise PlanError("--hours is for backup pushes")
         if args.auto:
             if args.timeout is not None:
                 raise PlanError("backup --timeout is for a push; --auto saves a setting and makes no push")

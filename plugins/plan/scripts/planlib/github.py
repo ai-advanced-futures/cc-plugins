@@ -2697,6 +2697,7 @@ def _queue_part(workspace, client, local, fingerprint, writer, pace, max_writes=
             if error is None:
                 raise
     workspace.apply_complete = False  # the lock makes no backup push for this part (PLAN-STORY-752)
+    workspace.part_end()  # 1 push at the end of a part when the last good push is old (PLAN-STORY-759)
     return {"published": False, "complete": False, "fingerprint": fingerprint, "source_revision": active["source_revision"],
             "writes": 0, "items_left": len(entries), "creates_left": 0, "bindings_left": len(entries),
             "stopped": "part-limit", "next_at": None}
@@ -3073,6 +3074,10 @@ def _apply(workspace, fingerprint, writer, client, part, max_writes):
             except Exception:
                 if error is None:
                     raise
+            if error is None:
+                # After the last store hold of a call that ends with complete: false: 1 push when the last good push is
+                # old (PLAN-STORY-759, D-11267). A call that stops on an error makes no part push.
+                workspace.part_end()
 
 
 def _queue_entry(workspace, record, issue, wanted, found, snapshot, config, value):
@@ -3271,7 +3276,11 @@ def apply_item(workspace, identifier, writer, overwrite=(), client=None):
         queue.stale(workspace)
         return {"item": identifier, "outcome": "gone", "writes": 0, "written": [], "board_changes": []}
     try:
-        return _item(workspace, local, identifier, writer, tuple(overwrite), client, True)
+        result = _item(workspace, local, identifier, writer, tuple(overwrite), client, True)
+        if result.get("writes") or result.get("written"):
+            # An item apply ends with no complete publication: the age rule of the part push (PLAN-STORY-759, D-11273).
+            workspace.part_end()
+        return result
     except PartEnd as end:  # the item form has no part: a used-up hour budget is an outcome with the time to try again
         record = model.resolve(local[4], identifier)
         return {"item": record["id"], "number": (record["fields"].get("github") or {}).get("number"),

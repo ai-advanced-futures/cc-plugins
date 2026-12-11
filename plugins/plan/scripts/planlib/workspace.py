@@ -139,6 +139,8 @@ RESTART_BUSY = "a backup push runs; the store server was not restarted; try agai
 STOP_BUSY = "a backup push runs; the store server was not stopped; try again"
 PART_SKIP = ("a github apply part that does not complete the publication makes no push; the part that completes it, "
              "or a later content write, sends the data")
+PART_PUSH_AGE = 1800  # a part pushes when the last good push is older (PLAN-STORY-759, D-9662, D-11268)
+PUSH_KINDS = ("write", "round", "part", "manual")
 
 
 # PLAN-STORY-960 row 9: a good push resets the count of missed pushes, the growth of the limit, and the record of the try.
@@ -303,6 +305,8 @@ WAITS_FOLDER = "plan-lock"  # the record of the lock waits (PLAN-STORY-867, D-10
 WAITS_FILE = "waits.jsonl"
 WAITS_OLD = "waits.jsonl.1"
 WAITS_LIMIT = 1024 * 1024
+PUSHES_FILE = "pushes.jsonl"  # 1 line for each backup push try (PLAN-STORY-759, D-11271)
+PUSHES_OLD = "pushes.jsonl.1"
 _wall = time.time  # the clock of the waits record: a test that replaces `time` in a lock does not break it
 _COMMAND_WORDS = re.compile(r"[a-z -]{1,32}\Z")
 _LOCK_ID = re.compile(r"[0-9a-f]{16}\Z")
@@ -439,18 +443,18 @@ def _lock_folder(beads_dir: Path) -> Path | None:
     return private_folder(beads_dir, WAITS_FOLDER)
 
 
-def _append_wait(beads_dir: Path, line: bytes, rotate: bool) -> bool:
+def _append_wait(beads_dir: Path, line: bytes, rotate: bool, name: str = WAITS_FILE, old: str = WAITS_OLD) -> bool:
     """Append 1 line. Only a holder of plan.lock rotates (D-10137). A failed write never fails the command."""
     nofollow = getattr(os, "O_NOFOLLOW", 0)
     try:
         folder = _lock_folder(beads_dir)
         if folder is None:
             return False
-        path = folder / WAITS_FILE
+        path = folder / name
         if rotate:
             try:
                 if os.stat(path, follow_symlinks=False).st_size >= WAITS_LIMIT:
-                    os.replace(path, folder / WAITS_OLD)
+                    os.replace(path, folder / old)
             except FileNotFoundError:
                 pass
         descriptor = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | nofollow, 0o600)
@@ -476,13 +480,28 @@ def _good_wait(row) -> bool:
             and (last is None or (isinstance(last, dict) and set(last) == {"command", "actor"})))
 
 
+def _good_push(row) -> bool:
+    """A line of pushes.jsonl with the keys of D-11271."""
+    return (isinstance(row, dict) and set(row) == {"at", "kind", "form", "took", "limit", "outcome", "store_bytes",
+                                                    "pending_after"}
+            and _finite(row["at"]) and _finite(row["took"]) and _finite(row["limit"]) and row["kind"] in PUSH_KINDS
+            and row["form"] in {"server", "embedded"} and row["outcome"] in {"pushed", "time-limit", "failed"}
+            and (row["store_bytes"] is None or (type(row["store_bytes"]) is int and row["store_bytes"] >= 0))
+            and type(row["pending_after"]) is bool)
+
+
 def _read_waits(beads_dir: Path) -> tuple[list[dict], int]:
     """The lines of waits.jsonl.1 and waits.jsonl, and the count of bad lines. Each read error gives no lines."""
+    return _read_lines(beads_dir, (WAITS_OLD, WAITS_FILE), _good_wait)
+
+
+def _read_lines(beads_dir: Path, names: tuple[str, ...], good) -> tuple[list[dict], int]:
+    """The good lines of the files `names` of plan-lock, and the count of bad lines. Each read error gives no lines."""
     folder = _waits_folder(beads_dir)
     rows, bad = [], 0
     if folder is None:
         return rows, bad
-    for name in (WAITS_OLD, WAITS_FILE):
+    for name in names:
         try:
             descriptor = os.open(folder / name, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
         except OSError:
@@ -498,7 +517,7 @@ def _read_waits(beads_dir: Path) -> tuple[list[dict], int]:
                 row = json.loads(text)
             except ValueError:
                 row = None
-            if _good_wait(row):
+            if good(row):
                 rows.append(row)
             elif text.strip():
                 bad += 1
@@ -778,6 +797,10 @@ class Workspace:
         # The result of `github.apply` in this lock: True when it completed the publication, False when it ended with
         # complete: false, None when it made no normal return (PLAN-STORY-752).
         self.apply_complete: bool | None = None
+        # PLAN-STORY-759: True during the part push of a `github apply` call that ends with complete: false; True during
+        # the round push of the embedded form. They name the kind of each line of pushes.jsonl.
+        self.part_push = False
+        self._in_round = False
 
     @staticmethod
     def _read_profile(profile: Path) -> tuple[Path, dict]:
@@ -1136,6 +1159,7 @@ class Workspace:
                 raise CommandTimeout("backup reached its time limit; the push is not confirmed")
             return remaining
         tracked = (self.config.get("backup") or {}).get("remote") == remote
+        size, started = self._store_bytes(), time.monotonic()
         try:
             env = git_environment()
             env.setdefault("GIT_SSH_COMMAND", "ssh -o BatchMode=yes")
@@ -1161,15 +1185,66 @@ class Workspace:
                     self._record_failure(error, count=not confirm)
                 except (PlanError, OSError):
                     pass
+            self._log_push(started, limit, exc, confirm, size)
             if error is exc:
                 raise
             raise error from exc
         if tracked:
             self._save_state(pending=False, last_push_at=model.timestamp(), last_error=None, failed_at=None,
                              failures=None, **GOOD_PUSH)
+        self._log_push(started, limit, None, confirm, size)
         # The address of a remote can hold a user and a password (issue 2995). The user's own path stays.
         return {"remote": remote, "url": scrub_url(url), "remote_added": added, "committed": committed,
                 "data_commit": commit}
+
+    def _store_bytes(self) -> int | None:
+        """The size of the store data folder: the sum of the lstat sizes of its files (D-11272). Not the size of the pushed
+        data, which Dolt does not give. A walk error gives None."""
+        folder = self.beads_dir / ("dolt" if self.backend.form == "server" else "embeddeddolt")
+
+        def stop(error):
+            raise error
+        try:
+            total = 0
+            for top, _folders, files in os.walk(folder, onerror=stop):
+                for name in files:
+                    total += os.lstat(os.path.join(top, name)).st_size
+            return total
+        except (OSError, ValueError, TypeError):
+            return None
+
+    def _log_push(self, started: float, limit: float, error: BaseException | None, confirm: bool,
+                  size: int | None) -> None:
+        """Append 1 line for 1 push try to plan-lock/pushes.jsonl (PLAN-STORY-759, D-11271). The line has no path, no
+        remote and no error text. A failed append or read never fails the push or the command."""
+        try:
+            kind = "part" if self.part_push else "round" if self._in_round else "manual" if confirm else "write"
+            outcome = ("pushed" if error is None else
+                       "time-limit" if isinstance(error, CommandTimeout) else "failed")
+            row = {"at": round(_wall(), 3), "kind": kind, "form": self.backend.form,
+                   "took": round(max(time.monotonic() - started, 0.0), 3), "limit": float(limit), "outcome": outcome,
+                   "store_bytes": size, "pending_after": bool(self.backup_state()["pending"])}
+            _append_wait(self.beads_dir, (json.dumps(row, sort_keys=True) + "\n").encode(), True, PUSHES_FILE,
+                         PUSHES_OLD)
+        except Exception:  # noqa: BLE001 - the log is a report; it never fails a push
+            pass
+
+    def backup_pushes(self, hours: int) -> dict:
+        """The report of the push log (PLAN-STORY-759): no lock, no Beads call, no start. It writes nothing."""
+        rows, bad = _read_lines(self.beads_dir, (PUSHES_OLD, PUSHES_FILE), _good_push)
+        since = _wall() - hours * 3600
+        window = sorted((row for row in rows if row["at"] >= since), key=lambda row: row["at"])
+        took = sorted(row["took"] for row in window)
+        good = [row["at"] for row in window if row["outcome"] == "pushed"]
+        gaps = [later - earlier for earlier, later in zip(good, good[1:])]
+        return {"workspace_id": self.id, "hours": hours, "tries": len(window),
+                "pushed": len(good), "time_limit": sum(row["outcome"] == "time-limit" for row in window),
+                "failed": sum(row["outcome"] == "failed" for row in window),
+                "took_max": round(took[-1], 1) if took else None,
+                "took_p50": round(took[(len(took) - 1) // 2], 1) if took else None,
+                "limit_max": max((row["limit"] for row in window), default=None),
+                "store_bytes_last": window[-1]["store_bytes"] if window else None,
+                "gap_max": round(max(gaps), 1) if gaps else None, "bad_lines": bad}
 
     def _timeout_error(self, exc: BaseException, limit: float) -> BaseException:
         """bd writes no error text before the stop at the time limit, so Plan writes the cause (PLAN-STORY-675, E3)."""
@@ -1232,7 +1307,7 @@ class Workspace:
                 pass
             return False
         deferred = self.operation in DEFERRED_COMMIT_OPERATIONS
-        if deferred and self.apply_complete is not True:
+        if deferred and self.apply_complete is not True and not self.part_push:
             # The next part follows; its data and this data go in 1 push (PLAN-STORY-752, D-9643).
             self._skipped(block, PART_SKIP, count=False)
             return False
@@ -1344,6 +1419,7 @@ class Workspace:
             while True:
                 # The bd push child holds the push lock, not plan.lock.
                 self.backend.lock_fd = handle.descriptor
+                size, started = self._store_bytes(), time.monotonic()
                 try:
                     self.backend.push(remote, timeout=left())
                 except (PlanError, BeadsError, OSError, ValueError) as exc:
@@ -1357,6 +1433,7 @@ class Workspace:
                                 handle.release()
                         except (PlanError, OSError):
                             pass
+                    self._log_push(started, limit, exc, confirm, size)
                     if not first:
                         break
                     if error is exc:
@@ -1364,16 +1441,19 @@ class Workspace:
                     raise error from exc
                 first = False
                 if not tracked:
+                    self._log_push(started, limit, None, confirm, size)
                     break
                 with self.state_lock():
                     if self._generation() == generation:
                         self._save_state(pending=False, last_push_at=model.timestamp(), last_error=None,
                                          failed_at=None, failures=None, **GOOD_PUSH)
                         handle.release()
+                        self._log_push(started, limit, None, confirm, size)
                         break
                     # A write came during the push: its data waits for the pass.
                     self._save_state(last_push_at=model.timestamp(), last_error=None, failed_at=None, failures=None,
                                      **GOOD_PUSH)
+                self._log_push(started, limit, None, confirm, size)
                 generation = self._server_pass(handle, deadline)
                 if generation is None:
                     break
@@ -1515,13 +1595,13 @@ class Workspace:
                 leftover = self.beads_dir / LEFTOVERS[0]
                 if leftover.exists() or leftover.is_symlink():
                     raise PlanError(UNSHARE)
-                self._locked, self._control = True, None
+                self._locked, self._control, self._in_round = True, None, True
                 self._locked_at = time.monotonic()  # a new lock budget: the time of the apply does not cut the push
                 self.backend.lock_fd = descriptor
                 try:
                     self._push_due(block)
                 finally:
-                    self._locked, self._control = False, None
+                    self._locked, self._control, self._in_round = False, None, False
                     self.backend.lock_fd = None
         except StoreBusy:
             # No lock is held, and another session can have pushed in the yield. PLAN-STORY-960 row 7: count a missed
@@ -1645,6 +1725,42 @@ class Workspace:
             self._server_write_push(round_due)
         elif round_due:
             self._round_push()
+
+    def part_due(self) -> bool:
+        """The part push of PLAN-STORY-759 (D-11268): automatic push on, a `github apply` call, pending data, and a last
+        good push that is missing, in the future, or older than PART_PUSH_AGE."""
+        block = self.config.get("backup")
+        if not (block and block.get("auto") and self.operation in DEFERRED_COMMIT_OPERATIONS):
+            return False
+        state = self.backup_state()
+        if not state["pending"]:
+            return False
+        last = model.parse_time(state["last_push_at"])
+        if last is None:
+            return True
+        age = (model.utcnow() - last).total_seconds()
+        return not 0 <= age < PART_PUSH_AGE
+
+    def part_end(self) -> None:
+        """At the end of a `github apply` call that does not complete the publication, after its last store hold: 1 push
+        when it is due (D-11267, D-11269). Each form uses its own push path; the push never fails the apply (D-11270)."""
+        if self._locked or not self.part_due():
+            return
+        block = self.config["backup"]
+        committed, complete = self.commit_result, self.apply_complete
+        self.part_push = True
+        try:
+            with self.lock():
+                self._wrote = True
+        except (PlanError, BeadsError, OSError, ValueError) as exc:
+            # A busy store or a failed hold is no failed push: the data stays pending for the next part (D-11270).
+            self.backup_result = {"pushed": False, "remote": block["remote"],
+                                  "error": SKIP_PREFIX + "the part push got no store hold: " + one_line(exc),
+                                  **self._stale()}
+        finally:
+            self.part_push = False
+            # The part push keeps the commit result and the result of the call (as the queue hold of _queue_full).
+            self.commit_result, self.apply_complete = committed, complete
 
     @contextmanager
     def hold(self):
