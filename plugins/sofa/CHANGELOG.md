@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.8.0
+
+In allow mode of the document-fix route, the merger checks a fix after an `APPROVE` with the new gate `merge-gates/document-fix`, merges it on that approval, and posts 1 `REUSE: document-fix` comment on the PR after the merge. The reviewer writes 1 `Fix: <path>` line for each fixed file in its `APPROVE`. The Proofs `product` line now names the tested head: `· tested head <40-hex>` on a code PR, and `n/a: document PR · tested head none` on a document PR.
+
 ## 22.7.1
 
 - The snapshot and `sofa-state report` read the Claude Code session list, so a session shows as live only when its process runs (PLAN-STORY-1041). Each session gets `liveness` (live, stopped or unknown). A failed read keeps the store state, and the floor shows 1 alert.
