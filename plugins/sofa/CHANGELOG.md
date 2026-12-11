@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.6.244
+
+The scheduler row of the ADLC template now gives `claude-sonnet-5-5` and `—` (no `--effort`), as `scripts/bg-watch` runs since 15.0.0. A new paragraph `Scheduler:` says what `—` means. Template version 33: the next `sofa:start` of a team with a lower template version runs the step `32 → 33` of `MIGRATION.md` (PLAN-STORY-697).
+
 ## 22.6.243
 
 The merge-only gate script now stops with `uncertain: H is not the HEAD of the work folder` (exit 3) when the H that it gets is not the HEAD of the work folder. Before, swapped H and B_c arguments could give a wrong result. No action is necessary: the merger helper already runs the gate in a work folder at H.
