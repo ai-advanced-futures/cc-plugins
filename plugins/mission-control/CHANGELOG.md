@@ -1,5 +1,26 @@
 # Changelog
 
+## 3.35.0
+
+- The session starts every agent of a mission (ADR-072). A named agent of another plugin now runs on layer 1, so its own subagents have layers 2 and 3. Before, it ran on layer 3 and could start nothing.
+- The session runs two commands: `lib/next_wave.py next` says which DPOs run now, and `lib/dpo_step.py step` says what one DPO needs: start, ask, wait, revalidate or done. `dpo_step.py status` shows each start that is out, and how long it has run.
+- Each route of a plan has `kind`: `agent` or `skill`. An old plan without it gets the kind of the installed plugin. A name that is both stops Phase A and asks you to set `kind`.
+- Only the session asks you a question. An agent that needs an answer writes `request.json` and stops, and the session asks.
+- Two hooks write a start event and a stop event for each agent start. A DPO goes on only when both are there.
+- The outputs gate (I-17) runs again. Each file that a route writes with Write or Edit inside the DPO folder must be recorded with `dpo_descriptor.py add-outputs`, or the DPO ends with REJECT. A file written by a shell command, or outside the DPO folder, is not tracked. The loop's own files do not count, and a plan output that is a name and not a path is left out with a warning (#4055).
+- After each wave, the judge `mission-adapter` checks the rest of the plan against the WHY, the WHAT and the WHEN of the mission (ADR-073). It answers go on, add a gap-fill DPO, replan, or stop. You see each new plan as a difference, and choose Approve, Keep the current plan, or Abort the mission.
+- Pre-flight asks once for an optional `deadline`. When the mission runs past it, or past its planned hours, you choose whether to go on.
+- The drift detector is gone, and so is the quality scoring that `mission-adapter` did after each DPO. The judge after each wave does that work.
+- Team mode is off. A mission set to team mode runs the standard path, and you see one notice. The session runs the DPOs of a wave in parallel.
+- Resume runs `dpo_step.py begin`, then `next_wave.py next`, then `step --reissue` for each DPO that was running or owed a step. A mission started by an older version resumes on this path.
+- The lifecycle agent and the wave orchestrator are deleted. The schema version moves from 3.33.0 to 3.34.0.
+- While a mission runs, each start of a mission-control agent that a mission runs must carry a dispatch line, or the start hook refuses it. Discover and pricing still start their agents freely. `plan_revalidation.py line` gives the line for the starts the session makes outside a DPO, so the end of the mission waits for the last revalidation.
+- The scripts own `execution-state.yaml`: `dpo_step.py begin` writes the first one, and the session writes only `MISSION-LEDGER.md`.
+- After a compaction the session reads `dpo_step.py status` and `next_wave.py next` and goes on. It does not resume, because the agents it started still run.
+- The guards of a mission now hold only the session that runs it. `dpo_step.py begin` records the session, so a new session in the same project can plan or run another mission while an old mission waits at a checkpoint. Run `/mission-control:resume` in the new session to take the old mission back.
+- After you abort a mission with `end-mission`, no DPO owes a revalidation record, so the end of the mission is not held. `plan_revalidation.py prepare` and `record` now refuse with "the mission is ending".
+- Discover runs again as the `discoverer` subagent: it may start `discovery-scanner`, and the pricing skill of a DPO may start the pricing agent. Every other start below the session is still refused. A session started with `claude --agent` counts as the session.
+
 ## 3.34.2
 
 ### Fixed

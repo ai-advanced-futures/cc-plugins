@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.2.46
+
+`docs/brain-studio.md` has no `Version` column now. The version PR writes a version only in the files of the plugin that it bumps, so the versions of the other plugins on this page were old, and the row of `mission-control` stopped the version PR. Read the version of a plugin in its `plugin.json` or with `claude plugin list`.
+
 ## 2.2.45
 
 ### Fixed

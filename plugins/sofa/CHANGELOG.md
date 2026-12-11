@@ -1,5 +1,18 @@
 # Changelog
 
+## 22.6.256
+
+Scratch worktrees get 1 place and 3 rules. A scratch worktree is a detached copy of a commit that a role uses for a check, for example the verifier for a PR head and the merger for a merge check. Its place is now `/tmp/sofa-worktrees/<name of the main folder>/`.
+
+- New command `sofa-worktree scratch --repo <main folder> --name <name> --commit <commit>`. It makes the scratch worktree in that folder (mode 700, no link, no folder of another user) and prints its real path.
+- New station Rule 3b: make a scratch worktree only with that command, use it by its path, do not enter it, and remove it after the result. The merger and the verifier role files use the command in the place of `mktemp -d` and `git worktree add --detach`.
+- The hook `enterworktree-guard` now also refuses `EnterWorktree` with a path that is not below `<main folder>/.claude/worktrees/`: the main folder, and a worktree in another folder. In auto mode, each of these paths stopped on a dialog that a person must answer.
+- New auto mode entry Team worktree rules (`soft_deny`), and the entry Local work areas names the scratch folder. The rules reach a machine only with `sofa-automode apply`.
+
+New stops:
+- A session that has the sofa plugin can no longer enter a worktree outside `<main folder>/.claude/worktrees/`, or the main folder, with `EnterWorktree`. Before this change, a person could answer the dialog, and the Claude Code documents say that a session in bypass mode entered with no dialog. Use the worktree by its path, or set `CC_PLUGINS_SOFA_ENTERWORKTREE_GUARD_ENABLED=0`.
+- After `sofa-automode apply`, auto mode blocks a `git worktree add` of the repository at a path outside `<main folder>/.claude/worktrees` and outside the scratch folder. Use `sofa-worktree scratch`.
+
 ## 22.6.255
 
 Three role texts no longer order a GraphQL read that station Rule 3c forbids (follow-up of PLAN-STORY-663).
