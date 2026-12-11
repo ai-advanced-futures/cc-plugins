@@ -2,11 +2,11 @@
 # NOTES (moved from reference.md; a new note goes as a comment at its test case or function, not here)
 # `sofa-pr-body line|section --repo <owner/name> --pr <n> ... [--plain-gh]` (PLAN-STORY-678): changes 1 named line or 1 section of a PR body.
 # `line --section <heading> --key <key> --value <text>` makes the 1 line `- <key>: ...` under `## <heading>` into `- <key>: <text>`; a value with a line break exits 2.
-# `section --heading <heading> --file <path>` replaces the lines under `## <heading>` up to the next `## ` heading or the first footer line outside a fence (`---`, a line that starts with `<!--`, or `🤖 Generated with`; D-11227) with the text of the file, and puts 1 empty line before that next line.
+# `section --heading <heading> --file <path>` replaces the lines under `## <heading>` up to the next `## ` heading or the first footer line outside a fence (`---`, `🤖 Generated with`, or a line that starts with `<!--` when no `## ` line comes after it in the body; D-11227) with the text of the file, and puts 1 empty line before that next line.
 # A `## ` line inside a fenced code block is not a heading, and a trailing `\r` is not part of a match; the tool keeps the line ends of the body.
-# Each of at most 3 tries reads the body (a `null` body is empty), makes the new body (equal: `unchanged`, exit 0, no write), reads again and starts a new try when the 2 reads differ, writes with `gh api -X PATCH --input <temporary file of mode 600>` (removed in all cases), waits `SOFA_PR_BODY_WAIT` seconds (default 2), and reads back: the try passes when the read-back holds the own part.
+# Each of at most 3 tries reads the body (a `null` body is empty), makes the new body (equal: `unchanged`, exit 0, no write), checks that it can read its own part back from the new body (else exit 2, no write in this try), reads again and starts a new try when the 2 reads differ, writes with `gh api -X PATCH --input <temporary file of mode 600>` (removed in all cases), waits `SOFA_PR_BODY_WAIT` seconds (default 2), and reads back: the try passes when the read-back holds the own part.
 # Each gh call runs `<own folder>/sofa-github gh api`; `--plain-gh` runs `gh api` from `PATH`; `SOFA_PR_BODY_GH` names a program that replaces both (tests). stdout: 1 JSON line `{"pr", "result": written|unchanged, "tries"}`. stderr: fixed words only, never the body, the gh output or the environment.
-# Exit 3: a missing or doubled section or line, no write.
+# Exit 2 also: a `--file` text that cannot be read back. Exit 3: a missing or doubled section or line, no write.
 # Exit 4: the body changed during each try.
 # Exit 5: `gh failed: <step>`.
 # GitHub has no compare-and-set for a PR body, so a write of another role that lands after the own read-back can still be lost.
@@ -18,6 +18,13 @@ line    --repo OWNER/NAME --pr N --section HEADING --key KEY --value TEXT [--pla
 section --repo OWNER/NAME --pr N --heading HEADING --file PATH [--plain-gh]
         replace the lines under `## HEADING`, up to the next `## ` heading or footer line, with the text of PATH
 
+A section ends at the first of these lines after its heading, outside a fence: the next `## ` line, a line that
+starts with the generated-by text, a `---` line, or a `<!--` line with no `## ` line after it in the body.
+Known limits: a `---` line inside a section ends it, and a comment line inside the last section ends it.
+In each try, before the second read, the tool checks that it can read its own part back from the new body.
+When it cannot (a --file text with a `## ` line, a footer line or an open fence), it exits 2 with no write in
+that try; an earlier try can have written the text 1 time.
+
 Each try reads the body, makes the new body, reads again, writes only when the 2 reads are equal,
 waits, and reads back. A read-back that lost the own part starts a new try. GitHub has no
 compare-and-set for a PR body, so this makes the window of a lost write small; it does not close it.
@@ -25,8 +32,8 @@ compare-and-set for a PR body, so this makes the window of a lost write small; i
 Each gh call runs `<own folder>/sofa-github gh`. --plain-gh runs `gh` from PATH (a team with no App).
 SOFA_PR_BODY_GH names a program that replaces both (tests). SOFA_PR_BODY_WAIT sets the wait (seconds).
 stdout: 1 JSON line. stderr: fixed words only; never the body, the gh output or the environment.
-Exit 2: usage. Exit 3: no target or 2 targets. Exit 4: the body changed in each try. Exit 5: gh failed.
-Spec: PLAN-STORY-678.
+Exit 2: usage, or a --file text that cannot be read back. Exit 3: no target or 2 targets. Exit 4: the body changed in each try. Exit 5: gh failed.
+Spec: PLAN-STORY-678, PLAN-STORY-1005.
 """
 
 import argparse
@@ -81,13 +88,16 @@ def section_range(lines, heading):
 
 
 def footers(lines):
-    """The index of each footer line outside a fence: a `---` rule, an HTML comment, or the generated-by line.
-    A section ends at the first one, so the last section never takes the footer of the body."""
+    """The index of each footer line outside a fence: a `---` rule, the generated-by line, or an HTML comment
+    after the last `## ` heading. A section ends at the first one, so the last section never takes the footer
+    of the body, and a comment line inside a section that has a later section does not end it (PLAN-STORY-1005)."""
+    marks = headings(lines)
+    last = marks[-1] if marks else -1
     found, fence = [], False
     for i, (text, _end) in enumerate(lines):
         if text.startswith("```"):
             fence = not fence
-        elif not fence and (text.strip() == "---" or text.startswith("<!--") or text.startswith(FOOTER)):
+        elif not fence and (text.strip() == "---" or text.startswith(FOOTER) or (text.startswith("<!--") and i > last)):
             found.append(i)
     return found
 
@@ -205,6 +215,9 @@ def run(args):
         new = make(args, first)
         if new == first:
             return {"pr": args.pr, "result": "unchanged", "tries": tries}
+        if not holds_own_part(args, new):
+            raise Stop(2, "the --file text cannot be read back as the section (it holds a ## line, a footer line "
+                          "or an open fence); no write in this try")
         if read(args, "second read") != first:
             continue
         write(args, new)
