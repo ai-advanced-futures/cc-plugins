@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.6.260
+
+New skill `/sofa:onboarding-check`: it shows a new engineer each setup item that is missing (the GitHub login and write access, the marketplaces and plugins, uv, the person page and the chat), with its fix, and a draft request for a person page. It writes nothing.
+
 ## 22.6.259
 
 `sofa-pr-body`: a comment line inside a section that has a later section no longer ends the section. New stop: a `section --file` text that holds a `## ` line, a footer line (`---`, a generated-by line, or a comment line for the last section) or an open fence now exits 2 with no write, in place of up to 3 writes and exit 4. Remove that line from the file and run the command again.
