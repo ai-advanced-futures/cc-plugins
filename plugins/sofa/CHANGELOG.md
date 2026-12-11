@@ -1,5 +1,11 @@
 # Changelog
 
+## 22.6.245
+
+A flap of the automatic Plan backup push makes no user step. The backup check of the orchestrator now runs the new leaf `sofa-state backup check` on the `describe --json` output. The leaf prints `step` only when data waited 30 minutes with no good push: the wait starts at the later of `last_push_at` and the first check that saw `pending`. A time-out and a push that lands some minutes later, and `pending` that stays `true` after good pushes, send nothing. A real stop sends exactly 1 step, and a later stop gets its own step. PLAN-STORY-1012.
+
+hitl reads the open rule questions (`hitl.rule.*`) with `sofa-state kv list --prefix hitl.rule.` at its start and at each poll, and continues each one, so a restart, a resume or a compaction loses no open rule question. It takes a key only from the text before the first tab of a line, and only when that text matches `^hitl\.rule\.[A-Za-z0-9._:-]+$`, and reads each value with `kv get`. For the channel `none` it asks the question again. No run stops (PLAN-STORY-995).
+
 ## 22.6.244
 
 The scheduler row of the ADLC template now gives `claude-sonnet-5-5` and `—` (no `--effort`), as `scripts/bg-watch` runs since 15.0.0. A new paragraph `Scheduler:` says what `—` means. Template version 33: the next `sofa:start` of a team with a lower template version runs the step `32 → 33` of `MIGRATION.md` (PLAN-STORY-697).
