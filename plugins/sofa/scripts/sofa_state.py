@@ -1366,6 +1366,12 @@ INSERT_DECISION = """
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)
 """
 
+# PLAN-STORY-1103: the summary of a decision is 1 line of text: not empty, not only spaces, no control character.
+# No length limit (D-11821).
+_DECISION_SUMMARY = re.compile(r"[^\x00-\x1f\x7f]+")
+DECISION_SUMMARY_ERROR = ("decision log: --summary is empty, holds only spaces, or holds a control character "
+                          "or a new line; no decision written.")
+
 ON_ID_CONFLICT_UPDATE = """
     ON CONFLICT(id) DO UPDATE SET
         story = excluded.story, level = excluded.level, confidence = excluded.confidence,
@@ -1572,6 +1578,8 @@ def cmd_decision_log(con, a):
         raise UsageError("--replace needs --id", code=2)
     if a.id is not None and not DECISION_ID_RE.fullmatch(a.id):
         raise UsageError("--id must be D- and 1 to 9 digits, for example D-042", code=2)
+    if not _DECISION_SUMMARY.fullmatch(a.summary) or not a.summary.strip():
+        raise UsageError(DECISION_SUMMARY_ERROR, code=2)
     # The write lock comes before each read, so 2 sessions do not take the same id, and a rename that commits first
     # is read here.
     con.execute("BEGIN IMMEDIATE")
