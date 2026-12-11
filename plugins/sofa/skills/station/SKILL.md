@@ -163,6 +163,11 @@ Written rules: no decision row. Do not log a decision that only applies 1 of the
 
 The author writes the block when it opens the PR. The `product` line says `pending` until the verifier writes it, and the merger does not merge while a line says `pending`. `product` means the proof that the verifier ran the product as a user, not the Product plugin or roadmap backend. For Plan, the `roadmap` value of the process line is the returned Plan item ID.
 
+After the PR opens, change a line or a section of the PR body only with `<skill folder>/scripts/sofa-pr-body`. Never send a full body: a full body erases the lines that another role wrote since your read. When the `Factory` row of section 1 is `none` (a team with no App), add `--plain-gh`.
+
+- 1 line: `sofa-pr-body line --repo <repo> --pr <n> --section <heading> --key <key> --value '<text>'`
+- 1 section: `sofa-pr-body section --repo <repo> --pr <n> --heading <heading> --file <path>`
+
 ## Rule 8 — Reload
 
 When the orchestrator sends `RELOAD`: read `docs/adlc.md` and your role files again, and continue your item. A `RELOAD` alone does not merge `main`. Merge `origin/main` into the branch of your item only when that branch has a conflict with `main`, or when a `TASK` tells you to. The merger merges a PR that is behind `main`, after its own check of a local merge with `main` (merger role file, step 2). A merge of `main` makes a new head, and each review role must check that head again.

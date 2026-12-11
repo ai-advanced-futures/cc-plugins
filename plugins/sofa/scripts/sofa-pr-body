@@ -1,0 +1,244 @@
+#!/usr/bin/env python3
+"""Change 1 named line or 1 section of a PR body, and keep the other lines of the live body.
+
+line    --repo OWNER/NAME --pr N --section HEADING --key KEY --value TEXT [--plain-gh]
+        make the 1 line `- KEY: ...` under `## HEADING` into `- KEY: TEXT`
+section --repo OWNER/NAME --pr N --heading HEADING --file PATH [--plain-gh]
+        replace the lines under `## HEADING`, up to the next `## ` heading or footer line, with the text of PATH
+
+Each try reads the body, makes the new body, reads again, writes only when the 2 reads are equal,
+waits, and reads back. A read-back that lost the own part starts a new try. GitHub has no
+compare-and-set for a PR body, so this makes the window of a lost write small; it does not close it.
+
+Each gh call runs `<own folder>/sofa-github gh`. --plain-gh runs `gh` from PATH (a team with no App).
+SOFA_PR_BODY_GH names a program that replaces both (tests). SOFA_PR_BODY_WAIT sets the wait (seconds).
+stdout: 1 JSON line. stderr: fixed words only; never the body, the gh output or the environment.
+Exit 2: usage. Exit 3: no target or 2 targets. Exit 4: the body changed in each try. Exit 5: gh failed.
+Spec: PLAN-STORY-678.
+"""
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+
+TRIES = 3
+FOOTER = "🤖 Generated with"
+
+
+class Stop(Exception):
+    def __init__(self, code, words):
+        super().__init__(words)
+        self.code = code
+        self.words = words
+
+
+def split(body):
+    """Each line as (text with no line end, line end)."""
+    out = []
+    for raw in body.splitlines(keepends=True):
+        text = raw.rstrip("\r\n")
+        out.append((text, raw[len(text):]))
+    return out
+
+
+def headings(lines):
+    """The index of each `## ` line that is not inside a fenced code block."""
+    found, fence = [], False
+    for i, (text, _end) in enumerate(lines):
+        if text.startswith("```"):
+            fence = not fence
+        elif not fence and text.startswith("## "):
+            found.append(i)
+    return found
+
+
+def section_range(lines, heading):
+    marks = headings(lines)
+    hits = [i for i in marks if lines[i][0] == "## " + heading]
+    if not hits:
+        raise Stop(3, f"no section '## {heading}' in the PR body; nothing was written")
+    if len(hits) > 1:
+        raise Stop(3, f"the section '## {heading}' occurs {len(hits)} times in the PR body; nothing was written")
+    start = hits[0]
+    later = [i for i in marks if i > start] + [i for i in footers(lines) if i > start]
+    return start, (min(later) if later else len(lines)), bool(later)
+
+
+def footers(lines):
+    """The index of each footer line outside a fence: a `---` rule, an HTML comment, or the generated-by line.
+    A section ends at the first one, so the last section never takes the footer of the body."""
+    found, fence = [], False
+    for i, (text, _end) in enumerate(lines):
+        if text.startswith("```"):
+            fence = not fence
+        elif not fence and (text.strip() == "---" or text.startswith("<!--") or text.startswith(FOOTER)):
+            found.append(i)
+    return found
+
+
+def key_line(lines, start, stop, key):
+    fence, hits = False, []
+    for i in range(start + 1, stop):
+        text = lines[i][0]
+        if text.startswith("```"):
+            fence = not fence
+        elif not fence and text.startswith(f"- {key}:"):
+            hits.append(i)
+    if not hits:
+        raise Stop(3, f"no line '- {key}:' in the section; nothing was written")
+    if len(hits) > 1:
+        raise Stop(3, f"the line '- {key}:' occurs {len(hits)} times in the section; nothing was written")
+    return hits[0]
+
+
+def join(lines):
+    return "".join(text + end for text, end in lines)
+
+
+def new_line(args):
+    return f"- {args.key}: {args.value}"
+
+
+def new_section(args):
+    """The new lines of the section, with no empty line at the end."""
+    texts = [text for text, _end in split(args.text)]
+    while texts and not texts[-1].strip():
+        texts.pop()
+    return texts
+
+
+def make(args, body):
+    lines = split(body)
+    if args.command == "line":
+        start, stop, _next = section_range(lines, args.section)
+        i = key_line(lines, start, stop, args.key)
+        lines[i] = (new_line(args), lines[i][1])
+        return join(lines)
+    start, stop, has_next = section_range(lines, args.heading)
+    end = lines[start][1] or "\n"
+    if not lines[start][1]:
+        lines[start] = (lines[start][0], end)
+    texts = new_section(args)
+    middle = [(t, end) for t in texts]
+    if has_next:
+        middle.append(("", end))
+    return join(lines[:start + 1] + middle + lines[stop:])
+
+
+def holds_own_part(args, body):
+    try:
+        lines = split(body)
+        if args.command == "line":
+            start, stop, _next = section_range(lines, args.section)
+            return lines[key_line(lines, start, stop, args.key)][0] == new_line(args)
+        start, stop, _next = section_range(lines, args.heading)
+        got = [text for text, _end in lines[start + 1:stop]]
+        while got and not got[-1].strip():
+            got.pop()
+        return got == new_section(args)
+    except Stop:
+        return False
+
+
+def gh_command(args):
+    test = os.environ.get("SOFA_PR_BODY_GH")
+    if test:
+        return [test]
+    if args.plain_gh:
+        return ["gh"]
+    return [os.path.join(os.path.dirname(os.path.abspath(__file__)), "sofa-github"), "gh"]
+
+
+def gh(args, step, extra):
+    try:
+        done = subprocess.run(gh_command(args) + ["api"] + extra, capture_output=True, text=True)
+    except OSError:
+        raise Stop(5, f"gh failed: {step}")
+    if done.returncode != 0:
+        raise Stop(5, f"gh failed: {step}")
+    return done.stdout
+
+
+def read(args, step):
+    try:
+        data = json.loads(gh(args, step, [f"repos/{args.repo}/pulls/{args.pr}"]))
+        body = data["body"]
+    except (ValueError, KeyError, TypeError):
+        raise Stop(5, f"gh failed: {step}")
+    return body or ""
+
+
+def write(args, body):
+    handle, path = tempfile.mkstemp(prefix="sofa-pr-body-", suffix=".json")
+    try:
+        os.chmod(path, 0o600)
+        with os.fdopen(handle, "w", encoding="utf-8") as out:
+            json.dump({"body": body}, out)
+        gh(args, "write", ["-X", "PATCH", f"repos/{args.repo}/pulls/{args.pr}", "--input", path])
+    finally:
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+
+
+def run(args):
+    wait = float(os.environ.get("SOFA_PR_BODY_WAIT", "2"))
+    for tries in range(1, TRIES + 1):
+        first = read(args, "first read")
+        new = make(args, first)
+        if new == first:
+            return {"pr": args.pr, "result": "unchanged", "tries": tries}
+        if read(args, "second read") != first:
+            continue
+        write(args, new)
+        time.sleep(wait)
+        if holds_own_part(args, read(args, "read-back")):
+            return {"pr": args.pr, "result": "written", "tries": tries}
+    raise Stop(4, "the PR body changed during each try; nothing more was written")
+
+
+def parse(argv):
+    parser = argparse.ArgumentParser(prog="sofa-pr-body", description="Change 1 line or 1 section of a PR body.")
+    commands = parser.add_subparsers(dest="command", required=True)
+    for name in ("line", "section"):
+        sub = commands.add_parser(name)
+        sub.add_argument("--repo", required=True)
+        sub.add_argument("--pr", required=True, type=int)
+        sub.add_argument("--plain-gh", action="store_true")
+        if name == "line":
+            sub.add_argument("--section", required=True)
+            sub.add_argument("--key", required=True)
+            sub.add_argument("--value", required=True)
+        else:
+            sub.add_argument("--heading", required=True)
+            sub.add_argument("--file", required=True)
+    args = parser.parse_args(argv)
+    if args.command == "line" and ("\n" in args.value or "\r" in args.value):
+        parser.error("--value must be 1 line")
+    if args.command == "section":
+        try:
+            with open(args.file, encoding="utf-8", newline="") as source:
+                args.text = source.read()
+        except OSError:
+            parser.error("--file cannot be read")
+    return args
+
+
+def main(argv):
+    args = parse(argv)
+    try:
+        result = run(args)
+    except Stop as stop:
+        print(f"sofa-pr-body: {stop.words}", file=sys.stderr)
+        return stop.code
+    print(json.dumps(result))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
