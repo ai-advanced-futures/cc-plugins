@@ -4,5 +4,11 @@
     "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/chat-watch\" watch --root .",
     "description": "Slack and Teams events for the chat-connector",
     "when": "on-skill-invoke:sofa:chat-watch"
+  },
+  {
+    "name": "publish-watch",
+    "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/sofa-publish\" --repo . watch",
+    "description": "Monitor lines of the publisher process for the tracker",
+    "when": "on-skill-invoke:sofa:publish-watch"
   }
 ]

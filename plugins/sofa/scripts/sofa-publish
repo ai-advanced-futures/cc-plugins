@@ -40,7 +40,10 @@ import math
 import os
 from pathlib import Path
 import re
+import signal
+import subprocess
 import sys
+import threading
 import time
 
 from sofa_plan import Plan, PlanFailure, PlanTimeout, run, selection
@@ -97,6 +100,8 @@ SWEEP_LIMIT = 180  # 2.4 times the measured 76 s
 # The item words that end 1 item with no more call (987 Decision 10, 988 Decision 6).
 ITEM_DONE = ("published", "same")
 # PLAN-STORY-653 (issue 2860): the first line of a Python crash. Only this exact line gives the kind "a Python traceback".
+# PLAN-STORY-984: the end line of the last run of this process, for `serve` (the log can miss it).
+LAST_END = None
 TRACEBACK = "Traceback (most recent call last):"
 
 
@@ -109,8 +114,17 @@ def wall():
     return time.time()
 
 
+class Stopped(Exception):
+    """PLAN-STORY-984, Decision 7: the stop flag of `serve` is set. The run ends with `stopped-by-signal`."""
+
+
+# PLAN-STORY-984, Decision 7: the stop flag of `serve`. Each wait is a wait on it, so a SIGTERM ends a wait at once.
+STOP = threading.Event()
+
+
 def pause(seconds):
-    time.sleep(seconds)
+    if STOP.wait(seconds):
+        raise Stopped()
 
 
 def now():
@@ -251,7 +265,10 @@ def error_text(out, err, call, code):
 
 
 def ask(plan, args, limit=None):
-    """Run 1 Plan command. Give (exit code, result, error text). Raise PlanTimeout at the time limit."""
+    """Run 1 Plan command. Give (exit code, result, error text). Raise PlanTimeout at the time limit. Raise Stopped
+    when the stop flag of `serve` is set: a Plan call that runs goes on to its end, and no next call starts."""
+    if STOP.is_set():
+        raise Stopped()
     try:
         if args[0] == "github":
             code, out, err = guarded_run(plan, args, limit=limit, runner=run)
@@ -479,7 +496,10 @@ def apply_item(plan, identifier, args, overwrite=()):
 
 
 def read_due(plan, args_due=DUE_ARGS):
-    """Run `github due`. Give (result, None), (None, (word, detail)), or (None, None) when this Plan has no `due`."""
+    """Run `github due`. Give (result, None), (None, (word, detail)), or (None, None) when this Plan has no `due`.
+    Raise Stopped when the stop flag of `serve` is set, as ask() does."""
+    if STOP.is_set():
+        raise Stopped()
     try:
         code, out, err = guarded_run(plan, args_due, limit=PREVIEW_LIMIT, runner=run)
     except PlanTimeout as exc:
@@ -581,7 +601,11 @@ def command_run(plan, files, args):
     with files.run_lock():
         if read_state(plan.root).get("enabled") is not True:
             raise Usage("publication is disabled")
-        return Run(plan, files, args, writes, minutes).queue()
+        this = Run(plan, files, args, writes, minutes)
+        try:
+            return this.queue()
+        except Stopped:
+            return this.end("stopped-by-signal", "done")
 
 
 class Run:
@@ -623,8 +647,18 @@ class Run:
             held = sorted(self.files.holds())
             keys.update(items=self.items, held=len(held), held_ids=held, failed=len(self.failed),
                         failed_items=sorted(self.failed, key=lambda x: x["id"]))
-        self.line(keys)
+        self.last_end = self.line(keys)
+        global LAST_END
+        LAST_END = self.last_end
         return EXIT[klass]
+
+    def log_not_writable(self, detail):
+        """PLAN-STORY-662: the line goes only to stdout. PLAN-STORY-984: it is also the end line that serve reads."""
+        keys = {"at": now(), "command": "run", "run": self.id, "end": True, "class": "blocked",
+                "outcome": "log-not-writable", "detail": detail, **self.counts}
+        print(json.dumps(keys, sort_keys=True))
+        global LAST_END
+        LAST_END = keys
 
     def preview(self, five_xx_first=None):
         """Make a preview. Give None, or (word, detail, line) of a failure. The failure line is written here. A preview
@@ -706,8 +740,7 @@ class Run:
             if blocked is not None:
                 # PLAN-STORY-662: the log cannot take a line, so no apply. The line goes only to stdout.
                 detail = f"the log cannot take a line ({errno_name(blocked)}); no apply was made"
-                print(json.dumps({"at": now(), "command": "run", "run": self.id, "end": True, "class": "blocked",
-                                  "outcome": "log-not-writable", "detail": detail, **self.counts}, sort_keys=True))
+                self.log_not_writable(detail)
                 return EXIT["blocked"]
             waited = self.before_call() + pending_wait
             pending_wait = 0.0
@@ -893,6 +926,8 @@ class Run:
         last = self.files.sweep_state().get("last_end")
         if isinstance(last, (int, float)) and wall() - last < SWEEP_EVERY:
             return
+        if STOP.is_set():
+            raise Stopped()
         try:
             code, out, err = guarded_run(self.plan, SWEEP_ARGS, limit=SWEEP_LIMIT, runner=run)
         except PlanTimeout as exc:
@@ -950,8 +985,7 @@ class Run:
             blocked = self.files.log_takes_a_line()
             if blocked is not None:
                 detail = f"the log cannot take a line ({errno_name(blocked)}); no apply was made"
-                print(json.dumps({"at": now(), "command": "run", "run": self.id, "end": True, "class": "blocked",
-                                  "outcome": "log-not-writable", "detail": detail, **self.counts}, sort_keys=True))
+                self.log_not_writable(detail)
                 return EXIT["blocked"], None
             waited = self.before_call()
             at = now()  # D-11509: before the apply, so a mark written during the apply is later
@@ -1088,6 +1122,350 @@ def command_overwrite(plan, files, args):
     return 1
 
 
+# ---- the publisher process (PLAN-STORY-984) ----
+# The form of slack_listen.py (ADR-0022): 1 detached process for each main folder, an flock, a heartbeat in the state
+# store, and a watch for the monitor of the tracker.
+
+HEARTBEAT_KEY = "publish.publisher.heartbeat"
+PUBLISHED_KEY = "tracker.plan.published"
+HEARTBEAT_SECONDS = 60
+STALE_SECONDS = 180
+STALE_REPEAT_SECONDS = 600
+START_WAIT_SECONDS = 20
+STOP_WAIT_SECONDS = 330
+TICK = 300
+PUBLISHED_WAIT = 3600
+WATCH_SECONDS = 30
+IN_A_ROW = 3
+# The not-started texts that have their own row of the serve table, and the state of each.
+NOT_STARTED = {"a run is active": "waiting", "publication is disabled": "disabled"}
+LOGIN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:\[\]-]{0,79}")
+SCRIPT = str(Path(__file__).resolve())
+
+
+def state_store(root, *args, limit=30):
+    """Run sofa-state with the store of ROOT. Give (exit code, stdout). It never touches SQLite itself."""
+    command = [sys.executable, str(Path(SCRIPT).parent / "sofa-state"), "--db",
+               str(Path(root) / ".sofa" / "state.db"), *args]
+    try:
+        done = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=limit)
+    except (OSError, subprocess.TimeoutExpired):
+        return 1, ""
+    return done.returncode, done.stdout
+
+
+def heartbeat_of(root):
+    """The heartbeat value, or None."""
+    code, out = state_store(root, "kv", "get", HEARTBEAT_KEY)
+    try:
+        value = json.loads(out) if code == 0 else None
+    except ValueError:
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def lock_holder(path):
+    """The pid in the lock file PATH when a process holds the lock (0 when it has no pid), else None."""
+    try:
+        handle = os.open(path, os.O_RDWR)
+    except FileNotFoundError:
+        return None
+    try:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            text = os.pread(handle, 32, 0).decode(errors="replace").strip()
+            return int(text) if text.isascii() and text.isdigit() else 0
+        fcntl.flock(handle, fcntl.LOCK_UN)
+        return None
+    finally:
+        os.close(handle)
+
+
+def age(beat, clock=None):
+    """The age of a heartbeat in seconds, or None when it has no readable `at`."""
+    clock = clock or time.time
+    at = timestamp(beat.get("at")) if isinstance(beat, dict) and isinstance(beat.get("at"), str) else None
+    return None if at is None else clock() - at
+
+
+class Publisher:
+    """The loop of `serve` (Decision 2). `run_once` gives the end line of 1 run; `wait` is STOP.wait or a fake: it
+    gives True when the stop flag is set."""
+
+    def __init__(self, root, run_once, beat, wait=STOP.wait, clock=time.time, save=None):
+        self.root, self.run_once, self.beat, self.wait, self.clock = root, run_once, beat, wait, clock
+        self.save = save or (lambda key, value: state_store(root, "kv", "set", key, value))
+        self.state, self.last_end = "running", None
+        self.in_a_row = {"next-tick": 0, "not-started": 0}
+        self.resume_file = Path(root) / ".sofa" / "publish" / "resume"
+
+    def set_state(self, state):
+        self.state = state
+        self.beat()
+
+    def next_wait(self, end):
+        """Give (seconds to the next run, or None for no next run; state) for END. Count the ends in a row."""
+        klass, word = end.get("class"), end.get("outcome")
+        kind = klass if klass in self.in_a_row else None
+        if klass == "not-started" and end.get("detail") in NOT_STARTED:
+            kind = None  # its own row: no publisher-not-started line
+        for key in self.in_a_row:
+            self.in_a_row[key] = self.in_a_row[key] + 1 if key == kind else 0
+        if kind is not None:
+            end["in_a_row"] = self.in_a_row[kind]
+        if word == "stopped-by-signal":
+            return None, "stopping"
+        if klass == "blocked":
+            return None, "blocked"
+        if klass == "not-started":
+            return TICK, NOT_STARTED.get(end.get("detail"), "waiting")
+        if klass == "next-tick":
+            return TICK, "waiting"
+        if word == "time-up":
+            return 0, "running"
+        if word == "wait":
+            at = timestamp(end.get("next_at")) if end.get("next_at") else None
+            return (max(0.0, at - self.clock()) if at is not None else TICK), "waiting"
+        if word == "published" and "items" not in end:
+            return PUBLISHED_WAIT, "waiting"  # the full form only (983 Decision 8, 988 Decision 8)
+        return TICK, "waiting"
+
+    def published(self, end):
+        """Decision 9: save the last publication, so that no model reads the board after a round."""
+        keys = ("parts", "writes", "previews", "recovers", "items", "held")
+        self.save(PUBLISHED_KEY, json.dumps({"run": end.get("run"), "at": end.get("at"),
+                                             **{k: end[k] for k in keys if k in end}}, sort_keys=True))
+
+    def step(self):
+        """1 run and the wait after it. Give False when serve ends."""
+        if self.state == "blocked":
+            if not self.resume_file.exists():
+                return not self.wait(TICK)
+            self.resume_file.unlink(missing_ok=True)
+        if STOP.is_set():
+            return False
+        self.set_state("running")
+        try:
+            end = self.run_once()
+        except Stopped:
+            end = {"class": "done", "outcome": "stopped-by-signal", "run": now()}
+        except Exception as exc:  # noqa: BLE001 - the design: an uncaught exception ends the run blocked
+            end = {"class": "blocked", "outcome": "exception", "detail": type(exc).__name__, "run": now()}
+        self.last_end = end
+        if end.get("outcome") == "published":
+            self.published(end)
+        seconds, state = self.next_wait(end)
+        self.set_state(state)
+        if seconds is None:
+            return state == "blocked"
+        return not (seconds and self.wait(seconds))
+
+    def serve(self):
+        while self.step() and not STOP.is_set():
+            pass
+        self.set_state("stopping")
+
+
+def serve_run(plan, files, saved):
+    """1 run of `serve`: `command_run` in this process. Give its end line. A run that did not start gives a line of the
+    class not-started, with its own `run` id (the watch key)."""
+    global LAST_END
+    LAST_END = None
+    args = argparse.Namespace(writer=saved["writer"], actor=saved["actor"], max_writes=None, minutes=None)
+    try:
+        command_run(plan, files, args)
+    except Usage as exc:
+        return {"class": "not-started", "outcome": "not-started", "detail": str(exc), "run": now()}
+    except PlanFailure as exc:
+        return {"class": "not-started", "outcome": "not-started", "detail": one_line(exc)[:DETAIL_LIMIT], "run": now()}
+    return LAST_END or {"class": "blocked", "outcome": "no-end-line", "run": now()}
+
+
+class Paths:
+    def __init__(self, root):
+        self.folder = Path(root) / ".sofa" / "publish"
+        self.lock = self.folder / "publisher.lock"
+        self.saved = self.folder / "publisher.json"
+        self.log = self.folder / "publisher.log"
+        self.resume = self.folder / "resume"
+
+
+def command_serve(root, run_once):
+    """Only `start` calls it. Exit 2 when another process holds the lock."""
+    paths = Paths(root)
+    paths.folder.mkdir(parents=True, exist_ok=True)
+    handle = os.open(paths.lock, os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        os.close(handle)
+        return 2
+    try:
+        os.ftruncate(handle, 0)
+        os.write(handle, f"{os.getpid()}\n".encode())
+        signal.signal(signal.SIGTERM, lambda *_: STOP.set())
+        lock = threading.Lock()
+        holder = {}
+
+        def beat():
+            with lock:
+                value = {"at": now(), "pid": os.getpid(), "state": holder["p"].state, "script": SCRIPT,
+                         "last_end": holder["p"].last_end}
+                state_store(root, "kv", "set", HEARTBEAT_KEY, json.dumps(value, sort_keys=True))
+
+        holder["p"] = Publisher(root, run_once, beat)
+
+        def thread():
+            while not STOP.wait(HEARTBEAT_SECONDS):
+                beat()
+
+        threading.Thread(target=thread, daemon=True).start()
+        holder["p"].serve()
+    finally:
+        os.close(handle)
+    return 0
+
+
+def command_start(root, args):
+    paths = Paths(root)
+    paths.folder.mkdir(parents=True, exist_ok=True)
+    holder = lock_holder(paths.lock)
+    if holder is not None:
+        print(f"running pid {holder}")
+        return 0
+    if not LOGIN.fullmatch(args.writer) or not LOGIN.fullmatch(args.actor):
+        raise Usage("--writer or --actor has a form that sofa-publish does not take")
+    temporary = paths.saved.with_name(f"publisher.json.{os.getpid()}.tmp")
+    handle = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(handle, "w", encoding="utf-8") as out:
+        json.dump({"writer": args.writer, "actor": args.actor}, out, sort_keys=True)
+    os.chmod(temporary, 0o600)
+    os.replace(temporary, paths.saved)
+    log = os.open(paths.log, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+    try:
+        process = subprocess.Popen([sys.executable, SCRIPT, "--repo", str(root), "serve"], stdin=subprocess.DEVNULL,
+                                   stdout=log, stderr=log, start_new_session=True, close_fds=True, cwd=str(root))
+    finally:
+        os.close(log)
+    deadline = time.time() + START_WAIT_SECONDS
+    while time.time() < deadline:
+        if process.poll() is not None:
+            holder = lock_holder(paths.lock)
+            if process.returncode == 2 and holder:  # another start took the lock in the same moment
+                print(f"running pid {holder}")
+                return 0
+            print(f"sofa-publish: serve ended at once (exit {process.returncode}); read .sofa/publish/publisher.log",
+                  file=sys.stderr)
+            return 1
+        beat = heartbeat_of(root)
+        if beat and beat.get("pid") == process.pid:  # a pid is new for each process
+            print(f"started pid {process.pid}")
+            return 0
+        time.sleep(0.2)
+    print(f"sofa-publish: serve runs (pid {process.pid}) but wrote no heartbeat in {START_WAIT_SECONDS} seconds",
+          file=sys.stderr)
+    return 1
+
+
+def command_stop(root):
+    """SIGTERM to the holder, and no SIGKILL: a stop in the middle of an apply can leave an incomplete write."""
+    paths = Paths(root)
+    pid = lock_holder(paths.lock)
+    if not (pid and pid > 1):  # never 0 or 1: os.kill(0, ...) reaches the process group of the caller
+        print("not running")
+        return 1
+    if pid > 1:  # the kill guard of the repository reads only a check that holds the kill
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except (ProcessLookupError, PermissionError):  # gone, or a new process of another user took the pid
+            print("not running")
+            return 1
+    deadline = time.time() + STOP_WAIT_SECONDS
+    while time.time() < deadline:
+        if lock_holder(paths.lock) is None:
+            print("stopped")
+            return 0
+        time.sleep(0.1)
+    print(f"still running pid {pid}")
+    return 1
+
+
+def command_status(root):
+    beat = heartbeat_of(root)
+    pid = lock_holder(Paths(root).lock)
+    print(json.dumps({"heartbeat": beat, "publisher": {"pid": pid} if pid is not None else None}, sort_keys=True))
+    old = age(beat)
+    return 0 if pid is not None and old is not None and old <= STALE_SECONDS else 1
+
+
+def command_resume(root):
+    beat = heartbeat_of(root)
+    if not beat or beat.get("state") != "blocked":
+        print("sofa-publish: the publisher is not blocked", file=sys.stderr)
+        return 1
+    Paths(root).resume.touch()
+    print("resumed")
+    return 0
+
+
+class Watch:
+    """Decision 4: 1 JSON line for each new unhandled outcome. The printed keys are in memory only: the state of serve
+    holds each open outcome, so a new watch prints it again."""
+
+    def __init__(self, read_beat, read_holds, clock=time.time):
+        self.read_beat, self.read_holds, self.clock = read_beat, read_holds, clock
+        self.printed = set()
+        self.stale_at = None
+        self.streak = None  # the class of the streak that has its line; None when no streak is open
+
+    def lines(self):
+        out = []
+        beat = self.read_beat()
+        stamp = datetime.fromtimestamp(self.clock(), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        old = age(beat, self.clock)
+        if old is None or old > STALE_SECONDS:
+            if self.stale_at is None or self.clock() - self.stale_at >= STALE_REPEAT_SECONDS:
+                self.stale_at = self.clock()
+                out.append({"type": "publisher-stale", "at": stamp, "heartbeat_at": (beat or {}).get("at")})
+            return out
+        self.stale_at = None
+        end = beat.get("last_end") if isinstance(beat.get("last_end"), dict) else {}
+        run_id = end.get("run")
+        if beat.get("state") == "blocked":
+            self.once(out, ("blocked", run_id), {"type": "publisher-blocked", "at": stamp,
+                                                  "outcome": end.get("outcome"), "detail": end.get("detail")})
+        klass = end.get("class")
+        if isinstance(end.get("in_a_row"), int) and end["in_a_row"] >= IN_A_ROW and klass in ("next-tick", "not-started"):
+            if self.streak != klass:
+                self.streak = klass
+                if klass == "next-tick":
+                    out.append({"type": "publisher-attention", "at": stamp, "outcome": end.get("outcome")})
+                else:
+                    out.append({"type": "publisher-not-started", "at": stamp, "detail": end.get("detail")})
+        else:
+            self.streak = None
+        for identifier, hold in sorted(self.read_holds().items()):
+            self.once(out, ("held", identifier, hold.get("plan_hash")),
+                      {"type": "publisher-held", "at": stamp, "id": identifier, "keys": hold.get("keys"),
+                       "reason": hold.get("reason")})
+        return out
+
+    def once(self, out, key, line):
+        if key not in self.printed:
+            self.printed.add(key)
+            out.append(line)
+
+
+def command_watch(root):
+    print(json.dumps({"type": "watch-start", "at": now(), "pid": os.getpid()}), flush=True)
+    watch = Watch(lambda: heartbeat_of(root), Files(root).holds)
+    while True:
+        for line in watch.lines():
+            print(json.dumps(line, sort_keys=True), flush=True)
+        time.sleep(WATCH_SECONDS)
+
+
 GONE = "base and step are gone; use run (PLAN-STORY-983)"
 
 
@@ -1110,6 +1488,11 @@ def main(argv=None):
     overwrite.add_argument("keys", nargs="+")
     recover = commands.add_parser("recover")
     recover.add_argument("--actor", required=True)
+    start = commands.add_parser("start")
+    start.add_argument("--writer", required=True)
+    start.add_argument("--actor", required=True)
+    for name in ("serve", "stop", "status", "resume", "watch"):
+        commands.add_parser(name)
     # The gone commands take any old option and still give the fixed text (REMAINDER refuses a first `--option`).
     args, extra = parser.parse_known_args(argv)
     if extra and args.command not in ("base", "step"):
@@ -1119,12 +1502,21 @@ def main(argv=None):
             raise Usage(GONE)
         if any(arg.startswith("--workspace") for arg in argv):
             raise Usage("the factory selects the workspace; do not pass --workspace")
+        process = {"stop": command_stop, "status": command_status, "resume": command_resume, "watch": command_watch}
+        if args.command in process:
+            # PLAN-STORY-984: these read only the lock and the state store, so no Plan check stops them.
+            return process[args.command](Path(args.repo).resolve())
+        if args.command == "start":
+            return command_start(Path(args.repo).resolve(), args)
         root, backend, profile = selection(args.repo)
         if backend != "plan":
             raise Usage("this factory uses Product; select Plan before using sofa-publish")
         plan = Plan(root, profile)
         plan.check_source()
         files = Files(root)
+        if args.command == "serve":
+            saved = json.loads(Paths(root).saved.read_text(encoding="utf-8"))
+            return command_serve(root, lambda: serve_run(plan, files, saved))
         return {"run": command_run, "recover": command_recover, "overwrite": command_overwrite}[args.command](plan, files, args)
     except (Usage, PlanFailure) as exc:
         print(f"sofa-publish: {exc}", file=sys.stderr)

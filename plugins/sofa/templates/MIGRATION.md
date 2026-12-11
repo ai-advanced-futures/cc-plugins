@@ -4,6 +4,14 @@ The `sofa:start` skill reads this file when `docs/adlc.md` has a lower `sofa-tem
 
 The floor configuration `.claude/sofa-floor.json` has its own revision, not a step of this file. To move it from revision 1 to revision 2 (sofa 22.6.131, PLAN-STORY-667): first update the sofa plugin on each station of the factory, because an older plugin stops on a revision 2 file. Then run `sofa-state floor migrate --write` in a worktree, and merge the file in a PR.
 
+## 33 → 34
+
+A detached publisher process runs the board rounds of the Plan backend, and the tracker runs no `sofa-publish run` (PLAN-STORY-984, ADR-0045). This step changes only the feature flow block and section 9, and starts no session.
+
+1. The feature flow block: replace the line ``  → Plan check → the tracker publishes with `sofa-publish run``` with the template line ``  → Plan check → the publisher process of the tracker (`sofa-publish start`) publishes``. Keep a repository line that has its own text.
+2. Section 9: add the row `Migrated to sofa template version 34; the publisher process of the tracker publishes Plan`.
+3. Set `<!-- sofa-template-version: 34 -->`.
+
 ## 32 → 33
 
 The scheduler row gives the model and the effort of the bg-watch launcher. This step changes only section 3 and section 9, and starts no session.
