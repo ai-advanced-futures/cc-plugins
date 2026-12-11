@@ -141,8 +141,8 @@ uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/dod_severity.py" \
 
 The helper reads the DoD definition, computes `critical_failures` from severity-tagged criteria, forces `overall_pass=false` if any critical criterion failed (overriding your LLM judgment), and writes the final `stage-signal.json` by merging the intermediate file with the computed fields.
 
-**Dispatch context.** `{mission_dir}` and `{dpo_index}` are supplied in your dispatch payload by dpo-lifecycle-agent per ADR-023. Do not synthesize them from other sources, because every path above is built from them and must name the folder that dpo-lifecycle-agent checks.
+**Dispatch context.** `{mission_dir}` and `{dpo_index}` are in your context file, which `dpo_step.py` writes. Do not take them from another source, because every path above is built from them and must name the folder that `dpo_step.py` checks.
 
 **Never write `stage-signal.json` directly for the validate stage**, because only the helper applies the critical-DoD override.
 
-`outcome_gaps` must be specific unmet criteria from the DPO descriptor's `outcome` field. Never derive `failure_summary` from `eval_memo.md`, because dpo-lifecycle-agent builds it from `outcome_gaps` and reads only the signal, not the memo.
+`outcome_gaps` must be specific unmet criteria from the DPO descriptor's `outcome` field. Never derive `failure_summary` from `eval_memo.md`, because `dpo_step.py` builds it from `outcome_gaps` and reads only the signal, not the memo.

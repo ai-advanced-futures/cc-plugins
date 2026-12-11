@@ -5,9 +5,11 @@ Exceptions are caught and logged to stderr + telemetry-errors.log; never propaga
 
 F4 Event Catalog (ADR-025, I-M1) — model_tier dispatch telemetry
 -----------------------------------------------------------------
-These events are emitted by the orchestrator and wave-orchestrator during F4
-per-DPO model tier dispatch. All events share the common fields: ``event``,
-``ts`` (ISO-8601 UTC), and ``mission_dir``.
+These events record the F4 per-DPO model tier. All events share the common
+fields: ``event``, ``ts`` (ISO-8601 UTC), and ``mission_dir``. Since schema
+3.34.0, each start carries its tier as ``starts[].model`` of ``dpo_step.py``,
+and no prompt writes ``wave_dispatch_started`` or ``child_dispatch_resolved``.
+They stay readable for older missions.
 
 ``dpo_dispatch_resolved``
     Fired once per DPO when the orchestrator resolves its ``model_tier`` from the
@@ -17,14 +19,14 @@ per-DPO model tier dispatch. All events share the common fields: ``event``,
     - ``source`` (str): "descriptor" | "fallback"
 
 ``wave_dispatch_started``
-    Fired when the orchestrator dispatches a wave of size ≥ 2 to wave-orchestrator.
+    Written by older missions when a wave of size ≥ 2 went to the wave agent.
     Payload fields:
     - ``wave_number`` (int): 1-based wave index
     - ``wave_dpos`` (list[int]): DPO IDs in the wave
     - ``wave_model_tiers`` (dict[str, str]): dpo_index → model_tier mapping
 
 ``child_dispatch_resolved``
-    Fired inside wave-orchestrator once per child DPO, just before the Task call.
+    Written by older missions once per child DPO of a wave, before its start.
     Payload fields:
     - ``wave_number`` (int): parent wave index
     - ``dpo_index`` (int): child DPO identifier
@@ -39,9 +41,10 @@ per-DPO model tier dispatch. All events share the common fields: ``event``,
     - ``reason`` (str): human-readable explanation
 
 ``adapter_tier_dispatch``
-    Fired once per mission-adapter dispatch when the orchestrator derives the
-    adapter's own tier via derive_adapter_tier (ADR-059). Payload fields:
-    - ``dpo_index`` (int): DPO whose completion triggered this adapter dispatch
+    Fired once per judge start, when ``plan_revalidation.py prepare`` derives the
+    mission-adapter's tier via derive_adapter_tier (ADR-059). Payload fields:
+    - ``dpo_index`` (int): the highest DPO of the wave that the judge follows
+    - ``after_dpos`` (list[int]): every DPO of that wave
     - ``base`` (str): base tier before risk escalation — "sonnet" | "opus"
     - ``adapter_tier`` (str): final dispatched tier — "sonnet" | "opus"
     - ``escalated`` (bool): whether a risk signal escalated base -> opus

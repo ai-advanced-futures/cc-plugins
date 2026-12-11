@@ -1,5 +1,6 @@
 # ADR-067: The dispatch contract in cc-plugins
 
+**Superseded in part by:** ADR-072, for decision 10: `dpo_step.py`, not the lifecycle agent, runs dispatch and completion. This record stays as written.
 **Status:** Accepted
 **Date:** 2026-12-05
 **Decides:** how mission-control finds out what a target plugin can do, what an automated dispatch passes to it, and how mission-control knows that a dispatched plugin finished

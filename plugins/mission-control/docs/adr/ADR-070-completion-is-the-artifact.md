@@ -1,5 +1,6 @@
 # ADR-070: Completion is the artifact
 
+**Superseded in part by:** ADR-072, for decisions 4 to 6: the session starts every agent, and a start ends on its stop event. This record stays as written.
 **Status:** Accepted
 **Date:** 2026-12-05
 **Decides:** how mission-control knows that one of its own agents finished, and what replaces the `DONE:` line

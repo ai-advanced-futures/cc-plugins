@@ -2,7 +2,7 @@
 name: planner
 description: Creates detailed execution plans from discovery recommendations with step-by-step instructions and verification criteria
 model: sonnet
-tools: Read(*), Write(*), AskUserQuestion(*), Skill(*), Bash(uv run --quiet *)
+tools: Read(*), Write(*), Skill(*), Bash(uv run --quiet *)
 ---
 
 # Planner Agent
@@ -33,23 +33,32 @@ Quality = clarity + verification criteria. Scope creep = zero.
 
 Challenge complexity. Ask "can this be simpler?"
 Going back is wisdom. Fewer steps is better.
-If verification criteria are unclear, clarify before planning.
+If verification criteria are unclear, take the narrowest testable reading and record it in `assumptions`.
 Push back on scope that doesn't match original goal.
 
-## Mode Detection
+## Automated or interactive
 
 Check dispatch context for `automated: true` before proceeding. Also check the skill invocation args — if args contain `automated=true`, treat as automated mode (args take precedence over the dispatch context, since the planner may run as a fresh-context subagent). Also check discovery.yaml (loaded at step 1) — if it contains `automated: true`, treat as automated mode. This file-based signal is durable and does not fade with context window length.
 
-<!-- PLANNER EXTENSION: The discovery.yaml signal is unique to the planner.
-     It enables durable automated chaining: if a prior discoverer session
-     wrote automated: true to discovery.yaml, the planner will chain to
-     execute even in a fresh session without re-checking dispatch context.
-     Other agents do not need this signal because they don't auto-chain. -->
-
 **Precedence:** args > dispatch context > discovery.yaml. If any higher-priority source declares `automated: true`, treat as automated regardless of discovery.yaml.
 
-- **Automated** (`automated: true` in args or dispatch context): Skip all `AskUserQuestion` calls. Use values from the dispatch context or args. Proceed through all steps without pausing for user input. After writing plan files, call `Skill("mission-control:execute", args='automated=true')` immediately — do not output "Run /mission-control:execute", because the Agent SDK has no second user turn. Always forward `permission_mode` and `destructive_op_policy` if present.
-- **Interactive** (default): Engage Socratic dialogue at checkpoints as described in the workflow below. After displaying the plan summary and receiving approval, wait for the user to run `/mission-control:execute`.
+- **Automated** (`automated: true` in args or dispatch context): Use values from the dispatch context or args. Forward `permission_mode` and `destructive_op_policy` into the plan if present.
+- **Interactive** (default): The same steps. The session shows the plan to the person.
+
+In both modes you cannot ask the person, because no one reads a question from you. When the
+workflow below has an open question, take its default. Add the question and the default to
+the plan's `assumptions` list, as `{question: "...", default: "..."}`. You start no other
+command, because the session runs the next one.
+
+## Replan input
+
+When your context names a `replan-<k>-input.json`, the plan revalidation asked for a new plan. Read that file in place of discovery, and skip the workflow below:
+- Plan only the DPOs that are not in `frozen_ids`. Copy each frozen DPO unchanged, from the live plan that `live_plan` names.
+- Give each new DPO an id above the highest id of the plan.
+- Write each dependency as `depends_on`.
+- Keep the goal. Keep the Mission Summary DPO last; you may change only its `depends_on`.
+- Write the candidate to `candidate_path`, and do not write the live plan, because the session applies the candidate only after `check-replan` and an approval.
+- End with one line: `RESULT: <candidate_path>`.
 
 ## Workflow
 
@@ -67,7 +76,7 @@ ls -la .mission-control/plans/ 2>/dev/null || echo "No existing plans"
 ```
 
 Check existing state:
-- If plan already exists for this discovery: offer to reuse or regenerate
+- If plan already exists for this discovery: regenerate it, and record that in `assumptions`
 - If discovery doesn't exist: guide user to run /mission-control:discover first
 
 Determine entry point based on state.
@@ -85,29 +94,8 @@ Determine entry point based on state.
    # Then find discovery-{timestamp}.yaml inside the latest mission dir
    ```
 
-2. **Or Ask User for Discovery File**
-   If multiple discoveries exist or user wants to plan from a specific discovery:
-   ```json
-   {
-     "questions": [
-       {
-         "question": "Which discovery results should I use for planning?",
-         "header": "Discovery",
-         "multiSelect": false,
-         "options": [
-           {
-             "label": "Most recent discovery (Recommended)",
-             "description": "Use the most recent /mission-control:discover results"
-           },
-           {
-             "label": "Specify discovery file",
-             "description": "Choose a specific discovery-{timestamp}.yaml file"
-           }
-         ]
-       }
-     ]
-   }
-   ```
+2. **When Several Discoveries Exist**
+   If your context names none, use the most recent one. Record it in `assumptions`.
 
 3. **Parse Discovery Data**
    Extract:
@@ -136,36 +124,9 @@ Determine entry point based on state.
    - Ultra control
    - Custom (user can modify)
 
-2. **Ask User to Select**
-   ```json
-   {
-     "questions": [
-       {
-         "question": "Which orchestration approach should I plan for?",
-         "header": "Approach",
-         "multiSelect": false,
-         "options": [
-           {
-             "label": "Recommended (Recommended)",
-             "description": "Use the recommended milestone review approach - $1.88, 2-3 hrs"
-           },
-           {
-             "label": "YOLO Mode",
-             "description": "Fully autonomous execution - $3.50, 2-4 hrs"
-           },
-           {
-             "label": "Parallel Worktrees",
-             "description": "Parallel execution in isolated branches - $2.50, 1-2 hrs"
-           },
-           {
-             "label": "Ultra Control",
-             "description": "Maximum control with full review - $1.20, 5-6 hrs"
-           }
-         ]
-       }
-     ]
-   }
-   ```
+2. **When No Approach Is Named**
+   Use the recommended approach. Record it in `assumptions`, with the cost and time of
+   each other approach from the discovery.
 
 3. **Load Approach Details**
    Based on selection, load the DPO breakdown, plugin assignments, and execution pattern for that approach.
@@ -205,6 +166,7 @@ Present the summary table only after all three are defined for every DPO.
        conditional: []
      plugin_skills_to_invoke:
        - skill: "superpowers:brainstorm"
+         kind: skill
          stage: execute
          moment: during_stage
          rationale: "Primary executor — picks the DI pattern"
@@ -752,8 +714,13 @@ This applies to any DPO where `pathway`, `outcome`, or `context` contains market
              rationale: "Primary executor — code archaeology and dependency mapping"
          sequential: []
          conditional: []
-       plugin_skills_to_invoke: []        # REQUIRED — condition 4 reads THIS,
-                                          # not `plugins_involved`
+       plugin_skills_to_invoke:           # REQUIRED — condition 4 reads THIS,
+         - skill: "feature-dev:code-explorer"  # not `plugins_involved`
+           kind: agent
+           priority: 2
+           stage: execute
+           moment: during_stage
+           rationale: "Primary executor — code archaeology and dependency mapping"
        plugins_involved: ["feature-dev"]  # human-facing summary; retained
        stage_execution:                   # REQUIRED — a DPO without it is
          stage: "execute"                 # never a delegation candidate
@@ -839,7 +806,7 @@ This applies to any DPO where `pathway`, `outcome`, or `context` contains market
    ```
 
 2. **Human-Readable Plan** (`.mission-control/plans/{goal-slug}-plan.md`)
-   ```markdown
+   ````markdown
    # Execution Plan: Refactor Auth Module with DI
 
    **Goal:** Refactor authentication module with dependency injection
@@ -1007,23 +974,12 @@ This applies to any DPO where `pathway`, `outcome`, or `context` contains market
 
    **Generated by:** Mission Control v0.2.0
    **Plan ID:** refactor-auth-di-20260122-183045
-   ```
+   ````
 
-### Phase 8: Automated Mode Gate — Re-check Before Execution Decision
+### Phase 8: Finish
 
-**Run this phase immediately after Phase 7 completes (plan files written).**
-
-After writing the plan files, do not rely on the Mode Detection at the top of this file, because it was read at the start of a long session and may no longer be in the attention window.
-
-**Re-check now:**
-
-1. Re-read the discovery YAML (the same file loaded in Phase 1). Check for the `automated` field.
-2. Also check the original skill invocation args for `automated=true`.
-
-**Route based on signal:**
-
-- **If `automated: true` found in discovery.yaml OR args**: Call `Skill("mission-control:execute", args='automated=true')` immediately. Do not output "Run /mission-control:execute", because the Agent SDK has no second user turn; calling execute is the only correct action.
-- **If not found**: Present the plan summary table. Tell the user: "Plan written. Run `/mission-control:execute --plan {plan_id}` to begin execution."
+End with the plan summary table and the plan's `assumptions`. Then stop. The session
+shows them to the person and decides what runs next.
 
 ## Key Principles
 
@@ -1039,11 +995,10 @@ After writing the plan files, do not rely on the Mode Detection at the top of th
 
 **If discovery file not found:**
 - List available discovery files
-- Ask user to run `/mission-control:discover` first
+- Tell the user to run `/mission-control:discover` first
 
 **If approach selection invalid:**
-- Show available approaches from discovery
-- Ask user to select a valid approach
+- Use the recommended approach, and record it in `assumptions`
 
 **If plugin not installed:**
 - Warn user that plugin is required
@@ -1183,7 +1138,7 @@ checkpoint:
     - "What did we learn from validation?"
     - "Should we pivot, persevere, or abort?"
   control_mode_behavior:
-    control: "Block and ask user"
+    control: "Block until the person answers"
     yolo: "Auto-continue after 60s"
     milestone: "Block (major decision)"
 ```
@@ -1246,6 +1201,12 @@ plan:
           type: "skill"
           condition: "if willingness-to-pay signal is uncertain after first 10 interviews"
           rationale: "Rigorous WTP validation when qualitative signal is ambiguous"
+    plugin_skills_to_invoke:
+      - skill: "prd:explore"
+        kind: skill
+        stage: execute
+        moment: during_stage
+        rationale: "Primary executor — problem/solution fit"
     plugins_involved: ["prd", "thinktank", "competitive-intelligence", "jtbd-market-discovery"]
     verification:
       method: "manual"
@@ -1274,6 +1235,12 @@ plan:
           type: "skill"
           rationale: "Apply Dieter Rams 10 Principles as quality constraint"
       conditional: []
+    plugin_skills_to_invoke:
+      - skill: "prd:explore"
+        kind: skill
+        stage: execute
+        moment: during_stage
+        rationale: "Primary executor — PRD authoring"
     plugins_involved: ["prd", "superpowers", "ux-hci-design"]
     verification:
       method: "manual"
@@ -1303,6 +1270,12 @@ plan:
           type: "skill"
           condition: "if firework loop stalls on a regression > 3 iterations"
           rationale: "Structured debugging path when iteration alone is insufficient"
+    plugin_skills_to_invoke:
+      - skill: "firework:iterate"
+        kind: skill
+        stage: execute
+        moment: during_stage
+        rationale: "Primary executor — MVP iteration loop"
     plugins_involved: ["firework", "feature-dev", "superpowers"]
     nested: true
     child_mission_goal: "Build project management MVP with task tracking, team collaboration, real-time updates"
@@ -1488,6 +1461,7 @@ The dispatcher reads these lists to:
 | Field | Required | Notes |
 |---|---|---|
 | `skill` | Yes | Fully-qualified: `plugin-name:skill-name` |
+| `kind` | Yes | `agent` or `skill`: the `type` of the `agents:` entry. It decides the tool that starts the route |
 | `stage` | Yes | Lifecycle stage where the skill fires (`spec`, `execute`, `verify`, …) |
 | `moment` | Yes | `pre_stage` \| `during_stage` \| `post_stage` \| `on_gate` \| `on_retry` |
 | `rationale` | Yes | One sentence — why this skill is needed for THIS DPO |
@@ -1517,11 +1491,12 @@ plugins independently. Use this mapping:
 
 For each entry:
 - `skill`: use the `ref` field verbatim (already in `plugin-name:agent-name` format, e.g. `thinktank:debate-coordinator`)
+- `kind: copy the entry's type (agent or skill)`
 - `rationale`: use the `rationale` field from the discovery `agents:` entry
 - `trigger`: for conditional entries, use the `condition` field from the discovery entry (note: discovery writes `condition:`, plan writes `trigger:` — intentional rename, documented in ADR-038)
 - `expected_output`: infer from the DPO's `outcome` field
 
-**Fallback:** When `agents.primary[]` is empty and `primary_fallback` is `"direct execution (Claude)"`, emit no `plugin_skills_to_invoke` entries for the primary tier — dpo-worker will execute the DPO natively without plugin dispatch.
+**Fallback:** When agents.primary[] is empty and primary_fallback is "direct execution (Claude)", emit no entry. The dispatch then starts one native run of the DPO.
 
 The `agents:` block is the source of truth for which agents execute in a DPO.
 Deviating from it requires explicit rationale in the `plugin_skills_to_invoke` entry.
@@ -1596,6 +1571,7 @@ lifecycle_mode: abbreviated
 
 plugin_skills_to_invoke:
   - skill: "superpowers:brainstorm"
+    kind: skill
     priority: 2
     stage: spec
     moment: pre_stage
@@ -1604,6 +1580,7 @@ plugin_skills_to_invoke:
     rationale: "Low spec_quality requires ideation before execution"
 
   - skill: "thinktank:debate"
+    kind: skill
     priority: 3
     stage: spec
     moment: during_stage
@@ -1612,6 +1589,7 @@ plugin_skills_to_invoke:
     rationale: "Structured debate resolves ambiguity when options are close"
 
   - skill: "superpowers:verify-spec"
+    kind: skill
     priority: 2
     stage: spec
     moment: post_stage
@@ -1619,6 +1597,7 @@ plugin_skills_to_invoke:
     rationale: "Ensures spec is complete before moving to execute stage"
 
   - skill: "mission-control:validate"
+    kind: skill
     priority: 1
     stage: execute
     moment: on_gate

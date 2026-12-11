@@ -1,5 +1,6 @@
 # ADR-029: Model Tier Per DPO
 
+**Superseded in part by:** ADR-072. The wave orchestrator is deleted; the session starts each agent at its tier. This record stays as written.
 **Status:** Accepted
 **Date:** 2026-04-15
 **Deciders:** Luis F. Amadeo

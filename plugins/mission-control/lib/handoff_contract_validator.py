@@ -16,7 +16,8 @@ Completion verdicts:
              with a graph, the document that its save script prints for the run passes it. A run of
              the plugin `native` passes too. The answer gives `checked`, the number of block runs
              checked, and `not_checked`, the other runs of the attempt with their mode.
-  NATIVE   — the DPO's descriptor names no route: no plugin ran, and none was due. Exit 0.
+  NATIVE   — the DPO's descriptor names no route and carries the mark of a planned native DPO
+             (`route_kind.is_native`), and the latest attempt holds its one native record. Exit 0.
   DEGRADED — no result file is part of the contract: the route writes none, or the plugin has no map
              entry. The agent's return ends the run, and `reason` is the one line that says so.
   FAIL     — the result file or the graph run is missing, is not unique, or fails the checker. `reason`
@@ -27,11 +28,16 @@ The checker is the byte copy of the standard's own file in `schemas/plugin-resul
 Command line (exit 0 ok, 1 failed check, 2 usage error, including a DPO id that is not 3, dpo_3 or
 dpo-3; a failure prints `ERROR: <reason>` on stderr):
   handoff_contract_validator.py --root <project root> dispatch --mission-dir <mission dir> --dpo <id>
-      [--route R]...      prints {"plugin_runs": [<run record>, ...]} and records the attempt
+      [--route R]... [--plugin-paths F]
+                          prints {"plugin_runs": [<run record>, ...]} and records the attempt. Each
+                          record has a `kind` (agent, skill or native); `tool_for` gives its tool. A route
+                          with no one kind in the installed plugins (`lib/route_kind.py`) exits 1, and so
+                          does a descriptor that names no route and has no native mark.
   handoff_contract_validator.py --root <project root> completion --mission-dir <mission dir> --dpo <id>
       [--plugin-paths F]  checks each block run of the latest attempt. It fails when the DPO has no
                           descriptor, no attempt, or an attempt with no run while its descriptor names
-                          a route. A DPO whose descriptor names no route prints the verdict NATIVE.
+                          a route, and when its descriptor names no route and has no native mark.
+  F, the discovery's list of plugin folders, defaults to <root>/.mission-tmp/plugin-paths.json.
 """
 from __future__ import annotations
 
@@ -47,12 +53,13 @@ from pathlib import Path
 from typing import Optional
 
 try:
-    from lib import descriptor_file, plugin_map
+    from lib import descriptor_file, plugin_map, route_kind
     from lib.dpo_path_resolver import DPONotFoundError, resolve_dpo_dir
 except ImportError:  # pragma: no cover - sibling-lib fallback when `lib/` is on sys.path directly
-    import descriptor_file
-    import plugin_map
-    from dpo_path_resolver import DPONotFoundError, resolve_dpo_dir
+    import descriptor_file  # type: ignore[no-redef]
+    import plugin_map  # type: ignore[no-redef]
+    import route_kind  # type: ignore[no-redef]
+    from dpo_path_resolver import DPONotFoundError, resolve_dpo_dir  # type: ignore[no-redef]
 
 _CHECKER = Path(__file__).resolve().parent.parent / "schemas" / "plugin-result" / "plugin_result_check.py"
 
@@ -249,8 +256,11 @@ def write_answers(path: Path, command: str, answers: dict, plugin_dir: Optional[
 
 
 FORWARDED = "plugin_runs"
-RUN_FIELDS = ("route", "plugin", "command", "mode", "attempt", "run_id", "case", "answers_path", "plugin_run",
-              "note")
+RUN_FIELDS = ("route", "plugin", "command", "mode", "kind", "kind_source", "attempt", "run_id", "case",
+              "answers_path", "plugin_run", "note")
+NATIVE_ROUTE = "mission-control:dpo-worker"
+# The kind of a run decides the tool, and only the kind: `mode` sets the prompt text and the completion check.
+TOOLS = {"agent": ("session", "Agent"), "skill": (NATIVE_ROUTE, "Skill"), "native": ("session", "Agent")}
 RUNS_FILE = "plugin-runs.json"
 RUNS_SCHEMA = "mission-control-plugin-runs/1"
 _DPO_ID = re.compile(r"(?:dpo[-_]?)?([0-9]+)", re.IGNORECASE)
@@ -292,19 +302,54 @@ def run_id_for(mission_dir: Path, n: int, command: str, attempt: int) -> str:
     return f"{head}-{part}{tail}" if part else f"{head}{tail}"
 
 
-def _routes_from_descriptor(dpo_dir: Path) -> list:
-    """The skill refs of `plugin_skills_to_invoke` in the DPO descriptor that `dpo_descriptor.py
-    materialize` wrote. An entry is a string or an object with `skill`. A missing or unreadable
+def tool_for(kind: str) -> tuple[str, str]:
+    """(who starts the run, the tool) of a run of `kind`. ValueError for any other value."""
+    if kind not in TOOLS:
+        raise ValueError(f"not a run kind: {kind!r} (use {', '.join(TOOLS)})")
+    return TOOLS[kind]
+
+
+def _descriptor(dpo_dir: Path) -> dict:
+    """The DPO descriptor that `dpo_descriptor.py materialize` wrote. A missing or unreadable
     descriptor raises ValueError, which names the path (ADR-071)."""
-    found = []
     try:
-        doc = descriptor_file.load(descriptor_file.descriptor_path(dpo_dir))
+        return descriptor_file.load(descriptor_file.descriptor_path(dpo_dir))
     except descriptor_file.DescriptorError as exc:
         raise ValueError(str(exc)) from exc
-    for item in doc.get("plugin_skills_to_invoke") or []:
-        ref = item.get("skill") if isinstance(item, dict) else item
-        if isinstance(ref, str) and ":" in ref:
-            found.append(ref)
+
+
+def _routes_from_descriptor(dpo_dir: Path) -> list:
+    """The routes of `plugin_skills_to_invoke` in the DPO descriptor (`route_kind.routes`)."""
+    return [route for route, _kind in route_kind.routes(_descriptor(dpo_dir))]
+
+
+def _plugin_dirs(root: Path, plugin_paths: Optional[Path]) -> list:
+    return route_kind.read_plugin_paths(plugin_paths or Path(root) / route_kind.PLUGIN_PATHS)
+
+
+def _kinds(root: Path, dpo_dir: Path, routes: Optional[list], plugin_paths: Optional[Path]) -> list:
+    """(route, kind, kind_source) of each route to dispatch. The routes are the descriptor's when
+    `routes` is None. ValueError when a route has no one kind, or when the descriptor names no route
+    and has no native mark. A planned native DPO gives one route, NATIVE_ROUTE, of kind `native`."""
+    dirs = _plugin_dirs(root, plugin_paths)
+    if routes is None:
+        descriptor = _descriptor(dpo_dir)
+        named = route_kind.routes(descriptor)
+        if not named:
+            if not route_kind.is_native(descriptor):
+                raise ValueError(f"the DPO names no route: {descriptor_file.descriptor_path(dpo_dir)}")
+            return [(NATIVE_ROUTE, "native", "plan")]
+        problems = route_kind.check(descriptor, dirs)
+        if problems:
+            raise ValueError("; ".join(problems))
+    else:
+        named = [(route, None) for route in routes]
+    found = []
+    for route, declared in named:
+        kind, source, problem = route_kind.kind_of(route, declared, dirs)
+        if problem:
+            raise ValueError(problem)
+        found.append((route, kind, source))
     return found
 
 
@@ -316,8 +361,11 @@ def _read_runs(dpo_dir: Path) -> dict:
 
 
 def dispatch_runs(root: Path, mission_dir: Path, dpo, routes: Optional[list] = None,
-                  m: Optional[dict] = None) -> list:
+                  m: Optional[dict] = None, plugin_paths: Optional[Path] = None) -> list:
     """Record one dispatch attempt of a DPO and give one run record per route (RUN_FIELDS).
+
+    Each record has the route's `kind` and `kind_source`: "plan" when the plan sets it, "resolved" when
+    `lib/route_kind.py` found it in the installed plugins. Nothing is recorded when a route has no one kind.
 
     Each call is a new attempt: the attempt number is kept in `<dpo dir>/plugin-runs.json`, so a retry gets
     new run_ids and the run_ids can be rebuilt from that file. Modes:
@@ -325,22 +373,27 @@ def dispatch_runs(root: Path, mission_dir: Path, dpo, routes: Optional[list] = N
       person  — the map marks the command `coach_runs: false`: one line, no block, no dispatch
       return  — a mapped route that writes no result file: one line; the agent's return ends the run
       generic — the plugin has no map entry: one line; the agent's return ends the run
+      native  — a planned native DPO: one record, NATIVE_ROUTE, and no plugin is due
     """
     m = plugin_map.load() if m is None else m
     root, mission_dir, n = Path(root), Path(mission_dir), dpo_number(dpo)
     dpo_dir = _dpo_dir(root / mission_dir, n)
-    routes = _routes_from_descriptor(dpo_dir) if routes is None else list(routes)
+    kinds = _kinds(root, dpo_dir, routes, plugin_paths)
     state = _read_runs(dpo_dir)
     attempt = int(state.get("attempts", 0)) + 1
     case = _case(root, mission_dir)
     answers_path = (dpo_dir / f"answers-{attempt}.json").resolve()
-    runs, sections = [], {}
-    for route in routes:
+    runs: list = []
+    sections: dict = {}
+    for route, kind, kind_source in kinds:
         plugin = route.split(":", 1)[0]
         command = plugin_map.command_of(m, route)
         run = dict.fromkeys(RUN_FIELDS)
-        run.update(route=route, plugin=plugin, command=command, attempt=attempt)
-        if plugin_map.entry(m, plugin) is None:
+        run.update(route=route, plugin=plugin, command=command, attempt=attempt, kind=kind, kind_source=kind_source)
+        if kind == "native":
+            run.update(plugin="native", command=None, mode="native",
+                       note="a planned native DPO: dpo-worker does its work, and no plugin is due.")
+        elif plugin_map.entry(m, plugin) is None:
             run.update(mode="generic", note=plugin_map.generic_note(plugin))
         elif command is None or not plugin_map.writes_result(m, command):
             run.update(mode="return", note=f"{route} writes no result file: the agent's return ends the run.")
@@ -368,22 +421,9 @@ def dispatch_runs(root: Path, mission_dir: Path, dpo, routes: Optional[list] = N
 
 def _plugin_dir(plugin: str, plugin_paths: Optional[Path]) -> Optional[Path]:
     """The install folder of a plugin, from the discovery's list of install paths."""
-    if plugin_paths is None or not Path(plugin_paths).is_file():
+    if plugin_paths is None:
         return None
-    try:
-        paths = json.loads(Path(plugin_paths).read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, ValueError):
-        return None
-    for raw in paths if isinstance(paths, list) else []:
-        folder = Path(str(raw))
-        manifest = folder / ".claude-plugin" / "plugin.json"
-        try:
-            name = json.loads(manifest.read_text(encoding="utf-8")).get("name")
-        except (OSError, UnicodeDecodeError, ValueError, AttributeError):
-            name = None
-        if plugin in (name, folder.name):
-            return folder
-    return None
+    return route_kind.plugin_folder(plugin, route_kind.read_plugin_paths(plugin_paths))
 
 
 def completion_runs(root: Path, mission_dir: Path, dpo, plugin_paths: Optional[Path] = None,
@@ -401,25 +441,33 @@ def completion_runs(root: Path, mission_dir: Path, dpo, plugin_paths: Optional[P
 
 
 def _dispatch(args) -> int:
-    runs = dispatch_runs(Path(args.root), Path(args.mission_dir), args.dpo, args.route or None)
+    runs = dispatch_runs(Path(args.root), Path(args.mission_dir), args.dpo, args.route or None,
+                         plugin_paths=args.plugin_paths)
     print(json.dumps({FORWARDED: runs}))
     return 0
 
 
 def _no_runs_problem(root: Path, mission_dir: Path, dpo) -> Optional[str]:
-    """Why the latest attempt of a DPO has no run, or None when it has one. A DPO whose descriptor
-    names no route is native: the answer is "" (ADR-071). Zero runs is never a PASS."""
+    """Why the latest attempt of a DPO has no run, or None when it has one. A planned native DPO
+    (`route_kind.is_native`) whose latest attempt holds its one native record gives "" (NATIVE).
+    A descriptor that names no route and has no native mark is a problem. Zero runs is never a PASS."""
     n = dpo_number(dpo)
     dpo_dir = _dpo_dir(root / mission_dir, n)
-    routes = _routes_from_descriptor(dpo_dir)
+    descriptor = _descriptor(dpo_dir)
+    routes = route_kind.routes(descriptor)
+    if not routes and not route_kind.is_native(descriptor):
+        return f"the DPO names no route: {descriptor_file.descriptor_path(dpo_dir)}"
     state = _read_runs(dpo_dir)
     if not state.get("attempts"):
         return f"DPO {n} has no dispatch attempt in {dpo_dir / RUNS_FILE}; run `dispatch` first"
-    if any(r.get("attempt") == state.get("attempts") for r in state.get("runs", [])):
+    latest = [r for r in state.get("runs", []) if r.get("attempt") == state.get("attempts")]
+    if not routes:
+        if [(r.get("kind"), r.get("mode")) for r in latest] == [("native", "native")]:
+            return ""
+        return f"the latest attempt of native DPO {n} does not hold its one native record; run `dispatch` again"
+    if latest:
         return None
-    if routes:
-        return f"the latest attempt of DPO {n} has no run, but its descriptor names {len(routes)} route(s)"
-    return ""
+    return f"the latest attempt of DPO {n} has no run, but its descriptor names {len(routes)} route(s)"
 
 
 def _completion(args) -> int:
@@ -427,7 +475,7 @@ def _completion(args) -> int:
     problem = _no_runs_problem(Path(args.root), Path(args.mission_dir), args.dpo)
     if problem == "":
         print(json.dumps({"verdict": HandoffVerdict.NATIVE.value, "runs": [],
-                          "reason": "the descriptor names no route: no plugin ran, and none was due"}))
+                          "reason": "a planned native DPO: no plugin ran, and none was due"}))
         return 0
     if problem:
         print(json.dumps({"verdict": "FAIL", "runs": [], "reason": problem}))
@@ -455,6 +503,7 @@ def main(argv=None) -> int:
     d.add_argument("--mission-dir", required=True, help="the mission folder, for example .mission-001")
     d.add_argument("--dpo", required=True, help="3, dpo_3 or dpo-3")
     d.add_argument("--route", action="append", help="a route to dispatch; default: the DPO descriptor's skills")
+    d.add_argument("--plugin-paths", type=Path, help="default: <root>/.mission-tmp/plugin-paths.json")
     c = sub.add_parser("completion", help="check the result of each block run of the latest attempt")
     c.add_argument("--mission-dir", required=True)
     c.add_argument("--dpo", required=True, help="3, dpo_3 or dpo-3")

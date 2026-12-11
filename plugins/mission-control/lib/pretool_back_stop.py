@@ -36,7 +36,7 @@ try:
         decide_validation_gate_action,
     )
 except ImportError:  # pragma: no cover - sibling-lib fallback when `lib/` is on sys.path directly
-    from validation_gate_router import (
+    from validation_gate_router import (  # type: ignore[no-redef]
         ValidationGateStrength,
         decide_validation_gate_action,
     )
@@ -49,7 +49,7 @@ except ImportError:  # pragma: no cover - sibling-lib fallback when `lib/` is on
 try:
     from lib.validation_gate_config import _DEFAULT_GATE_STRENGTHS
 except ImportError:  # pragma: no cover - sibling-lib fallback
-    from validation_gate_config import _DEFAULT_GATE_STRENGTHS
+    from validation_gate_config import _DEFAULT_GATE_STRENGTHS  # type: ignore[no-redef]
 
 logger = logging.getLogger(__name__)
 
@@ -128,8 +128,8 @@ def should_back_stop_dispatch(
     hook payload. (Sibling `decide_validation_gate_action` raises TypeError on
     non-bool / non-enum inputs — this back-stop trusts annotations instead.)
     """
-    # Rule 1: tool_name != "Task" → PROCEED (v3.25.1 scope; other tools v3.25.2+)
-    if tool_name != "Task":
+    # Rule 1: not an agent start → PROCEED. The host names the tool Agent; Task is its alias (ADR-072).
+    if tool_name not in ("Task", "Agent"):
         return _PROCEED_DECISION
 
     # Rule 2: no mission_state → PROCEED (no DPO context = no back-stop)

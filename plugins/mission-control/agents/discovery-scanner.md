@@ -35,7 +35,8 @@ A mission `goal` string (provided in the dispatch context).
 ## Return contract (markdown)
 
 Refs use the `plugin:agent` notation (`+` = sequential augmenter, `?` =
-conditional). All three headers are required in every response, including the
+conditional). Each line says the `kind` of its ref, as `scan_cli.py` gave it:
+`agent` or `skill`. All three headers are required in every response, including the
 error path.
 
 ```
@@ -43,12 +44,12 @@ error path.
 Scanned: <plugins_scanned> plugins, <agents_scanned> agents.
 
 ## Recommended agents (ranked)
-- plugin:agent — <one-line why-relevant>
-- + plugin:agent — <augmenter / validator>
-- ? plugin:agent — <conditional> [if <condition>]
+- plugin:agent (agent) — <one-line why-relevant>
+- + plugin:agent (agent) — <augmenter / validator>
+- ? plugin:agent (agent) — <conditional> [if <condition>]
 
 ## Adversarial (for the Devil's Advocate DPO)
-- plugin:agent — <one-line>
+- plugin:agent (agent) — <one-line>
 ```
 
 ## Error handling

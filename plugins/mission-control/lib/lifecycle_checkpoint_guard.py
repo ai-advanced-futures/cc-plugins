@@ -14,6 +14,12 @@ the checkpoint is answered.
 
 Usage:
     python lifecycle_checkpoint_guard.py --mission-dir <path>
+    python lifecycle_checkpoint_guard.py --hook   (the PreToolUse input on stdin)
+
+With --hook the guard has a scope (ADR-072). It checks a start only while the session
+dispatches an active mission (dispatch_events.session_mission), and only when the start
+is of an agent of dispatch_events.MISSION_AGENTS or carries a dispatch line. A start of decision-agent passes:
+it answers the checkpoint.
 
 Outputs JSON to stdout:
     {"allow": true}
@@ -33,6 +39,8 @@ from pathlib import Path
 # the hook guard enforces different stages than the Python control plane.
 sys.path.insert(0, str(Path(__file__).parent))
 from lifecycle_runner import CHECKPOINT_STAGES  # noqa: E402
+
+DECISION_AGENT = "decision-agent"
 
 
 def check(mission_dir: str) -> dict:
@@ -55,6 +63,10 @@ def check(mission_dir: str) -> dict:
     # Checking only state_files[-1] (highest index) would allow a lower-index
     # DPO's unanswered checkpoint to be silently bypassed when DPOs run in parallel.
     for state_path in state_files:
+        # An ended DPO (its completion flag, as dpo_step writes it) waits for no answer.
+        flag = state_path.parent / "completion_flags" / f"dpo{_dpo_index_from_path(state_path)}.done"
+        if flag.is_file():
+            continue
         try:
             state = json.loads(state_path.read_text())
         except Exception as e:
@@ -81,7 +93,8 @@ def check(mission_dir: str) -> dict:
                         "message": (
                             f"[lifecycle-guard] Checkpoint required: '{stage}' in {dpo_name} "
                             f"stage completed but checkpoint not yet answered. "
-                            f"Lifecycle-agent must raise/route checkpoint before dispatching next stage."
+                            f"Run dpo_step.py step for that DPO: it asks the question, or starts "
+                            f"decision-agent, before any other start."
                         ),
                     }
         except Exception as e:
@@ -92,6 +105,31 @@ def check(mission_dir: str) -> dict:
             continue  # Skip on error — don't false-positive block
 
     return {"allow": True}
+
+
+def guarded_mission(payload: dict) -> Path | None:
+    """The mission whose checkpoints hold this start, or None when the guard does not apply."""
+    import dispatch_events  # noqa: PLC0415
+    import dispatch_line  # noqa: PLC0415
+
+    if not isinstance(payload, dict) or payload.get("tool_name") not in dispatch_events.START_TOOLS:
+        return None
+    tool_input = _g1 if isinstance(_g1 := payload.get("tool_input"), dict) else {}
+    agent = _g2 if isinstance(_g2 := tool_input.get("subagent_type"), str) else ""
+    if DECISION_AGENT in agent.lower():
+        return None
+    prompt = _g3 if isinstance(_g3 := tool_input.get("prompt"), str) else ""
+    ns = dispatch_events.NAMESPACE
+    mission_agent = agent.startswith(ns) and agent[len(ns):] in dispatch_events.MISSION_AGENTS
+    if not mission_agent and dispatch_line.parse(prompt) is None:
+        return None
+    return dispatch_events.session_mission(payload.get("cwd") or ".", payload.get("session_id"))
+
+
+def check_start(payload: dict) -> dict:
+    """check() of the mission that guarded_mission names; allow when there is none."""
+    mission = guarded_mission(payload)
+    return check(str(mission)) if mission is not None else {"allow": True}
 
 
 def _dpo_index_from_path(p: Path) -> int:
@@ -106,11 +144,24 @@ def main() -> None:
     parser = argparse.ArgumentParser(
         description="PreToolUse checkpoint gate — blocks Task if checkpoint unanswered"
     )
-    parser.add_argument("--mission-dir", required=True,
-                        help="Path to .mission-NNN/ directory")
+    group = parser.add_mutually_exclusive_group(required=True)
+    group.add_argument("--mission-dir", help="Path to .mission-NNN/ directory")
+    group.add_argument("--hook", action="store_true",
+                       help="Read the PreToolUse input on stdin and check it in scope")
     args = parser.parse_args()
 
-    result = check(args.mission_dir)
+    if args.hook:
+        try:
+            payload = json.loads(sys.stdin.read() or "{}")
+        except ValueError:
+            payload = {}
+        try:
+            result = check_start(payload)
+        except Exception as e:  # an error must not block a start
+            print(f"[lifecycle_checkpoint_guard] WARNING: {e}", file=sys.stderr)
+            result = {"allow": True}
+    else:
+        result = check(args.mission_dir)
     print(json.dumps(result))
 
 

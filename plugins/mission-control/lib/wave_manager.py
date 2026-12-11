@@ -18,9 +18,6 @@ class WaveManager:
     def __init__(self, config: WaveConfig):
         self.config = config
 
-    def should_spawn_wave_orchestrator(self) -> bool:
-        return self.config.total_dpos >= self.config.spawn_threshold_dpos
-
     def get_wave_dpos(self, wave_number: int, completed_dpos: list[int]) -> list[int]:
         # wave_number is reserved for future logging/tracing; routing is driven by completed_dpos
         all_dpos = list(range(1, self.config.total_dpos + 1))

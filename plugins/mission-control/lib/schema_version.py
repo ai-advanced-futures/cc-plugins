@@ -8,6 +8,13 @@ lifecycle semantics). NOT tied to plugin release cadence.
 Bumping requires an ADR documenting the behavior delta.
 
 Dispatch map:
+  "3.34.0" or higher → the session starts every agent: lib/dpo_step.py runs the loop of
+                        one DPO, each route has a kind, and a DPO with no route
+                        needs the native mark (ADR-072); the plan is
+                        revalidated after each wave (ADR-073). Phase B of
+                        `agents/orchestrator.md` runs each DPO through
+                        `dpo_step.py step`; `agents/dpo-lifecycle-agent.md`,
+                        `agents/wave-orchestrator.md` and team mode are gone
   "3.33.0" or higher → the live session runs Phase A before each wave
                         (ADR-071). A command body runs in the main session,
                         and its bare `agent:` key loads no agent file. So
@@ -449,7 +456,7 @@ from __future__ import annotations
 import hashlib
 import json
 
-CURRENT_SCHEMA_VERSION = "3.33.0"
+CURRENT_SCHEMA_VERSION = "3.34.0"
 
 # Ordered ascending; dispatch logic iterates to find the matching behavior path.
 KNOWN_VERSIONS: list[str] = [
@@ -457,6 +464,7 @@ KNOWN_VERSIONS: list[str] = [
     "3.18.0", "3.19.0", "3.20.0", "3.21.0", "3.22.0", "3.23.0", "3.24.0", "3.25.0", "3.25.1",
     "3.25.2", "3.25.3", "3.25.4", "3.26.0", "3.27.0", "3.28.0", "3.29.0",
     "3.30.0", "3.31.0", "3.32.0", "3.33.0",
+    "3.34.0",
 ]
 
 # Files whose modification requires a schema_version bump (or allowlist exemption).
@@ -473,7 +481,6 @@ DISPATCH_SENSITIVE_PATHS: list[str] = [
     "plugins/mission-control/schemas/dpo-lifecycle-state.schema.yaml",
     "plugins/mission-control/schemas/execution-state.schema.yaml",
     "plugins/mission-control/hooks-handlers/enforce-lifecycle-state.sh",
-    "plugins/mission-control/agents/dpo-lifecycle-agent.md",
     "plugins/mission-control/agents/planner.md",
     "plugins/mission-control/agents/plan-auditor.md",
     "plugins/mission-control/agents/devils-advocate-agent.md",
@@ -509,6 +516,15 @@ DISPATCH_SENSITIVE_PATHS: list[str] = [
     "plugins/mission-control/lib/workflow_staging.py",
     "plugins/mission-control/schemas/workflow-staging.schema.yaml",
     "plugins/mission-control/agents/dpo-worker.md",
+    # v3.34.0 — the kind of each route, and the native mark (ADR-072)
+    "plugins/mission-control/lib/route_kind.py",
+    # v3.34.0 — the plan revalidation after each wave and its guard (ADR-073)
+    "plugins/mission-control/lib/plan_revalidation.py",
+    # v3.34.0 — the dispatch line, and the start and stop events of each start (ADR-072)
+    "plugins/mission-control/lib/dispatch_line.py",
+    "plugins/mission-control/lib/dispatch_events.py",
+    # v3.34.0 — the loop of one DPO, run by the session (ADR-072)
+    "plugins/mission-control/lib/dpo_step.py",
 ]
 
 

@@ -139,6 +139,14 @@ properties:
         skill:
           type: string
           description: "Fully-qualified skill name, e.g. 'superpowers:brainstorm'"
+        kind:
+          type: string
+          enum: [agent, skill]
+          description: >
+            Whether the route is an agent or a skill of its plugin (ADR-072). The
+            planner copies it from agents.<tier>[].type. It decides the tool that
+            starts the route. lib/route_kind.py checks it against the installed
+            plugins. With no kind, the script finds it in the installed plugins.
         priority:
           type: integer
           enum: [1, 2, 3, 4, 5]

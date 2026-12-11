@@ -18,5 +18,4 @@ Resolves GHOST DPOs (state claims complete, no artifacts) and ORPHAN DPOs (artif
 - Classifies each DPO as CONSISTENT, GHOST, ORPHAN, or PENDING
 - Proposes state flips for GHOST and ORPHAN cases (user confirmation in interactive mode; `decision-agent` Resolver 3 in automated/YOLO mode)
 - Writes reconciled `execution-state.yaml` and regenerates `MISSION-LEDGER.md`
-- Dispatches `mission-adapter` to re-assess the remaining plan given confirmed completions
 - Surfaces `mission-assessment.md` to user (or auto-applies in YOLO mode)

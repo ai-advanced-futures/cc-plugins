@@ -1,5 +1,6 @@
 # ADR-022: DPO Inner/Outer Loop — Restoring Duration, Pathway, and Outcome as Operational Concepts
 
+**Superseded in part by:** ADR-072. The lifecycle agent is deleted; `dpo_step.py` runs the inner and outer loop. This record stays as written.
 **Status:** Accepted
 **Date:** 2026-04-12
 **Deciders:** Luis F. Amadeo

@@ -5,9 +5,9 @@
 # lib/lifecycle_runner.py
 """DPO lifecycle control plane.
 
-Python is the sole authority on what the lifecycle-agent does next.
-The lifecycle-agent calls this module for every decision; it never reasons
-about sequencing independently.
+Python is the sole authority on what a DPO does next. lib/dpo_step.py calls
+this module for every decision of the loop that the session runs; no prompt
+reasons about the order of the stages.
 
 CLI commands:
   next-action     --state <path> --mode interactive|automated|yolo [--yolo-safe]
@@ -87,6 +87,10 @@ def verify_signature(state_path: Path) -> bool:
 # ─────────────────────────────────────────────────────────────
 # CONSTANTS — Python controls the lifecycle, not the LLM
 # ─────────────────────────────────────────────────────────────
+
+# The fields of a DPO's entry in execution-state.yaml that a re-dispatch clears: its end, written by
+# dpo_step._finish, and its revalidation stamp, written by plan_revalidation.record.
+REDISPATCH_CLEARS = ("ended_at", "result", "reason", "revalidation")
 
 LIFECYCLE_STAGES = [
     "brainstorm", "design", "spec", "plan", "simulate",
@@ -331,11 +335,11 @@ def _check_dpo_outputs_gate(
             decide_validation_gate_action,
         )
     except ImportError:  # pragma: no cover - sibling-lib fallback
-        from validation_gate_config import (
+        from validation_gate_config import (  # type: ignore[no-redef]
             _DEFAULT_GATE_STRENGTHS,
             load_validation_gate_strengths,
         )
-        from validation_gate_router import (
+        from validation_gate_router import (  # type: ignore[no-redef]
             decide_validation_gate_action,
         )
     strengths = load_validation_gate_strengths(mission_path)
@@ -898,10 +902,7 @@ def init_signed_state(
     Creates the canonical-suffix DPO folder if slug is provided (else canonical
     dpo-N/), runs init_state to compute the state dict (passing schema_version
     so integrity_marker computation engages), writes the signed state file via
-    save_state, then atomically removes pending-execute.flag if present.
-
-    Atomicity invariant: pending-execute.flag is deleted ONLY after save_state
-    has succeeded. If save_state raises, the flag is preserved.
+    save_state.
 
     schema_version must be set for the produced state file to carry an
     integrity_marker (the enforce-lifecycle-state.sh hook calls verify_signature
@@ -920,9 +921,6 @@ def init_signed_state(
         schema_version=schema_version,
     )
     save_state(state, state_path)  # raises on disk-write failure
-    # Atomicity: flag deletion only reached if save_state succeeded
-    flag = Path(mission_dir) / "pending-execute.flag"
-    flag.unlink(missing_ok=True)
     return state_path
 
 
@@ -931,7 +929,7 @@ def next_action(
     mode: str = "interactive",
     yolo_safe: bool = False,
 ) -> dict:
-    """Return the next action descriptor for the lifecycle-agent.
+    """Return the next action of the DPO, for lib/dpo_step.py.
 
     Returns one of:
       {"action": "dispatch_discovery"}
@@ -1007,7 +1005,9 @@ def next_action(
     if current_stage is None:
         if _is_terminal_state(state):
             return {"action": "complete_dpo"}
-        # Not started yet — dispatch first stage
+        # Not started yet — dispatch first stage, or skip it when the contract skips it
+        if skip_stages and "brainstorm" in skip_stages:
+            return {"action": "skip_stage", "stage": "brainstorm", "rationale": "stages.skip"}
         return {
             "action": "dispatch_stage",
             "stage": "brainstorm",
@@ -1113,7 +1113,7 @@ def next_action(
         return rejection
 
     # Step 7: Advance to next stage
-    next_s = _get_next_stage(current_stage)
+    next_s = _get_next_stage(current_stage, state)
     if next_s is None:
         return {"action": "complete_dpo"}
 
@@ -1186,7 +1186,10 @@ def record_stage_signal(state: dict, stage: str, signal_path: str) -> dict:
             completed.append(stage)
         state["completed_stages"] = completed
 
-        if decision == "PROCEED":
+        if decision == "SKIP":
+            # A skipped stage has no checkpoint: go on to the next stage.
+            state["current_stage"] = _get_next_stage(stage, state)
+        elif decision == "PROCEED":
             # C1: For checkpoint stages, keep current_stage pointing at this stage
             # so next_action can raise the checkpoint on the next call.
             # Only advance once the checkpoint is answered (via record_checkpoint +
@@ -1194,7 +1197,7 @@ def record_stage_signal(state: dict, stage: str, signal_path: str) -> dict:
             if stage in CHECKPOINT_STAGES:
                 state["current_stage"] = stage  # stay here until checkpoint answered
             else:
-                next_s = _get_next_stage(stage)
+                next_s = _get_next_stage(stage, state)
                 state["current_stage"] = next_s  # None signals DPO complete
 
     state["updated_at"] = utc_now_iso()
@@ -1229,7 +1232,7 @@ def record_checkpoint(
     # Only advance if current_stage is still at this checkpoint stage (i.e., it
     # hasn't been moved by a loop-back in between).
     if decision == "PROCEED" and state.get("current_stage") == stage:
-        next_s = _get_next_stage(stage)
+        next_s = _get_next_stage(stage, state)
         state["current_stage"] = next_s  # None → feedback complete → next_action → complete_dpo
         # Auto-write completion flag when the final-stage (feedback) checkpoint
         # is answered PROCEED. Side effect prevents the "lead forgot to write
@@ -1249,8 +1252,17 @@ def record_checkpoint(
             })
         mission_dir = Path(state.get("mission_dir", "."))
         dpo_index = state.get("dpo_index", 0)
-        _write_stage_signal(mission_dir, dpo_index, "validate",
-                            {"decision": "PARTIAL", "partial": True})
+        # Merge into the validate signal, so outcome_gaps stay for the remediation DPO.
+        merged = dict(_read_stage_signal(mission_dir, dpo_index, "validate")
+                      or _load_current_signal(state, "validate") or {})
+        merged.update({"decision": "PARTIAL", "partial": True})
+        _write_stage_signal(mission_dir, dpo_index, "validate", merged)
+        # The skipped stages count as done, so next_action reaches complete_dpo.
+        completed = list(state.get("completed_stages", []))
+        for s in ["validate", *stages_to_skip]:
+            if s not in completed:
+                completed.append(s)
+        state["completed_stages"] = completed
         state["current_stage"] = None
     state["updated_at"] = utc_now_iso()
     return state
@@ -1263,8 +1275,8 @@ def reset_to_stage(state: dict, target_stage: str) -> dict:
     stage and all later stages, clears affected loop_back_history entries, and
     increments outer_loop_iterations.
 
-    This is the Python API used by agent code. The CLI reset-to-stage subcommand
-    implements a superset with --outer-loop-iteration and --history-json flags.
+    This is the Python API used by agent code. It and the CLI reset-to-stage subcommand share
+    _clear_from_stage; the CLI adds --outer-loop-iteration and --history-json.
 
     Returns updated state (does not save).
     """
@@ -1272,32 +1284,7 @@ def reset_to_stage(state: dict, target_stage: str) -> dict:
         raise ValueError(f"Invalid target stage: {target_stage!r} not in LIFECYCLE_STAGES")
 
     state = _deep_copy(state)
-    target_idx = STAGE_INDEX[target_stage]
-    # Target stage and all later stages are cleared (inclusive reset).
-    stages_to_clear = set(LIFECYCLE_STAGES[target_idx:])
-
-    # Set current_stage to target — matches CLI reset-to-stage subcommand
-    # (semantic review T2-2: prior None caused next_action() to enter the
-    # 'no active stage' branch and dispatch brainstorm instead of target).
-    state["current_stage"] = target_stage
-
-    # Keep only stages strictly before the target in completed_stages
-    state["completed_stages"] = [
-        s for s in state.get("completed_stages", [])
-        if s not in stages_to_clear
-    ]
-
-    # Clear signal and artifact paths for the target stage and beyond
-    for s in stages_to_clear:
-        state["stage_signal_paths"][s] = None
-        state["stage_artifact_paths"][s] = None
-
-    # Clear loop_back_history entries for stages being reset
-    if "loop_back_history" in state:
-        state["loop_back_history"] = [
-            entry for entry in state["loop_back_history"]
-            if entry.get("from") not in stages_to_clear
-        ]
+    _clear_from_stage(state, target_stage)
 
     # Increment outer loop iteration counter (initialize if missing)
     state.setdefault("outer_loop_iterations", 0)
@@ -1311,11 +1298,35 @@ def reset_to_stage(state: dict, target_stage: str) -> dict:
 # PRIVATE HELPERS
 # ─────────────────────────────────────────────────────────────
 
+def _clear_from_stage(state: dict, target_stage: str) -> None:
+    """Clear the target stage and every later stage, in place. The one rule of reset_to_stage
+    and of the CLI reset-to-stage (OL-5): completed_stages, pending_stages (kept stages first,
+    then the cleared ones in lifecycle order), the signal and artifact paths, loop_counts and
+    loop_back_history of the cleared stages; current_stage becomes the target."""
+    stages_to_clear = set(LIFECYCLE_STAGES[STAGE_INDEX[target_stage]:])
+    # current_stage is the target (semantic review T2-2: None made next_action dispatch brainstorm).
+    state["current_stage"] = target_stage
+    state["completed_stages"] = [s for s in state.get("completed_stages", []) if s not in stages_to_clear]
+    if "pending_stages" in state:
+        preserved = [s for s in state["pending_stages"] if s not in stages_to_clear]
+        state["pending_stages"] = preserved + [s for s in LIFECYCLE_STAGES if s in stages_to_clear]
+    for key in ("stage_signal_paths", "stage_artifact_paths"):
+        paths = state.setdefault(key, {s: None for s in LIFECYCLE_STAGES})
+        for s in stages_to_clear:
+            paths[s] = None
+    if "loop_counts" in state:
+        for s in stages_to_clear:
+            state["loop_counts"][s] = 0
+    if "loop_back_history" in state:
+        state["loop_back_history"] = [e for e in state["loop_back_history"] if e.get("from") not in stages_to_clear]
+
+
 def _is_terminal_state(state: dict) -> bool:
     """True when every lifecycle stage is complete and no stage is active."""
     if state.get("current_stage") is not None:
         return False
-    return set(LIFECYCLE_STAGES).issubset(set(state.get("completed_stages", [])))
+    needed = set(LIFECYCLE_STAGES) - _passed_stages(state)
+    return needed.issubset(set(state.get("completed_stages", [])))
 
 
 def _write_completion_flag(state: dict) -> None:
@@ -1376,14 +1387,23 @@ def _load_current_signal(state: dict, stage: str) -> dict | None:
         return None
 
 
-def _get_next_stage(current: str) -> str | None:
+def _passed_stages(state: dict | None) -> set[str]:
+    """Stages that this DPO does not run at all: synthesis-discipline, when the mission did not
+    opt in (auto_synthesis_discipline_enabled is False). A state without the key keeps all."""
+    if state is not None and state.get("auto_synthesis_discipline_enabled") is False:
+        return {"synthesis-discipline"}
+    return set()
+
+
+def _get_next_stage(current: str, state: dict | None = None) -> str | None:
     idx = STAGE_INDEX.get(current)
     if idx is None:
         return None
-    next_idx = idx + 1
-    if next_idx >= len(LIFECYCLE_STAGES):
-        return None
-    return LIFECYCLE_STAGES[next_idx]
+    passed = _passed_stages(state)
+    for stage in LIFECYCLE_STAGES[idx + 1:]:
+        if stage not in passed:
+            return stage
+    return None
 
 
 def _descriptor_path_of(state: dict) -> str | None:
@@ -1434,7 +1454,7 @@ def _resolve_stage_provider(state: dict, stage: str) -> str | None:
     2. gate-protocol.yaml lifecycle_stages.{stage}.native_fallback
 
     Returns a fully-qualified "plugin:agent" string, or None if unresolvable.
-    The lifecycle-agent dispatches this exact string — never derives it itself.
+    The session starts this exact string, through dpo_step.py; no prompt derives it.
     A native primary is written in the map as `agents/<stem>.md`; it is
     returned as `mission-control:<stem>`, the name the Agent tool takes.
     """
@@ -1508,7 +1528,7 @@ def append_remediation_dpo(plan: Path, after_dpo: int, unmet_criteria: list, mis
 
     The execution state is `<mission_dir>/execution-state.yaml` (default: the plan's folder).
     Its `dpos` is the mapping that lifecycle_router.py writes, keyed by the id as a string;
-    an old list is appended to. The lifecycle agents of a wave can append at once, so the
+    an old list is appended to. Several sessions or commands can append at once, so the
     whole change (read the plan, choose the id, write the plan, write the state) holds
     `_acquire_remediation_lock`, and the state is written under `locked_state_write`, the lock
     its sibling writers hold. On crash between the two writes, leaves a .remediation-pending
@@ -1617,6 +1637,16 @@ def _acquire_remediation_lock(mission_dir: Path, timeout_s: int = 30) -> int | N
             time.sleep(0.5)
 
 
+def _read_stage_signal(mission_dir: Path, dpo_index: int, stage: str) -> dict | None:
+    """The stage-signal.json of a DPO's stage folder, or None when it is missing or not JSON."""
+    try:
+        path = resolve_dpo_dir(Path(mission_dir), dpo_index) / "stages" / stage / "stage-signal.json"
+        data = json.loads(path.read_text())
+    except (DPONotFoundError, MultipleDPOFoldersError, OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
 def _write_stage_signal(mission_dir: Path, dpo_index: int, stage: str, payload: dict) -> None:
     """Atomically write a stage-signal.json for the given DPO and stage.
 
@@ -1633,13 +1663,13 @@ def _write_stage_signal(mission_dir: Path, dpo_index: int, stage: str, payload: 
 
 
 def on_validate_complete(state_path: Path, stages_dir: Path) -> None:
-    """Called by dpo-lifecycle-agent after validate stage-signal is recorded.
+    """Called by lib/dpo_step.py after the validate stage-signal is recorded.
 
     Reads simulate/execute/validate stage-signals via confidence_scorer,
     appends overall_confidence + outer_loop_decision + critical_failures
     to validate/stage-signal.json atomically.
 
-    Caller: dpo-lifecycle-agent.md — validate branch, after record-signal, before next-action.
+    Caller: dpo_step.py, after record-signal of the validate stage, before next-action.
     """
     from confidence_scorer import from_stage_signals
     result = from_stage_signals(stages_dir)
@@ -1665,11 +1695,11 @@ def main() -> None:
     _self_check()
 
     parser = argparse.ArgumentParser(
-        description="DPO lifecycle control plane — determines next action for lifecycle-agent"
+        description="DPO lifecycle control plane — determines the next action of a DPO"
     )
     sub = parser.add_subparsers(dest="command")
 
-    p_next = sub.add_parser("next-action", help="Get next action for lifecycle-agent")
+    p_next = sub.add_parser("next-action", help="Get the next action of a DPO")
     p_next.add_argument("--state", required=True, help="Path to dpo-lifecycle-state.json")
     p_next.add_argument("--mode", default="interactive",
                         choices=["interactive", "automated", "yolo"])
@@ -1817,10 +1847,6 @@ def main() -> None:
             sys.stderr.write(f"ERROR: {exc}\n")
             sys.exit(1)
         save_state(state, output_path)
-        # v3.23.0: atomically remove pending-execute.flag if present (ADR-045
-        # engagement boundary). This happens AFTER save_state succeeds — if
-        # save_state raises, the flag is preserved (atomicity invariant).
-        (mission_path / "pending-execute.flag").unlink(missing_ok=True)
         print(json.dumps({"ok": True, "state_path": str(output_path)}))
 
     elif args.command == "append-remediation-dpo":
@@ -1835,37 +1861,12 @@ def main() -> None:
         state_path = Path(args.state)
         state = load_state(state_path)
         target = args.target_stage
-        stages_to_clear = set(LIFECYCLE_STAGES[STAGE_INDEX[target]:])
 
         if args.history_json:
             entry = json.loads(args.history_json)
             state.setdefault("pathway_context_history", []).append(entry)
 
-        state["completed_stages"] = [
-            s for s in state["completed_stages"] if s not in stages_to_clear
-        ]
-
-        # Rebuild pending_stages preserving prior order for stages not being reset,
-        # then append cleared stages in lifecycle order.
-        if "pending_stages" in state:
-            preserved = [s for s in state["pending_stages"] if s not in stages_to_clear]
-            state["pending_stages"] = preserved + [
-                s for s in LIFECYCLE_STAGES if s in stages_to_clear
-            ]
-
-        for s in stages_to_clear:
-            state["stage_signal_paths"][s] = None
-            state["stage_artifact_paths"][s] = None
-            if "loop_counts" in state:
-                state["loop_counts"][s] = 0
-
-        if "loop_back_history" in state:
-            state["loop_back_history"] = [
-                e for e in state["loop_back_history"]
-                if e.get("from") not in stages_to_clear
-            ]
-
-        state["current_stage"] = target
+        _clear_from_stage(state, target)
         if args.outer_loop_iteration is not None:
             state["outer_loop_iterations"] = args.outer_loop_iteration
         state["updated_at"] = utc_now_iso()
@@ -1886,10 +1887,21 @@ def main() -> None:
             if exec_state_path.exists() and dpo_idx is not None:
                 with locked_state_write(exec_state_path) as exec_state:
                     dpos = exec_state.get("dpos") or {}
-                    key = str(dpo_idx)
-                    if key in dpos:
-                        dpos[key]["lifecycle_dispatch_verified"] = False
+                    if isinstance(dpos, dict):
+                        entry = dpos.get(str(dpo_idx), dpos.get(dpo_idx))
+                    else:  # an old list of entries
+                        entry = next((d for d in dpos if isinstance(d, dict)
+                                      and dpo_idx in (d.get("dpo_index"), d.get("id"))), None)
+                    if isinstance(entry, dict):
+                        entry["lifecycle_dispatch_verified"] = False
+                        # A re-dispatch runs an ended DPO again (orchestrator.md, Re-dispatch Protocol):
+                        # drop its end, so dpo_step does not answer `done`, and its revalidation stamp,
+                        # so it owes a new record when it ends again (ADR-072, ADR-073).
+                        for key in REDISPATCH_CLEARS:
+                            entry.pop(key, None)
                     exec_state["dpos"] = dpos
+                flag = state_path.parent / "completion_flags" / f"dpo{dpo_idx}.done"
+                flag.unlink(missing_ok=True)
 
         print(json.dumps({"ok": True, "reset_to": target}))
 
@@ -1931,15 +1943,38 @@ def plan_stage_sequence(mission_dir: Path, dpo_id: int) -> list[str]:
     if not sv.is_adaptive_routing_version(version):
         return list(_LEGACY_10_STAGE_SEQUENCE)
 
-    dpo = next((d for d in state.get("dpos", []) if d.get("dpo_index") == dpo_id), None)
-    if not dpo:
+    stages = _dpo_stage_contract(state, dpo_id)
+    if stages is None:
         return list(_LEGACY_10_STAGE_SEQUENCE)
-
-    stages = dpo.get("stages", {})
     must = list(stages.get("must", []))
     should = list(stages.get("should", []))
     ordered = [s for s in _LEGACY_10_STAGE_SEQUENCE if s in must or s in should]
     return ordered
+
+
+def _dpo_stage_contract(exec_state: dict, dpo_id) -> dict | None:
+    """The stage contract (must, should, skip) of one DPO of execution-state.yaml.
+
+    `dpos` is a list with `dpo_index` (older states) or a mapping keyed by the DPO id (live
+    states). The contract is the entry's `stages`, else the default of its `lifecycle_mode`.
+    None when the DPO or a contract is not found."""
+    dpos = exec_state.get("dpos")
+    if isinstance(dpos, dict):
+        dpo = dpos.get(str(dpo_id), dpos.get(dpo_id))
+    else:
+        dpo = next((d for d in dpos or [] if isinstance(d, dict) and d.get("dpo_index") == dpo_id), None)
+    if not isinstance(dpo, dict):
+        return None
+    if isinstance(dpo.get("stages"), dict):
+        return dpo["stages"]
+    mode = dpo.get("lifecycle_mode")
+    if not mode:
+        return None
+    from lifecycle_router import resolve_stages  # noqa: PLC0415 - the router imports this module
+    try:
+        return resolve_stages(mode)
+    except KeyError:
+        return None
 
 
 def _load_skip_stages(state: dict) -> set[str] | None:
@@ -1964,14 +1999,9 @@ def _load_skip_stages(state: dict) -> set[str] | None:
     except Exception:
         return None
 
-    dpo = next(
-        (d for d in exec_state.get("dpos", []) if d.get("dpo_index") == dpo_index),
-        None,
-    )
-    if not dpo:
+    stages = _dpo_stage_contract(exec_state, dpo_index)
+    if stages is None:
         return None
-
-    stages = dpo.get("stages", {})
     skip = stages.get("skip")
     if skip is None:
         return None

@@ -1,10 +1,10 @@
 """UTC ISO-8601 timestamp helpers for mission-control.
 
 Two helpers preserve the two wire formats currently in use across lib/:
-- utc_now_iso(): bare ISO-8601 with "+00:00" offset suffix (15 modules; ~40 call sites, approximate)
+- utc_now_iso(): bare ISO-8601 with "+00:00" offset suffix (18 modules; ~45 call sites, approximate)
 - utc_now_iso_z(): strict ISO-8601 with "Z" suffix (3 modules)
 
-18 modules total across both helpers (utc_now_iso: 15 modules; utc_now_iso_z: 3 modules).
+21 modules total across both helpers (utc_now_iso: 18 modules; utc_now_iso_z: 3 modules).
 Site counts are approximate (~) and are not a tested invariant — module counts are.
 
 Both forms are valid ISO 8601. The split exists to preserve existing
@@ -26,10 +26,11 @@ def utc_now_iso() -> str:
 
     Example: `2026-05-31T19:57:14.123456+00:00`.
 
-    Used by: mission_state, sim_agent_dispatcher, mission_status, pre_flight,
+    Used by: mission_state, mission_status, pre_flight,
     lifecycle_runner, lifecycle_router, agent_task_tracker, discovery_state_machine,
     i17_session_start_marker, remediation_register, routing_telemetry,
-    wave_manager, progress_reporter, workflow_staging, mission_to_graph (15 modules; ~40 sites,
+    wave_manager, progress_reporter, workflow_staging, mission_to_graph, dispatch_events,
+    dpo_step, plan_revalidation, completion_artifact (18 modules; ~45 sites,
     approximate).
     """
     return datetime.now(timezone.utc).isoformat()

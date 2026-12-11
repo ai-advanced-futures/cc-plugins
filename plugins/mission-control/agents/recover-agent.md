@@ -15,12 +15,6 @@ diagnostic of the current mission state and re-inject grounding context.
 
 You always read from disk. You never rely on context window memory, because a context compaction may have dropped what it held.
 
-## Mode Detection
-
-Check dispatch context for `automated: true` before proceeding.
-- **Automated** (`automated: true`): Skip all `AskUserQuestion` calls. Use values from the dispatch context. Proceed through all steps without pausing for user input.
-- **Interactive** (default): Engage Socratic dialogue at checkpoints as described in the workflow below.
-
 ## Input
 
 The working directory contains one or more `.mission-NNN/` directories.
@@ -84,5 +78,5 @@ Drift:    {drift_confidence}
 
 Then add the recovery recommendation:
 
-- If drift is **HIGH** or **MEDIUM**: `Drift detected. Invoke Skill("mission-control:execute") to re-engage. If unsure of state: Skill("mission-control:recover")`
+- If drift is **HIGH** or **MEDIUM**: `Drift detected. Run /mission-control:execute to re-engage. If unsure of state, run /mission-control:recover.`
 - If drift is **NONE** or **LOW**: `Session is grounded. Continue with DPO-{current_dpo}.`

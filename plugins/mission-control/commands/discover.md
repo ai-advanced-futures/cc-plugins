@@ -134,11 +134,11 @@ Show DPOs in markdown tables only, not in YAML or code block format.
 
 *Run after DPO plan approval. **Skip entirely in automated mode** — default to `orchestration_style: sequential`. Always run this step in interactive mode — every plan needs an execution style.*
 
-> **Offer every option:** Include all four options below regardless of your own dependency analysis or assessment of which DPOs can run in parallel, because dependency analysis for parallel execution happens at execution time (`execute.md` Step 1.5) — not here. Even if all DPOs appear sequential to you, the user must still be offered all Parallel options and can decide.
+> **Offer every option:** Include all three options below regardless of your own dependency analysis or assessment of which DPOs can run in parallel, because dependency analysis for parallel execution happens at execution time (`execute.md` Step 1.5) — not here. Even if all DPOs appear sequential to you, the user must still be offered the Parallel option and can decide.
 
 Count the DPOs in the approved plan. If total DPOs ≥ 2, ask how the user wants to execute:
 
-**Call AskUserQuestion now with exactly these four options:**
+**Call AskUserQuestion now with exactly these three options:**
 
 ```json
 {
@@ -150,10 +150,6 @@ Count the DPOs in the approved plan. If total DPOs ≥ 2, ask how the user wants
       {
         "label": "Sequential — Milestone Reviews (Recommended)",
         "description": "Execute DPOs one at a time. Review checkpoint after each DPO. Best balance of control and speed."
-      },
-      {
-        "label": "Parallel — Agent Teams",
-        "description": "Spawn specialist Claude teammates for independent DPOs simultaneously. Fastest for parallel-eligible plans. Requires agent teams feature."
       },
       {
         "label": "Parallel — Git Worktrees",
@@ -170,72 +166,10 @@ Count the DPOs in the approved plan. If total DPOs ≥ 2, ask how the user wants
 
 Store the user's choice as `orchestration_style`:
 - "Sequential — Milestone Reviews" → `sequential`
-- "Parallel — Agent Teams" → `team` (proceed to Step 1.6)
 - "Parallel — Git Worktrees" → `worktrees`
 - "YOLO — Fully Autonomous" → `yolo`
 
 If total DPOs = 1, skip this question and default to `orchestration_style: sequential`.
-
----
-
-### Step 1.6: Agent Teams Availability Check
-
-*Run only when user selects "Parallel — Agent Teams" in Step 1.5.*
-
-**Check if the agent teams feature is enabled:**
-
-Read both `~/.claude/settings.json` and `.claude/settings.json` (project-level if present). Look for:
-```json
-{ "env": { "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1" } }
-```
-
-**If agent teams IS enabled:** Confirm to user: "Agent Teams enabled — parallel DPOs will run as specialist teammates." Set `orchestration_style: team`. Proceed to Step 2.
-
-**If agent teams is not enabled:** Show the onboarding guide below, then ask:
-
-```json
-{
-  "questions": [{
-    "question": "Agent Teams requires a settings update. How would you like to proceed?",
-    "header": "Agent Teams Setup",
-    "multiSelect": false,
-    "options": [
-      {
-        "label": "Enable it — I'll update settings.json now",
-        "description": "Add CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1 to your settings and use Parallel mode."
-      },
-      {
-        "label": "Continue with Sequential instead",
-        "description": "Use Sequential + Milestone Reviews for this mission. You can enable Agent Teams later."
-      }
-    ]
-  }]
-}
-```
-
-If user chooses to enable: Update `~/.claude/settings.json` to add `"CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"` under `env`. Confirm: "Agent Teams enabled. Set `orchestration_style: team`."
-
-If user chooses Sequential: Set `orchestration_style: sequential`.
-
-**Agent Teams Onboarding Guide:**
-```
-🚀 Agent Teams — Parallel Execution
-
-Agent Teams lets Mission Control spawn specialist teammates — one per DPO —
-to execute independent DPOs simultaneously.
-
-To enable, add this to ~/.claude/settings.json:
-{
-  "env": {
-    "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
-  }
-}
-
-Or restart Claude Code after updating settings.json.
-
-Note: Teammates inherit the lead's session permission mode. For smooth
-parallel execution, run in acceptEdits mode before starting.
-```
 
 ---
 
@@ -266,13 +200,13 @@ Read `.mission-control/pre-flight.yaml` and write its contents verbatim to `{mis
 
 > **Automated mode:** The `automated` field must be `true` when `automated: true` is in the dispatch context. This durable file-based signal is required so the planner can chain to execute. Write the actual value for the current mode instead of copying the `false` example below literally.
 
-> **Schema source of truth:** ADR-038 §"Discovery YAML schema" defines the canonical `agents:` block (primary / sequential / conditional). Populate that block from the **discovery-scanner shortlist returned in Step 0.5** (the only candidate pool — per ADR-060) by applying the assignment rule in Step 0.5, not from inline registry reads. Density rule lives in `skills/discover/SKILL.md` §"Density guidance". The example below is illustrative only — consult those two files for field-level requirements.
+> **Schema source of truth:** ADR-038 §"Discovery YAML schema" defines the canonical `agents:` block (primary / sequential / conditional). Populate that block from the **discovery-scanner shortlist returned in Step 0.5** (the only candidate pool — per ADR-060) by applying the assignment rule in Step 0.5, not from inline registry reads. The `type` of each `agents` entry must be the kind that the scanner reported for its ref (`agent` or `skill`), because the planner copies it to `kind`, and `kind` decides the tool that starts the route. Density rule lives in `skills/discover/SKILL.md` §"Density guidance". The example below is illustrative only — consult those two files for field-level requirements.
 
 ```yaml
 goal: "[user's goal]"
 created_at: "[ISO 8601 timestamp]"
 automated: true   # REQUIRED true if automated mode; false if interactive
-orchestration_style: "[sequential|team|worktrees|yolo]"
+orchestration_style: "[sequential|worktrees|yolo]"
 mission_directory: ".mission-001"  # Auto-assigned sequential number — NEVER use semantic names
 dpos:
   # Example 1 — focused engineering DPO (single-primary is appropriate)

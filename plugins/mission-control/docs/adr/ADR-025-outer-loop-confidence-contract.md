@@ -1,5 +1,6 @@
 # ADR-025: Outer-Loop Confidence Contract
 
+**Superseded in part by:** ADR-072, for the rule that the worker picks the tool: the `kind` of each route picks it now. The confidence contract stands. This record stays as written.
 **Status:** Accepted
 **Date:** 2026-04-15
 **Version:** v3.12.0

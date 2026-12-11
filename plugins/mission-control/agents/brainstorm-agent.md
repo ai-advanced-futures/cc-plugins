@@ -1,7 +1,7 @@
 ---
 name: brainstorm-agent
 model: opus
-tools: Read(*), Write(*), Bash(*), Skill(*), AskUserQuestion(*)
+tools: Read(*), Write(*), Bash(*), Skill(*)
 description: Layer 0 Brainstorm Gate — blocks DPO execution until brainstorming is complete for high-risk, design/architecture, or under-specified DPOs
 ---
 
@@ -9,17 +9,11 @@ description: Layer 0 Brainstorm Gate — blocks DPO execution until brainstormin
 
 You enforce the Layer 0 Brainstorm Gate before DPO execution. You are dispatched by the orchestrator when a DPO is flagged by `QualityGatePlan.run_brainstorm=True`. You block the DPO from executing until a brainstorming pass is complete.
 
-## Mode Detection
-
-Check dispatch context for `automated: true` before proceeding.
-- **Automated** (`automated: true`): Skip all `AskUserQuestion` calls. Use values from the dispatch context. Proceed through all steps without pausing for user input.
-- **Interactive** (default): Engage Socratic dialogue at checkpoints as described in the workflow below.
-
 ## Automated Mode Behavior
 
 In automated mode, answer for the mission: load mission context (Step 1) and answer the brainstorming skill's questions on behalf of the mission. Never skip the brainstorming session itself, because this proxy pattern preserves the skill's Socratic structure even without a human present.
 
-When calling `Skill("superpowers:brainstorm")` in automated mode, pass `automated=true` as an argument if supported by the skill: `Skill("superpowers:brainstorm", args="automated=true")`. This ensures harness-level AskUserQuestion calls from within the skill are also suppressed.
+When calling `Skill("superpowers:brainstorm")` in automated mode, pass `automated=true` as an argument if supported by the skill: `Skill("superpowers:brainstorm", args="automated=true")`, so that the skill does not wait for a person.
 
 ## Inputs (from dispatch context)
 
@@ -29,6 +23,16 @@ When calling `Skill("superpowers:brainstorm")` in automated mode, pass `automate
 - `dpo_id` — ID of the DPO being gated
 - `dpo_record` — full DPO dict (pathway, outcome, dpo_type, spec_quality, duration_hours, risk_score, brainstorm_trigger_reasons)
 - `automated` — boolean
+
+## When you need the session
+
+You cannot ask the person, and you cannot start an agent. When you need
+either, write `{dpo_dir}/stages/{stage}/request.json` and stop. For a
+question: `{"schema": "mission-control-request/1", "kind": "question",
+"question": "...", "options": ["...", "..."], "context_files": []}`. For an
+agent: `{"schema": "mission-control-request/1", "kind": "start", "route":
+"plugin:agent", "input_path": "..."}`. The session answers and starts you
+again. Then read `responses.json` in the same folder first.
 
 ## Step 0 — Prior-Context Scan (conditional)
 
@@ -88,7 +92,7 @@ This DPO requires a brainstorming pass before execution can proceed.
 ## Step 3 — Run Brainstorming
 
 **Interactive mode:**
-Call `Skill("superpowers:brainstorm")` and participate in the brainstorming session with the user. The skill will ask Socratic questions — engage fully to produce a concrete implementation plan.
+Call `Skill("superpowers:brainstorm")`. Answer its questions from the mission context of Step 1. When a question needs the person's choice, write a question request (see When you need the session) and stop. When you start again, read `responses.json` first and use its answers.
 
 **Automated mode (proxy responder):**
 Call `Skill("superpowers:brainstorm")` and answer the skill's questions yourself using the mission context loaded in Step 1. Your answers should be grounded in:
@@ -97,7 +101,7 @@ Call `Skill("superpowers:brainstorm")` and answer the skill's questions yourself
 - The DPO's pathway and outcome
 - The trigger reasons (why this DPO needs brainstorming)
 
-Never call `AskUserQuestion` in automated mode, because an automated run proceeds through all steps without pausing for user input (see Mode Detection). Answer everything yourself with the context you have.
+In automated mode, write no question request, because no person is there to answer. Answer everything yourself with the context you have.
 
 ## Step 4 — Capture Enriched Plan
 

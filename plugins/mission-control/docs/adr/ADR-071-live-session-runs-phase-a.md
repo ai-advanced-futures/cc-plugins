@@ -1,5 +1,6 @@
 # ADR-071: The live session runs Phase A before each wave
 
+**Superseded in part by:** ADR-072, for the "stuck" rule, `--resume` of decision 9, the lifecycle agent as appender and materializer, the NATIVE verdict without a mark of decision 10, and the team-mode sentences. This record stays as written.
 **Status:** Accepted
 **Date:** 2026-12-06
 **Decides:** what text a live `/mission-control:execute` session follows before it dispatches a wave, and how that text reaches Phase A

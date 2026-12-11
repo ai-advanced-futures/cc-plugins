@@ -8,7 +8,7 @@ allowed-tools: Read(*), Write(*), AskUserQuestion(*), Skill(*), Bash(uv run --qu
 ## Mode Detection
 
 Check dispatch context for `automated: true` before proceeding.
-- **Automated** (`automated: true`): Skip all `AskUserQuestion` calls (Steps 2 and 4). Use `why_statement` and `completion_criterion` from the dispatch context — treat them as pre-validated. Proceed directly: Step 1 → Step 2 (skip gate) → Step 3 → Step 4 (skip gate, use dispatch context values) → Step 5 → Step 6 → **Step 7 (CALL Skill NOW)**. Leave the user's underlying question unanswered: your only job is to complete pre-flight and call `Skill("mission-control:discover", args='automated=true')`.
+- **Automated** (`automated: true`): Skip all `AskUserQuestion` calls (Steps 2 and 4). Use `why_statement` and `completion_criterion` from the dispatch context — treat them as pre-validated. Never ask the deadline question, because no person reads it: copy `deadline` from the dispatch context when one is there. Proceed directly: Step 1 → Step 2 (skip gate) → Step 3 → Step 4 (skip gate, use dispatch context values) → Step 5 → Step 6 → **Step 7 (CALL Skill NOW)**. Leave the user's underlying question unanswered: your only job is to complete pre-flight and call `Skill("mission-control:discover", args='automated=true')`.
 - **Interactive** (default): Follow all steps including AskUserQuestion gates as described below.
 
 ## Instructions
@@ -84,7 +84,7 @@ If the goal is activity-phrased, note this — you will address it in Step 4.
 
 ### Step 4: WHY + SMART hard block
 
-**AUTOMATED MODE**: If `automated: true` in dispatch context, skip this entire step. Use `why_statement` and `completion_criterion` from the dispatch context as pre-validated values. Proceed directly to Step 5.
+**AUTOMATED MODE**: If `automated: true` in dispatch context, skip this entire step. Use `why_statement` and `completion_criterion` from the dispatch context as pre-validated values, and `deadline` when the context has one. Proceed directly to Step 5.
 
 **In interactive mode, you must call AskUserQuestion.** Ask for both the WHY statement and completion criterion in a single question. Adapt the question to what you found:
 
@@ -167,6 +167,8 @@ Then synthesize their answer into a candidate and confirm.
 
 **Both must pass before proceeding. Advance to Step 5 only when both are valid.**
 
+**The deadline.** When the completion criterion is valid, ask one more question with `AskUserQuestion`: `Is there a date by which this mission must be done?` Options: `No deadline`, `Yes: I will give the date`. Write the date as ISO 8601: a date such as `2026-12-31`, which means the end of that day in UTC, or a date-time with an offset such as `2026-12-31T17:00:00+00:00`. Ask once. When the answer is not a date, ask for it again once. When it is still not a date, take no deadline, and tell the person so.
+
 **After round 2 (if either still fails):** Write `.mission-control/pre-flight.yaml` with `validation_failed: true` and the fields that did pass. Then output:
 
 ```
@@ -187,9 +189,12 @@ mission_goal: "[goal from user's actual conversation message]"
 complexity: "[simple|moderate|complex based on word count and content]"
 why_statement: "[validated WHY statement]"
 completion_criterion: "[validated completion criterion]"
+deadline: "[ISO 8601 date or date-time]"
 user_choice: "structured"
 chosen_at: "[current ISO 8601 timestamp]"
 ```
+
+For `deadline`, leave the key out when there is no deadline.
 
 **If the user chose "Re-validate this mission and refresh the DPO plan" in Step 2**, append this field to the YAML as an uncommented key:
 ```yaml

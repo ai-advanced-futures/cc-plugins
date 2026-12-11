@@ -1,5 +1,6 @@
 # ADR-021: DPO Lifecycle Pipeline — Universal 10-Stage Execution Model
 
+**Superseded in part by:** ADR-072. The lifecycle agent is deleted; `dpo_step.py` runs the loop, and Python still owns the stage sequence. This record stays as written.
 **Status:** Accepted
 **Date:** 2026-04-10
 **Deciders:** Luis F. Amadeo

@@ -1,5 +1,6 @@
 # ADR-024: Six-Layer Feature Absorption into 10-Stage Lifecycle
 
+**Superseded in part by:** ADR-073. The remediation append at the checkpoint is replaced by the check after each wave (ADR-072 moves every start to the session). This record stays as written.
 **Status:** Proposed
 **Date:** 2026-04-14
 **Deciders:** Luis F. Amadeo

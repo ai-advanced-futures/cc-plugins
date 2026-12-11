@@ -1,5 +1,6 @@
 # ADR-062: Workflow Stage Delegation
 
+**Superseded in part by:** ADR-072. The lifecycle agent and the wave orchestrator are deleted; `dpo_step.py` records a workflow result. This record stays as written.
 **Status:** Accepted. The Phase 0 spike has run and its four decisions are
 folded in (design spec section 16)
 **Date:** 2026-08-19

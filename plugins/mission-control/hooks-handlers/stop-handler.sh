@@ -72,7 +72,7 @@ if mc_python "$PLUGIN_DIR/lib/completion_artifact.py" \
 fi
 
 if [ "$DONE_FOUND" = "true" ]; then
-  # Mission completed — update status to "completed" if not already set
+  # The summary passes: the status becomes completed, or aborted after end-mission
   mc_python - "$EXEC_STATE" <<'PYTHON_EOF' || true
 # /// script
 # requires-python = ">=3.11"
@@ -84,14 +84,16 @@ try:
     path = sys.argv[1]
     with open(path) as f:
         data = yaml.safe_load(f) or {}
-    if data.get("status") != "completed":
-        data["status"] = "completed"
+    # end-mission keeps the mission active for its summary and records revalidation.ended (ADR-073).
+    final = "aborted" if ((data.get("revalidation") or {}).get("ended")) else "completed"
+    if data.get("status") != final:
+        data["status"] = final
         with open(path, "w") as f:
             yaml.dump(data, f, default_flow_style=False)
 except Exception as e:
     print(f"stop-handler: could not update status to completed: {e}", file=sys.stderr)
 PYTHON_EOF
-  echo "stop-handler: mission-summary.md passes the check — updated execution-state to completed" >&2
+  echo "stop-handler: mission-summary.md passes the check — updated the execution-state status" >&2
 else
   # Mission was interrupted mid-execution — write marker for session-start.sh to detect
   MARKER="$MISSION_DIR/.mission-interrupted"

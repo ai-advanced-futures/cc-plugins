@@ -257,7 +257,7 @@ The planner shows what depends on what and identifies parallelization opportunit
 
 **Dependency Graph:**
 
-The `depends_on` field in each DPO lists IDs of DPOs that must complete first. DPOs with `depends_on: []` are independent and can run in parallel via Agent Teams when the feature is enabled (see `/mission-control:execute`).
+The `depends_on` field in each DPO lists IDs of DPOs that must complete first. DPOs with `depends_on: []` are independent and can run in parallel, in one wave (see `/mission-control:execute`).
 
 ```yaml
 DPO 1: Analyze Auth Module
@@ -310,7 +310,14 @@ The planner creates two files:
 
 > **Required:** The plan YAML must include `mission_directory: ".mission-NNN"` read from the discovery YAML (e.g. `.mission-001`). This field is how `/mission-control:execute` knows where to write DPO outputs and the handoff file. Create `.mission-control/plans/` if it does not exist.
 
-### Step 8: Route to Execute (Automated Mode Only)
+### Step 8: Show the assumptions
+
+The planner cannot ask the person. For each open question it takes the default, and it
+records the question and the default in the plan YAML's `assumptions` list. After the plan
+is written, show that list to the person, one line for each question and its default. In
+automated mode, write the list in your output and go on.
+
+### Step 9: Route to Execute (Automated Mode Only)
 
 **BEFORE choosing the path below, re-read the discovery YAML and check for `automated: true`. Also check skill invocation args for `automated=true`. Do not rely solely on the Mode Detection block at the top, because it was read before potentially long plan generation and may no longer be in the attention window.**
 
@@ -321,7 +328,7 @@ The planner creates two files:
 
 After planning, you'll receive:
 
-```markdown
+````markdown
 ✅ Plan Created Successfully!
 
 **Plan ID:** refactor-auth-di-20260122-183045
@@ -358,7 +365,7 @@ After planning, you'll receive:
 
 4. **Modify the Plan:**
    Edit the YAML file if you need to adjust steps, costs, or checkpoints.
-```
+````
 
 ## Plan Structure
 
@@ -403,7 +410,7 @@ dpos:
 
 ### Human-Readable Plan (Markdown)
 
-```markdown
+````markdown
 # Execution Plan: Refactor Auth Module with DI
 
 ## DPO 1: Analyze Auth Module (1.2 hours, $0.25)
@@ -427,7 +434,7 @@ grep -r 'auth' src/ --include='*.ts'
 
 ## Cost & Time Summary
 [Table showing all DPOs with costs...]
-```
+````
 
 ## Command Options
 

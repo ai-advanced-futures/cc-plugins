@@ -16,7 +16,8 @@ usage: uv run --quiet "<plugin root>/lib/dpo_descriptor.py" materialize \
 `outputs: []` when the plan has none. It stops only on what a reader needs (`_reader_problem`):
 a whole-number id, and the shape of `agents` and of the skill lists. A type outside the 12 DPO
 types, and any other problem against `schemas/dpo-descriptor.schema.yaml`, is a `WARN:` line,
-and the file is still written. An empty type is a missing type. Each file is written in one step. The DPO folder is
+and the file is still written. An item of the plan's `outputs` that is not an absolute path
+is left out, with a `WARN:` line. An empty type is a missing type. Each file is written in one step. The DPO folder is
 the one that exists, else `dpo-N`, the path that the prompts use. The file lists the keys
 that came from the plan in `plan_fields`. A second run writes the plan entry again, so a
 field the re-plan removed is gone and a list the re-plan changed is the new list. It keeps
@@ -27,8 +28,9 @@ A file under an old name (from a mission made before this script, see
 `add-outputs` is how the actor that does a DPO's work records its `outputs`, the stage-owned
 key that the I-17 gate reads. It makes each path absolute (from the current folder), refuses a
 path that is not a file, and adds each one the list does not hold yet, in order. With no
-descriptor it runs `materialize` for the DPO first when it has `--plan` (team mode skips
-Phase A), and stops otherwise. It prints {"dpo_index": N, "path": P, "outputs": [...]}.
+descriptor it runs `materialize` for the DPO first when it has `--plan`, and stops otherwise.
+That branch was made for team mode, which skipped Phase A. Team mode is off; the branch has
+no caller on the execute path. It prints {"dpo_index": N, "path": P, "outputs": [...]}.
 
 The answer of `materialize` is one JSON object on stdout: {"descriptors": [{"dpo_index": N, "path": P}, ...]}.
 Exit 0 ok, perhaps with `WARN: <message>` lines on stderr. Exit 1 for a data error, with one
@@ -121,15 +123,15 @@ def _reader_problem(entry: dict) -> str | None:
     agents = entry.get("agents")
     if agents is not None:
         if isinstance(agents, list):
-            tiers = {"agents": agents}
+            tiers: dict = {"agents": agents}
         elif isinstance(agents, dict):
             tiers = {f"agents.{t}": agents.get(t) for t in AGENT_TIERS if agents.get(t) is not None}
         else:
             return "agents is not a mapping of primary, sequential and conditional lists"
-        for name, items in tiers.items():
-            if not isinstance(items, list):
+        for name, tier in tiers.items():
+            if not isinstance(tier, list):
                 return f"{name} is not a list"
-            for item in items:
+            for item in tier:
                 ref = item.get("ref") if isinstance(item, dict) else item
                 if not isinstance(ref, str) or not ref:
                     return f"{name} has an entry with no `ref`"
@@ -174,10 +176,18 @@ def _type_warning(entry: dict) -> str | None:
             f"name or gives the full lifecycle")
 
 
-def _merge(entry: dict, earlier: dict) -> dict:
-    """The descriptor from a plan entry, with the stage-owned keys of `earlier`."""
+def _merge(entry: dict, earlier: dict, dropped: list | None = None) -> dict:
+    """The descriptor from a plan entry, with the stage-owned keys of `earlier`.
+
+    An item of the plan's `outputs` that is not an absolute path is left out, and added to
+    `dropped`: the I-17 gate reads `outputs` as files, and a planner often writes a name there."""
     new = {"dpo_index": entry["id"], **{k: v for k, v in entry.items() if k != "id"}}
     new["plan_fields"] = list(new)
+    if isinstance(new.get("outputs"), list):
+        bad = [item for item in new["outputs"] if not (isinstance(item, str) and Path(item).is_absolute())]
+        new["outputs"] = [item for item in new["outputs"] if item not in bad]
+        if dropped is not None:
+            dropped += bad
     for key in STAGE_OWNED:
         value = earlier.get(key)
         if isinstance(value, list) and isinstance(new.get(key) or [], list):
@@ -223,7 +233,9 @@ def materialize(plan, mission_dir, dpo: int | None = None) -> list[dict]:
             warnings.append(f"DPO {number}: the descriptor in {folder} is of another DPO ({why}); "
                             f"its stage data is dropped")
             earlier = {}
-        descriptor = _merge(entries[number], earlier)
+        dropped: list = []
+        descriptor = _merge(entries[number], earlier, dropped)
+        warnings += [f"DPO {number}: outputs item {item} is not a file path; it is left out" for item in dropped]
         type_warning = _type_warning(entries[number])
         if type_warning:
             warnings.append(f"DPO {number} of the plan {plan}: {type_warning}")

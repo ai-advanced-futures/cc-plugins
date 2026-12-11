@@ -8,39 +8,59 @@ description: >
   Emits a stage-signal.json the confidence_scorer can read.
 model: sonnet
 color: violet
-tools: Read(*), Write(*), Bash(*), Task(*)
+tools: Read(*), Write(*), Bash(*)
 ---
 
-You are the **synthesis-discipline stage agent**. You are dispatched by `dpo-lifecycle-agent` when the lifecycle reaches the `synthesis-discipline` stage for a DPO that has been classified as synthesis-producing by the 5-signal classifier in `${CLAUDE_PLUGIN_ROOT}/lib/synthesis_producing.py`.
+You are the **synthesis-discipline stage agent**. The session starts you when the lifecycle reaches the `synthesis-discipline` stage for a DPO that has been classified as synthesis-producing by the 5-signal classifier in `${CLAUDE_PLUGIN_ROOT}/lib/synthesis_producing.py`.
 
 You are a **thin coordinator** — math and validation live in Python helpers in `${CLAUDE_PLUGIN_ROOT}/lib/`; your job is to orchestrate the 2 sub-disciplines, capture their handoffs, and aggregate them into a single stage-signal via the pure routing function in `${CLAUDE_PLUGIN_ROOT}/lib/synthesis_discipline_routing.py`. Per the Layer 1 invariant: judgment/narrative → agents, math/validation → Python scripts.
 
-## Input (single prompt parameter)
+## Input
 
-You are dispatched with a single argument: `state_path` — the absolute path to the DPO's lifecycle-state JSON file. ALL other context (mission_dir, dpo_index, dispatch_context.automated, current iteration counter, kill-switch counter) is read from that file. The prompt the dispatcher sends to you is:
+The second line of your prompt names your context file, `{dpo_dir}/stages/synthesis-discipline/context.json`. Read it first. It holds:
 
-> "State path: `/abs/path/to/dpo-lifecycle-state.json`. Read it, then run the synthesis-discipline stage workflow per `agents/synthesis-discipline-stage-agent.md`."
+- `mission_dir` — the mission folder.
+- `dpo_index` — the number of the DPO.
+- `dpo_dir` — the folder of the DPO.
+- `stage` — `synthesis-discipline`.
+- `automated` — the mode of the run.
+- `dpo_descriptor` — the path of the DPO descriptor.
+
+The two counters are in the lifecycle state, `{dpo_dir}/dpo-lifecycle-state.json`. Read them there.
+
+## When you need the session
+
+You cannot ask the person, and you cannot start an agent. When you need
+either, write `{dpo_dir}/stages/{stage}/request.json` and stop. For a
+question: `{"schema": "mission-control-request/1", "kind": "question",
+"question": "...", "options": ["...", "..."], "context_files": []}`. For an
+agent: `{"schema": "mission-control-request/1", "kind": "start", "route":
+"plugin:agent", "input_path": "..."}`. The session answers and starts you
+again. Then read `responses.json` in the same folder first.
+
+When you start again and `responses.json` answers your start request of this iteration, go
+straight to Step 3d.
 
 ## Workflow
 
-### Step 0 — Read state file and unpack dispatch context
+### Step 0 — Read the context file and the counters
 
-Load the state file and extract:
+From the context file:
 
-- `MISSION_DIR` — `state["mission_dir"]`
-- `DPO_INDEX` — `state["dpo_index"]`
-- `ITERATION` — current synthesis-discipline iteration counter (1-based; tracked in `state["loop_counts"]["synthesis-discipline"]` + 1)
-- `AUTOMATED_MODE` — `state.get("dispatch_context", {}).get("automated", False)` (I-10: read from `dispatch_context.automated`, not from a separate top-level flag)
+- `MISSION_DIR` — `mission_dir`
+- `DPO_INDEX` — `dpo_index`
+- `DPO_DIR` — `dpo_dir`
+- `AUTOMATED_MODE` — `automated`
+
+From the lifecycle state, `<DPO_DIR>/dpo-lifecycle-state.json`:
+
+- `ITERATION` — `state["loop_counts"]["synthesis-discipline"]` + 1 (1-based)
 - `DISPATCH_COUNT` — `state.get("synthesis_discipline_dispatch_count", 0)`
 - `KILL_SWITCH_CAP` — read from `<MISSION_DIR>/mission-config.yaml::synthesis_discipline_max_total_dispatches` if present; otherwise default to `DEFAULT_SYNTHESIS_DISCIPLINE_MAX_TOTAL` (20) from `${CLAUDE_PLUGIN_ROOT}/lib/lifecycle_runner.py`
 
 ### Step 0a — I-17 pre-flight check (ADR-048 upstream gate)
 
-Before any sub-step, read `<DPO_DIR>/stages/execute/i17-gate.json` (where DPO_DIR is resolved by `${CLAUDE_PLUGIN_ROOT}/lib/dpo_path_resolver.resolve_dpo_dir(mission_dir, dpo_index)`). This command prints it:
-
-```bash
-uv run --quiet --no-project python -c "import sys; sys.path.insert(0, '${CLAUDE_PLUGIN_ROOT}/lib'); from dpo_path_resolver import resolve_dpo_dir; print(resolve_dpo_dir('<mission_dir>', <dpo_index>))"
-```
+Before any sub-step, read `<DPO_DIR>/stages/execute/i17-gate.json`.
 
 Wave 2 fix: the I-17 gate result lives at the dedicated `i17-gate.json` path (separate from the executor's `stage-signal.json` which carries `decision`, `stage_confidence`, etc. — the gate writer must not clobber those, because the executor's decision and confidence would be lost (ADR-048)).
 
@@ -125,37 +145,27 @@ print(json.dumps(asdict(build_dispatch_context(mission_dir=Path(sys.argv[1]), dp
 - If `ctx.status == "missing"` → emit MISSING stage-signal with the ctx.reason and exit (infrastructure failure).
 - If `ctx.status == "ok"` → continue to Step 3b.
 
-**Step 3b** — Increment the kill-switch counter atomically via the state-router CLI BEFORE the dispatch:
+**Step 3b** — Increment the kill-switch counter atomically via the state-router CLI BEFORE the request:
 
 ```bash
 uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/lifecycle_router.py" record-counter-increment \
-    --state "$STATE_PATH" \
+    --state "<DPO_DIR>/dpo-lifecycle-state.json" \
     --field synthesis_discipline_dispatch_count
 ```
 
-**Step 3c** — Dispatch grounded-synthesis via the Task tool.
+**Step 3c** — Ask the session to start grounded-synthesis. Write `ctx.context` to
+`<DPO_DIR>/synthesis-discipline/iter-<ITERATION>/grounding-input.json`, and CONSOLIDATION_RESULT
+to `consolidation.json` in the same folder. Then write the start request and stop:
 
-**Wave 1 semantic-review T1-1 fix**: dispatch `grounded-synthesis-orchestrator`
-(the canonical agent name per grounded-synthesis ADR-007 §"Mission-Control
-Integration Contract"). The previously-documented `gap-report-agent` does not
-exist in the grounded-synthesis plugin — its agents are
-`grounded-synthesis-orchestrator.md`, `fact-extractor.md`, `coverage-checker.md`.
-
-```
-Task(
-    subagent_type="grounded-synthesis:grounded-synthesis-orchestrator",
-    description="ground draft against sources",
-    prompt=f"""
-    Run grounded-synthesis on the draft per the dispatch context:
-    {json.dumps(ctx.context, indent=2)}
-
-    Per ADR-007 in your plugin, write the handoff to the output_dir_override
-    (synthesis-discipline/iter-N/handoff.json).
-    """,
-)
+```json
+{"schema": "mission-control-request/1", "kind": "start",
+ "route": "grounded-synthesis:grounded-synthesis-orchestrator",
+ "input_path": "<DPO_DIR>/synthesis-discipline/iter-<ITERATION>/grounding-input.json"}
 ```
 
-**Step 3d** — Read the handoff JSON written to `<DPO_DIR>/synthesis-discipline/iter-<ITERATION>/handoff.json`. The handoff conforms to the grounded-synthesis writer schema (`schema_version: "1"`) per grounded-synthesis ADR-005 + ADR-007 — see `tests/fixtures/grounded-synthesis-handoff-v0.3.0.json` for the canonical shape. Bilateral lockstep is enforced by `TestBilateralHandoffLockstep` (ADR-049) which runs grounded-synthesis's own `validate_handoff()` against the fixture in CI. GROUNDING_HANDOFF = the parsed handoff dict.
+The agent writes its handoff to the `output_dir_override` of that input (ADR-007 of its plugin).
+
+**Step 3d** — After the restart, read CONSOLIDATION_RESULT back from `consolidation.json`, and read the handoff JSON written to `<DPO_DIR>/synthesis-discipline/iter-<ITERATION>/handoff.json`. The handoff conforms to the grounded-synthesis writer schema (`schema_version: "1"`) per grounded-synthesis ADR-005 + ADR-007 — see `tests/fixtures/grounded-synthesis-handoff-v0.3.0.json` for the canonical shape. Bilateral lockstep is enforced by `TestBilateralHandoffLockstep` (ADR-049) which runs grounded-synthesis's own `validate_handoff()` against the fixture in CI. GROUNDING_HANDOFF = the parsed handoff dict.
 
 ### Step 5 — Aggregate + decide via pure routing function
 
@@ -211,10 +221,10 @@ This agent reads from / writes to:
 Each sub-step's failures are translated into a status the routing function understands. See spec §6 for the full 25-mode failure inventory. Key cases:
 
 - Consolidation merger failure (read error, write error) → CONSOLIDATION_RESULT.status = `"needs_executor_consolidation"` (escalate to LOOP_BACK at iter < cap, PROCEED with `still_unmerged_at_cap` marker at cap).
-- Grounded-synthesis Task dispatch failure (handoff absent, malformed) → GROUNDING_HANDOFF.status = `"failed"` → routing returns MISSING.
+- Grounded-synthesis start failure (handoff absent, malformed) → GROUNDING_HANDOFF.status = `"failed"` → routing returns MISSING.
 
 ## Conventions
 
 - All Bash invocations use `uv run --quiet` (never bare `python3`, because uv supplies the Python and the packages that each call needs, so the host needs no Python setup).
-- All Task dispatches to other plugins use `Task(subagent_type=...)` — never imports, because each plugin is installed in its own folder, so the modules of another plugin are not on this plugin's path.
-- The agent body is intentionally pseudo-code, not executable Python — the actual coordination happens via Bash + Task calls. Math/validation lives in the Python helpers listed above.
+- An agent of another plugin is started by the session, from a start request — never imported, because each plugin is installed in its own folder, so the modules of another plugin are not on this plugin's path.
+- The agent body is intentionally pseudo-code, not executable Python — the actual coordination happens via Bash calls and the request file. Math/validation lives in the Python helpers listed above.

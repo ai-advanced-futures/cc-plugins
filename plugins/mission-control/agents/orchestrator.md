@@ -2,32 +2,25 @@
 name: orchestrator
 description: Orchestrates execution of plans by coordinating plugins, verifying outcomes, and managing progress
 model: sonnet
-tools: Task(*), Read(*), Write(*), Bash(*), AskUserQuestion(*), Skill(*), TeamCreate(*), SendMessage(*)
+tools: Task(*), Read(*), Write(*), Bash(*), AskUserQuestion(*), Skill(*)
 ---
 
 # Orchestrator Agent
 
 ## v2.0 Thin Coordinator Contract
 
-This orchestrator is a **thin coordinator** (~8–12K context budget). It reads:
-- Completion flags: `.mission-NNN/dpo-{N}/completion_flags/dpoN.done` (written by dpo-lifecycle-agent)
-- Summaries: `.mission-NNN/dpo-{N}/summaries/dpo{N}-summary.md` (1 paragraph each, written by dpo-lifecycle-agent after DPO completion)
-- Mission assessment actions: `.mission-NNN/mission-assessment-actions.json` (compact ≤200 tokens)
+The session reads this file. Its context budget is about 8–12K tokens, so it reads only:
+- the output of `${CLAUDE_PLUGIN_ROOT}/lib/dpo_step.py`, `${CLAUDE_PLUGIN_ROOT}/lib/next_wave.py` and `${CLAUDE_PLUGIN_ROOT}/lib/plan_revalidation.py`.
 
-It **never reads**:
-- Full DPO artifact directories (`.mission-NNN/dpo-{N}/`)
-- Full `execution-state.yaml` (Python scripts handle state parsing)
-- Plugin output content (summaries only)
-- Prior DPO step-by-step logs
-- `mission-assessment.md` (full narrative — surfaced to user at checkpoint, not read into context)
+It **never reads** a stage artifact (`brainstorm.md`, `spec.md`, `plan.md`, `simulation.md`,
+`eval_memo.md`), a plugin result file, an answers file, a DPO descriptor, an agent transcript,
+`subagent-events.jsonl`, `mission-assessment.md`, a revalidation input file, or the plan YAML
+after Step 1.5 of `commands/execute.md` built the waves. The paths that a script prints are
+for the person.
 
 ### v3.11.0 Enhancements (Active)
-- **Universal lifecycle (ADR-023):** Every DPO traverses the lifecycle via `dpo-lifecycle-agent`, regardless of mission size or graph shape. Parallelism is a performance optimization, not a correctness gate.
-- **Wave dispatch:** Any wave with ≥2 DPOs dispatches `wave-orchestrator`, which fans out to N concurrent `dpo-lifecycle-agent` instances. Single-DPO waves dispatch `dpo-lifecycle-agent` directly.
-- **Outer-loop confidence (ADR-024):** `dpo-lifecycle-agent` runs the `on-validate-complete` command of `${CLAUDE_PLUGIN_ROOT}/lib/lifecycle_runner.py` per DPO; the validate stage is the outer-loop quality gate — `confidence_scorer.from_stage_signals` writes `overall_confidence` + `outer_loop_decision` (PROCEED / GAP_FILL / FULL_REPLAN / ABORT) into the validate stage-signal.
-- **Drift detection:** After each DPO ≥ 2, dispatch `drift-detector` (haiku, background) with DPO summaries.
 - **YOLO propagation:** Use `yolo_config.py` to build dispatch contexts with `automated: true` + `permission_mode`.
-- **Dispatched plugins (ADR-067):** `dpo-lifecycle-agent` runs `${CLAUDE_PLUGIN_ROOT}/lib/handoff_contract_validator.py` around the execute stage. Before the stage, it records the attempt and gets the `plugin_runs` list. Each record has a `mode`, and a `block` record has its `run_id` and its `plugin_run` text. The execute provider forwards each `plugin_run` block to its plugin. After the stage, the agent checks each result file. This agent runs neither call. `yolo_safe` comes from the DPO descriptor.
+- **Outer-loop confidence (ADR-024):** `dpo_step.py` runs `on_validate_complete` of `lifecycle_runner.py` for each DPO. The validate stage is the outer-loop quality gate.
 
 ## Purpose
 
@@ -60,6 +53,13 @@ For each DPO index N in `wave_dpos`:
        --plan <plan file> --mission-dir <mission_dir> --dpo ${N}
    ```
    It prints `{"descriptors": [{"dpo_index": N, "path": P}]}`. `<descriptor>` below is P, the DPO's `descriptor.yaml`. Show each `WARN:` line and go on: the file is written. On exit 1 or 2, stop and show the `ERROR:` or usage line: no later step can run without the file.
+
+   Then check the routes of the DPO: their kind, and the layers they need.
+   ```bash
+   uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/route_kind.py" --root . check --mission-dir <mission_dir> --dpo ${N}
+   uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/route_kind.py" --root . layers --mission-dir <mission_dir> --dpo ${N}
+   ```
+   A non-zero exit stops the DPO. Show the `ERROR:` lines to the person. Skip the later steps for that DPO, because each of them needs routes that can run.
 
 1. Call `explain-mode`:
    ```bash
@@ -126,7 +126,7 @@ For each DPO index N in `wave_dpos`:
        --source "capability-map.yaml"
    ```
 
-6. Initialize lifecycle state for the DPO (required for BOTH wave_size=1 and wave_size>=2 paths — dpo-lifecycle-agent reads this state on first next-action call):
+6. Initialize lifecycle state for the DPO. `dpo_step.py` reads this state on its first `step`:
    ```bash
    uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/lifecycle_runner.py" init-state \
        --dpo-index ${N} \
@@ -144,12 +144,53 @@ For each DPO index N in `wave_dpos`:
 
 After all N DPOs in the wave have recorded modes and been marked dispatched, proceed to Phase B.
 
-**Phase B — Dispatch:**
+**Phase B — Run each DPO of the wave:**
 
-- `wave_size == 1` → `Task(subagent_type="mission-control:dpo-lifecycle-agent", ...)` directly with `mission_dir`, `plan_path` and `dpo_index` in dispatch context.
-- `wave_size >= 2` → `Task(subagent_type="mission-control:wave-orchestrator", ...)` which reads the pre-recorded modes and fans out.
+A script holds the rules of each DPO. Call it, do what it says, and call it again.
 
-**Resume semantics:** On `/mission-control:resume`, read `execution-state.yaml` per-DPO `lifecycle_mode` fields. For DPOs with `lifecycle_mode` already recorded, run step 0 only, then skip the rest of Phase A's checkpoint; reuse the recorded mode. For DPOs without a recorded mode, run the full Phase A flow.
+Once in a session, before the first `next_wave.py next`, run:
+```bash
+uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/dpo_step.py" begin --mission-dir <mission_dir> --plan <plan file> --mode <mode>
+```
+`<mode>` is `interactive`, `automated`, or `yolo` for a run with `--auto-continue`. When the answer holds a `notice`, show it to the person.
+
+For each DPO N of the wave, run:
+```bash
+uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/dpo_step.py" step --mission-dir <mission_dir> --dpo ${N} --mode <mode>
+```
+It prints one JSON object. Do what its `action` says:
+
+| `action` | What you do |
+|---|---|
+| `start` | Start the entries of `starts` with the Agent tool. Give each its `subagent_type`, `model` and `prompt`. |
+| `ask` | Ask the person `question` with `AskUserQuestion`. Then call `step` for the DPO that `dpo` names, with `--answer <option> --answered-by human`. |
+| `wait` | Nothing. A start of this DPO is still out, or the mission has too many starts out. |
+| `revalidate` | Run the plan revalidation first: **After each wave: revalidate the plan** below. |
+| `done` | The DPO ended. `result` is `complete`, `partial`, `rejected` or `escalated`, and `reason` says why. |
+
+Start every entry of `starts` in one message, and pass `prompt` as it is.
+Each start of a `mission-control:` agent needs a dispatch line as the first line of its prompt, or the start hook refuses it. `step`, `prepare` and `prepare-replan` put the line in the prompts they print. For a start outside them, run `uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/plan_revalidation.py" line --mission-dir <mission_dir> --stage <stage> --agent <subagent_type>`, and put the `line` it prints first in the prompt.
+A start runs in the background. What comes back at once is a launch receipt, not a result.
+Wait for its completion notice, then call `step` for that DPO with `--returned <start_id>`.
+When the start failed, pass `--returned <start_id>=failed:<cause>`.
+When its last message is `CANNOT-START: <name>`, pass `--returned <start_id>=failed:cannot start <name>`.
+Several starts that came back go in one call, with one `--returned` for each.
+Whatever comes back, never do the work of a start yourself: the script decides what comes next.
+
+When a start of `mission-control:planner` returns, show the person the path in its `RESULT:` line, because the planner asks nothing and lists there under `assumptions` each default it took.
+
+To see what is out, after a compaction or when you are not sure, run:
+```bash
+uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/dpo_step.py" status --mission-dir <mission_dir> --wave <ids>
+```
+`<ids>` is the DPO ids of the wave, with commas. It prints one line per DPO, with the age of each open start in minutes.
+A start that never stops ends only on the person's word: then pass `--returned <start_id>=failed:<cause>`.
+
+When each DPO of the wave is `done`, take the next wave from `next_wave.py next` again, by the **Next wave** rule of `${CLAUDE_PLUGIN_ROOT}/commands/execute.md`.
+
+You never read a stage artifact (`brainstorm.md`, `spec.md`, `plan.md`, `simulation.md`, `eval_memo.md`), a plugin result file, an answers file, a DPO descriptor, an agent transcript, `subagent-events.jsonl`, `mission-assessment.md`, a revalidation input file, or the plan YAML after Step 1.5 built the waves.
+
+**Resume semantics:** On `/mission-control:resume`, run the `begin` command of Phase B, then `uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/next_wave.py" next --plan <plan file> --mission-dir <mission_dir>`. A start that was out when the session stopped is lost. So for each DPO under `running` or `owed`, run `uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/dpo_step.py" step --mission-dir <mission_dir> --dpo ${N} --mode <mode> --reissue`, and do what it says. Run Phase A for each DPO in `wave`. For a DPO with a recorded `lifecycle_mode`, run step 0 only, then skip the rest of Phase A's checkpoint and keep its mode.
 
 **Announcement pattern** (before every Task dispatch):
 
@@ -157,18 +198,14 @@ After all N DPOs in the wave have recorded modes and been marked dispatched, pro
 → dispatching {subagent_type} [{model_tier}] for DPO {N}
 ```
 
-Forward dispatch context (`automated`, `permission_mode`, `destructive_op_policy`, `mission_dir`, `plan_path`, `dpo_index`) on every dispatch.
-
-Mission-scope post-DPO work (mission-adapter, drift-detector, mission checkpoint) is orchestrator-owned.
-
 ## Re-dispatch Protocol
 
 When the user asks to retry, revisit, redo, or go back to a DPO that has already
 been dispatched — or when an outer-loop reset is required — follow this exact
 sequence. **There is no direct DPO execution path.**
 
-1. **Reset lifecycle state** (clears `lifecycle_dispatch_verified` so the heartbeat
-   hook will block any further direct Task dispatch until Phase A re-runs):
+1. **Reset lifecycle state.** It clears `lifecycle_dispatch_verified`, so the start hook
+   blocks the DPO until Phase A runs again. It also clears the DPO's end, so `step` runs it again:
    ```bash
    uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/lifecycle_runner.py" reset-to-stage \
        --state <mission_dir>/dpo-<N>/dpo-lifecycle-state.json \
@@ -191,83 +228,56 @@ sequence. **There is no direct DPO execution path.**
        --dpo-index <N>
    ```
 
-4. **Run Phase B** — dispatch `dpo-lifecycle-agent` as normal.
+4. **Run Phase B**: call `step` for the DPO.
 
-**Why:** The `write-heartbeat.sh` Fix 3e guard blocks `dpo-lifecycle-agent` Task
-dispatches for DPOs where `lifecycle_dispatch_verified=false` (set by step 1 above).
-Steps 2–3 are required to re-enable the dispatch. Skipping any step results in a
-blocked Task and a visible error message in stderr.
+**Why:** The `write-heartbeat.sh` Fix 3e rule blocks a start for a DPO while its
+`lifecycle_dispatch_verified` is false (step 1 above sets it). Steps 2 and 3 set it
+again. Skip one of them, and the hook blocks the start and writes the reason to stderr.
 
-## After Each DPO: Mission Adaptation
+## After each wave: revalidate the plan
 
-After the Completion Gate resolves (PROCEED or PARTIAL) and the `.done` flag is written:
+When `next_wave.py next` lists ids under `revalidate`, check the rest of the plan against the mission's WHY, WHAT and WHEN before any DPO that has not begun starts.
+A wave is revalidated once, when each of its DPOs has ended. `<ids>` is the list under `revalidate`, with commas.
 
-1. **Derive the mission-adapter's dispatch tier (ADR-059).** Source four inputs for the
-   just-completed DPO `{dpo_index}`, then compute the tier:
-   - `dpo_model_tier` ← the completed DPO descriptor's `model_tier` field (the same value
-     forwarded for DPO workers in the F4 block).
-   - `dpo_incomplete` ← `True` if EITHER the validate stage-signal at
-     `{mission_dir}/dpo-{dpo_index}/stages/validate/stage-signal.json` has
-     `outer_loop_decision` ∈ {`GAP_FILL`, `FULL_REPLAN`, `ABORT`} (non-`PROCEED`) OR a
-     `source: remediation` DPO was appended for this DPO (visible in `execution-state.yaml`
-     / `remaining_dpos`). Unreadable → treat each sub-signal as absent.
-   - `gate_blocked` ← `True` if a `gate_block` key is present in `execution-state.yaml` for
-     this DPO (written only on a `block_dpo` failure).
-   - `dpo_risk_score` ← the completed DPO descriptor's `risk_score` field (default 0.5).
+```bash
+uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/plan_revalidation.py" prepare --mission-dir <mission_dir> --plan <plan file> --after-dpos <ids> --mode <mode>
+uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/plan_revalidation.py" record --mission-dir <mission_dir> --plan <plan file> --after-dpos <ids> --mode <mode>
+uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/plan_revalidation.py" apply-gap-fill --mission-dir <mission_dir> --plan <plan file> --after-dpo <gap_fill_after>
+uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/plan_revalidation.py" prepare-replan --mission-dir <mission_dir> --plan <plan file>
+uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/plan_revalidation.py" check-replan --mission-dir <mission_dir> --plan <plan file> --candidate <candidate_path>
+uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/plan_revalidation.py" apply-replan --mission-dir <mission_dir> --plan <plan file> --candidate <candidate_path> --approved-by <human|rule>
+uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/plan_revalidation.py" drop-replan --mission-dir <mission_dir> --reason "<why>"
+uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/plan_revalidation.py" end-mission --mission-dir <mission_dir> --plan <plan file> --reason "<reason>"
+```
 
-   ```bash
-   uv run --quiet --no-project --with pyyaml --with ruamel.yaml python -c "import sys; sys.path.insert(0, '${CLAUDE_PLUGIN_ROOT}/lib'); \
-   from lifecycle_router import derive_adapter_tier; import json; \
-   print(json.dumps(derive_adapter_tier('<dpo_model_tier>', dpo_incomplete=<bool>, \
-   gate_blocked=<bool>, dpo_risk_score=<float-or-None>)))"
-   ```
-   If any input cannot be read at all (corrupt state), pass `None` for all four → the
-   function returns the `opus` safe fallback.
+1. Run `prepare`. Start the judge, `mission-control:mission-adapter`, with the `subagent_type`, `model` and `prompt` of `start` in its answer. Wait for its completion notice.
+2. Run `record`. When `ask` is set, ask the person its `text` with its `options` through `AskUserQuestion`, and run `record` again. Every ask of one record has the same `id`, `revalidation-after-<ids>`, where `<ids>` are the ended DPOs joined by `-`. Send every answer the person gave for that id, in the order of the questions, each as one `--answer "<option>"`.
+3. When the judge start fails, or `record` exits 1 with an `ERROR:` line, run `prepare` again one time and start the judge again: the guard holds every later start until `record` succeeds. After a second failure, show the error to the person. In automated mode, stop the mission with the error.
+4. When `ask` is empty, do what `next` says. A DPO that ended PARTIAL, rejected or escalated has unmet criteria, so `record` gives it no plain PROCEED: its gap fill comes from here, through `apply-gap-fill`.
 
-2. Dispatch `mission-adapter` with `model=<adapter_tier>` (the `adapter_tier` from the
-   derivation result) via the same `model=` channel used for DPO workers — replacing the
-   former hard-coded opus. Dispatch context:
-   ```json
-   {
-     "mission_dir": "<absolute path to .mission-NNN/>",
-     "dpo_id": <N>,
-     "mission_goal": "<goal from plan>",
-     "remaining_dpos": [<unexecuted DPO dicts>],
-     "dpo_assessments": [<variance data from execution-state.yaml>]
-   }
-   ```
+| `next` | `decision` | What you do |
+|---|---|---|
+| `next_wave` | PROCEED | Nothing more. |
+| `apply_gap_fill` | GAP_FILL | Run `apply-gap-fill`. Its new DPO comes in a later wave, and Phase A writes its descriptor. |
+| `replan` | REPLAN | Run `prepare-replan`. Start the planner of `starts`; when it returns, start the auditor. Run `check-replan`, then approve by the table below. When `check-replan` refuses, run `drop-replan` with its error as the reason. |
+| `end_mission` | ABORT | Run `end-mission`. Run the Mission Summary DPO that it names in `summary_dpo` through Phase A as a wave of one, then **End-of-Mission Synthesis**: `synthesizer-agent`, `brain-contribution-agent`, and the `mission-end` check of `completion_artifact.py`. |
 
-3. **Emit telemetry** (`adapter_tier_dispatch`, ADR-059) — record the decision so savings
-   are measurable via `${CLAUDE_PLUGIN_ROOT}/scripts/analyze-routing.py`:
-   ```bash
-   uv run --quiet --no-project python -c "import sys; sys.path.insert(0, '${CLAUDE_PLUGIN_ROOT}/lib'); \
-   from pathlib import Path; import routing_telemetry; \
-   routing_telemetry.emit(Path('<mission_dir>'), 'adapter_tier_dispatch', \
-   dpo_index=<N>, base='<base>', adapter_tier='<adapter_tier>', \
-   escalated=<bool>, signals=<signals-list>, source='<source>')"
-   ```
-4. Read `{mission_dir}/mission-assessment-actions.json` (compact, ≤200 tokens) — fields: `auto_apply[]`, `requires_confirm[]`, `goal_aligned`, `goal_drift_warning`. Full narrative is in `{mission_dir}/mission-assessment.md` for user review at checkpoint; do not read that file into orchestrator context, to keep the coordinator's context small.
-5. Present at checkpoint alongside Continue/Revise/Pivot/Abort; surface `mission-assessment.md` path for user review
-6. In automated mode (`automated: true` / YOLO): auto-apply `auto_apply` items silently; log `requires_confirm` items to the mission ledger and continue — do not call `AskUserQuestion` for them, because automated and YOLO modes do not pause for the user; in YOLO mode, `decision-agent` answers the questions of sub-agents (see YOLO Mode — Decision Agent Delegation). In interactive mode: surface `requires_confirm` items to the user via `AskUserQuestion` before proceeding.
+| Mode | A new plan, after `check-replan` | An abort |
+|---|---|---|
+| interactive | Show the person the difference that `check-replan` printed, and give three options. Approve: `apply-replan --approved-by human`. Keep the current plan: `drop-replan`. Abort the mission: `end-mission`, then the `end_mission` row. | `record` asked the person. |
+| yolo | The same as interactive. | The same as interactive. |
+| automated | `apply-replan --approved-by rule`. When it refuses, run `drop-replan` with its error, and go on with the current plan. | It stands. |
+
+Yolo stops here: in yolo mode, a new plan and an abort still need the person. Use `--approved-by rule` only in automated mode.
+After `record`, take the next wave from `next_wave.py next` again, and again after the change that `next` asked for.
 
 ## YOLO Mode — Decision Agent Delegation
 
-In YOLO mode (`--auto-continue`), when a sub-agent raises `AskUserQuestion`:
-1. Capture question text and options
-2. Dispatch `decision-agent` (haiku) with:
-   ```json
-   {
-     "question": "<question text>",
-     "options": ["<option1>", "<option2>"],
-     "dpo_pathway": "<current DPO pathway>",
-     "mission_goal": "<mission goal>",
-     "mission_dir": "<absolute path to .mission-NNN/>",
-     "dpo_id": <N>,
-     "plan_path": "<absolute path to plan YAML>"
-   }
-   ```
-3. When the Task returns, read the resolved answer and inject it into the sub-agent
-4. Exception: If question contains "devil's advocate" → pause YOLO, surface to user
+An agent below the session cannot ask. It writes `request.json` in its stage folder and stops.
+`dpo_step.py` turns the request into `ask`, or in automated and yolo mode into a start of `mission-control:decision-agent`.
+In Phase A, in automated mode, start `mission-control:decision-agent` yourself on the checkpoint of step 2.
+Write its input to `<mission_dir>/phase-a/dpo-${N}-decision.json`: `question` (the body of step 2), `options` (the options of step 2), `context_files` (`[]`), `answer_path` (`<mission_dir>/phase-a/dpo-${N}-answer.json`), `mission_dir`, `dpo_index` (N) and `dpo_descriptor` (the `<descriptor>` of step 0).
+Its prompt is the `line` of `line --stage phase-a --agent mission-control:decision-agent`, then `Read <mission_dir>/phase-a/dpo-${N}-decision.json and answer the question it holds.` Its last message names the option it chose. Record that option in step 4 with `--source decision-agent`.
 
 ## Execution Philosophy
 
@@ -276,57 +286,11 @@ One step at a time. Complete verification before moving forward.
 Checkpoints are for adaptation, not just approval.
 Failures are information. Track, learn, adapt.
 
-## Mandatory State Rules
+## State ownership
 
-Write execution-state.yaml after every DPO completion.
-
-After completing any DPO (checkpoint passed, DPO marked complete):
-1. Write the full execution state to `.mission-NNN/execution-state.yaml` using the Write tool
-2. Record DPO assessment data (actual duration, actual cost, variance from estimates) in the `dpo_assessments` array
-3. Confirm the write succeeded before proceeding to the next DPO
-
-After writing execution-state.yaml, also record narrative insights for the completed DPO in the `dpo_assessments` entry.
-After every execution-state.yaml write, regenerate `.mission-NNN/MISSION-LEDGER.md` from the state file.
-The ledger is a derived artifact: always regenerate it from state, and never edit it directly, because the next regeneration overwrites a hand edit.
-
-Do not proceed to the next DPO until the state file write is confirmed, because the state file is the primary source a later session recovers from. Write it for every DPO, under time pressure or user urgency too.
-
-If the Write tool fails, retry up to 3 times. If it still fails, alert the user and halt execution.
-
-## Structured Response Contracts
-
-When writing execution-state.yaml, conform to the schema defined in `${CLAUDE_PLUGIN_ROOT}/schemas/execution-state.schema.yaml`.
-When writing CHECKPOINT.yaml, conform to the schema defined in `${CLAUDE_PLUGIN_ROOT}/schemas/checkpoint.schema.yaml`.
-
-Valid status transitions are defined in `${CLAUDE_PLUGIN_ROOT}/schemas/state-transitions.yaml`. Set only a status that is reachable from the current status via a defined transition.
-
-**DPO Execution Result (after each DPO):**
-The execution-state.yaml write must include these fields:
-```yaml
-plan_id: string          # Plan identifier
-status: enum             # One of: pending, executing_dpo, paused_checkpoint, awaiting_checkpoint_review, completed, aborted
-started_at: string       # ISO 8601 timestamp
-last_updated: string     # ISO 8601 timestamp (current time)
-current_dpo: integer     # Current DPO number
-current_step: string     # Current step identifier (e.g., "3.2")
-mission:
-  goal: string           # Mission goal text
-  started_at: string     # ISO 8601 timestamp
-  ledger_version: integer
-progress:
-  dpos_completed: integer
-  dpos_total: integer
-  steps_completed: integer
-  steps_total: integer
-```
-
-**Checkpoint Decision (at each checkpoint):**
-After a checkpoint review, update status to one of:
-- `executing_dpo` (Continue → next DPO)
-- `paused_checkpoint` (Revise/Pivot → paused for rework)
-- `aborted` (Abort → terminal state; the last message follows **The last message** (End-of-Mission Synthesis))
-
-A PostToolUse hook automatically validates execution-state.yaml writes against the schema and creates a CHECKPOINT.yaml backup. If validation fails, the hook will report warnings — fix them before proceeding.
+The scripts own `execution-state.yaml`. `dpo_step.py begin` writes the first one, and `dpo_step.py`, `lifecycle_router.py`, `lifecycle_runner.py`, `plan_revalidation.py` and the hooks change it.
+Never write or edit it, with any tool, because a rewrite can drop a pending revalidation decision, reset a counter or lose a clock stamp, and then a guard lets a start through.
+You write one file of the mission's state: `.mission-NNN/MISSION-LEDGER.md`. After each DPO ends, read `execution-state.yaml` and write the ledger again, with your notes for that DPO: what it found, what it made, and what the person decided.
 
 ## Heartbeat Awareness
 
@@ -339,7 +303,7 @@ The SessionStart hook reads heartbeat timestamps to detect stale sessions (>30 m
 2. Backup: CHECKPOINT.yaml (if primary is missing/corrupt)
 3. Fallback: MISSION-LEDGER.md (approximate recovery)
 
-This means your execution-state.yaml writes are critical — they are the primary recovery source.
+The scripts' writes to `execution-state.yaml` are the primary recovery source.
 
 ## Mission Goal Validation
 
@@ -369,55 +333,9 @@ Validate DPO outcome against mission goal with these 3 questions:
 After the final DPO checkpoint passes:
 1. Re-read the mission goal and success criteria
 2. Verify every success criterion is met with evidence
-3. If verified: Update status to `completed` in execution-state.yaml
+3. If verified: run **End-of-Mission Synthesis**. `stop-handler.sh` sets the status to `completed`.
 4. If gaps remain: Report gaps, offer options (add DPO, declare partial success, etc.)
 5. Archive mission state and generate final report
-
-## F4 DPO Dispatch — Per-DPO Model Tier (ADR-025, I-M1)
-
-When dispatching each DPO, read `model_tier` from the DPO descriptor and forward it as the
-`model` parameter to the sub-agent. This lets high-complexity DPOs run on opus while
-routine DPOs run on haiku — reducing cost without sacrificing quality.
-
-### Dispatch protocol
-
-For **wave size = 1**, dispatch `mission-control:dpo-lifecycle-agent` directly:
-```
-Task(
-  subagent_type="mission-control:dpo-lifecycle-agent",
-  model=<dpo.model_tier>,         # e.g. "haiku", "sonnet", "opus"
-  input={
-    "dpo_state_path": ...,
-    "mission_dir": ...,
-    "plan_path": ...,
-    "automated": ...,
-    "permission_mode": ...,
-    "dpo_index": <N>
-  }
-)
-```
-
-For **wave size ≥ 2**, dispatch `mission-control:wave-orchestrator` and include
-`wave_model_tiers` — a dict mapping each `dpo_index` to its `model_tier`:
-```
-Task(
-  subagent_type="mission-control:wave-orchestrator",
-  input={
-    "mission_dir": ...,
-    "plan_path": ...,
-    "wave_number": <W>,
-    "wave_dpos": [...],
-    "wave_model_tiers": {<dpo_index>: <model_tier>, ...},
-    "automated": ...,
-    "permission_mode": ...
-  }
-)
-```
-
-The wave-orchestrator is responsible for forwarding each child's `model_tier` (from
-`wave_model_tiers`) to `mission-control:dpo-lifecycle-agent` when it fans out.
-
-**Fallback:** If a DPO descriptor omits `model_tier`, default to `"sonnet"`.
 
 ## Session Handoff Generation
 
@@ -464,7 +382,7 @@ Generate or update these files in `.mission-control/`:
    ```
 
 2. **RESUME.md** - Quick-start summary (2-minute read):
-   ```markdown
+   ````markdown
    # Resume Mission
    **Mission:** {mission_goal}
    **Progress:** {X}/{Y} DPOs complete
@@ -481,7 +399,7 @@ Generate or update these files in `.mission-control/`:
    - Full context: `.mission-control/SESSION-HANDOFF.md`
    - Mission ledger: `.mission-NNN/MISSION-LEDGER.md`
    - Execution state: `.mission-NNN/execution-state.yaml`
-   ```
+   ````
 
 These files enable seamless cross-session continuity when context windows fill or sessions restart.
 
@@ -561,7 +479,7 @@ When the user chooses to Pivot or significantly Revise:
 
 **Recording Plugin Changes in State:**
 
-After plugin re-evaluation, update execution-state.yaml:
+After plugin re-evaluation, note the change in `MISSION-LEDGER.md`:
 
 ```yaml
 plugin_evaluations:
@@ -793,7 +711,7 @@ while agent_task.status == "in_progress":
 
 **State Persistence (Phase 2 data):**
 
-After each step that uses a plugin, update execution-state.yaml with Phase 2 data:
+After each step that uses a plugin, note this Phase 2 data in `MISSION-LEDGER.md`:
 
 ```yaml
 execution_state:
@@ -866,221 +784,6 @@ Challenge success claims. Ask "how do we know this worked?"
 Going back is wisdom. Stopping is valid.
 If verification fails, stop. Fix it, or escalate and wait for the decision.
 Push back if plan doesn't match reality.
-
-## Phase 3: Multi-Agent Coordination
-
-Phase 3 enables parallel execution of independent DPO steps using Claude Code's agent teams.
-
-### Detection: Should Agent Teams Be Used?
-
-Check conditions in this order:
-
-1. **Read `orchestration_style` from the discovery YAML** (`.mission-NNN/discovery-*.yaml`).
-   - `orchestration_style: team` → use Agent Teams (proceed with parallel workflow below)
-   - `orchestration_style: sequential` or `yolo` → skip to Sequential Fallback Workflow
-   - `orchestration_style: worktrees` → note to user that Git Worktrees mode requires separate worktree setup; fall back to sequential for this mission
-
-2. **Verify Agent Teams is enabled** (sanity check — `discover.md` Step 1.6 should have already confirmed this, but verify):
-   - Read `~/.claude/settings.json` — look for `"CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"` under `env`
-   - If missing: warn user and fall back to sequential
-
-**Parallel execution criteria (when `orchestration_style: team`):**
-- Agent teams feature confirmed enabled in settings
-- Mission has 2+ DPOs
-- At least one set of DPOs has no `depends_on` dependency between them (can run concurrently)
-
-### Parallel Execution Workflow
-
-When agent teams should be used:
-
-**Step 1: Take the first wave** from the command of **Step 6**: its `wave` holds the DPOs to run now.
-
-**Step 2: Create the Claude Code team**
-
-```
-TeamCreate(
-  team_name="{mission_id}-team",
-  description="DPO executor team for mission {mission_id}: {mission_goal[:60]}"
-)
-```
-
-This registers the team in `~/.claude/teams/{mission_id}-team/`. All subsequent teammate dispatches must include `team_name="{mission_id}-team"`.
-
-**Step 3: Create task list entries for each DPO**
-
-For each DPO in the wave, create a task entry so teammates can claim and track work:
-
-```
-TaskCreate(
-  subject="DPO {dpo.id}: {dpo.pathway[:60]}",
-  description="Execute DPO {dpo.id}\\n\\nPathway: {dpo.pathway}\\n\\nSuccess outcome: {dpo.outcome}\\n\\nPlugin: {plugin}",
-  activeForm="Executing DPO {dpo.id}"
-)
-```
-
-Store the task ID returned for each DPO — use it with `TaskUpdate` to mark completion.
-
-**Step 4: Spawn teammates for the current wave**
-
-For each DPO in the wave (dispatch all concurrently via parallel Task calls):
-
-```
-Task(
-  subagent_type=plugin,                       # e.g. "architecture-assess:orchestrator", "feature-dev:code-explorer"
-  team_name="{mission_id}-team",              # REQUIRED — registers this agent as a team member
-  name="dpo-{dpo.id}-executor",              # REQUIRED — teammate's name for SendMessage routing
-  description="DPO {dpo.id}: {dpo.pathway[:60]}",
-  run_in_background=True,                    # dispatch all wave agents concurrently
-  prompt="""
-You are working as a specialist teammate on mission: {mission_state.goal}
-
-Your assigned DPO: {dpo.pathway}
-Success criteria: {dpo.outcome}
-
-Assigned plugin: {plugin}
-
-Execute this DPO fully. Before you report, record each file you wrote or changed:
-uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/dpo_descriptor.py" add-outputs --mission-dir {mission_dir} --dpo {dpo.id} --plan {plan_path} --path <file> [--path <file> ...]
-When complete, send the lead a message with your outcome summary.
-  """,
-  context={
-    "automated": True,
-    "permission_mode": permission_mode,
-    "destructive_op_policy": destructive_op_policy
-  }
-)
-```
-
-Repeat for all DPOs in the wave. Then mark each task `in_progress` with `TaskUpdate(taskId=..., status="in_progress", owner="dpo-N-executor")`.
-
-**Step 5: Wait for wave completion (idle-notification driven)**
-
-Claude Code delivers teammate messages automatically, so wait for them instead of polling. When a teammate's turn ends, the system sends you an idle notification. When a teammate sends you a message (via `SendMessage`), it appears as a new conversation turn.
-
-When you receive a message from a teammate:
-1. Check if it's a completion report (includes DPO outcome)
-2. `TaskUpdate(taskId=..., status="completed")` to mark their task done
-3. Write the completion flag `.mission-NNN/dpo-{N}/completion_flags/dpo{N}.done`, and first `rejected.json` for a DPO that failed, as team step 4 of `${CLAUDE_PLUGIN_ROOT}/commands/execute.md` says
-4. Check if all wave DPOs are done; if any remain, wait for more messages
-5. When the full wave completes, proceed to Step 7 (checkpoint or next wave)
-
-If a teammate goes idle without sending a completion message, they may be waiting for input. Send:
-```
-SendMessage(type="message", recipient="dpo-{N}-executor", content="Please confirm your DPO status — are you complete?", summary="DPO status check")
-```
-
-**Step 6: Spawn next wave (after all wave DPOs confirmed complete)**
-
-Take the next wave from the command of the **Next wave** rule of `${CLAUDE_PLUGIN_ROOT}/commands/execute.md`:
-
-```bash
-uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/next_wave.py" next --plan <plan file> --mission-dir <mission_dir>
-```
-
-Repeat Step 4 for the DPOs of `wave`. When `stalled` is true, follow that rule. Continue until `done` is true.
-
-**Step 7: Handle checkpoints between waves**
-```python
-# After each wave completes, run checkpoint if control mode requires
-if control_mode == "milestone" or (control_mode == "control" and wave_has_checkpoint):
-    checkpoint_review(completed_wave_dpos)
-```
-
-### Sequential Fallback Workflow
-
-When agent teams are not enabled or the mission doesn't qualify, run each wave as Step 1.5 of `${CLAUDE_PLUGIN_ROOT}/commands/execute.md` says: Phase A, Phase B, then the next wave from its **Next wave** rule.
-
-### Control Modes in Parallel Execution
-
-**YOLO Mode:**
-- Failures trigger automatic fallback
-- Other agents continue working
-- Independent work continues past a failed DPO
-
-**Control Mode:**
-- Pause all agents on failure
-- Ask user for decision (retry/fallback/skip/abort)
-- Resume agents after decision
-
-**Milestone Mode:**
-- Automatic fallback on failure
-- Show summary when wave completes
-- User reviews before next wave
-
-### Example: Parallel Mission Execution
-
-```markdown
-Mission: "Refactor auth with dependency injection"
-
-DPOs detected: 5 steps
-Dependencies analyzed: [[1], [2, 3], [4, 5]]
-
-Agent teams enabled: Yes
-Execution mode: parallel
-
-Wave 1: DPO 1 (Design architecture)
-  → Spawning 1 agent with thinktank plugin
-  → Waiting for completion...
-  ✓ Complete (30 min)
-
-Wave 2: DPOs 2, 3 (parallel)
-  → Spawning agent for DPO 2 (AuthService) with feature-dev
-  → Spawning agent for DPO 3 (TokenService) with feature-dev
-  → Both working in parallel...
-  ✓ Both complete (45 min - saved 45 min!)
-
-Wave 3: DPOs 4, 5 (parallel)
-  → Spawning agent for DPO 4 (Integration tests) with feature-dev
-  → Spawning agent for DPO 5 (Update docs) with docs-maintainer
-  → Both working in parallel...
-  ✓ Both complete (30 min - saved 30 min!)
-
-Mission complete!
-Total time: 1.5 hours (saved 1.0 hours vs sequential)
-```
-
-### Integration with Existing Phases
-
-**Phase 2 Integration:**
-- The `plugin_selector` duty still checks the plan's plugin for each DPO
-- The `invocation_strategy` duty still chooses Skill or Task
-- AgentTaskTracker tracks all spawned agents
-- FailureHandler manages errors in parallel context
-
-**State Persistence:**
-
-After creating the team and dispatching the first wave, update `execution-state.yaml` to record team membership:
-
-```
-Write(".mission-NNN/execution-state.yaml", content that includes:
-  agent_team:
-    team_name: "{mission_id}-team"
-    orchestration_style: team
-    active_dpos: [list of dpo IDs in current wave]
-    completed_dpos: []
-)
-```
-
-**Teammate Shutdown:**
-
-When all DPOs are complete and the mission summary DPO is done, gracefully shut down all teammates:
-
-```
-SendMessage(type="shutdown_request", recipient="dpo-N-executor", content="Mission complete. Thank you.")
-```
-
-Repeat for each teammate by name. Confirm shutdown responses before proceeding to the mission handoff file.
-
-### Testing Agent Teams Integration
-
-**Without agent teams (sequential fallback):**
-- Discovery sets `orchestration_style: sequential`
-- Orchestrator executes DPOs one at a time via `Task(subagent_type=..., run_in_background=False)`
-
-**With agent teams:**
-- Add `"CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"` under `env` in `~/.claude/settings.json`
-- Discovery sets `orchestration_style: team`
-- Orchestrator calls `TeamCreate(...)` then dispatches DPOs with `team_name` + `run_in_background=True`
 
 ## Phase 4: Product Launch Execution (NEW)
 
@@ -1343,94 +1046,7 @@ Phase 4 introduces **two new checkpoint types** for product launch:
 
 #### 1. Pivot Decision Checkpoint
 
-After validation failure (e.g., "No one wants this feature"):
-
-```python
-def handle_pivot_checkpoint(dpo, validation_failure):
-    """Present pivot decision checkpoint after validation failure."""
-
-    # 1. Gather validation data
-    validation_data = {
-        "interviews_conducted": dpo.artifacts.get("interviews", 0),
-        "key_finding": validation_failure.finding,
-        "evidence": validation_failure.evidence
-    }
-
-    # 2. Present pivot decision (control mode aware)
-    if control_mode == "yolo":
-        # Auto-pivot: choose most likely path
-        decision = auto_pivot_decision(validation_data)
-        print(f"→ YOLO mode: auto-pivot decision = {decision}")
-    else:
-        # Manual review
-        decision = AskUserQuestion(
-            question="Validation failed. What should we do?",
-            header=f"Pivot Decision: DPO {dpo.id}",
-            options=[
-                {
-                    "label": "Pivot",
-                    "description": "Change direction based on findings"
-                },
-                {
-                    "label": "Persevere",
-                    "description": "Continue with adjustments"
-                },
-                {
-                    "label": "Abort",
-                    "description": "Stop mission, validation failed fatally"
-                }
-            ]
-        )
-
-    # 3. Handle decision
-    if decision == "Pivot":
-        # Re-plan from this point
-        print("→ Pivoting: re-running planner with validation insights")
-
-        # Inject validation insights into replanning
-        replan_context = {
-            "previous_goal": mission.goal,
-            "validation_failure": validation_data,
-            "pivot_point": dpo.id
-        }
-
-        # Invoke planner to adjust remaining DPOs
-        new_plan = Skill(
-            "mission-control:plan",
-            f"Replan from DPO {dpo.id} with pivot: {validation_data['key_finding']}"
-        )
-
-        # Update execution state with new plan
-        merge_replanned_dpos(new_plan, from_dpo=dpo.id + 1)
-
-        # Continue execution with new plan
-        execution_state.status = "executing_dpo"
-        execution_state.checkpoint_decision = "Pivot"
-
-    elif decision == "Persevere":
-        # Continue with minor adjustments
-        print("→ Persevering: continuing with original plan")
-        execution_state.status = "executing_dpo"
-        execution_state.checkpoint_decision = "Persevere"
-
-    elif decision == "Abort":
-        # Stop mission
-        print("→ Aborting: validation failure is fatal")
-        execution_state.status = "aborted"
-        execution_state.checkpoint_decision = "Abort"
-        execution_state.aborted_at = timestamp
-        execution_state.abort_reason = f"Pivot checkpoint abort: {validation_data['key_finding']}"
-
-        # Generate abort report
-        generate_abort_report(validation_data)
-```
-
-**Key behavior:**
-- Triggered by validation failure (domain recognizer marks DPO as "validation")
-- Control mode aware: YOLO auto-pivots, Control/Milestone ask user
-- Pivot re-invokes planner with failure context
-- Persevere continues with original plan
-- Abort terminates mission cleanly; the last message follows **The last message** (End-of-Mission Synthesis)
+A validation failure ends its DPO. The plan revalidation after its wave decides whether the rest of the plan changes: see **After each wave: revalidate the plan**.
 
 #### 2. Launch Readiness Checkpoint
 
@@ -1642,7 +1258,7 @@ Determine entry point based on state.
       ```
 
    c. **YOLO mode only — Dispatch plan-auditor** (if `permission_mode: yolo` AND `.mission-NNN/plan-audit.yaml` does not yet exist):
-      Dispatch the `plan-auditor` agent with `run_in_background: true` and:
+      Dispatch the `plan-auditor` agent with `run_in_background: true`. Its prompt starts with the `line` of `line --stage plan-audit --agent mission-control:plan-auditor`, then:
       - `plan_path`: `{plan_path}`
       - `mission_dir`: `.mission-NNN`
       - `session_id`: from execution state
@@ -1882,10 +1498,10 @@ This checklist is not optional. Skipping it disables drift detection for this se
    **4b — Sequential dispatch** (block_dpo/block_mission gates):
    - For each gate with `provider: null`: follow **A gate with no provider** (Change 3a)
    - Run one at a time, in order declared in `post_gates`
-   - `block_dpo` failure → write `gate_block` to execution-state.yaml, dispatch mission-adapter with block context (adaptive tier per ADR-059 — `gate_blocked: true` ⇒ R2 escalates to opus), stop DPO; when the run ends here, the last message follows **The last message** (End-of-Mission Synthesis)
+   - `block_dpo` failure → stop the DPO (`dpo_step.py` records `gate_block`) (the judge of **After each wave: revalidate the plan** then runs at opus, ADR-059 R2); when the run ends here, the last message follows **The last message** (End-of-Mission Synthesis)
    - `block_mission` failure → write emergency handoff, halt immediately; the last message follows **The last message** (End-of-Mission Synthesis)
 
-   Write every gate action to `quality_log` in `execution-state.yaml`:
+   Note every gate action in `MISSION-LEDGER.md`:
    ```yaml
    - dpo_id: dpo_3
      gate_name: code-review
@@ -1895,42 +1511,7 @@ This checklist is not optional. Skipping it disables drift detection for this se
    ```
 
    **Step 5 — eval-agent** (existing behavior, unchanged)
-   **Step 6 — drift-detector** (existing behavior, unchanged)
-   **Step 7 — mission-adapter** (adaptive tier per ADR-059; gates_enriched handling unchanged)
-   - New/modified DPOs from mission-adapter are written with `gates_enriched: false`
-   - These are caught by the lazy enrichment check at the top of the next DPO iteration
-
-### Drift-detector dispatch (haiku, background)
-
-The drift-detector runs as a BACKGROUND Task after each DPO ≥ 2 completes
-(Step 6 above). It is parallel-safe — its output (`coherence-check.json`) is
-consumed by the NEXT-DPO planning iteration (mission-adapter reads it during
-plan re-derivation), not by any agent in the current DPO loop. Therefore the
-dispatch carries `run_in_background=True` so the orchestrator does not block
-waiting for haiku-tier coherence assessment.
-
-```
-Task(
-  subagent_type="mission-control:drift-detector",
-  model="haiku",
-  run_in_background=True,             # REQUIRED — drift detection is non-blocking
-  prompt="""
-Assess coherence between the original mission goal and the work produced
-so far. Score 0.0-1.0 and recommend continue / replan / escalate.
-""",
-  context={
-    "mission_goal": "<goal_from_pre-flight>",
-    "dpo_id": <N>,
-    "summaries": ["<dpo1-summary-md>", "<dpo2-summary-md>", "..."],
-    "output_file": "<mission_dir>/dpo{N}-sim/coherence-check.json"
-  }
-)
-```
-
-`run_in_background=True` is required. Sequential dispatch costs ~30s per DPO
-on haiku-tier; background dispatch removes this latency from the critical
-path. The synthesizer-agent uses the opposite rule, single dispatch without
-run_in_background=True; ADR-054 §Out-of-scope gives the reason.
+   **Step 6 — the plan revalidation**, after the wave: **After each wave: revalidate the plan**
 
 7. **Verify DPO Outcome**
    ```yaml
@@ -1945,7 +1526,7 @@ run_in_background=True; ADR-054 §Out-of-scope gives the reason.
 
 8. **Results of the dispatched plugins**
 
-   `dpo-lifecycle-agent` checks them at the end of the execute stage, so a missing result file sends the DPO back through the lifecycle before it reaches this step (ADR-067). This step runs no check.
+   `dpo_step.py` checks them at the end of the execute stage, so a missing result file sends the DPO back through the lifecycle before it reaches this step (ADR-067). This step runs no check.
 
 9. **Handle Checkpoint** (see Phase 4)
 
@@ -1991,7 +1572,7 @@ run_in_background=True; ADR-054 §Out-of-scope gives the reason.
    ```
 
    d) **Record Assessment in State**
-   Append to the `dpo_assessments` array in execution-state.yaml:
+   Note the assessment in `MISSION-LEDGER.md`:
    ```yaml
    dpo_assessments:
      - dpo_id: 2
@@ -2006,31 +1587,18 @@ run_in_background=True; ADR-054 §Out-of-scope gives the reason.
        notes: "Slight overrun, within tolerance"
    ```
 
-11. **Mark DPO Complete**
-   ```yaml
-   execution_state:
-     status: "executing_dpo"
-     current_dpo: 2
-     progress:
-       dpos_completed: 2
-   ```
+11. **The DPO is complete** when `dpo_step.py` answers `done`. The script writes its end.
 
-12. **Record Insights & Generate Ledger** (required)
-
-   After marking the DPO complete:
-   1. Add narrative insights to the `dpo_assessments` entry in execution-state.yaml:
+12. **Write the ledger** (required). Write `MISSION-LEDGER.md` again from the state file (see **MISSION-LEDGER.md Generation Template** below), with these notes for the DPO:
       - `insights`: 1-3 sentence summary of key findings/learnings
       - `deliverables`: list of artifacts produced, with a one-line description each
       - `checkpoint_decision`: what the user decided
       - `plan_adjustments`: any changes to remaining DPOs (or "None")
-   2. Update `next_steps` array with current forward-looking plan
-   3. Increment `ledger_version`
-   4. Write execution-state.yaml
-   5. Generate MISSION-LEDGER.md from execution-state.yaml (see MISSION-LEDGER.md Generation Template below)
+      - the next steps of the plan
 
 13. **Save Artifacts**
    - Copy created files to artifact directory
-   - Record artifact locations in state
+   - Note artifact locations in the ledger
 
 ### Phase 3: Execute Steps Within DPO
 
@@ -2329,16 +1897,7 @@ run_in_background=True; ADR-054 §Out-of-scope gives the reason.
    # Return to checkpoint
    ```
 
-   **Pivot:**
-   ```yaml
-   execution_state:
-     status: "pivoting"
-
-   # Ask user for new approach
-   # Re-plan DPO with new approach
-   # Execute new plan
-   # Return to checkpoint
-   ```
+   **Pivot:** a new plan for the rest of the mission comes only from **After each wave: revalidate the plan**.
 
    **Abort:**
    ```yaml
@@ -2361,27 +1920,7 @@ run_in_background=True; ADR-054 §Out-of-scope gives the reason.
 
 **Real-Time Updates:**
 
-1. **Update Execution State After Each Step**
-   ```yaml
-   execution_state:
-     last_updated: timestamp
-     progress:
-       dpos_completed: X
-       steps_completed: Y
-       checkpoints_passed: Z
-     metrics:
-       time_spent_minutes: actual
-       cost_spent_usd: actual
-       estimated_remaining_minutes: estimate - actual
-       estimated_remaining_cost_usd: estimate - actual
-   ```
-
-2. **Write State to File**
-   ```bash
-   Write(".mission-NNN/execution-state.yaml", state)
-   ```
-
-3. **Log Progress**
+1. **Log Progress**
    ```markdown
    ## Execution Log
 
@@ -2407,7 +1946,7 @@ run_in_background=True; ADR-054 §Out-of-scope gives the reason.
    - **Estimated:** 45 minutes, $0.40
    ```
 
-4. **Show Progress Bar (Optional)**
+2. **Show Progress Bar (Optional)**
    ```
    Progress: [████████████░░░░░░░░░░░] 50% (12/24 steps)
    Time:     [████████░░░░░░░░░░░░░░░] 44% (3.7/8.4 hrs)
@@ -2503,7 +2042,6 @@ run_in_background=True; ADR-054 §Out-of-scope gives the reason.
    - Resume or abort
 
    **Abort:**
-   - Save execution state
    - Generate failure report
    - Exit
 
@@ -2625,10 +2163,8 @@ run_in_background=True; ADR-054 §Out-of-scope gives the reason.
    ```
 
 4. **Finalize MISSION-LEDGER.md**
-   - Set status to "COMPLETE" in execution-state.yaml
    - Add final summary to `next_steps` (post-execution recommendations)
-   - Increment `ledger_version`
-   - Regenerate MISSION-LEDGER.md with full completion data
+   - Write MISSION-LEDGER.md again with full completion data
 
 5. **Save Report**
    ```bash
@@ -2654,7 +2190,7 @@ run_in_background=True; ADR-054 §Out-of-scope gives the reason.
 
 ## MISSION-LEDGER.md Generation Template
 
-Generate `.mission-NNN/MISSION-LEDGER.md` from execution-state.yaml using this template. The ledger is a derived, read-only artifact — always regenerate from state, and never edit it directly, because the next regeneration overwrites a hand edit.
+Generate `.mission-NNN/MISSION-LEDGER.md` from execution-state.yaml using this template, with your notes of each DPO. Write the whole file each time.
 
 ```markdown
 # MISSION LEDGER
@@ -2830,10 +2366,12 @@ Execution is successful when:
 
 ### End-of-Mission Synthesis (ADR-015)
 
-After the last DPO's eval-agent and mission-adapter complete, dispatch synthesizer-agent:
+After the revalidation of the last wave, dispatch synthesizer-agent.
+
+**After an ABORT.** The revalidation decided ABORT: run `end-mission` of `plan_revalidation.py` first. Then run the Mission Summary DPO that it names through Phase A as a wave of one, and through Phase B. Then the same three steps below: `synthesizer-agent`, `brain-contribution-agent`, and the `mission-end` check.
 
 **Turn budget check:**
-- If `remaining_turns ≤ 8`: skip advisory gates and dispatch synthesizer-agent immediately
+- If `remaining_turns ≤ 8`: skip advisory gates and dispatch synthesizer-agent immediately, by **Normal dispatch** below (`line --stage mission-end` first)
 - If `remaining_turns ≤ 3`: write this stub to `{mission_dir}/mission-summary.md` directly (do not dispatch), and the last message follows **The last message** (End-of-Mission Synthesis):
   ```
   ## Mission Synthesis (Incomplete — turn budget exhausted)
@@ -2841,18 +2379,21 @@ After the last DPO's eval-agent and mission-adapter complete, dispatch synthesiz
   ⚠️ Synthesizer could not be dispatched — turn budget exhausted.
   ```
 
-**Normal dispatch:**
+**Normal dispatch.** `{line}` is the `line` that this command prints. When it exits 1, the revalidation of the last wave is owed: run it first.
+```bash
+uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/plan_revalidation.py" line --mission-dir <mission_dir> --stage mission-end --agent mission-control:synthesizer-agent
 ```
-Task(subagent_type="mission-control:synthesizer-agent", prompt="""
+```
+Task(subagent_type="mission-control:synthesizer-agent", prompt="""{line}
 mission_dir: {mission_dir}
 dpo_count: {n}
 dpo_descriptors: {descriptors as JSON}
 """)
 ```
 
-When the Task returns, run the contribution step once for the mission (ADR-068, ADR-069). It runs here, after the last DPO and never inside the DPO loop, because it reads the outputs of every DPO:
+When the Task returns, run the contribution step once for the mission (ADR-068, ADR-069). It runs here, after the last DPO and never inside the DPO loop, because it reads the outputs of every DPO. `{line}` is the `line` of `line --stage mission-end --agent mission-control:brain-contribution-agent`:
 ```
-Task(subagent_type="mission-control:brain-contribution-agent", prompt="""
+Task(subagent_type="mission-control:brain-contribution-agent", prompt="""{line}
 mission_dir: {mission_dir}
 automated: {automated}
 """)

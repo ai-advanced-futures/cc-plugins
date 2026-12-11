@@ -1,5 +1,6 @@
 # ADR-019: DPO Completion Validation — Completion Gate, Resolver 3, and validate Skill
 
+**Superseded in part by:** ADR-073. The drift detector is deleted; the judge after each wave checks the mission against its goal. This record stays as written.
 **Status:** Accepted
 **Date:** 2026-04-02
 **Deciders:** Luis F. Amadeo

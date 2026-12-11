@@ -19,13 +19,14 @@ mission_states:
   terminal: [COMPLETED, CANCELLED]  # FAILED can still transition → REASSESSING
 
 dpo_states:
-  valid_values: [pending, in_progress, completed, failed]
+  valid_values: [pending, in_progress, completed, failed, cancelled]
   transitions:
-    pending: [in_progress]
+    pending: [in_progress, cancelled]  # cancelled: a replan removed it, or the mission ended (ADR-073)
     in_progress: [completed, failed]
     completed: []
     failed: [pending]  # retry allowed
-  terminal: [completed]
+    cancelled: []
+  terminal: [completed, cancelled]
 
 step_states:
   valid_values: [pending, in_progress, completed, failed]

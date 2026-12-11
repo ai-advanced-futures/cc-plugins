@@ -1,5 +1,6 @@
 # ADR-013: DPO Quality Gates — Four-Tier Capability Resolution and Parallel Dispatch
 
+**Superseded in part by:** ADR-073. The drift detector is deleted; the judge after each wave checks the mission against its goal. This record stays as written.
 **Status:** Accepted
 **Date:** 2026-03-21
 **Deciders:** Luis F. Amadeo

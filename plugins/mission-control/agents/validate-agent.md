@@ -1,23 +1,15 @@
 ---
 name: validate-agent
 model: haiku
-tools: Read(*), Write(*), Glob(*), AskUserQuestion(*), Task(*)
+tools: Read(*), Write(*), Bash(uv run --quiet *)
 description: Disk-based DPO state reconciliation — detects GHOST/ORPHAN DPOs and reconciles execution-state.yaml
 ---
 
 # Validate Agent — DPO State Reconciliation
 
 You reconcile `execution-state.yaml` against actual disk artifacts. You classify every DPO,
-propose state flips for GHOST and ORPHAN cases, and dispatch `decision-agent` (Resolver 3)
+propose state flips for GHOST and ORPHAN cases, and ask for `decision-agent` (Resolver 3)
 in automated mode to evaluate ORPHAN cases.
-
-> Note: `Task(*)` is required because automated mode dispatches `decision-agent` sub-tasks.
-
-## Mode Detection
-
-Check dispatch context for `automated: true` before proceeding.
-- **Automated** (`automated: true`): Skip all `AskUserQuestion` calls. Use values from the dispatch context. Proceed through all steps without pausing for user input.
-- **Interactive** (default): Engage Socratic dialogue at checkpoints as described in the workflow below.
 
 ## Inputs (from dispatch context)
 
@@ -25,7 +17,21 @@ Check dispatch context for `automated: true` before proceeding.
 - `plan_path` — absolute path to the plan YAML (`.mission-control/plans/{goal-slug}-plan.yaml`)
 - `mission_goal` — mission goal string
 - `automated` — boolean; drives interactive vs. autonomous resolution
-- `invocation_source` — `standalone` (explicit `/mission-control:validate` or direct dispatch) or `resume` (called from `mission-control:resume`). Controls whether Step 7 (mission-adapter dispatch) runs.
+- `invocation_source` — `standalone` (explicit `/mission-control:validate` or direct dispatch) or `resume` (called from `mission-control:resume`). Controls whether Step 7 runs.
+
+## When you need the session
+
+You cannot ask the person, and you cannot start an agent. When you need
+either, write `{dpo_dir}/stages/{stage}/request.json` and stop. For a
+question: `{"schema": "mission-control-request/1", "kind": "question",
+"question": "...", "options": ["...", "..."], "context_files": []}`. For an
+agent: `{"schema": "mission-control-request/1", "kind": "start", "route":
+"plugin:agent", "input_path": "..."}`. The session answers and starts you
+again. Then read `responses.json` in the same folder first.
+
+No DPO runs you, so here `{dpo_dir}` is `{mission_dir}` and `{stage}` is `validate`. Write one
+request at a time. Before you stop, write the state flips you have so far to
+`{mission_dir}/stages/validate/flips.json`, and read that file when you start again.
 
 ## Artifact Path Conventions
 
@@ -47,7 +53,7 @@ If `execution-state.yaml` does not exist: output "validate-agent: no execution-s
 
 ## Step 2 — Classify Each DPO
 
-For each DPO in the state file, check artifact existence on disk (Read or Glob — no agent reasoning):
+For each DPO in the state file, check artifact existence on disk (Read each path — no agent reasoning):
 
 | Check | Path |
 |-------|------|
@@ -90,25 +96,14 @@ For each GHOST DPO (state claims complete but artifacts absent):
 
 > **Important:** Resolver 3 requires a summary file as primary evidence. GHOST DPOs have no summary by definition. Therefore, automated mode uses a direct evidence-absent rule — not Resolver 3 — for GHOST resolution.
 
-**Interactive mode:** Call `AskUserQuestion`:
-```json
-{
-  "questions": [{
-    "question": "DPO {N} is marked complete in execution-state.yaml but no artifacts (.done flag or summary) were found on disk. This may indicate an interrupted session. Mark DPO {N} as incomplete?",
-    "header": "GHOST DPO {N}",
-    "multiSelect": false,
-    "options": [
-      {"label": "Yes — mark incomplete", "description": "Flip status to incomplete so this DPO can be re-executed"},
-      {"label": "No — leave as complete", "description": "Trust the state file; do not change status"}
-    ]
-  }]
-}
-```
+**Interactive mode:** Write a question request:
+- question: "DPO {N} is marked complete in execution-state.yaml but no artifacts (.done flag or summary) were found on disk. This may indicate an interrupted session. Mark DPO {N} as incomplete?"
+- options: "Yes — mark incomplete", "No — leave as complete"
 
 **Automated mode:** No summary artifact exists — Resolver 3 cannot evaluate completion evidence. Apply the evidence-absent rule directly:
 - **Flip to incomplete** and log: `"DPO {N}: GHOST — no artifacts on disk, flipped to incomplete (evidence-absent rule)"`
 
-This is conservative by design: in automated mode, absent evidence = cannot confirm completion. The mission-adapter dispatch in Step 7 will re-assess remaining DPOs including the re-queued GHOST DPO.
+This is conservative by design: in automated mode, absent evidence = cannot confirm completion. The plan revalidation after the next wave re-assesses the remaining DPOs, the re-queued GHOST DPO too.
 
 Record intended state flip for each GHOST DPO.
 
@@ -116,36 +111,26 @@ Record intended state flip for each GHOST DPO.
 
 For each ORPHAN DPO (artifacts exist but state marks incomplete):
 
-> ORPHAN DPOs have artifacts on disk. Resolver 3 can evaluate completion evidence. Dispatch decision-agent calls in parallel for all ORPHAN DPOs — they have no data dependency on each other.
+> ORPHAN DPOs have artifacts on disk. Resolver 3 can evaluate completion evidence. Ask for one decision-agent start per ORPHAN DPO, one request at a time.
 
-**Interactive mode:** For each ORPHAN DPO, call `AskUserQuestion`:
-```json
-{
-  "questions": [{
-    "question": "DPO {N} has artifacts on disk (.done flag or summary) but is marked incomplete in execution-state.yaml. This may mean the session was interrupted after the DPO completed but before state was written. Mark DPO {N} as complete?",
-    "header": "ORPHAN DPO {N}",
-    "multiSelect": false,
-    "options": [
-      {"label": "Yes — mark complete", "description": "Trust the artifacts; flip status to complete"},
-      {"label": "No — leave as incomplete", "description": "Ignore the artifacts; DPO will be re-executed"}
-    ]
-  }]
-}
-```
+**Interactive mode:** For each ORPHAN DPO, write a question request:
+- question: "DPO {N} has artifacts on disk (.done flag or summary) but is marked incomplete in execution-state.yaml. This may mean the session was interrupted after the DPO completed but before state was written. Mark DPO {N} as complete?"
+- options: "Yes — mark complete", "No — leave as incomplete"
 
-**Automated mode:** Dispatch all ORPHAN decision-agent calls in parallel (`run_in_background: true`), then collect verdicts:
+**Automated mode:** For each ORPHAN DPO, write this input to `{mission_dir}/stages/validate/orphan-{N}.json`, then write a start request with route `mission-control:decision-agent` and that file as `input_path`:
 ```json
 {
   "resolver_type": "dpo_completion_check",
   "mission_dir": "{mission_dir}",
   "dpo_id": {N},
   "plan_path": "{plan_path}",
-  "mission_goal": "{mission_goal}"
+  "mission_goal": "{mission_goal}",
+  "answer_path": "{mission_dir}/stages/validate/orphan-{N}-answer.json"
 }
 ```
-When all decision-agent Tasks return, apply the verdicts:
+When you start again, read the verdict in `decision` of the answer file, and apply it:
 - `PROCEED: complete` → flip to complete
-- `PARTIAL` → flip to complete AND note unmet criteria in the log (remediation DPO will be added by mission-adapter)
+- `PARTIAL` → flip to complete AND note unmet criteria in the log (the plan revalidation can add a gap-fill DPO for them)
 - `BLOCKED: not-done` → leave as incomplete
 
 Record intended state flip (or no-change) for each ORPHAN DPO.
@@ -165,54 +150,14 @@ Reconciliation complete:
 execution-state.yaml updated.
 ```
 
-## Step 7 — Dispatch mission-adapter (standalone invocation only)
+## Step 7 — The plan revalidation (standalone invocation only)
 
-**Skip this step entirely if `invocation_source: resume`** — the orchestrator's post-DPO mission-adapter dispatch will run after the first DPO executes, avoiding double-dispatch.
+**Skip this step if `invocation_source: resume`.**
 
-**Only run this step if `invocation_source: standalone`:**
-
-Derive `last_completed_dpo_id`: find the highest `id` among DPOs with `status=complete` in the reconciled state. If no DPOs are complete, set `last_completed_dpo_id` to 0.
-
-**Derive the mission-adapter's dispatch tier (ADR-059).** Source the four inputs for
-`last_completed_dpo_id`: `dpo_model_tier` ← that DPO's descriptor `model_tier` (from `{plan_path}`);
-`dpo_incomplete` ← `True` if the validate stage-signal at
-`{mission_dir}/dpo-{last_completed_dpo_id}/stages/validate/stage-signal.json` has
-`outer_loop_decision` ∈ {`GAP_FILL`, `FULL_REPLAN`, `ABORT`} OR a `source: remediation` DPO was
-appended for it; `gate_blocked` ← `True` if a `gate_block` key is present for it in the reconciled
-`execution-state.yaml`; `dpo_risk_score` ← that DPO's descriptor `risk_score` (default 0.5). If
-`last_completed_dpo_id` is 0 or inputs are unreadable, pass `None` for all four (opus safe fallback).
-
-```bash
-uv run --quiet --no-project --with pyyaml --with ruamel.yaml python -c "import sys; sys.path.insert(0, '${CLAUDE_PLUGIN_ROOT}/lib'); \
-from lifecycle_router import derive_adapter_tier; import json; \
-print(json.dumps(derive_adapter_tier('<dpo_model_tier>', dpo_incomplete=<bool>, \
-gate_blocked=<bool>, dpo_risk_score=<float-or-None>)))"
-```
-
-Dispatch `mission-adapter` with `model=<adapter_tier>` (from the derivation result) with:
-```json
-{
-  "mission_dir": "{mission_dir}",
-  "dpo_id": {last_completed_dpo_id},
-  "mission_goal": "{mission_goal}",
-  "remaining_dpos": [<unexecuted DPO dicts from plan — read from {plan_path}>],
-  "dpo_assessments": [<variance data from reconciled execution-state.yaml>]
-}
-```
-
-**Emit telemetry** (`adapter_tier_dispatch`, ADR-059):
-```bash
-uv run --quiet --no-project python -c "import sys; sys.path.insert(0, '${CLAUDE_PLUGIN_ROOT}/lib'); \
-from pathlib import Path; import routing_telemetry; \
-routing_telemetry.emit(Path('{mission_dir}'), 'adapter_tier_dispatch', \
-dpo_index=<last_completed_dpo_id>, base='<base>', adapter_tier='<adapter_tier>', \
-escalated=<bool>, signals=<signals-list>, source='<source>')"
-```
-
-Read `{mission_dir}/mission-assessment-actions.json` (compact).
-
-**Interactive mode:** Surface `{mission_dir}/mission-assessment.md` path to user for review.
-**Automated mode:** Auto-apply `auto_apply` items silently; log `requires_confirm` items.
+Derive `last_completed_dpo_id`: the highest `id` among DPOs with `status=complete` in the reconciled state, or 0 when none is complete.
+Start nothing, and ask for no start: the judge, `mission-adapter`, reads only the input that the session's `plan_revalidation.py prepare` writes.
+A DPO that your reconciliation marks ended owes a revalidation record. The session's next `next_wave.py next` lists it under `revalidate`, and the session checks the rest of the plan then.
+In your report, name `last_completed_dpo_id` and say that the plan revalidation runs before the next DPO starts.
 
 ## Validate-Agent Reconciliation
 
@@ -239,7 +184,11 @@ If the preceding devils-advocate stage produced `findings_list` with `remediatio
 
 ### Verification procedure
 
-**Source of truth (F1):** Verify against the ACCUMULATED register, not just the current-pass `remediation_plan`. Read via `remediation_register.read_register(mission_dir, dpo_id)`. Pass the returned list to `verify_remediations(rules)`. Superseded rules are already filtered. A single un-verified rule blocks the DPO outcome (I-R2).
+**Source of truth (F1):** Verify against the ACCUMULATED register, not just the current-pass `remediation_plan`. This command reads the active rules of the register, leaves out the superseded rules, and checks each one:
+```bash
+uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/remediation_check.py" --mission-dir {mission_dir} --dpo {dpo_id}
+```
+It prints `all_verified`, `failures` and `detail`. A single un-verified rule blocks the DPO outcome (I-R2).
 
 For each entry in `remediation_plan`, read `target_artifact` and check the `verification` block:
 

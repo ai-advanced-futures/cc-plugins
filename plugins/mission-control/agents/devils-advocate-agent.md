@@ -1,7 +1,7 @@
 ---
 name: devils-advocate-agent
 model: sonnet
-tools: Read(*), Write(*), Bash(*), Task(*)
+tools: Read(*), Write(*), Bash(*)
 description: DPO stage agent — adversarial critique with structured remediation output (ADR-027)
 ---
 

@@ -1,10 +1,10 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["pyyaml>=6"]
+# dependencies = ["pyyaml>=6", "ruamel.yaml", "jsonschema"]
 # ///
-"""The next wave of a mission (ADR-071, decision 9).
+"""The next wave of a mission (ADR-071, decision 9; ADR-072).
 
-usage: uv run --quiet "<plugin root>/lib/next_wave.py" next --plan <plan file> --mission-dir <mission folder> [--resume]
+usage: uv run --quiet "<plugin root>/lib/next_wave.py" next --plan <plan file> --mission-dir <mission folder>
        uv run --quiet "<plugin root>/lib/next_wave.py" run-anyway --plan <plan file> --mission-dir <mission folder> [--dpo N]...
 
 `next` reads the plan's `dpos` and the folder of each DPO, and prints one JSON object:
@@ -14,6 +14,9 @@ usage: uv run --quiet "<plugin root>/lib/next_wave.py" next --plan <plan file> -
   stalled  true when `wave` is empty and a DPO is blocked: the session must act
   summary  the id of the Mission Summary DPO, or null
   done     true when nothing is left to run and nothing is stalled
+  running     the DPOs with a start out, or with a question open
+  owed        the DPOs that began and have not ended, with nothing out
+  revalidate  the DPOs whose wave needs the plan revalidation first
 
 The rules, which `next_wave` holds:
 
@@ -26,17 +29,23 @@ The rules, which `next_wave` holds:
   latest remediation DPO of DPO A decides for A: the DPOs that depend on A wait for it, and
   count A as ended well when it has ended well.
 - `run-anyway` records the person's choice to go on past each DPO that holds the others back:
-  a stuck DPO, and a DPO that others wait for and that is not blocked itself. It writes
-  `run-anyway.json` in the folder of each, and prints their ids. Each DPO that depends on one
-  of them then counts it as ended well, so the same cause stops no later wave. `--dpo N`,
-  which can come more than once, limits the choice to those DPOs. It never goes past the
-  Mission Summary DPO: when only a stuck summary blocks, it gives an `ERROR:` line. It refuses
+  a DPO that others wait for and that is not blocked itself. It writes `run-anyway.json` in
+  the folder of each, and prints their ids. Each DPO that depends on one of them then counts
+  it as ended well, so the same cause stops no later wave. `--dpo N`, which can come more than
+  once, limits the choice to those DPOs. It never goes past the Mission Summary DPO. It refuses
   a DPO that is not in the plan.
-- A DPO that was dispatched (`dpos.<N>.lifecycle_dispatch_verified` in `execution-state.yaml`)
-  and has no completion flag is stuck. It joins no wave and is blocked, "no completion flag".
-  With `--resume`, for the first call of a resumed session, such a DPO was interrupted and not
-  stuck: it runs again. `next-wave-resumed.json` in the mission folder lists each DPO that
-  `--resume` excused, and a later `--resume` does not excuse it again.
+- A DPO has begun when `dpos.<N>.lifecycle_dispatch_verified` in `execution-state.yaml` is
+  true, or when its `subagent-events.jsonl` holds a start event. A DPO that began and has not
+  ended is running or owed. It is never stuck. It is running when a start of it has no stop
+  event, or when it waits for an answer. Else it is owed: the session must call
+  `dpo_step.py step` for it. `dpo_step.dpo_phase` decides this. It is the one rule, and
+  `dpo_step.py status` uses it too. A running or owed DPO is not blocked. The DPOs that depend
+  on it wait for it.
+- `revalidate` comes from `plan_revalidation.due`: the ended DPOs that owe a revalidation record,
+  once the wave is over, and the DPOs of a recorded change that is not applied yet.
+- A DPO whose state entry has `status: cancelled` has ended, and not well.
+- While `running`, `owed` or `revalidate` holds an id, `wave` is empty, and `stalled` and
+  `done` are false. So no wave starts early. `blocked` is still given.
 - The Mission Summary DPO is never blocked and does not wait on its `depends_on`. It is the
   wave only when each other DPO has ended and no DPO is blocked. `find_summary` is its one
   finder: the entry whose `objective` holds "Mission Summary", else whose `name` or `title`
@@ -63,9 +72,9 @@ from plan_entry import depends_on  # noqa: E402
 
 BAD_END_FILES = ("rejected.json", "escalated.json")
 RUN_ANYWAY_FILE = "run-anyway.json"
-RESUMED_FILE = "next-wave-resumed.json"
-DISPATCHED_FIELD = "lifecycle_dispatch_verified"
-NO_FLAG = "no completion flag"
+# The phases of dpo_step.dpo_phase that put a DPO in `running`, and in `owed`.
+RUNNING_PHASES = ("running", "waiting_answer")
+OWED_PHASES = ("owed",)
 
 
 def _number(value):
@@ -110,15 +119,17 @@ def find_summary(dpos) -> tuple:
     return None, None
 
 
-def next_wave(dpos, ended, ended_well, dispatched=(), run_anyway=(), excused=()) -> dict:
+def next_wave(dpos, ended, ended_well, running=(), owed=(), run_anyway=(), revalidate=()) -> dict:
     """The next wave, from the plan entries and what is known of each DPO. Reads no file.
 
-    `excused`: dispatched DPOs with no flag that were interrupted, not stuck."""
-    dispatched = set(dispatched) - set(excused)
+    `running` and `owed`: DPOs that began and have not ended. The DPOs that depend on them wait.
+    `revalidate`: DPOs whose wave needs the plan revalidation first."""
     entries = {_number(d.get("id")): d for d in dpos}
     summary = find_summary(dpos)[0]
     others = [i for i in entries if i != summary]
-    stuck = {i for i in entries if i in dispatched and i not in ended}
+    lists = {"running": sorted(set(running) - set(ended)), "owed": sorted(set(owed) - set(ended)),
+             "revalidate": sorted(set(revalidate))}
+    flight = {*lists["running"], *lists["owed"]}
     latest = {}  # the DPO a remediation DPO repairs -> its latest remediation DPO
     for i in others:
         repaired = _number(entries[i].get("remediates"))
@@ -133,14 +144,14 @@ def next_wave(dpos, ended, ended_well, dispatched=(), run_anyway=(), excused=())
             i = latest[i]
         if i in run_anyway or (i in ended and i in ended_well):
             return "well", i
-        if i in ended or i in stuck or i not in entries:
+        if i in ended or i not in entries:
             return "bad", i
         return "pending", i
 
     def deps(i):
         return depends_on(entries[i])[0]
 
-    can_run: set = set()  # can run now, or later with no help
+    can_run: set = flight & set(others)  # in flight, or can run now, or later with no help
 
     def met(dep):
         state, decider = outcome(dep)
@@ -150,26 +161,25 @@ def next_wave(dpos, ended, ended_well, dispatched=(), run_anyway=(), excused=())
     while grew:
         grew = False
         for i in others:
-            if i not in ended and i not in stuck and i not in can_run and all(met(d) for d in deps(i)):
+            if i not in ended and i not in can_run and all(met(d) for d in deps(i)):
                 can_run.add(i)
                 grew = True
 
     wave = [i for i in others if i in can_run and all(outcome(d)[0] == "well" for d in deps(i))]
     blocked = []
     for i in others:
-        if i in ended or i in can_run or (i in stuck and i in run_anyway):
+        if i in ended or i in can_run:
             continue
-        waits_for = [] if i in stuck else [d for d in deps(i) if not met(d)]
-        reason = NO_FLAG if i in stuck else "waits for DPO " + ", ".join(map(str, waits_for))
-        blocked.append({"id": i, "waits_for": waits_for, "reason": reason})
+        waits_for = [d for d in deps(i) if not met(d)]
+        blocked.append({"id": i, "waits_for": waits_for, "reason": "waits for DPO " + ", ".join(map(str, waits_for))})
     summary_open = summary is not None and summary not in ended
-    if summary_open and summary in stuck:
-        blocked.append({"id": summary, "waits_for": [], "reason": NO_FLAG})
-    elif summary_open and not wave and not blocked:
+    if summary_open and not wave and not blocked:
         wave = [summary]
+    if any(lists.values()):  # a DPO is in flight, or the plan needs a check: no wave yet
+        return {"wave": [], "blocked": blocked, "stalled": False, "summary": summary, "done": False, **lists}
     stalled = not wave and bool(blocked) and (summary is None or summary_open)
     return {"wave": wave, "blocked": blocked, "stalled": stalled, "summary": summary,
-            "done": not wave and not stalled}
+            "done": not wave and not stalled, **lists}
 
 
 def _load(path: Path):
@@ -182,7 +192,7 @@ def _load(path: Path):
 
 
 def read_mission(plan: Path, mission_dir: Path) -> tuple:
-    """(dpos, ended, ended_well, dispatched, run_anyway), from the plan and the mission folder."""
+    """(dpos, ended, ended_well, running, owed, run_anyway), from the plan and the mission folder."""
     data = _load(plan)
     dpos = data.get("dpos") if isinstance(data, dict) else None
     if not isinstance(dpos, list) or not all(isinstance(d, dict) for d in dpos):
@@ -202,45 +212,30 @@ def read_mission(plan: Path, mission_dir: Path) -> tuple:
             ended.add(n)
             if not any((folder / name).exists() for name in BAD_END_FILES):
                 ended_well.add(n)
-    dispatched = set()
+    import dpo_step  # noqa: PLC0415 - the one rule of where a DPO is
+
     state_path = mission_dir / "execution-state.yaml"
     state = _load(state_path) if state_path.is_file() else None
-    state_dpos = state.get("dpos") if isinstance(state, dict) else None
-    if isinstance(state_dpos, dict):
-        state_dpos = [{"id": key, **value} for key, value in state_dpos.items() if isinstance(value, dict)]
-    for entry in state_dpos or []:
-        if isinstance(entry, dict) and entry.get(DISPATCHED_FIELD):
-            dispatched.add(_number(str(entry.get("id"))))
-    return dpos, ended, ended_well, dispatched, run_anyway
-
-
-def excuse_once(mission_dir: Path, dispatched: set, ended: set) -> set:
-    """The dispatched DPOs with no flag that `--resume` treats as interrupted: those not in
-    `next-wave-resumed.json` yet. Adds them to the file. A file that cannot be read counts as
-    empty, with one `WARN:` line."""
-    path = mission_dir / RESUMED_FILE
-    before = set()
-    if path.is_file():
-        try:
-            listed = json.loads(path.read_text(encoding="utf-8")).get("dpos", [])
-            if not isinstance(listed, list) or not all(isinstance(n, int) for n in listed):
-                raise ValueError("`dpos` is not a list of ids")
-            before = set(listed)
-        except (ValueError, AttributeError, OSError) as e:
-            print(f"WARN: {path} cannot be read ({' '.join(str(e).split())}); it counts as empty", file=sys.stderr)
-    excused = (dispatched - ended) - before
-    path.write_text(json.dumps({"dpos": sorted(before | excused)}) + "\n", encoding="utf-8")
-    return excused
+    state = state if isinstance(state, dict) else {}
+    # A DPO that end-mission or a replan cancelled has ended, and not well.
+    ended |= {n for n in ids if (dpo_step._dpo_entry(state, n) or {}).get("status") == "cancelled"}
+    running, owed = set(), set()
+    for n in sorted(set(ids)):
+        phase = dpo_step.dpo_phase(mission_dir, n, state)
+        if phase in RUNNING_PHASES:
+            running.add(n)
+        elif phase in OWED_PHASES:
+            owed.add(n)
+    return dpos, ended, ended_well, running, owed, run_anyway
 
 
 def causes(result: dict) -> list:
-    """The DPOs that hold the blocked ones back: each stuck DPO, and each DPO that another
-    waits for and that is not blocked itself. In a dependency cycle, each DPO of the cycle.
-    Never the Mission Summary DPO: it cannot be passed over, so a stuck one stays stuck."""
+    """The DPOs that hold the blocked ones back: each DPO that another waits for and that is
+    not blocked itself. In a dependency cycle, each DPO of the cycle. Never the Mission
+    Summary DPO: it cannot be passed over."""
     blocked = {b["id"] for b in result["blocked"]}
-    stuck = [b["id"] for b in result["blocked"] if b["reason"] == NO_FLAG]
     named = [d for b in result["blocked"] for d in b["waits_for"]]
-    found = set(stuck + ([d for d in named if d not in blocked] or named))
+    found = set([d for d in named if d not in blocked] or named)
     return sorted(found - {result["summary"]})
 
 
@@ -276,29 +271,26 @@ def main(argv: list[str] | None = None) -> int:
     nxt = sub.add_parser("next", help="print the next wave")
     nxt.add_argument("--plan", required=True, type=Path)
     nxt.add_argument("--mission-dir", required=True, type=Path)
-    nxt.add_argument("--resume", action="store_true", help="the first call of a resumed session")
     anyway = sub.add_parser("run-anyway", help="record the choice to go on past what blocks the mission")
     anyway.add_argument("--plan", required=True, type=Path)
     anyway.add_argument("--mission-dir", required=True, type=Path)
     anyway.add_argument("--dpo", type=int, action="append", help="go past this DPO only; can repeat")
     args = parser.parse_args(argv)
     try:
-        state = read_mission(args.plan, args.mission_dir)
-        excused = excuse_once(args.mission_dir, state[3], state[1]) if getattr(args, "resume", False) else ()
-        result = next_wave(*state, excused=excused)
-        for warning in (w for d in state[0] for w in depends_on(d)[1]):
+        dpos, ended, ended_well, running, owed, run_anyway = read_mission(args.plan, args.mission_dir)
+        import plan_revalidation  # noqa: PLC0415 - it imports this module
+
+        result = next_wave(dpos, ended, ended_well, running=running, owed=owed, run_anyway=run_anyway,
+                           revalidate=plan_revalidation.due(args.mission_dir))
+        for warning in (w for d in dpos for w in depends_on(d)[1]):
             print(f"WARN: {warning}", file=sys.stderr)
         if args.command == "next":
-            no_summary = find_summary(state[0])[1]
+            no_summary = find_summary(dpos)[1]
             if no_summary:
                 print(f"WARN: {no_summary}", file=sys.stderr)
             print(json.dumps(result))
         else:
-            picked = chosen(result, {_number(d.get("id")) for d in state[0]}, state[4], args.dpo)
-            summary = result["summary"]
-            if not picked and {"id": summary, "waits_for": [], "reason": NO_FLAG} in result["blocked"]:
-                raise ValueError(f"the Mission Summary DPO {summary} is stuck ({NO_FLAG}), and run-anyway "
-                                 "cannot go past it: re-dispatch it by the Re-dispatch Protocol")
+            picked = chosen(result, {_number(d.get("id")) for d in dpos}, run_anyway, args.dpo)
             record_run_anyway(args.mission_dir, picked)
             print(json.dumps({"ok": True, "dpos": picked}))
     except (ValueError, OSError, DPOPathError) as e:

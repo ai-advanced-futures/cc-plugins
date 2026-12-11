@@ -53,6 +53,42 @@ _FLOCK_RETRY_INTERVAL_SECONDS = 0.05  # 50ms between non-blocking retries
 # re-declaring "i17-write-tracker.jsonl" literally.
 LOG_FILENAME = "i17-write-tracker.jsonl"
 
+# The files of the loop itself, as globs relative to the DPO folder (ADR-072). The scripts and
+# the hooks write them, and the stage agents write under stages/. They are never a DPO's output,
+# so validate_outputs_against_tracker does not count a write that matches one. `**` matches any
+# depth (fnmatch: `*` also matches `/`).
+LOOP_FILES = (
+    "stages/**", "subagent-events.jsonl", "starts.json", "plugin-runs.json", "telemetry/**",
+    "completion_flags/**", "summaries/**", "descriptor.yaml", ".descriptor.yaml.lock",
+    "dpo-lifecycle-state.json", "rejected.json", "escalated.json", "discovery-context.json",
+)
+
+
+def is_loop_file(target: str, dpo_dir: Path) -> bool:
+    """True when `target` is a file of the loop in `dpo_dir` (LOOP_FILES)."""
+    import fnmatch  # noqa: PLC0415
+    import os  # noqa: PLC0415
+
+    # The gate's DPO folder comes from the state's mission_dir, the target from the hook: the two
+    # can differ by a symlink (macOS /var and /private/var), so try the real paths too.
+    for a, b in ((target, str(dpo_dir)), (os.path.realpath(target), os.path.realpath(dpo_dir))):
+        rel = os.path.relpath(os.path.normpath(a), os.path.normpath(b))
+        if rel == ".." or rel.startswith(".." + os.sep):
+            continue
+        rel = PurePosixPath(*Path(rel).parts).as_posix()
+        return any(fnmatch.fnmatchcase(rel, pattern) for pattern in LOOP_FILES)
+    return False
+
+
+def same_file_key(path: str) -> frozenset:
+    """The spellings of one file that the outputs check compares: the normalized absolute path
+    and the real path (symlinks resolved). Two paths name the same file when their keys meet.
+    Used on both sides of the check, for a tracked write and for a declared output."""
+    import os  # noqa: PLC0415
+
+    plain = os.path.normpath(os.path.abspath(path))
+    return frozenset((plain, os.path.realpath(plain)))
+
 
 @dataclass(frozen=True)
 class WriteTrackerValidationResult:
@@ -209,7 +245,7 @@ def validate_outputs_against_tracker(
             tracker_path=str(log),
         )
 
-    declared_set = set(declared_outputs or [])
+    declared_keys = set().union(*(same_file_key(p) for p in declared_outputs or [] if isinstance(p, str)))
     undeclared: list[str] = []
 
     try:
@@ -225,7 +261,7 @@ def validate_outputs_against_tracker(
             target = entry.get("target_path")
             if not isinstance(target, str):
                 continue
-            if target in declared_set:
+            if same_file_key(target) & declared_keys or is_loop_file(target, dpo_path):
                 continue
             if _path_matches_allowlist(target, outputs_allowlist, dpo_path):
                 continue

@@ -78,6 +78,7 @@ Then stop. Do not generate DPOs for an activity-phrased goal, because it would p
 - Sequential (default for non-trivial DPOs, 0–4 entries): `+ plugin-name:agent-name` — augments, validates, or challenges primary output, in sequence
 - Conditional (situational, 0–2 entries): `? plugin-name:agent-name [if <condition>]` — fires on specific trigger
 - Skills use the same colon format: `plugin-name:skill-name`
+- The `type` of each `agents` entry in the discovery YAML must be the kind that the scanner reported for its ref (`agent` or `skill`). The planner copies it to `kind`, and `kind` decides the tool that starts the route.
 - No installed match: `(native)` — direct Claude execution
 
 **Density guidance — match agent density to DPO complexity:**
@@ -108,14 +109,6 @@ Strategy / design DPO (multi-role is the standard):
 ## Transition
 
 Completes → `/mission-control:plan` (on approval)
-
-### Execution Handoff Gate (v3.23.0+)
-
-After saving discovery artifacts, the discoverer agent asks whether to run
-`/mission-control:execute` now (deterministic gate; replaces v3.22.0's prose
-"run execute next" reminder). On "Yes", the agent invokes the execute skill
-directly; on "later", a `pending-execute.flag` breadcrumb is written for the
-SessionStart hook to surface in subsequent sessions.
 
 ## Philosophy
 

@@ -1,5 +1,6 @@
 # ADR-041: lifecycle_dispatch_verified Enforcement via write-heartbeat.sh
 
+**Superseded in part by:** ADR-072. The lifecycle agent is deleted; `lifecycle_dispatch_verified` stays, and is kept across the outer-loop reset. This record stays as written.
 **Status:** Accepted
 **Date:** 2026-04-30
 

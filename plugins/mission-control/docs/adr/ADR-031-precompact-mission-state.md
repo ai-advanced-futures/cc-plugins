@@ -1,5 +1,6 @@
 # ADR-031: PreCompact Hook — Mission State Preservation (v3.15.0)
 
+**Superseded in part by:** ADR-072. The lifecycle agent is deleted; the session starts every agent. This record stays as written.
 **Status:** Accepted
 **Date:** 2026-04-22
 **Deciders:** Luis F. Amadeo

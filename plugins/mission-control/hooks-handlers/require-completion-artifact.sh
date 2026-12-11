@@ -3,8 +3,9 @@
 #
 # Reads the SubagentStop input on stdin and gives it to lib/completion_artifact.py --hook.
 # The script acts only on the stage agents of this plugin that write their own
-# stage signal (OWN_STAGE_AGENTS), only in an active mission, and only when the
-# stop maps to exactly one open stage.
+# stage signal (OWN_STAGE_AGENTS), and only in an active mission. The dispatch
+# line in the transcript names the DPO and the stage (ADR-072); with no line, the
+# script acts only when the stop maps to exactly one open stage.
 #
 #   artifact there and valid, or nothing to check   exit 0
 #   artifact missing, stale or invalid              exit 2, the reason on stderr
@@ -16,7 +17,7 @@
 set -uo pipefail
 
 # The agents of OWN_STAGE_AGENTS, without the plugin name (a test holds them equal).
-own_agents="sim-agent dpo-worker eval-agent"
+own_agents="sim-agent eval-agent"
 
 input="$(cat)"
 agent="$(printf '%s' "$input" | sed -n 's/.*"agent_type"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)"

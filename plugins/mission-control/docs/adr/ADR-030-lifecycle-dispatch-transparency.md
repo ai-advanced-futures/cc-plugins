@@ -1,5 +1,6 @@
 # ADR-030: Lifecycle Dispatch Enforcement & Transparency (v3.14.0)
 
+**Superseded in part by:** ADR-072. The lifecycle agent and the wave orchestrator are deleted; the session starts every agent. This record stays as written.
 **Status:** Accepted
 **Date:** 2026-04-21
 **Deciders:** Luis F. Amadeo

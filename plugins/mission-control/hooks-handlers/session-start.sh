@@ -200,7 +200,14 @@ with open(sys.argv[1], 'w') as f:
 PYTHON_EOF
   fi
 
-  if [ "$STATUS" = "executing_dpo" ]; then
+  if [ "$STATUS" = "executing_dpo" ] && [ "$SOURCE" = "compact" ]; then
+    # A compaction does not stop the agents that run in the background. The path of a new
+    # session (step --reissue) would give each open start out again (ADR-072).
+    CONTEXT+="\nMISSION IN PROGRESS — the context was compacted. The agents you started still run.\n"
+    CONTEXT+="Run: uv run --quiet \"$PLUGIN_DIR/lib/dpo_step.py\" status --mission-dir \"$LATEST_MISSION\"\n"
+    CONTEXT+="Then: uv run --quiet \"$PLUGIN_DIR/lib/next_wave.py\" next --plan <plan file> --mission-dir \"$LATEST_MISSION\"\n"
+    CONTEXT+="Go on with Phase B of $PLUGIN_DIR/agents/orchestrator.md: wait for the completion notice of each start that is out.\n"
+  elif [ "$STATUS" = "executing_dpo" ]; then
     CONTEXT+="\nMISSION IN PROGRESS — Action required.\n"
     CONTEXT+="Invoke the Skill tool immediately: Skill(\"mission-control:execute\")\n"
     CONTEXT+="If unsure of current state: Skill(\"mission-control:recover\")\n"
@@ -273,8 +280,6 @@ if gaps:
     out = ['', '⚠️  Mission(s) with completed discovery but no /mission-control:execute run:']
     for m in gaps:
         line = '  - ' + m['mission_dir']
-        if m.get('pending_flag_ts'):
-            line += ' (deferred at ' + m['pending_flag_ts'] + ')'
         if m.get('truncated'):
             line += ' [scan truncated; additional missions may exist]'
         out.append(line)

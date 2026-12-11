@@ -298,9 +298,12 @@ dpo_schema:
       description: "Estimated time to complete"
     status:
       type: string
-      enum: ["pending", "in_progress", "completed", "failed"]
+      enum: ["pending", "in_progress", "completed", "failed", "cancelled"]
       default: "pending"
-      description: "Current DPO status"
+      description: "Current DPO status. `cancelled`: a replan removed the DPO, or the mission ended before it began (lib/plan_revalidation.py, ADR-073)."
+    cancel_reason:
+      type: string
+      description: "Why the DPO was cancelled. Set with status cancelled."
     depends_on:
       type: array
       items:
@@ -604,6 +607,133 @@ dpo_overrides_schema:
         type: boolean
         default: false
         description: "True when a user override downgrades from a ratcheted mode (I-2 exception)."
+
+# Session dispatch (ADR-072): lib/dpo_step.py `begin` writes the top-level keys, and
+# `step` writes the stamps of each entry of `dpos`. All keys are optional: a mission that
+# the session did not begin has none of them.
+session_dispatch_schema:
+  type: object
+  description: "Top-level keys that dpo_step.py begin writes when it marks the mission for session dispatch."
+  properties:
+    dispatch_session_id:
+      type: string
+      description: "The session that owns the mission (PLAN-STORY-1054 R1). begin writes it from CLAUDE_CODE_SESSION_ID. The guards hold only the starts of this session. Absent when the variable was not set."
+    dispatch_model:
+      type: string
+      enum: [session]
+      description: "Who starts the agents. `session`: the main session starts each one."
+    clock:
+      type: object
+      description: "When the mission started, for the time budget."
+      properties:
+        started_at:
+          type: string
+          format: date-time
+        source:
+          type: string
+          enum: [state, script]
+          description: "`state`: copied from started_at of this file. `script`: that value did not parse, so begin used the time it ran."
+    when:
+      type: object
+      description: "The time budget of the mission."
+      properties:
+        budget_hours:
+          type: [number, "null"]
+          description: "metadata.estimated_duration_hours of the plan. Null when the plan has none."
+    revalidation:
+      type: object
+      description: "The plan revalidation after each DPO."
+      properties:
+        baseline:
+          type: array
+          items: { type: integer }
+          description: "The DPOs that had a completion flag when begin ran. They owe no revalidation."
+        counters:
+          type: object
+          description: "What the revalidation spent. Each counter only goes up (lib/plan_revalidation.py)."
+          properties:
+            replans: { type: integer, description: "REPLAN decisions recorded. At most 3; 2 in automated mode." }
+            gap_fill_dpos: { type: integer, description: "Gap-fill DPOs appended. At most 5." }
+            gap_fill_by_dpo:
+              type: object
+              description: "Gap-fill DPOs appended for each source DPO, keyed by its id. At most 2 each."
+        ended:
+          type: object
+          description: "Written by end-mission. The status stays active, so the hooks guard the Mission Summary DPO; stop-handler.sh writes `aborted` when the summary passes."
+          properties:
+            reason: { type: string }
+            at: { type: string, format: iso8601 }
+            summary_dpo: { type: [integer, "null"], description: "The Mission Summary DPO. It owes no revalidation record. Null when the plan has none." }
+        pending:
+          type: object
+          description: "A recorded change that is not applied yet. It holds the next start until apply-gap-fill, apply-replan, drop-replan or end-mission runs."
+          properties:
+            decision: { type: string, enum: [GAP_FILL, REPLAN, ABORT] }
+            next: { type: string, enum: [apply_gap_fill, replan, end_mission] }
+            after_dpos: { type: array, items: { type: integer } }
+            gaps: { type: array, items: { type: string } }
+            gap_fill_after: { type: [integer, "null"] }
+            mode:
+              type: string
+              enum: [interactive, automated, yolo]
+              description: "The mode of the record. apply-replan takes `--approved-by rule` only in automated mode."
+            checked_candidate:
+              type: object
+              description: "Set by check-replan when the candidate passed. apply-replan refuses a candidate whose bytes changed since."
+              properties:
+                path: { type: string }
+                sha256: { type: string }
+            since: { type: string, format: date-time }
+  dpo_stamps:
+    type: object
+    description: "Keys that dpo_step.py step writes on dpos.<N>."
+    properties:
+      started_at:
+        type: string
+        format: date-time
+        description: "When step gave the first start of the DPO."
+      ended_at:
+        type: string
+        format: date-time
+        description: "When step answered done for the DPO."
+      result:
+        type: string
+        enum: [complete, partial, rejected, escalated]
+        description: "How the DPO ended."
+      reason:
+        type: string
+        description: "Why the DPO ended so. Empty for complete."
+      revalidation:
+        type: object
+        description: "The plan revalidation after the DPO ended. Only plan_revalidation.py record writes it (ADR-073)."
+        properties:
+          decision:
+            type: string
+            enum: [PROCEED, GAP_FILL, REPLAN, ABORT]
+          recorded_at: { type: string, format: date-time }
+          record_path: { type: string, description: "The judge's record file." }
+          decided_by:
+            type: string
+            enum: [judge, rule, human]
+            description: "`rule`: a floor or a cap of the script changed the judge's decision."
+          when_overrun:
+            type: boolean
+            description: "The mission went on past its time: by the rule in automated mode, or by a person's answer. The mission summary must show it."
+          findings:
+            type: object
+            description: "One line for each axis: what the judge found when it checked the rest of the plan. Every record has all three."
+            required: [WHY, WHAT, WHEN]
+            properties:
+              WHY: { type: string, minLength: 1 }
+              WHAT: { type: string, minLength: 1 }
+              WHEN: { type: string, minLength: 1 }
+      status:
+        type: string
+        enum: [cancelled]
+        description: "Set by plan_revalidation.py: a replan removed the DPO, or end-mission cancelled it. The mission status becomes `aborted` when its summary passes."
+      cancel_reason:
+        type: string
+        description: "Why the DPO was cancelled."
 
 # Quality gate log — written by orchestrator for every gate skip, block, retry, fallback
 quality_log:

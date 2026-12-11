@@ -14,7 +14,7 @@ Per ADR-045 §Migration.
 
 EXCLUSION: dpoN-sim/ folders are ACTIVE production cache convention (used by
 lib/sim_agent_dispatcher, precondition_check, synthesizer_dispatcher,
-drift_detector_dispatcher, and hook_dpo_gate's legacy fallback). They are
+and hook_dpo_gate's legacy fallback). They are
 NOT legacy artifacts and MUST NOT be renamed. find_legacy_folders excludes
 them; the existing fence test tests/integration/test_dpo_directory_naming.py
 already excludes -sim via negative lookahead, and this migration respects
@@ -109,6 +109,7 @@ def plan_for_mission(mission: Path, overrides: dict[int, str]) -> list[dict]:
                 f"{canonical[0].name}/ both exist for dpo {dpo_n}. "
                 f"Manual resolution required: rename or delete one."
             )
+        slug: str | None
         if dpo_n in overrides:
             slug = overrides[dpo_n]
         else:

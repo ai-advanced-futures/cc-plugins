@@ -19,7 +19,6 @@ from enum import Enum
 from pathlib import Path
 from typing import List
 
-from time_utils import utc_now_iso
 
 try:
     from .dpo_path_resolver import resolve_dpo_dir
@@ -28,11 +27,11 @@ try:
     from .risk_scorer import compute_risk_score
     from .spec_completeness import score_dpo_spec
 except ImportError:
-    from dpo_path_resolver import resolve_dpo_dir
-    from mission_state import DPO, MissionState
-    from risk_policy import compute_risk_policy
-    from risk_scorer import compute_risk_score
-    from spec_completeness import score_dpo_spec
+    from dpo_path_resolver import resolve_dpo_dir  # type: ignore[no-redef]
+    from mission_state import DPO, MissionState  # type: ignore[no-redef]
+    from risk_policy import compute_risk_policy  # type: ignore[no-redef]
+    from risk_scorer import compute_risk_score  # type: ignore[no-redef]
+    from spec_completeness import score_dpo_spec  # type: ignore[no-redef]
 
 
 def should_run_sim(dpo: dict, yolo_safe: bool = False) -> bool:
@@ -190,13 +189,6 @@ class SimAgentDispatcher:
     # ------------------------------------------------------------------
     # Completion flags
     # ------------------------------------------------------------------
-
-    def write_completion_flag(self, dpo_id: int) -> None:
-        """Write dpoN.done to completion_flags/ directory."""
-        flags_dir = self.mission_dir / "completion_flags"
-        flags_dir.mkdir(parents=True, exist_ok=True)
-        flag_path = flags_dir / f"dpo{dpo_id}.done"
-        flag_path.write_text(f"completed at {utc_now_iso()}")
 
     def is_completed(self, dpo_id: int) -> bool:
         """Check whether dpoN.done exists."""

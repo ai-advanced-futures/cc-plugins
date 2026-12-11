@@ -1,5 +1,6 @@
 # ADR-015: Mission Synthesizer Agent and Structured Synthesis Degradation
 
+**Superseded in part by:** ADR-072. The wave orchestrator is deleted; the session starts the synthesizer. This record stays as written.
 **Status:** Accepted
 **Date:** 2026-03-23
 **Authors:** LFA Engineering

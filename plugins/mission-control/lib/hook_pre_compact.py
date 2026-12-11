@@ -103,6 +103,21 @@ def _build_synthesis_resume_hint(mission_dir: Path) -> str | None:
         return None
 
 
+def _plan_path(mission_dir: Path, plan_id: str) -> str:
+    """The plan of the mission: .mission-control/plans/<plan_id>-plan.yaml, else the newest plan."""
+    plans = mission_dir.absolute().parent / ".mission-control" / "plans"
+    if plan_id:
+        return str(plans / f"{plan_id}-plan.yaml")
+    found = sorted(plans.glob("*-plan.yaml"), key=lambda p: p.stat().st_mtime, reverse=True)
+    return str(found[0]) if found else "<plan>"
+
+
+def next_wave_line(mission_dir: Path, plan_id: str) -> str:
+    """The command that says what runs, what is owed and what to revalidate (ADR-072)."""
+    return ('After the compaction, run: uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/next_wave.py" next '
+            f"--plan {_plan_path(mission_dir, plan_id)} --mission-dir {mission_dir.absolute()}")
+
+
 def build_pre_compact_context(execution_state_path: str) -> str | None:
     """Build the additionalContext string for injection into the compacted context.
 
@@ -176,6 +191,7 @@ def build_pre_compact_context(execution_state_path: str) -> str | None:
 
         lines.append("")
         mission_dir = mission_dir_path.name
+        lines.append(next_wave_line(mission_dir_path, plan_id))
         lines.append("Context was compacted mid-mission. Resume:")
         lines.append('  Skill("mission-control:execute")')
         lines.append(f"Or inspect: Read {mission_dir}/execution-state.yaml")

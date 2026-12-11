@@ -1,5 +1,6 @@
 # ADR-039: Pending Checkpoints Post-Compaction Recovery
 
+**Superseded in part by:** ADR-072. The lifecycle agent is deleted; `dpo_step.py` asks each open checkpoint through the session. This record stays as written.
 **Status:** Accepted
 **Date:** 2026-04-30
 

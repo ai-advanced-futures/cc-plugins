@@ -132,7 +132,7 @@ for t in targets:
     if not state_path.exists():
         print(f"BLOCKED: write to {t} requires dpo-lifecycle-state.json for DPO {dpo_n}.", file=sys.stderr)
         print(f"Cause: no signed lifecycle state exists in {dpo_dir}/.", file=sys.stderr)
-        print(f"Fix: dispatch mission-control:dpo-lifecycle-agent for DPO {dpo_n} before writing to its directory.", file=sys.stderr)
+        print(f"Fix: run Phase A for DPO {dpo_n} (init-state) before a write in its folder.", file=sys.stderr)
         print(f"See: ADR-023 (Universal DPO Lifecycle Enforcement)", file=sys.stderr)
         sys.exit(3)
     try:

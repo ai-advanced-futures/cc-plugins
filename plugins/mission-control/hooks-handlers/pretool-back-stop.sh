@@ -31,11 +31,12 @@ fi
 # uv workspace) on every Task dispatch in non-mission Claude Code sessions.
 #
 # (a) Defense-in-depth tool-name check — hooks.json matcher should restrict to
-#     Task but explicit bash check is ~2 ops and protects against future
-#     hooks.json regressions / handler re-use.
+#     agent starts but explicit bash check is ~2 ops and protects against future
+#     hooks.json regressions / handler re-use. The host names the tool Agent;
+#     Task is its alias (ADR-072).
 case "$STDIN_JSON" in
-    *'"tool_name":"Task"'*) ;;
-    *'"tool_name": "Task"'*) ;;
+    *'"tool_name":"Task"'*|*'"tool_name":"Agent"'*) ;;
+    *'"tool_name": "Task"'*|*'"tool_name": "Agent"'*) ;;
     *) exit 0 ;;
 esac
 
@@ -80,8 +81,8 @@ try:
     tool_name = envelope.get("tool_name", "")
     tool_input = envelope.get("tool_input") or {}
 
-    # D2b: non-Task short-circuit (fast path — no mission resolution needed).
-    if tool_name != "Task":
+    # D2b: not an agent start → short-circuit (fast path — no mission resolution needed).
+    if tool_name not in ("Task", "Agent"):
         sys.exit(0)
 
     # D2c: resolve project_dir from stdin cwd (per-invocation accurate) or env fallback.
@@ -154,7 +155,11 @@ try:
     # object of primary/sequential/conditional {ref, ...} entries (ADR-038).
     # ADR-071: dpo_descriptor.py writes the file; descriptor_file.py flattens the refs. A
     # missing file leaves no planned agent, and the banner names the path.
-    current_dpo_index = mission_state_yaml.get("current_dpo")
+    # ADR-072: a wave has several current DPOs, so the dispatch line names the DPO
+    # when the prompt has one; else current_dpo.
+    from dispatch_line import parse as parse_dispatch_line
+    line = parse_dispatch_line(tool_input.get("prompt") or "") if isinstance(tool_input, dict) else None
+    current_dpo_index = line["dpo"] if line and line["dpo"] is not None else mission_state_yaml.get("current_dpo")
     agents = []
     descriptor_problem = ""
     if isinstance(current_dpo_index, int):

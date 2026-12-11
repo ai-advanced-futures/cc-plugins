@@ -376,8 +376,7 @@ During `/mission-control:execute` (future):
 - Include buffer time in durations
 - Sequence logically (analyze → design → implement → verify)
 - Adapt DPOs as you learn
-- Focus on ONE DPO at a time during execution (sequential mode — parallel dispatch is reserved for wave-orchestrator only)
-- Use wave orchestration when DPOs can run in parallel — wave-orchestrator handles waves with ≥2 concurrent DPOs via `Task` with `run_in_background: true`
+- Run the DPOs of a wave in parallel: the session calls `dpo_step.py step` for each DPO of the wave and starts what each answer lists (see `/mission-control:execute`)
 
 ### ❌ Don't
 

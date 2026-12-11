@@ -61,7 +61,7 @@ Check dispatch context for `automated: true` before proceeding. Also check the s
 ## v3.0 Enhancements
 
 - **YOLO propagation** — `YoloConfig` (`permission_mode`, `destructive_op_policy`) written to plan YAML and propagated to all DPO dispatches
-- **Wave detection** — any wave with ≥2 DPOs triggers wave-orchestrator dispatch in execute
+- **Wave detection** — `next_wave.py next` gives each wave in execute, and the session runs the DPOs of a wave in parallel
 - **Synthesizer gate** — plans with `risk_score ≥ 0.3` dispatch synthesizer agent to write `definition_of_done.json` before execution begins
 
 ## Output Artifacts

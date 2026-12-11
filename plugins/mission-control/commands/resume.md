@@ -2,7 +2,7 @@
 name: mission-control:resume
 description: Resume an active mission from where it left off
 agent: orchestrator
-allowed-tools: Task(*), Read(*), Write(*), Bash(*), AskUserQuestion(*), Skill(*), TeamCreate(*), SendMessage(*), TaskCreate(*), TaskList(*), TaskUpdate(*), TaskGet(*)
+allowed-tools: Task(*), Read(*), Write(*), Bash(*), AskUserQuestion(*), Skill(*)
 ---
 
 ## Resume Mission
@@ -69,4 +69,4 @@ Interactive mode: surface the missing evidence to the user via `AskUserQuestion`
    - **Fast-path**: No GHOST or ORPHAN DPOs detected → skip validate, proceed to step 5.
    - **Reconciliation needed**: Any GHOST or ORPHAN DPOs detected → call `Skill("mission-control:validate", args='invocation_source=resume')` before proceeding to step 5. Wait for validate to complete.
 
-5. **Resume execution**: Invoke `Skill("mission-control:execute")` to resume the mission from the current checkpoint.
+5. **Resume execution**: Execute runs `dpo_step.py begin`, then `next_wave.py next`, then `step --reissue` for each DPO under `running` or `owed`. Invoke `Skill("mission-control:execute")` to resume the mission from the current checkpoint.

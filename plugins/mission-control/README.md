@@ -4,6 +4,41 @@ Runs a goal as a mission. The plugin finds the plugins that fit the goal, plans 
 
 Needs `uv` ([install it](https://docs.astral.sh/uv/)). The agents and the skills run each Python script with `uv run`, which installs the packages that the script names in its header.
 
+## How a mission runs
+
+The top-level session starts every agent of a mission (ADR-072). The host allows three layers below the session. So a named agent of another plugin starts on layer 1, and layers 2 and 3 are free for its own subagents.
+
+| Layer | Actor | Starts what |
+|---|---|---|
+| 0 | The session. It follows `commands/execute.md`, then Phase A and Phase B of `agents/orchestrator.md`. | Every agent of the mission. It asks every question. |
+| 1 | A stage agent of this plugin: `mission-control:brainstorm-agent`, `mission-control:planner`, `mission-control:sim-agent`, `mission-control:eval-agent`, `mission-control:dod-generator`, `mission-control:discoverer`, `mission-control:discovery-scanner`, `mission-control:decision-agent`, `mission-control:mission-adapter`, `mission-control:plan-auditor`, `mission-control:synthesizer-agent`, `mission-control:brain-contribution-agent`, `mission-control:dpo-dispatcher` | Nothing. |
+| 1 | A named agent of another plugin: a route of kind `agent` | Its own subagents, on layers 2 and 3. |
+| 1 | `mission-control:dpo-worker`: it runs the skill routes of a DPO, or does the work of a planned native DPO | Nothing by its own choice. A skill that it runs can start agents on layer 2. |
+| 2, 3 | The subagents of a named agent or of a skill | Their own work. |
+
+Two commands split the loop. The session runs them and does what they print.
+
+- `lib/next_wave.py next` says which DPOs run now. It also lists the DPOs that are `running`, the DPOs that are `owed` a step, and the DPOs whose wave must be revalidated.
+- `lib/dpo_step.py step` says what one DPO needs now: `start`, `ask`, `wait`, `revalidate` or `done`. The session starts each agent in `starts`, then calls `step` again. `dpo_step.py begin` marks the mission once. `dpo_step.py status` shows each start that is out, and its age.
+
+**The kind of a route.** Each item of `plugin_skills_to_invoke` has `kind`: `agent` or `skill`. The kind picks the tool. The session starts an agent with the Agent tool, and `dpo-worker` runs a skill with the Skill tool. Phase A checks each kind against the installed plugins with `lib/route_kind.py check`, and checks the depth setting with `route_kind.py layers`. A route of an old plan with no `kind` gets the kind of the installed plugin. A route that is both an agent and a skill stops Phase A until the plan sets `kind`. A DPO that names no route runs only when the plan marks it native.
+
+**Questions.** Only the session asks. A stage agent that needs an answer, or an agent start, writes `dpo-N/stages/<stage>/request.json` and stops. `step` turns the file into a question or a start. Then it starts the stage agent again, and the agent reads the answer.
+
+**Evidence of a start and of its end.** Each prompt that `step` gives starts with one `mc-dispatch:` line. The `PostToolUse` hook writes a `start` event for each start that launched. The `SubagentStop` hook writes a `stop` event with the same `start_id`. Both go to `dpo-N/subagent-events.jsonl`. `step` accepts a return only when both events are there. A start that never stops ends only on the person's word.
+
+**The layer rule.** While a mission runs, the `session-only-dispatch` hook refuses an agent start from inside an agent of this plugin. `dpo-worker` may start an agent of another plugin, because a skill may need one. Its switch is in the list of hook switches below.
+
+**The outputs record.** A route records each file it writes with `lib/dpo_descriptor.py add-outputs`. `step` also records the result file of each `block` run, the files that `worker-result.json` names, and the record of a workflow result. Then the I-17 gate runs. A tracked write in the DPO folder that is not recorded, and is not a file of the loop, ends the DPO with REJECT.
+
+**Plan revalidation (ADR-073).** After each wave, the session runs `lib/plan_revalidation.py prepare`, starts the judge `mission-control:mission-adapter`, and runs `record`. The judge checks the rest of the plan against the WHY, the WHAT and the WHEN of the mission. It answers PROCEED, GAP_FILL, REPLAN or ABORT. The script computes the time numbers, and the judge never does. A new plan and an abort need a person in interactive and in yolo mode. Three guards hold the next DPO until the record exists.
+
+**The deadline.** Pre-flight asks once for an optional date. It writes the `deadline` key of `pre-flight.yaml`. The WHEN check compares the projected hours with it, and with the plan hours that `begin` froze.
+
+**Team mode is off.** A discovery with `orchestration_style: team` takes the standard path, and the person sees one notice. The session runs the DPOs of a wave in parallel.
+
+**Resume.** `/mission-control:resume` and `/mission-control:execute --resume` run `dpo_step.py begin`, then `next_wave.py next`, then `step --reissue` for each DPO under `running` or `owed`. A start that was out when the session stopped is given again as a new attempt.
+
 ## What it reads
 
 Planning reads the brains of the project (the graphs in `.claude/knowledge.json`, read through the `knowledge` plugin). Examples are the `adr` graph of `architecture` and the graph of `knowledge`. The planner searches the brains for each topic of the goal and names, in a DPO's `context`, each page whose decision or constraint the DPO must respect. It reads at most 5 of the pages it finds. `scripts/brain_read.py` does each search and writes nothing. It runs `kq.py` of the `knowledge` plugin.
@@ -28,6 +63,16 @@ The save makes one Mission page for each mission, one Run page for each run, a D
 After it writes pages, the script runs `mission_graph.py check` and the general check of `knowledge` itself. Each finding names its file by its path in the project. When it cannot find `knowledge`, one note says the general check did not run. With `false` and no `mission` graph in the project, the script writes no file but the `mission-id` file of the mission folder, and names `/mission-control:setup`, which sets the graph up.
 
 Mission-control writes no page of the graph of another plugin (ADR-068).
+
+### The files of a running mission
+
+In `.mission-NNN/`:
+
+- `revalidation/`: the input file of each judge run, its record `after-<ids>.json`, and `log.jsonl`. The judge also writes `mission-assessment.md` in the mission folder, for the person.
+- `dpo-N/starts.json`: each start that `step` gave out, and how it came back.
+- `dpo-N/subagent-events.jsonl`: the `start` and `stop` events that the hooks write.
+- `dpo-N/stages/<stage>/worker-result.json`: what `dpo-worker` ran, and the files it wrote.
+- `dpo-N/descriptor.yaml`: the plan entry of the DPO, and its recorded `outputs`.
 
 ### `brain-proposals.json`
 
@@ -74,13 +119,16 @@ Each hook has one switch. All switches are on by default. Set a switch to `0` to
 - `CC_PLUGINS_MISSION_CONTROL_MISSION_DETECT_ENABLED`: the `UserPromptSubmit` hook that looks for mission wording in your prompt.
 - `CC_PLUGINS_MISSION_CONTROL_SESSION_START_ENABLED`: the `SessionStart` hook that reports active missions.
 - `CC_PLUGINS_MISSION_CONTROL_I17_SESSION_START_MARKER_ENABLED`: the `SessionStart` hook that records the I-17 hook marker.
+- `CC_PLUGINS_MISSION_CONTROL_SESSION_ONLY_DISPATCH_ENABLED`: the `PreToolUse` hook that refuses an agent start from inside an agent of this plugin while a mission runs (ADR-072).
 - `CC_PLUGINS_MISSION_CONTROL_WRITE_HEARTBEAT_ENABLED`: the `PreToolUse` hook that records a heartbeat when a task starts.
 - `CC_PLUGINS_MISSION_CONTROL_PRETOOL_BACK_STOP_ENABLED`: the `PreToolUse` hook that checks direct dispatch.
 - `CC_PLUGINS_MISSION_CONTROL_ENFORCE_LIFECYCLE_STATE_ENABLED`: the lifecycle check, used by the `PreToolUse` and `PostToolUse` events.
 - `CC_PLUGINS_MISSION_CONTROL_WRITE_CHECKPOINT_ENABLED`: the `PostToolUse` hook that checks the state file after a write.
 - `CC_PLUGINS_MISSION_CONTROL_I17_WRITE_TRACKER_ENABLED`: the `PostToolUse` hook that records each write and edit for the I-17 tracker.
 - `CC_PLUGINS_MISSION_CONTROL_PRE_COMPACT_ENABLED`: the `PreCompact` hook that saves mission state before compaction.
-- `CC_PLUGINS_MISSION_CONTROL_REQUIRE_COMPLETION_ARTIFACT_ENABLED`: set it to `0` to turn off the `SubagentStop` hook that sends `sim-agent`, `dpo-worker` or `eval-agent` back once when its stage signal is missing (ADR-070).
+- `CC_PLUGINS_MISSION_CONTROL_RECORD_SUBAGENT_START_ENABLED`: the `PostToolUse` hook that records each agent start that launched (ADR-072).
+- `CC_PLUGINS_MISSION_CONTROL_RECORD_SUBAGENT_STOP_ENABLED`: the `SubagentStop` hook that records the stop of each agent start (ADR-072).
+- `CC_PLUGINS_MISSION_CONTROL_REQUIRE_COMPLETION_ARTIFACT_ENABLED`: set it to `0` to turn off the `SubagentStop` hook that sends `sim-agent` or `eval-agent` back once when its stage signal is missing (ADR-070).
 - `CC_PLUGINS_MISSION_CONTROL_STOP_HANDLER_ENABLED`: the `Stop` hook that checks the mission is complete.
 - `CC_PLUGINS_MISSION_CONTROL_BRAIN_HOOK_ENABLED`: the `PostToolUse` hook that runs `regen` and the 2 checks of the `mission` graph after a change to the graph.
 
@@ -93,7 +141,6 @@ A run that another session starts gets no permission from the tools list of this
 Bash(uv run --quiet "<plugin root>/scripts/agentic_pricing_engagement_emitter.py*)
 Bash(uv run --quiet "<plugin root>/scripts/brain_read.py*)
 Bash(uv run --quiet "<plugin root>/scripts/cleanup_missions.py*)
-Bash(uv run --quiet "<plugin root>/scripts/mission-status-write.py*)
 Bash(uv run --quiet "<plugin root>/scripts/mission_graph.py*)
 Bash(uv run --quiet "<plugin root>/lib/brain_proposals.py*)
 Bash(uv run --quiet "<plugin root>/lib/capability_resolver.py*)
@@ -102,8 +149,8 @@ Bash(uv run --quiet "<plugin root>/lib/consolidation_detector.py*)
 Bash(uv run --quiet "<plugin root>/lib/consolidation_merger.py*)
 Bash(uv run --quiet "<plugin root>/lib/dod_severity.py*)
 Bash(uv run --quiet "<plugin root>/lib/dpo_descriptor.py*)
+Bash(uv run --quiet "<plugin root>/lib/dpo_step.py*)
 Bash(uv run --quiet "<plugin root>/lib/get_dpo_gates.py*)
-Bash(uv run --quiet "<plugin root>/lib/handoff_contract_validator.py*)
 Bash(uv run --quiet "<plugin root>/lib/installed_plugins.py*)
 Bash(uv run --quiet "<plugin root>/lib/lifecycle_router.py*)
 Bash(uv run --quiet "<plugin root>/lib/lifecycle_runner.py*)
@@ -113,7 +160,10 @@ Bash(uv run --quiet "<plugin root>/lib/mission_progress_writer.py*)
 Bash(uv run --quiet "<plugin root>/lib/mission_to_graph.py*)
 Bash(uv run --quiet "<plugin root>/lib/next_wave.py*)
 Bash(uv run --quiet "<plugin root>/lib/plan_pattern_validator.py*)
+Bash(uv run --quiet "<plugin root>/lib/plan_revalidation.py*)
 Bash(uv run --quiet "<plugin root>/lib/pre_flight.py*)
+Bash(uv run --quiet "<plugin root>/lib/remediation_check.py*)
+Bash(uv run --quiet "<plugin root>/lib/route_kind.py*)
 Bash(uv run --quiet "<plugin root>/lib/scan_cli.py*)
 Bash(uv run --quiet "<plugin root>/lib/second_pass_scorer.py*)
 Bash(uv run --quiet "<plugin root>/lib/synthesis_discipline_rollup.py*)

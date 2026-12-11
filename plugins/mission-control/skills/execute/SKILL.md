@@ -7,7 +7,7 @@ description: Execute a plan by orchestrating plugins, verifying outcomes, and tr
 
 ## Purpose
 
-Orchestrate multi-phase execution of a DPO plan with plugin dispatch, quality gates, drift detection, and checkpoint reviews because unguided execution without verification produces low-confidence outcomes.
+Orchestrate multi-phase execution of a DPO plan with plugin dispatch, quality gates, a plan revalidation after each wave, and checkpoint reviews because unguided execution without verification produces low-confidence outcomes.
 
 ## Usage
 
@@ -27,12 +27,12 @@ Orchestrate multi-phase execution of a DPO plan with plugin dispatch, quality ga
 ## Process Overview
 
 1. **Determine mode** — new execution vs resume (read `execution-state.yaml`)
-2. **Initialize state** — write `execution-state.yaml` + `MISSION-LEDGER.md` at mission start (before any DPO)
-3. **Dispatch per wave** — For each wave that the **Next wave** rule gives, the first one too, first run the mode-review checkpoint for each of its DPOs. Do this before each wave: the first wave, each later wave, and each wave of remediation DPOs. Follow **Phase A — Per-DPO mode-review checkpoint** of `${CLAUDE_PLUGIN_ROOT}/agents/orchestrator.md`. It writes the descriptor with `dpo_descriptor.py materialize`, records `lifecycle_mode` with `lifecycle_router.py record-user-override`, then runs `mark-lifecycle-dispatched`. The run is automated when its arguments hold `automated=true` or its dispatch context holds `automated: true`. When the run is automated, follow **YOLO Mode — Decision Agent Delegation** of the same file: `mission-control:decision-agent` answers, and you record the answer with `--source decision-agent`. Otherwise ask the person with `AskUserQuestion` and record `--source user`. On resume, follow the **Resume semantics** paragraph of the same file. Then dispatch the wave: `wave_size == 1` → dispatch `mission-control:dpo-lifecycle-agent` directly via `Task(subagent_type="mission-control:dpo-lifecycle-agent", ...)`; `wave_size >= 2` → dispatch `mission-control:wave-orchestrator` which fans out to N concurrent `dpo-lifecycle-agent` instances. After each wave, choose the next wave by the **Next wave** rule of `${CLAUDE_PLUGIN_ROOT}/commands/execute.md`, which runs `${CLAUDE_PLUGIN_ROOT}/lib/next_wave.py` (on resume, its first call takes `--resume`): a remediation DPO, which `append-remediation-dpo` adds, does not wait on the DPO it repairs, and when it has ended well the DPOs behind that DPO can run. Agent-based plugins use `Task(subagent_type="<plugin>:<agent>", ...)`; skill-based plugins use `Skill("<plugin>:<command>", args="...")`.
-4. **For each DPO** — `dpo-lifecycle-agent` drives the 10-stage lifecycle (brainstorm → design → spec → plan → simulate → execute → validate → devils-advocate → deliver → feedback); `synthesis-discipline` is added after `execute` when the mission sets `auto_synthesis_discipline`. Always forward `automated`, `permission_mode`, and `destructive_op_policy` in dispatch context.
+2. **Initialize state** — `dpo_step.py begin` writes `execution-state.yaml`; you write `MISSION-LEDGER.md` at mission start (before any DPO)
+3. **Dispatch per wave** — For each wave that the **Next wave** rule gives, the first one too, first run the mode-review checkpoint for each of its DPOs. Do this before each wave: the first wave, each later wave, and each wave of remediation DPOs. Follow **Phase A — Per-DPO mode-review checkpoint** of `${CLAUDE_PLUGIN_ROOT}/agents/orchestrator.md`. It writes the descriptor with `dpo_descriptor.py materialize`, records `lifecycle_mode` with `lifecycle_router.py record-user-override`, then runs `mark-lifecycle-dispatched`. The run is automated when its arguments hold `automated=true` or its dispatch context holds `automated: true`. When the run is automated, follow **YOLO Mode — Decision Agent Delegation** of the same file: `mission-control:decision-agent` answers, and you record the answer with `--source decision-agent`. Otherwise ask the person with `AskUserQuestion` and record `--source user`. On resume, follow the **Resume semantics** paragraph of the same file. Then run each DPO of the wave by **Phase B — Run each DPO of the wave** of the same file: it calls `dpo_step.py step` and starts what the answer lists. After each wave, choose the next wave by the **Next wave** rule of `${CLAUDE_PLUGIN_ROOT}/commands/execute.md`, which runs `${CLAUDE_PLUGIN_ROOT}/lib/next_wave.py`: a remediation DPO, which `plan_revalidation.py apply-gap-fill` adds, does not wait on the DPO it repairs, and when it has ended well the DPOs behind that DPO can run.
+4. **For each DPO** — `dpo_step.py` drives the 10-stage lifecycle (brainstorm → design → spec → plan → simulate → execute → validate → devils-advocate → deliver → feedback); `synthesis-discipline` is added after `execute` when the mission sets `auto_synthesis_discipline`. The context file of each start holds `automated`, `permission_mode`, and `destructive_op_policy`.
 5. **Per-DPO gates** — `simulate`, `validate`, and `devils-advocate` stages write `stage-signal.json` files. `validate` aggregates sim/exec/eval via `confidence_scorer.from_stage_signals` into `outer_loop_decision` (PROCEED / GAP_FILL / FULL_REPLAN / ABORT).
-6. **Drift detection** — background haiku agent after each DPO≥2; coherence score ≥0.7 continue / ≥0.5 replan / <0.5 escalate
-7. **Update state** — write `execution-state.yaml` + append `MISSION-LEDGER.md` after each DPO
+6. **Plan revalidation** — after each wave, `mission-adapter` checks the rest of the plan against the mission's WHY, WHAT and WHEN, and `plan_revalidation.py` acts on its verdict. Follow **After each wave: revalidate the plan** of `${CLAUDE_PLUGIN_ROOT}/agents/orchestrator.md`.
+7. **Update the ledger** — write `MISSION-LEDGER.md` after each DPO. Never write or edit `execution-state.yaml`, because the scripts own it
 8. **Checkpoint reviews** — `AskUserQuestion` at milestones (unless YOLO mode)
 9. **Mission summary** — final DPO always produces `mission-summary.md`
 
@@ -59,7 +59,7 @@ DPO. Do not silently skip open checkpoints.
 
 This guard exists because a context compaction mid-checkpoint can drop the
 in-flight `AskUserQuestion`. The pending entry is written to
-`execution-state.yaml` by `dpo-lifecycle-agent` before every checkpoint and
+`execution-state.yaml` by the lifecycle runner before every checkpoint and
 cleared after the user answers; the PreCompact hook surfaces any open entries
 in the COMPACT SNAPSHOT, but this guard provides defence-in-depth at the
 advancement boundary.
@@ -84,8 +84,7 @@ Any `critical_failures` or `overall_pass == False` forces ABORT regardless of sc
 
 Every DPO traverses the lifecycle regardless of mission size. Parallelism is a performance optimization, not a correctness gate.
 
-- `wave_size == 1` → orchestrator dispatches `mission-control:dpo-lifecycle-agent` directly.
-- `wave_size >= 2` → orchestrator dispatches `mission-control:wave-orchestrator`, which fans out to N concurrent `dpo-lifecycle-agent` instances and polls their `completion_flags/dpoN.done` files. Each child `dpo-lifecycle-agent` handles its own PARTIAL path (including the `append-remediation-dpo` call per ADR-024) before emitting its completion flag. Plan YAML mutation is serialized by the lock inside `append-remediation-dpo` (called by the child), not by wave-orchestrator.
+The session is the wave. Phase B of `${CLAUDE_PLUGIN_ROOT}/agents/orchestrator.md` calls `dpo_step.py step` for each DPO of the wave and sends all starts in one message. They run in the background. When each DPO of the wave is `done`, the **Next wave** rule gives the next wave.
 
 `mission-snapshot.json` (8 fields) remains the orchestrator-level snapshot for context hygiene.
 
@@ -99,7 +98,7 @@ Mission Control supports two independent headless layers that can be combined fo
 claude --dangerously-skip-permissions /mission-control:execute --yolo
 ```
 
-Bypasses Claude Code's tool execution permission prompts (file writes, bash commands, Task dispatch). All tools run without "Allow?" dialogs. `write-checkpoint.sh` always returns `{"allow": true}`. Three hooks still block a tool call under this layer. `write-heartbeat.sh` exits 2 on a `dpo-lifecycle-agent` dispatch until `lifecycle_dispatch_verified` is true. `enforce-lifecycle-state.sh` exits 2 on a write under `.mission-NNN/dpo-N/` that has no signed `dpo-lifecycle-state.json`. `pretool-back-stop.sh` returns `permissionDecision: "deny"` for an off-plan Task dispatch when its gate policy blocks; the default policy, `WARN_INTERACTIVE_BLOCK_YOLO`, blocks in YOLO mode.
+Bypasses Claude Code's tool execution permission prompts (file writes, bash commands, Task dispatch). All tools run without "Allow?" dialogs. `write-checkpoint.sh` always returns `{"allow": true}`. Four hooks still block a tool call under this layer. `session-only-dispatch.sh` exits 2 on an agent start from inside an agent of this plugin. `write-heartbeat.sh` exits 2 on a start for a DPO until `lifecycle_dispatch_verified` is true. `enforce-lifecycle-state.sh` exits 2 on a write under `.mission-NNN/dpo-N/` that has no signed `dpo-lifecycle-state.json`. `pretool-back-stop.sh` returns `permissionDecision: "deny"` for an off-plan agent start when its gate policy blocks; the default policy, `WARN_INTERACTIVE_BLOCK_YOLO`, blocks in YOLO mode.
 
 **Layer 2 — AskUserQuestion bypass (`permission_mode: yolo`)**
 
@@ -130,7 +129,7 @@ When `permission_mode: yolo`:
 - `.mission-NNN/dpo-{N}/stages/simulate/failure_analysis.json` — sim-agent quality gate output
 - `.mission-NNN/dpo{N}-sim/test_results.json` — shadow-agent quality gate output
 - `.mission-NNN/dpo-{N}/stages/validate/dod_eval.json` — eval-agent definition-of-done output
-- `.mission-NNN/dpo{N}-sim/coherence-check.json` — drift detector output (DPO≥2); path matches `DriftDetectorDispatcher.build_dispatch_context` (${CLAUDE_PLUGIN_ROOT}/lib/drift_detector_dispatcher.py)
+- `.mission-NNN/revalidation/after-{ids}.json` — the judge's record after each wave; `revalidation/log.jsonl` holds each decision
 - `.mission-NNN/mission-summary.md` — final DPO required artifact
 
 ## Resumption
@@ -138,7 +137,7 @@ When `permission_mode: yolo`:
 Session resumption is fully supported:
 - Reads `execution-state.yaml` to find `current_dpo`
 - Skips DPOs with status `complete`
-- For TEAM_MODE: re-spawns teammates for any DPO that was `in_progress` at session end
+- Calls `dpo_step.py step --reissue` for each DPO that was running or owed, by the **Resume semantics** paragraph of `${CLAUDE_PLUGIN_ROOT}/agents/orchestrator.md`
 - Announces resume point to user before continuing
 
 ## Philosophy
@@ -150,7 +149,7 @@ State files are the source of truth, not conversation memory.
 </verify_before_proceed>
 
 <minimal_context_accumulation>
-Orchestrator reads only snapshots and completion flags.
-Wave-orchestrator accumulates DPO content, not the parent.
+The session reads only the answers of `dpo_step.py` and `next_wave.py`.
+Each agent writes its content to a file; the session reads one line of it.
 Context hygiene is what makes long missions possible.
 </minimal_context_accumulation>

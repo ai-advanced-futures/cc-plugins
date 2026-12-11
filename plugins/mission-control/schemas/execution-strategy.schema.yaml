@@ -1,5 +1,5 @@
 # schemas/execution-strategy.schema.yaml
-# Written by plan stage, read by execute stage and dpo-lifecycle-agent.
+# Written by plan stage, read by execute stage and lib/dpo_step.py.
 # Path: .mission-NNN/dpo-N/stages/plan/execution_strategy.json
 type: object
 required: [mode, yolo_safe, streams]
@@ -37,4 +37,4 @@ properties:
           description: "Paths where this stream's artifacts will be written"
   checkpoint_after_simulate:
     type: boolean
-    description: "Set to false by lifecycle-agent in YOLO+yolo_safe mode"
+    description: "Set to false by the lifecycle runner in YOLO+yolo_safe mode"

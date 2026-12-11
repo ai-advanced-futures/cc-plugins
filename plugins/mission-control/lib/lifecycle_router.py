@@ -16,7 +16,7 @@ import json as _json_rtr
 import os
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, Optional
+from typing import Any, Optional, cast
 
 import yaml as _yaml
 from capability_map_loader import load_capability_map
@@ -407,7 +407,7 @@ def _emit_model_tier_fallback_telemetry(
         "fallback_tier": fallback_tier,
         "ts": time.time(),
     }
-    path = _Path(mission_dir) / f"telemetry-model-tier-fallback-{int(payload['ts'])}.json"
+    path = _Path(mission_dir) / f"telemetry-model-tier-fallback-{int(cast(float, payload['ts']))}.json"
     path.write_text(json.dumps(payload))
 
 
@@ -662,31 +662,42 @@ def _handle_record_dispatch_plan_hash(args):
     print(_json_rtr.dumps({"ok": True}))
 
 
-def _handle_record_pending_checkpoint(args) -> None:
-    exec_state_path = Path(args.mission_dir) / "execution-state.yaml"
+def record_pending_checkpoint(mission_dir, dpo_index: int, stage: str, question: str) -> None:
+    """Write the open checkpoint of a DPO to `pending_checkpoints` of execution-state.yaml.
+    It replaces an earlier entry of the same DPO. lib/dpo_step.py calls it too."""
+    exec_state_path = Path(mission_dir) / "execution-state.yaml"
     with locked_state_write(exec_state_path) as state:
         pending = state.get("pending_checkpoints") or []
         state["pending_checkpoints"] = [
-            cp for cp in pending if cp.get("dpo_index") != args.dpo_index
+            cp for cp in pending if cp.get("dpo_index") != dpo_index
         ] + [{
-            "dpo_index": args.dpo_index,
-            "stage": args.stage,
+            "dpo_index": dpo_index,
+            "stage": stage,
             "raised_at": utc_now_iso(),
-            "checkpoint_question": args.checkpoint_question,
+            "checkpoint_question": question,
             "answered_by": None,
         }]
+
+
+def clear_pending_checkpoint(mission_dir, dpo_index: int) -> None:
+    """Remove the open checkpoint of a DPO from execution-state.yaml."""
+    exec_state_path = Path(mission_dir) / "execution-state.yaml"
+    with locked_state_write(exec_state_path) as state:
+        pending = state.get("pending_checkpoints") or []
+        state["pending_checkpoints"] = [
+            cp for cp in pending if cp.get("dpo_index") != dpo_index
+        ]
+
+
+def _handle_record_pending_checkpoint(args) -> None:
+    record_pending_checkpoint(args.mission_dir, args.dpo_index, args.stage, args.checkpoint_question)
     print(_json_rtr.dumps({"ok": True}))
 
 
 def _handle_clear_pending_checkpoint(args) -> None:
     # args.answered_by is validated here but written by lifecycle_runner.py
-    # record-checkpoint (Task 4 wiring) — this handler only removes the open entry.
-    exec_state_path = Path(args.mission_dir) / "execution-state.yaml"
-    with locked_state_write(exec_state_path) as state:
-        pending = state.get("pending_checkpoints") or []
-        state["pending_checkpoints"] = [
-            cp for cp in pending if cp.get("dpo_index") != args.dpo_index
-        ]
+    # record-checkpoint — this handler only removes the open entry.
+    clear_pending_checkpoint(args.mission_dir, args.dpo_index)
     print(_json_rtr.dumps({"ok": True}))
 
 

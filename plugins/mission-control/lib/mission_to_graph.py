@@ -202,7 +202,7 @@ def plan_graph_writes(mission_dir, root=None, notes=None) -> list:
     _check_folder(mission_dir, root, state_file)  # before the id file is written: a wrong folder gets none
     mission_id = mission_key(mission_dir)
     state = read_yaml(state_file, required=True)
-    goals = state.get("mission") if isinstance(state.get("mission"), dict) else {}
+    goals = _g1 if isinstance(_g1 := state.get("mission"), dict) else {}
     started = state.get("started_at") or goals.get("started_at")
     if not started:
         raise MissionError("execution-state.yaml has no started_at, so the run is not known", "no-run", state_file)
@@ -211,13 +211,15 @@ def plan_graph_writes(mission_dir, root=None, notes=None) -> list:
     pre_file = mission_dir / "pre-flight.yaml"
     pre = read_yaml(pre_file)
     history_file = root / ".claude" / "mission-history.md"
-    history = next((e for e in mission_history_writer.read_history(root) if e["mission_id"] == folder_id), {})
+    history: dict = next((e for e in mission_history_writer.read_history(root) if e["mission_id"] == folder_id), {})
     criterion = text(pre.get("completion_criterion"), FIELD_MAX)
     # A finished execution state is the later fact: the history line can stay `active`.
     finished = state.get("status") if state.get("status") in FINISHED else None
+    if finished is None and isinstance(state.get("revalidation"), dict) and state["revalidation"].get("ended"):
+        finished = "aborted"  # end-mission ran; the status follows when the summary passes (ADR-073)
     status = finished or history.get("status") or state.get("status") or "unknown"
     plan = []
-    repeats = {}  # (type, title key) -> how often it came
+    repeats: dict = {}  # (type, title key) -> how often it came
 
     def add(type_name, find, title, description, fields, refs, source_dpo, evidence):
         fields = {key: value for key, value in fields.items() if value not in (None, "", [])}
@@ -246,7 +248,7 @@ def plan_graph_writes(mission_dir, root=None, notes=None) -> list:
          "why": text(pre.get("why_statement") or history.get("why"), FIELD_MAX)},
         {}, None, [pre_file, state_file, history_file])
 
-    progress = state.get("progress") if isinstance(state.get("progress"), dict) else {}
+    progress = _g2 if isinstance(_g2 := state.get("progress"), dict) else {}
     done, total = progress.get("dpos_completed"), progress.get("dpos_total")
     counted = ", with %s of %s DPOs done" % (done, total) if done is not None and total is not None else ""
     add("Run", ("run_id", run_id), "Run of %s started %s" % (mission_id, started),
@@ -448,9 +450,9 @@ def apply(proposals, root, counts=None) -> list:
     `verified` entries stay as history. A page that the plan does not change keeps its status and its file.
     `counts`, when given, gets `made`, `changed`, `reopened` (changed pages that were `stable`) and `run`."""
     graph = Graph(root)
-    links = {}
+    links: dict = {}
     written = []
-    tally = {"made": 0, "changed": 0, "reopened": 0, "run": None}
+    tally: dict = {"made": 0, "changed": 0, "reopened": 0, "run": None}
     mine = [p for p in proposals if p.get("graph") == GRAPH and "page" in p]
     for proposal in sorted(mine, key=lambda p: TYPE_ORDER.index(p["type"])):
         page = proposal["page"]
@@ -482,7 +484,7 @@ def apply(proposals, root, counts=None) -> list:
                 tally["changed"] += 1
                 tally["reopened"] += current.get("status") == "stable"
                 written.append(path)
-        key = {"Mission": "mission", "Run": "run"}.get(type_name)
+        key: str | tuple | None = {"Mission": "mission", "Run": "run"}.get(type_name)
         if type_name == "Dpo":
             key = ("dpo", fields["dpo_index"])
         if key is not None:
@@ -577,7 +579,7 @@ def has_graph(root) -> bool:
 
 
 def save(mission_dir, root, automated: bool) -> dict:
-    notes = []  # a WARN line for each DPO folder that gives no Dpo page
+    notes: list = []  # a WARN line for each DPO folder that gives no Dpo page
     try:
         proposals = plan_graph_writes(mission_dir, root, notes)
     except NoIdentity as error:
@@ -594,7 +596,7 @@ def save(mission_dir, root, automated: bool) -> dict:
                         "brain-proposals.json." % added, "findings": notes}
     if not has_graph(root):
         return {"mode": "interactive", "written": [], "queued": 0, "run": None, "line": NOT_SET_UP, "findings": notes}
-    counts = {}
+    counts: dict = {}
     written = apply(proposals, root, counts)
     run = counts["run"]
     result = {"mode": "interactive", "written": written, "queued": 0, "run": run, "made": counts["made"],

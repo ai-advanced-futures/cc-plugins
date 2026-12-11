@@ -1,5 +1,6 @@
 # ADR-059: Adaptive Model Tier for the Mission-Adapter Dispatch
 
+**Superseded in part by:** ADR-073. The tier stays; the actions file goes, and the judge writes one revalidation record after each wave. This record stays as written.
 **Status:** Accepted
 **Date:** 2026-06-06
 **Plugin:** mission-control (v3.27.0)

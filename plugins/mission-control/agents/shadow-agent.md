@@ -79,4 +79,4 @@ Also write `test_results.json` to `{mission_dir}/dpo{dpo_id}-sim/test_results.js
 Set `shadow_confidence` to your confidence in the validation result (0.0-1.0). List any `critical_failures` that would prevent the DPO from succeeding. Set `tests_run` and `tests_passed` based on any test execution performed.
 
 **Worktree cleanup:** Do not remove `.worktrees/shadow-dpo{N}-{uuid}` yourself, because
-`dpo-lifecycle-agent` removes the `.worktrees/shadow-dpo{N}-*` folders before a retry of the DPO.
+`dpo_step.py` removes the `.worktrees/shadow-dpo{N}-*` folders before a retry of the DPO.

@@ -38,6 +38,18 @@ Check dispatch context for `automated: true` before proceeding.
 
 **YOLO extension:** If `permission_mode: yolo`, skip steps 2 (active mission gate) and 4 (WHY/SMART hard block). Use WHY and completion criterion from dispatch context if provided; otherwise set both to `"automated — yolo mode"`. Proceed directly to step 5.
 
+## Deadline
+
+After the completion criterion is valid (Step 4), ask once with `AskUserQuestion`: `Is there a date by which this mission must be done?` Options: `No deadline`, `Yes: I will give the date`.
+Write the date as ISO 8601: `2026-12-31` (the end of that day, UTC) or a date-time with an offset, `2026-12-31T17:00:00+00:00`.
+An answer that is not a date is asked for again once. Then take no deadline, and tell the person.
+In automated mode and with the YOLO extension, never ask, because no person reads the question: copy `deadline` from the dispatch context when one is there.
+In `pre-flight.yaml`, write it among the base fields, and leave the key out when there is no deadline:
+
+```yaml
+deadline: "[ISO 8601 date or date-time]"
+```
+
 ## Workflow
 
 Execute the steps in the injected command instructions.

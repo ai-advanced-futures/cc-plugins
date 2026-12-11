@@ -1,5 +1,6 @@
 # ADR-023: Universal DPO Lifecycle Enforcement
 
+**Superseded in part by:** ADR-072 and ADR-073. The session starts every agent, and the plan is revalidated after each wave. This record stays as written.
 **Status:** Accepted (v3.13.0 — enforcement layer landed)
 **Date:** 2026-04-14
 **Deciders:** Luis F. Amadeo

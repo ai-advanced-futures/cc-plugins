@@ -38,6 +38,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import dispatch_line  # noqa: E402
 from dpo_path_resolver import DPOPathError, resolve_dpo_dir  # noqa: E402
 
 MISSION_END = "mission-end"
@@ -57,9 +58,9 @@ CHECKPOINT_STAGES = frozenset({"brainstorm", "spec", "simulate", "validate", "fe
 # The stages whose native provider writes its own signal (ADR-070 decision 4).
 # Each value is "mission-control:" + the stem of gate-protocol.yaml
 # lifecycle_stages.<stage>.native_fallback (a test holds them equal).
+# execute is not here: dpo_step.py writes the execute signal from the run records (ADR-072).
 OWN_STAGE_AGENTS: dict[str, str] = {
     "simulate": "mission-control:sim-agent",
-    "execute": "mission-control:dpo-worker",
     "validate": "mission-control:eval-agent",
 }
 
@@ -92,6 +93,12 @@ SUMMARY_HEADINGS = ("## Goal Achieved", "## Mission Synthesis (Incomplete")
 ACTIVE_STATUSES = ("executing_dpo", "paused_checkpoint", "awaiting_checkpoint_review")
 
 BLOCK_EXIT = 3
+# A floor (`not_before`) may come from the fine clock (time.time), and a file's mtime from the
+# coarse clock of the kernel, which can lag it by a few ms on Linux. Some file systems also keep
+# mtimes to the second or to two seconds. So a signal counts as fresh unless it is older than
+# the floor by more than this margin.
+MTIME_MARGIN_SECONDS = 2.0
+SENT_BACK = "sent_back"  # the event this hook writes when it blocks a stop
 NAMESPACE = "mission-control:"
 
 _STATUS_LINE = re.compile(r"""^status:\s*["']?([A-Za-z_]+)""", re.M)
@@ -160,7 +167,7 @@ def check_completion(
     """Decide whether the artifact of a stage (or of the mission end) is complete.
 
     ``not_before`` is a time (seconds since the epoch). A signal file older than
-    it is a file of an earlier pass and does not count.
+    it by more than MTIME_MARGIN_SECONDS is a file of an earlier pass and does not count.
     """
     if stage == MISSION_END:
         return _check_summary(Path(mission_dir))
@@ -170,7 +177,7 @@ def check_completion(
     if not path.is_file():
         how = _HOW_TO_WRITE.get(stage, "Write the stage signal as your agent file describes.")
         return CompletionResult(False, f"missing artifact: {path}. {how}", None)
-    if not_before is not None and path.stat().st_mtime < not_before:
+    if not_before is not None and path.stat().st_mtime < not_before - MTIME_MARGIN_SECONDS:
         return CompletionResult(
             False,
             f"{path} is older than the lifecycle state, so it is from an earlier pass. "
@@ -256,8 +263,8 @@ def map_provider(cap_path: Path | str | None, stage: str) -> str | None:
                 in_primary, primary_indent = True, indent
                 continue
             return None
-    value = fields.get("skill") or fields.get("agent")
-    return _provider_name(value) if value else native
+    provider = fields.get("skill") or fields.get("agent")
+    return _provider_name(provider) if provider else native
 
 
 def open_stages(mission_dir: Path) -> list[tuple[int, str, float, str | None]]:
@@ -298,6 +305,49 @@ def own_agent(agent_type: object) -> str | None:
     return name if name in OWN_STAGE_AGENTS.values() else None
 
 
+def _decision_for_line(mission: Path, line: dict, agent: str, cwd) -> tuple[bool, str]:
+    """Check the stage that the dispatch line names, when this agent writes its signal there."""
+    dpo_index, stage = line["dpo"], line["stage"]
+    if OWN_STAGE_AGENTS.get(stage) != agent:
+        return False, ""
+    line_mission = Path(cwd or ".") / line["mission_dir"]
+    if line_mission.is_dir():
+        mission = line_mission
+    match = [o for o in open_stages(mission) if o[0] == dpo_index and o[1] == stage]
+    if not match:
+        return False, ""
+    result = check_completion(mission, dpo_index, stage, not_before=match[0][2])
+    if result.ok:
+        return False, ""
+    record_sent_back(line, cwd)
+    return True, f"mission-control: DPO {dpo_index} stage {stage} is not complete. {result.reason}"
+
+
+def record_sent_back(line: dict, cwd) -> None:
+    """Append a `sent_back` event for the start of `line`: this stop does not end it (ADR-072).
+
+    dpo_step reads a start as ended when it has more stop events than sent_back events, so the
+    rule holds when this hook is off or fails. The lock is the one of state_file_writer.locked_append
+    (flock on the file), written here with the standard library."""
+    import fcntl  # noqa: PLC0415
+
+    from time_utils import utc_now_iso  # noqa: PLC0415 - standard library only
+
+    path = dispatch_line.events_file(line, cwd)
+    event = {"ts": utc_now_iso(), "event": SENT_BACK, "start_id": line["start_id"]}
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "a", encoding="utf-8") as f:
+            fcntl.flock(f.fileno(), fcntl.LOCK_EX)
+            try:
+                f.write(json.dumps(event) + "\n")
+                f.flush()
+            finally:
+                fcntl.flock(f.fileno(), fcntl.LOCK_UN)
+    except OSError as error:
+        print(f"require-completion-artifact: the sent_back event could not be written: {error}", file=sys.stderr)
+
+
 def hook_decision(payload: dict) -> tuple[bool, str]:
     """Return (block, message) for one SubagentStop input."""
     if payload.get("stop_hook_active"):
@@ -308,7 +358,11 @@ def hook_decision(payload: dict) -> tuple[bool, str]:
     mission = find_active_mission(Path(payload.get("cwd") or "."))
     if mission is None:
         return False, ""
-    # Every open stage this agent could be running: the stages it is the
+    # ADR-072: the dispatch line in the transcript names the DPO and the stage exactly.
+    line = dispatch_line.parse_transcript(payload.get("agent_transcript_path"))
+    if line and line["dpo"] is not None:
+        return _decision_for_line(mission, line, agent, payload.get("cwd"))
+    # No line: the old rule. Every open stage this agent could be running: the stages it is the
     # provider of, and the stages whose provider this reader cannot tell.
     roles = [o for o in open_stages(mission)
              if o[3] is None and NATIVE_PROVIDERS.get(o[1]) == agent or o[3] == agent]

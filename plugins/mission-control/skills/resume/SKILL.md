@@ -17,7 +17,7 @@ Resumes an active mission from its last checkpoint. Use this skill when:
 - Reads `execution-state.yaml` from the latest mission directory
 - Presents mission status summary
 - Automatically runs `mission-control:validate` before resuming (fast-path: no-op if all DPOs are CONSISTENT or PENDING — checks both `.done` flag and summary file existence)
-- Delegates to `mission-control:execute` for resumption
+- Delegates to `mission-control:execute`. Execute runs `dpo_step.py begin`, then `next_wave.py next`, then `step --reissue` for each DPO under `running` or `owed`. A start that was out when the session stopped is given again as a new attempt.
 
 ## If No Active Mission
 Guides user to `/mission-control:start` to begin a new mission.

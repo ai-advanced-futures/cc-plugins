@@ -19,6 +19,19 @@ Dispatched by orchestrator after capability_resolver.py has enriched all DPOs. Y
 - `mission_dir` — canonical `.mission-NNN/` directory path
 - `session_id` — mission session identifier
 
+## A candidate plan
+
+When your context names a candidate plan of a replan, audit it in any mode, and write the audit file beside it: `<candidate>.audit.yaml`, the path your prompt names. Audit it as it is, and do not change the candidate, because `apply-replan` applies only the file that `check-replan` saw. Write the escalations you would make to the audit, not to the plan. `apply-replan` counts the items of three lists, and any item stops the new plan:
+- `failures`: each flag of Check 3 or Check 4.
+- `required_capability_gaps` and `tdd_violations`: as **Output** says.
+
+```yaml
+failures: []
+required_capability_gaps: []
+tdd_violations: []
+warnings: []
+```
+
 ## Checks
 
 For each DPO in the plan, evaluate:

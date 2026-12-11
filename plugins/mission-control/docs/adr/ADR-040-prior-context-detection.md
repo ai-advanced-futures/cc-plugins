@@ -1,5 +1,6 @@
 # ADR-040: 4-Signal Prior-Context Detection for Classification/Assessment DPOs
 
+**Superseded in part by:** ADR-072. The lifecycle agent is deleted; the session starts every agent. This record stays as written.
 **Status:** Accepted
 **Date:** 2026-04-30
 

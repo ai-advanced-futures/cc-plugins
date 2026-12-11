@@ -1,5 +1,5 @@
 # schemas/dpo-lifecycle-state.schema.yaml
-# Working state for dpo-lifecycle-agent — written/read by lifecycle_runner.py
+# Working state of one DPO — written/read by lifecycle_runner.py, through dpo_step.py
 # Path: .mission-NNN/dpo-N/dpo-lifecycle-state.json
 # See ADR-021, ADR-023, and spec §5.7 (Defense 3).
 # Version-gated required fields per C1: pre-3.13 files exempt from signature fields.
@@ -209,6 +209,16 @@ properties:
       escalated_at:
         type: string
         description: "ISO 8601 UTC timestamp"
+  # v3.35.0 (ADR-072): stamps of a stage. The I-17 outputs gate reads execute.entered_at.
+  stages:
+    type: object
+    properties:
+      execute:
+        type: object
+        properties:
+          entered_at:
+            type: string
+            description: "ISO 8601 UTC time of the first execute start of the latest attempt. lib/dpo_step.py writes it; the I-17 gate counts only writes after it."
   # Legacy field names from plan template (aliases kept for backward compat)
   stage_pointer:
     type: string

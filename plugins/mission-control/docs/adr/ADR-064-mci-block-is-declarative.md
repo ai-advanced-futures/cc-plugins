@@ -1,5 +1,6 @@
 # ADR-064 — The `mission_control_integration` block's required fields are declarative, and now say so
 
+**Superseded in part by:** ADR-072. The lifecycle agent and the wave orchestrator are deleted; the session starts every agent. This record stays as written.
 **Status:** Accepted
 **Date:** 2026-08-24
 **Supersedes:** nothing. Corrects a claim made by ADR-002 §Decision 6 (line 194).

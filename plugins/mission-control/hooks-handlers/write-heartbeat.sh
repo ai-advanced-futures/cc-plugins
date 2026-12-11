@@ -1,5 +1,5 @@
 #!/bin/bash
-# PreToolUse hook: Writes heartbeat before Task tool calls during execution
+# PreToolUse hook: Writes heartbeat before each agent start (Agent or Task) during execution
 # Provides liveness detection for interrupted sessions
 # Expected state layout: .mission-control/state/<mission-id>/execution-state.yaml
 set -euo pipefail
@@ -12,31 +12,63 @@ PLUGIN_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 
 INPUT=$(cat)
 
-# --- Fix 3e: verify lifecycle_mode is recorded before dispatching dpo-lifecycle-agent ---
+# --- Fix 3e: while a mission of the session runs, a start of an agent of this plugin needs a
+# dispatch line (lib/dispatch_events.py line_rule). A start that names a DPO needs Phase A first
+# (ADR-072), and the plan revalidation after each ended DPO (ADR-073, plan_revalidation.py guard) ---
+# The key is the dispatch line in tool_input.prompt (lib/dispatch_line.py).
 TOOL_NAME=$(MC_INPUT="$INPUT" mc_python -c "import os,json; print(json.loads(os.environ.get('MC_INPUT','') or '{}').get('tool_name',''))" 2>/dev/null || echo "")
-if [ "$TOOL_NAME" = "Task" ]; then
-  SUBAGENT=$(MC_INPUT="$INPUT" mc_python -c "import os,json; print(json.loads(os.environ.get('MC_INPUT','') or '{}').get('tool_input',{}).get('subagent_type',''))" 2>/dev/null || echo "")
-  if [ "$SUBAGENT" = "mission-control:dpo-lifecycle-agent" ]; then
-    # Python exits 3 to block; the shell turns 3 into 2. uv uses exit 2 for its own errors.
-    rc=0
-    MC_INPUT="$INPUT" mc_python - <<'PYGUARD' || rc=$?
+if { [ "$TOOL_NAME" = "Task" ] || [ "$TOOL_NAME" = "Agent" ]; } && { [[ "$INPUT" == *"mc-dispatch: "* ]] || [[ "$INPUT" == *"mission-control:"* ]]; }; then
+  # Python exits 3 to block; the shell turns 3 into 2. uv uses exit 2 for its own errors.
+  rc=0
+  MC_INPUT="$INPUT" PLUGIN_DIR_GUARD="$PLUGIN_DIR" mc_python - <<'PYGUARD' || rc=$?
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["pyyaml"]
+# dependencies = ["pyyaml", "ruamel.yaml", "jsonschema"]
 # ///
 import json, os, sys
 import yaml
 from pathlib import Path
 
-payload = json.loads(os.environ.get("MC_INPUT", "") or "{}")
-inp = payload.get("tool_input", {}).get("input", {}) or {}
-mission_dir = inp.get("mission_dir")
-dpo_index = inp.get("dpo_index")
+sys.path.insert(0, os.path.join(os.environ["PLUGIN_DIR_GUARD"], "lib"))
+from dispatch_line import STAGES_WITHOUT_A_DPO, parse
 
-if not mission_dir or dpo_index is None:
+
+def revalidation_guard(mission_dir, dpo):
+    """Block a start of a DPO that has not begun, or the mission-end start, while an ended DPO
+    owes its revalidation record (plan_revalidation.guard). The judge's own start passes."""
+    from plan_revalidation import guard
+    allowed, message = guard(mission_dir, dpo)
+    if not allowed:
+        print(message, file=sys.stderr)
+        sys.exit(3)
+
+
+try:
+    payload = json.loads(os.environ.get("MC_INPUT", "") or "{}")
+except ValueError:
     sys.exit(0)
+if not isinstance(payload, dict):
+    sys.exit(0)
+from dispatch_events import in_bound, line_rule, session_mission
+allowed, message = line_rule(payload, session_mission(payload.get("cwd") or ".", payload.get("session_id")))
+if not allowed:
+    print(message, file=sys.stderr)
+    sys.exit(3)
+line = parse(((payload.get("tool_input") or {}).get("prompt")) or "")
+if not line:
+    sys.exit(0)
+mission_dir = Path(payload.get("cwd") or ".") / line["mission_dir"]
+# The owner session bound (PLAN-STORY-1054 R1): a mission that another session dispatches
+# holds no start of this session.
+if not in_bound(mission_dir, payload.get("session_id")):
+    sys.exit(0)
+if line["stage"] == "mission-end" and (mission_dir / "execution-state.yaml").exists():
+    revalidation_guard(mission_dir, None)
+if line["dpo"] is None or line["stage"] in STAGES_WITHOUT_A_DPO:
+    sys.exit(0)
+dpo_index = line["dpo"]
 
-esy = Path(mission_dir) / "execution-state.yaml"
+esy = mission_dir / "execution-state.yaml"
 if not esy.exists():
     sys.exit(0)
 
@@ -45,98 +77,46 @@ try:
 except Exception:
     sys.exit(0)
 
-dpo_entry = state.get("dpos", {}).get(str(dpo_index), {})
+from dpo_step import _dpo_entry  # the one reader: dpos keyed by id, or an old list
+dpo_entry = _dpo_entry(state if isinstance(state, dict) else {}, dpo_index) or {}
 if not dpo_entry.get("lifecycle_mode"):
-    print(f"BLOCKED: dispatching dpo-lifecycle-agent for DPO {dpo_index} requires a recorded lifecycle_mode in execution-state.yaml.", file=sys.stderr)
-    print("Cause: orchestrator did not call lifecycle_router.py record-user-override (or did not complete the AskUserQuestion checkpoint).", file=sys.stderr)
-    print("Fix: run the mode-review checkpoint and record the user's selection before dispatching.", file=sys.stderr)
+    print(f"BLOCKED: a start for DPO {dpo_index} needs a recorded lifecycle_mode in execution-state.yaml.", file=sys.stderr)
+    print("Cause: Phase A did not record the mode for this DPO.", file=sys.stderr)
+    print(f"Fix: run Phase A for DPO {dpo_index} (the mode-review checkpoint), then start it again.", file=sys.stderr)
     sys.exit(3)
 # lifecycle_dispatch_verified: None/missing = bootstrap state (allow);
 # explicitly False = Phase A incomplete (block).
 
 if dpo_entry.get("lifecycle_dispatch_verified") is False:
     print(
-        f"[write-heartbeat] BLOCKED: dpo-lifecycle-agent dispatch for DPO {dpo_index} "
-        f"requires lifecycle_dispatch_verified=true in execution-state.yaml.",
+        f"[write-heartbeat] BLOCKED: a start for DPO {dpo_index} "
+        f"needs lifecycle_dispatch_verified=true in execution-state.yaml.",
         file=sys.stderr,
     )
     print(
-        "Phase A (mode-review checkpoint) must complete and "
-        "'lifecycle_router.py mark-lifecycle-dispatched' must be called before dispatch.",
+        "Phase A must finish, and 'lifecycle_router.py mark-lifecycle-dispatched' "
+        "must run, before the start.",
         file=sys.stderr,
     )
     sys.exit(3)
+revalidation_guard(mission_dir, dpo_index)
 sys.exit(0)
 PYGUARD
-    case "$rc" in
-      0) ;;
-      3) exit 2 ;;
-      *) echo "write-heartbeat: the check could not run (exit $rc), so it does not block. Fix: install uv, or set MISSION_CONTROL_PYTHON." >&2; exit 1 ;;
-    esac
-  fi
+  case "$rc" in
+    0) ;;
+    3) exit 2 ;;
+    *) echo "write-heartbeat: the check could not run (exit $rc), so it does not block. Fix: install uv, or set MISSION_CONTROL_PYTHON." >&2; exit 1 ;;
+  esac
 fi
 # --- end Fix 3e block ---
 
-# --- Fix 3d: audit-trail start event for Task dispatches with mission context ---
-# Reuse $INPUT. Never block the Task.
-if [ "$TOOL_NAME" = "Task" ]; then
-  MC_INPUT="$INPUT" PLUGIN_DIR_AUDIT="$PLUGIN_DIR" mc_python - <<'PYAUDIT' || true
-# /// script
-# requires-python = ">=3.11"
-# dependencies = ["pyyaml"]
-# ///
-import json, os, sys
-from pathlib import Path
-from datetime import datetime, timezone
-
-plugin_dir = os.environ.get("PLUGIN_DIR_AUDIT", "")
-if plugin_dir:
-    sys.path.insert(0, os.path.join(plugin_dir, "lib"))
-
-try:
-    payload = json.loads(os.environ.get("MC_INPUT", "") or "{}")
-except Exception:
-    sys.exit(0)
-
-subagent = payload.get("tool_input", {}).get("subagent_type", "")
-inp = payload.get("tool_input", {}).get("input", {}) or {}
-mission_dir = inp.get("mission_dir")
-dpo_index = inp.get("dpo_index")
-stage = inp.get("stage", "")
-
-event = {
-    "ts": datetime.now(timezone.utc).isoformat(),
-    "event": "start",
-    "subagent": subagent,
-    "stage": stage,
-    "dispatched_by": "parent",
-}
-
-try:
-    if mission_dir and dpo_index is not None:
-        from state_file_writer import locked_append  # type: ignore
-        target = Path(mission_dir) / f"dpo-{dpo_index}" / "subagent-events.jsonl"
-        with locked_append(target) as f:
-            f.write(json.dumps(event) + "\n")
-    else:
-        orphan = Path(os.environ.get(
-            "MISSION_CONTROL_ORPHAN_LOG",
-            os.path.expanduser("~/.claude/logs/mission-control-orphan-events.jsonl"),
-        ))
-        orphan.parent.mkdir(parents=True, exist_ok=True)
-        with open(orphan, "a") as f:
-            f.write(json.dumps(event) + "\n")
-except Exception:
-    pass
-PYAUDIT
-fi
-# --- end Fix 3d block ---
+# Fix 3d moved: record-subagent-start.sh writes the start event at PostToolUse (ADR-072).
 
 TOOL_NAME=$(echo "$INPUT" | jq -r '.tool_name // empty' 2>/dev/null || echo "")
 CWD=$(echo "$INPUT" | jq -r '.cwd // empty' 2>/dev/null || echo "")
 
-# Only process Task tool calls
-if [ "$TOOL_NAME" != "Task" ]; then
+# Only process agent starts (the host names the tool Agent; Task is its alias)
+if [ "$TOOL_NAME" != "Task" ] && [ "$TOOL_NAME" != "Agent" ]; then
   echo '{"allow": true}'
   exit 0
 fi
@@ -153,25 +133,19 @@ if [ -z "$LATEST_MISSION" ]; then
   exit 0
 fi
 
-# Lifecycle checkpoint guard (ADR-021): block Task dispatch if checkpoint unanswered.
-# Guard fires whenever a mission directory exists — execution-state.yaml may not exist
-# yet at DPO lifecycle time (I4 fix: don't require STATE_FILE).
-# Skip the guard if the Task is dispatching decision-agent — that Task IS the checkpoint
-# answer and must not be blocked. Use subagent_type (not description) for reliable
-# matching since description is a free-form string (C3 fix).
-if [ -n "$LATEST_MISSION" ]; then
-  TOOL_SUBAGENT_TYPE=$(echo "$INPUT" | jq -r '.tool_input.subagent_type // empty' 2>/dev/null || echo "")
-  if ! echo "$TOOL_SUBAGENT_TYPE" | grep -qiE "decision-agent|decision\.agent"; then
-    GUARD_RESULT=$(mc_python "$PLUGIN_DIR/lib/lifecycle_checkpoint_guard.py" \
-        --mission-dir "$LATEST_MISSION" 2>/dev/null || echo '{"allow": true}')
-    GUARD_ALLOW=$(echo "$GUARD_RESULT" | jq -r 'if .allow == false then "false" else "true" end' 2>/dev/null || echo "true")
-    if [ "$GUARD_ALLOW" = "false" ]; then
-      GUARD_MSG=$(echo "$GUARD_RESULT" | jq -r '.message // "Lifecycle checkpoint required before stage dispatch."' 2>/dev/null)
-      GUARD_JSON=$(echo "$GUARD_MSG" | jq -Rs . 2>/dev/null || echo '"Lifecycle checkpoint required."')
-      echo "{\"allow\": false, \"message\": $GUARD_JSON}"
-      exit 0
-    fi
-  fi
+# Lifecycle checkpoint guard (ADR-021): block a start while a DPO waits on a checkpoint answer.
+# The guard has a scope (ADR-072): an active mission that the session dispatches, and a start of a
+# mission agent (dispatch_events.MISSION_AGENTS) or a start that carries a dispatch line. A decision-agent start passes: it
+# is the answer. lifecycle_checkpoint_guard.py --hook decides all of this from the hook input.
+GUARD_RESULT=$(printf '%s' "$INPUT" | mc_python "$PLUGIN_DIR/lib/lifecycle_checkpoint_guard.py" --hook 2>/dev/null \
+    || echo '{"allow": true}')
+GUARD_ALLOW=$(echo "$GUARD_RESULT" | jq -r 'if .allow == false then "false" else "true" end' 2>/dev/null || echo "true")
+if [ "$GUARD_ALLOW" = "false" ]; then
+  GUARD_MSG=$(echo "$GUARD_RESULT" | jq -r '.message // "Lifecycle checkpoint required before stage dispatch."' 2>/dev/null)
+  # A PreToolUse hook blocks with exit 2 and the reason on stderr. The host does not read a
+  # top-level {"allow": false}, so that form let the start through.
+  echo "${GUARD_MSG:-Lifecycle checkpoint required before stage dispatch.}" >&2
+  exit 2
 fi
 
 STATE_FILE="$LATEST_MISSION/execution-state.yaml"

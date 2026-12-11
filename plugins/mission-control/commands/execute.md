@@ -2,7 +2,7 @@
 name: mission-control:execute
 description: Execute a plan by orchestrating plugins, verifying outcomes, and tracking progress
 agent: orchestrator
-allowed-tools: Task(*), Read(*), Write(*), Bash(*), AskUserQuestion(*), Skill(*), TeamCreate(*), SendMessage(*), TaskCreate(*), TaskList(*), TaskUpdate(*), TaskGet(*), Workflow(*)
+allowed-tools: Task(*), Read(*), Write(*), Bash(*), AskUserQuestion(*), Skill(*), Workflow(*)
 ---
 
 ## Execution Instructions
@@ -13,47 +13,19 @@ Check for an existing `.mission-NNN/` directory containing `execution-state.yaml
 
 - **New execution**: No state file found → proceed to Step 1
 - **Mode**: the run is automated when its arguments hold `automated=true` or its dispatch context holds `automated: true`. Else it is interactive.
-- **Resuming** (`--resume` flag OR continuation session): State file found → read it silently, skip already-completed DPOs, resume from `current_dpo`
+- **Resuming** (`--resume` flag OR continuation session): State file found.
 
-**If resuming:** Read `execution-state.yaml` now. Do not re-execute any DPO whose status is `complete`, because its work is already done and recorded. Announce the resume point to the user (e.g., "Resuming from DPO 3 — DPOs 1 and 2 already complete.").
-
-**If resuming a TEAM_MODE execution** (check for `team_mode: true` in execution-state.yaml): In-process teammates are not restored after session resumption — they no longer exist. For any DPO that was `in_progress` when the session ended: re-create the team (TeamCreate), create new tasks (TaskCreate), and spawn new teammates for those DPOs only. Announce: "Resuming team mission — re-spawning teammates for incomplete DPOs: [list]."
+**If resuming:** do only item 5 of Step 1, the `dpo_step.py begin` command. Then follow the **Resume semantics** paragraph of `${CLAUDE_PLUGIN_ROOT}/agents/orchestrator.md`: the `next_wave.py next` command, then `step --reissue` for each DPO under `running` or `owed`. Skip already-completed DPOs: their completion flags keep them from running again. Tell the person which DPOs ended and which run now.
 
 ---
 
-### Step 1: Initialize Mission State (Write tool — silent, no narration)
+### Step 1: Initialize Mission State (silent, no narration)
 
 **Do this before executing any DPO.**
 
 1. **Read the plan YAML** from `.mission-control/plans/` to extract all DPO names, estimates, and the plan ID.
 
-2. **Write `execution-state.yaml`** with initial state:
-   ```yaml
-   plan_id: "[plan-id]"
-   status: "executing_dpo"
-   started_at: "[ISO 8601 timestamp]"
-   current_dpo: 1
-   current_step: null
-   progress:
-     dpos_completed: 0
-     dpos_total: [N]
-     steps_completed: 0
-     steps_total: [M]
-     checkpoints_passed: 0
-     checkpoints_total: [C]
-   metrics:
-     time_started: "[ISO 8601 timestamp]"
-     time_spent_minutes: 0
-     cost_spent_usd: 0
-   dpo_assessments: []
-   artifacts:
-     created: []
-   failures:
-     count: 0
-     history: []
-   checkpoint_answers: []
-   workflow_delegation_opt_in: [true if this session was started with `--workflow-delegation`, otherwise false]
-   ```
+2. **Never write or edit `execution-state.yaml`, because the scripts own it.** `dpo_step.py begin` in item 5 writes the first one.
 
 3. **Write `MISSION-LEDGER.md`** with initial state — all DPOs showing ⏳ Pending:
    ```markdown
@@ -86,6 +58,12 @@ Check for an existing `.mission-NNN/` directory containing `execution-state.yaml
    - All DPO artifact outputs must use `.mission-NNN/dpo-N/` as their base path (canonical per ADR-030)
    - If `mission_directory` is absent from the plan YAML (legacy plan from < v1.6.0), skip this step silently
 
+5. **Begin the mission for session dispatch.** `dpo_step.py begin` writes `execution-state.yaml` when there is none. On resume the state file exists: run only this item.
+   ```bash
+   uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/dpo_step.py" begin --mission-dir {mission_dir} --plan <plan file> --mode <mode>
+   ```
+   Add `--workflow-delegation` when the session was started with it. `<plan file>` is the plan YAML of item 1. `<mode>` is the mode of Step 0: `interactive`, `automated`, or `yolo` for a run with `--auto-continue`. When the answer holds a `notice`, show it to the person.
+
 Do not narrate these writes, because they are silent bookkeeping.
 
 ---
@@ -106,7 +84,7 @@ This marker indicates `lifecycle_runner.py append-remediation-dpo` crashed betwe
 Read the most recent `.mission-control/discovery-*.yaml` file (sort by timestamp, take latest). If `orchestration_style` is present:
 - `orchestration_style: sequential` → proceed with sequential wave dispatch below
 - `orchestration_style: yolo` → proceed with sequential wave dispatch below (no checkpoints at DPO boundaries)
-- `orchestration_style: team` → proceed to Team Execution Mode
+- `orchestration_style: team` → proceed with sequential wave dispatch below, and tell the person: "Team mode is off in this version. The session runs each wave in parallel." `begin` prints the same line as `notice` for a mission that ran in team mode.
 - `orchestration_style: worktrees` → show the Worktrees Execution Guide below, then proceed with sequential wave dispatch
 - If no discovery file or no `orchestration_style` field → continue with auto-detect below
 
@@ -115,37 +93,36 @@ Read the most recent `.mission-control/discovery-*.yaml` file (sort by timestamp
 **2. Dispatch each wave that `next` gives:**
 
 For each wave:
-- First, run the mode-review checkpoint for each DPO of this wave. Do this before each wave: the first wave, each later wave, and each wave of remediation DPOs. Read the section **Phase A — Per-DPO mode-review checkpoint** of `${CLAUDE_PLUGIN_ROOT}/agents/orchestrator.md` and do its steps. Phase A writes the DPO's descriptor with `dpo_descriptor.py materialize`, records its `lifecycle_mode` with `lifecycle_router.py record-user-override`, and then runs `mark-lifecycle-dispatched`. Without these records, the wave orchestrator halts. In automated mode, follow **YOLO Mode — Decision Agent Delegation** of the same file: `mission-control:decision-agent` answers in place of `AskUserQuestion`, and you record the answer with `--source decision-agent`. On resume, follow the **Resume semantics** paragraph of the same file.
-- If `wave_size == 1`: dispatch `mission-control:dpo-lifecycle-agent` directly.
-- If `wave_size >= 2`: dispatch `mission-control:wave-orchestrator`, which fans out to N concurrent `dpo-lifecycle-agent` instances.
+- First, run the mode-review checkpoint for each DPO of this wave. Do this before each wave: the first wave, each later wave, and each wave of remediation DPOs. Read the section **Phase A — Per-DPO mode-review checkpoint** of `${CLAUDE_PLUGIN_ROOT}/agents/orchestrator.md` and do its steps. Phase A writes the DPO's descriptor with `dpo_descriptor.py materialize`, records its `lifecycle_mode` with `lifecycle_router.py record-user-override`, and then runs `mark-lifecycle-dispatched`. Without these records, `write-heartbeat.sh` blocks each start of the DPO. In automated mode, follow **YOLO Mode — Decision Agent Delegation** of the same file: `mission-control:decision-agent` answers in place of `AskUserQuestion`, and you record the answer with `--source decision-agent`. On resume, follow the **Resume semantics** paragraph of the same file.
+- Then run each DPO of the wave by **Phase B — Run each DPO of the wave** of `${CLAUDE_PLUGIN_ROOT}/agents/orchestrator.md`.
 - After each wave, choose the next wave by the **Next wave** rule below.
 
-**Next wave.** After each wave, run this command. It reads the plan's `dpos` again and the folder of each DPO.
+**Next wave.** After each wave, run this command. It reads the plan's `dpos` again and the folder of each DPO. `<plan file>` is the plan YAML, and `{mission_dir}` is the mission folder of Step 1.
 
 ```bash
 uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/next_wave.py" next --plan <plan file> --mission-dir {mission_dir}
 ```
 
-On resume, add `--resume` to the first call only. A DPO that the last session dispatched and that has no completion flag was interrupted, so with `--resume` it joins the wave again and is not reported as stuck.
-
 It prints one JSON object. `wave` holds the DPOs of the next wave. `blocked` holds each DPO that cannot run, with the DPOs it waits for (`waits_for`) and a `reason`. `summary` is the Mission Summary DPO. `done` is true when no DPO is left to run. When `done` is true, run **End-of-Mission Synthesis** of `${CLAUDE_PLUGIN_ROOT}/agents/orchestrator.md`. On an `ERROR:` line, for example for two folders of one DPO, stop and show the line. The command applies these rules:
 
-- DPO N has ended when its folder, `dpo-N` or `dpo-N-<slug>`, holds `completion_flags/dpo{N}.done`. A DPO with no folder yet has not ended. It has ended well when it has ended and its folder holds neither `rejected.json` nor `escalated.json`, which the lifecycle agent writes when it rejects or escalates the DPO.
+- DPO N has ended when its folder, `dpo-N` or `dpo-N-<slug>`, holds `completion_flags/dpo{N}.done`. A DPO with no folder yet has not ended. It has ended well when it has ended and its folder holds neither `rejected.json` nor `escalated.json`.
 - A DPO runs when it has not ended and its `depends_on` DPOs have all ended well. A `WARN:` line names an entry that holds the older key in place of `depends_on`: show the line and go on. A DPO is blocked when one of its `depends_on` DPOs has ended but not ended well, or is blocked.
 - A remediation DPO names the DPO it repairs in `remediates`. It does not wait on the DPO it repairs: its `depends_on` holds only the other DPOs that one depended on. When a remediation DPO for DPO A has ended well, each DPO that depends on A counts A as ended well, and until then it waits. When A has more than one remediation DPO, the latest one decides.
-- A DPO is stuck when it was dispatched and its wave ended with no completion flag. Phase A records the dispatch as `dpos.<N>.lifecycle_dispatch_verified` in `execution-state.yaml`. A stuck DPO joins no later wave and is in `blocked` with the reason "no completion flag". To run a stuck DPO again, the Mission Summary DPO too, follow the **Re-dispatch Protocol** of `${CLAUDE_PLUGIN_ROOT}/agents/orchestrator.md`.
-- The Mission Summary DPO is the plan entry whose `objective` holds the words "Mission Summary", else whose `name` or `title` holds them, else the summary that the planner injects with `source: standard_injection`. When no entry matches, `next` prints a `WARN:` line: show it. It is never blocked and does not wait on its own `depends_on`. It is always last: it is the wave only when every other DPO has ended and no DPO is blocked, so a remediation DPO that a lifecycle agent appended during the last planned wave runs before it.
+- A DPO has begun when `dpos.<N>.lifecycle_dispatch_verified` in `execution-state.yaml` is true, or when its `subagent-events.jsonl` holds a start event. `<N>` is the DPO id.
+- Three lists name DPOs that began and have not ended. While one of them holds an id, `wave` is empty, and `stalled` and `done` are false.
+- `running`: a start of the DPO has no stop event, or the DPO waits for an answer. Wait for the completion notice of each start.
+- `owed`: nothing of the DPO is out, so run `uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/dpo_step.py" step --mission-dir {mission_dir} --dpo <N> --mode <mode>` for it. `<mode>` is the mode of Step 0: `interactive`, `automated`, or `yolo` for a run with `--auto-continue`.
+- `revalidate`: the wave of the DPO needs the plan revalidation first. Do **After each wave: revalidate the plan** of `${CLAUDE_PLUGIN_ROOT}/agents/orchestrator.md`.
+- The Mission Summary DPO is the plan entry whose `objective` holds the words "Mission Summary", else whose `name` or `title` holds them, else the summary that the planner injects with `source: standard_injection`. When no entry matches, `next` prints a `WARN:` line: show it. It is never blocked and does not wait on its own `depends_on`. It is always last: it is the wave only when every other DPO has ended and no DPO is blocked, so a remediation DPO that was appended during the last planned wave runs before it.
 
 When `stalled` is true, no DPO can run and at least one is blocked. Act at once, because a blocked DPO never starts on its own.
 
 - Interactive: before the Mission Summary DPO runs, tell the person each blocked DPO and its `reason`, then ask with `AskUserQuestion`: add a remediation DPO, run the waiting DPOs anyway, or end the mission. After the first or the second choice, run the `next` command again.
-- Add a remediation DPO: `<A>` is the DPO that did not end well. Run `uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/lifecycle_runner.py" append-remediation-dpo --plan <plan file> --mission-dir {mission_dir} --after-dpo <A> --unmet-criteria <what is missing>`
+- Add a remediation DPO: `<A>` is the DPO that did not end well. Run `uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/plan_revalidation.py" apply-gap-fill --mission-dir {mission_dir} --plan <plan file> --after-dpo <A> --unmet-criteria <what is missing>`. It counts against the gap-fill caps of the mission.
 - Run the waiting DPOs anyway: run `uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/next_wave.py" run-anyway --plan <plan file> --mission-dir {mission_dir}`
-  It writes `run-anyway.json` in the folder of each DPO that holds the others back. Each DPO that depends on one of them then counts it as ended well, so the question does not come again for the same cause. To go past some of them only, add `--dpo <id>` for each. It does not go past the Mission Summary DPO: when only a stuck summary blocks, it prints an `ERROR:` line, and you re-dispatch the summary by the Re-dispatch Protocol.
+  It writes `run-anyway.json` in the folder of each DPO that holds the others back. Each DPO that depends on one of them then counts it as ended well, so the question does not come again for the same cause. To go past some of them only, add `--dpo <id>` for each. It does not go past the Mission Summary DPO.
 - Automated: do not run them, because the work they need is missing. Append a Timeline line for each blocked DPO to `MISSION-LEDGER.md` with its `reason`, then end the mission.
-- To end the mission, run the DPO that `summary` names, through Phase A as a wave of one, and then **End-of-Mission Synthesis** of `${CLAUDE_PLUGIN_ROOT}/agents/orchestrator.md`, and name the blocked DPOs in the summary you show the person.
-
-**Dispatch context forwarding (required):** Forward `automated`, `permission_mode`, and `destructive_op_policy` from the incoming dispatch context on every lifecycle-agent and wave-orchestrator dispatch. A sub-agent dispatched without these fields defaults to interactive mode and blocks on `AskUserQuestion`, stalling the pipeline.
+- To end the mission, run `uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/plan_revalidation.py" end-mission --mission-dir {mission_dir} --plan <plan file> --reason "<the blocked DPOs>"` first. Then run the DPO that `summary` names, through Phase A as a wave of one, and then **End-of-Mission Synthesis** of `${CLAUDE_PLUGIN_ROOT}/agents/orchestrator.md`, and name the blocked DPOs in the summary you show the person.
 
 Every DPO traverses the 10-stage lifecycle (brainstorm → design → spec → plan → simulate → execute → validate → devils-advocate → deliver → feedback); `synthesis-discipline` is added after `execute` when the mission sets `auto_synthesis_discipline`. Parallelism is a performance optimization, not a correctness gate.
 
@@ -206,334 +183,9 @@ This section runs once per wave, after Step 1.5 assigns DPOs to waves and before
 7. **The script measures and refuses.** `dpo-stage-fanout.js` shapes and returns each item's result; if the combined result exceeds its byte ceiling it returns `{oversized: true, bytes: N}` instead of the payload.
 8. **Oversized.** When the script returns `oversized`, call `finalize_decision` of `${CLAUDE_PLUGIN_ROOT}/lib/workflow_staging.py` on the record step 6 staged — `strategy: disqualified`, `reason: result_oversized`, `spent: true` — and move on — the run already billed, so the verdict is remembered rather than re-derived.
 9. **Otherwise, complete the staged record.** Call `finalize_decision` of `${CLAUDE_PLUGIN_ROOT}/lib/workflow_staging.py` on `{mission_dir}/workflow-staging/dpo-{N}/{stage}.json` with `strategy: workflow` and the script's result, leaving `consumed_at: null`. Step 6 already wrote this file, so `record_decision` would refuse it — it is write-once by design, and `finalize_decision` is the function that completes what it staged. A record left at `result: null` means the run billed and produced nothing; `dpo-worker` Step 0b takes the normal path on it.
-10. **Dispatch.** The wave then dispatches exactly as Step 1.5 already describes — this section changes nothing about how DPOs are handed to `dpo-lifecycle-agent` or `wave-orchestrator`.
+10. **Dispatch.** The wave then runs exactly as Step 1.5 already describes, by Phase B of `${CLAUDE_PLUGIN_ROOT}/agents/orchestrator.md`. This section changes nothing in Phase B.
 
 ---
-### Team Execution Mode
-
-*Active only when Step 1.5 sets TEAM_MODE.*
-
-Take each wave, the first one too, from the **Next wave** command above. Within each wave, all DPOs run in parallel via dedicated specialist teammates.
-
-#### Wave Protocol
-
-**For Wave 1 only — Create the mission team and discover your own name:**
-```
-TeamCreate(
-  team_name: "mission-[plan-id-slug]",
-  description: "[mission goal]",
-  agent_type: "orchestrator"
-)
-```
-After creating the team, immediately read `~/.claude/teams/mission-[plan-id-slug]/config.json`. Find your own entry in the `members` array (the entry where `agentType` is `"orchestrator"`). Store the `name` field as `[lead-name]` — you will pass this to every teammate in their spawn prompt. Also write `team_mode: true` and `team_name: "mission-[plan-id-slug]"` into execution-state.yaml.
-
-**File conflict check before each wave:**
-Review the `outputs` fields of all DPOs in this wave. If any two DPOs declare overlapping output files or operate on the same source paths, **do not run them in parallel** — move the conflicting DPO to the next wave instead, because two teammates editing the same file overwrite each other's work.
-
-**For each wave:**
-
-1. **Create a task per DPO** in this wave:
-```
-TaskCreate(
-  subject: "DPO [N]: [DPO name]",
-  description: "[DPO pathway and outcome from plan YAML]",
-  activeForm: "Executing DPO [N]: [DPO name]"
-)
-```
-**For DPOs with `depends_on` entries**, immediately after creating the task, set blocking dependencies:
-```
-TaskUpdate(
-  taskId: "[new-task-id]",
-  addBlockedBy: ["[task-id of each DPO in depends_on list]"]
-)
-```
-The task system will automatically prevent teammates from claiming blocked tasks until all dependencies are resolved.
-
-2. **Spawn one specialist teammate per DPO** using the Expert Spawn Prompt Template. For high-risk DPOs (modifying database schema, production configuration, or shared infrastructure), add `mode: "plan"` so the teammate must propose its approach before executing:
-```
-Task(
-  subagent_type: "general-purpose",
-  name: "dpo-[N]-expert",
-  mode: "plan",  # omit for standard DPOs; add only for high-risk DPOs
-  team_name: "mission-[plan-id-slug]",
-  prompt: [Expert Spawn Prompt with all DPO context filled in — see template below]
-)
-```
-```
-Task(
-  subagent_type: "general-purpose",
-  name: "dpo-[N]-expert",
-  mode: "acceptEdits",
-  team_name: "mission-[plan-id-slug]",
-  prompt: [Expert Spawn Prompt with all DPO context filled in — see template below]
-)
-```
-Note: Teammates inherit the lead's session permission mode. For smooth execution, run this session in acceptEdits mode before spawning teammates. The `mode: "acceptEdits"` parameter requests this but may not override session-level settings.
-
-3. **Swarm View Setup (Wave 1 only — run immediately after all Wave 1 teammates are spawned):**
-
-   Open the swarm visualization so the user can watch all teammate panes in real time.
-
-   **a. Discover the active swarm socket:**
-   ```bash
-   SWARM_SOCKET=$(ls /tmp/tmux-$(id -u)/claude-swarm-* 2>/dev/null | sort | tail -1 | xargs basename 2>/dev/null || echo "")
-   ```
-   If `SWARM_SOCKET` is empty, skip b–e and proceed to step 4.
-
-   **b. Collect mission and repo context:**
-   ```bash
-   REPO_NAME=$(basename "$(git rev-parse --show-toplevel 2>/dev/null)" 2>/dev/null || basename "$PWD")
-   ```
-   Use the first 60 characters of the mission goal as `MISSION_DISPLAY`.
-
-   **c. Apply tiled layout so all panes are visible at once:**
-   ```bash
-   tmux -L "$SWARM_SOCKET" select-layout -t "claude-swarm:0" tiled 2>/dev/null || true
-   PANE_COUNT=$(tmux -L "$SWARM_SOCKET" list-panes -a 2>/dev/null | wc -l | xargs || echo "?")
-   ```
-
-   **d. Open a new Terminal window (macOS) titled with mission + repo:**
-   ```bash
-   ATTACH_CMD="tmux -L ${SWARM_SOCKET} attach"
-   osascript -e "tell application \"Terminal\" to do script \"${ATTACH_CMD}\"" 2>/dev/null
-   osascript -e "tell application \"Terminal\" to set custom title of front window to \"Swarm: ${MISSION_DISPLAY} | ${REPO_NAME}\"" 2>/dev/null \
-     || echo "  → To view swarm in a new terminal: ${ATTACH_CMD}"
-   ```
-
-   **e. If running inside tmux, also add a 'swarm' window to this session:**
-   ```bash
-   if [ -n "${TMUX:-}" ]; then
-     CURRENT_SESSION=$(tmux display-message -p '#S' 2>/dev/null || echo "")
-     if [ -n "$CURRENT_SESSION" ]; then
-       tmux new-window -t "${CURRENT_SESSION}:" -n "swarm" "${ATTACH_CMD}" 2>/dev/null || true
-     fi
-   fi
-   ```
-
-   **f. Mute clux in the swarm session to suppress per-DPO toast noise:**
-
-   ```bash
-   tmux -L "$SWARM_SOCKET" set-option -g @clux_muted 1 2>/dev/null || true
-   ```
-
-   This prevents each specialist agent's `Stop` event from generating a clux toast in the
-   user's main status bar. Orchestrator-level toasts (wave done, mission done) are
-   emitted explicitly below and are unaffected.
-
-   **g. Announce to the user:**
-   ```
-   🖥️  Swarm View
-   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-   New terminal window: "Swarm: [mission] | [repo]"
-   [N] teammate panes — tiled layout applied
-
-   Options:
-   • Keep open     — live view of all agent outputs
-   • Minimize      — teammates keep working; reattach: tmux -L [SWARM_SOCKET] attach
-   • Close window  — safe; teammates keep working; window won't reopen
-   [if inside tmux] • Press Ctrl-b n to switch to the 'swarm' window here
-   ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-   ```
-
-   Store `SWARM_SOCKET` in your working context — you will need it at mission completion.
-
-4. **Monitor wave completion; leave the tasks to the teammates:** Poll `TaskList()` at regular intervals. Your role during a wave is orchestrator only, so leave the DPO steps to the teammates while they are running. Handle incoming messages (blockers, check-ins) via SendMessage.
-
-   **Idle notification handling:** Teammates go idle after every turn — this is completely normal. An idle notification does not mean a teammate has completed or abandoned their task. Check `TaskList()` to see actual task status. Only intervene if a task remains `in_progress` beyond its estimated DPO duration × 1.5.
-
-   **Stuck task handling:** If any task has not completed after its estimated DPO duration × 1.5, send a check-in:
-   ```
-   SendMessage(type: "message", recipient: "dpo-[N]-expert", content: "Check-in: DPO [N] status? Any blockers?", summary: "DPO [N] check-in")
-   ```
-   If the work appears done but the teammate failed to call TaskUpdate, manually mark it:
-   ```
-   TaskUpdate(taskId: "[task-id]", status: "completed")
-   ```
-   When a task completes, write the empty file `{mission_dir}/dpo-{N}/completion_flags/dpo{N}.done`, as `dpo-lifecycle-agent` does. When a teammate reports a blocker that ends its DPO, first write `{mission_dir}/dpo-{N}/rejected.json` with its `reason`, as the `reject_dpo` handler does, then the flag. Team mode skips Phase A, so `next` reads only the plan and these two files: it needs no descriptor and no dispatch record. Then update execution-state.yaml and MISSION-LEDGER.md by the After Each DPO Completes protocol below.
-
-5. **Wave checkpoint:** Once all DPOs in the wave are complete, run the standard checkpoint AskUserQuestion (Continue / Revise / Pivot / Abort).
-
-   **Emit wave-complete clux notification:**
-
-   ```bash
-   NOTIFY_FILE="${CLUX_NOTIFY_FILE:-$HOME/.config/tmux/claude_notification}"
-   _INFO=$(tmux display-message -p '#{session_name}|||#{window_name}|||#{session_id}|||#{window_id}' 2>/dev/null)
-   _S="${_INFO%%|||*}"; _R="${_INFO#*|||}"
-   _W="${_R%%|||*}"; _R="${_R#*|||}"
-   _SID="${_R%%|||*}"; _WID="${_R#*|||}"
-   printf '%s:%s wave [N] done ([completed]/[total] DPOs)|||%s:%s\n' \
-       "$_S" "$_W" "$_SID" "$_WID" >> "$NOTIFY_FILE"
-   tmux refresh-client -S 2>/dev/null || true
-   ```
-
-6. **Proceed to next wave** — run the **Next wave** command and repeat from step 1 for the DPOs of its `wave`. When `stalled` is true, follow that rule.
-
-**Swarm Lifecycle Check (before shutting down the team):**
-
-Check for active swarm sessions and give the user the chance to clean them up. Use the `SWARM_SOCKET` stored at Wave 1 spawn time, or re-scan if unavailable.
-
-1. **Verify the swarm is still alive:**
-   ```bash
-   tmux -L "$SWARM_SOCKET" ls 2>&1 | head -2
-   ```
-
-2. **If alive, call AskUserQuestion — required, non-negotiable:**
-   ```json
-   {
-     "questions": [{
-       "question": "All DPOs complete. Active swarm session found: [SWARM_SOCKET] ([N] panes). Kill the agent swarm to free resources?",
-       "header": "Swarm Lifecycle",
-       "multiSelect": false,
-       "options": [
-         {
-           "label": "Kill swarm (recommended)",
-           "description": "Terminates all teammate sessions — frees CPU, memory, and API connections"
-         },
-         {
-           "label": "Keep swarm alive",
-           "description": "Leave teammate terminals running — kill manually later: tmux -L [SWARM_SOCKET] kill-server"
-         }
-       ]
-     }]
-   }
-   ```
-
-3. **If "Kill swarm":** Run:
-   ```bash
-   tmux -L "$SWARM_SOCKET" kill-server
-   ```
-   Verify: `tmux -L "$SWARM_SOCKET" ls 2>&1` — should error (no server running).
-   Report: `✓ Swarm terminated — all [N] teammate sessions closed.`
-
-4. **If "Keep swarm alive":**
-   Report: `ℹ️  Swarm running at [SWARM_SOCKET]. Kill manually: tmux -L [SWARM_SOCKET] kill-server`
-
-5. **If swarm socket not found or already dead:** Skip silently — no user prompt needed.
-
----
-
-**When all waves complete:**
-
-   **Clear progress file and emit mission-complete toast:**
-
-   ```python  # REAL CODE — execute this (do not modify)
-   import sys; sys.path.insert(0, '${CLAUDE_PLUGIN_ROOT}/lib')
-   from mission_progress_writer import MissionProgressWriter
-   MissionProgressWriter().clear()
-   ```
-
-   ```bash
-   printf '%s:%s Mission complete ([total]/[total] DPOs)|||%s:%s\n' \
-       "$_S" "$_W" "$_SID" "$_WID" >> "$NOTIFY_FILE"
-   tmux refresh-client -S 2>/dev/null || true
-   ```
-
-```
-SendMessage(type: "shutdown_request", recipient: "[each teammate name]", content: "Mission complete — shutting down team.")
-TeamDelete()
-```
-Then generate the final execution report (same as sequential mode).
-
----
-
-### Expert Spawn Prompt Template
-
-**Before filling in this template:** Teammates receive no conversation history from you — they start fresh. The spawn prompt is the only context they get beyond CLAUDE.md, MCP servers, and skills. Make every prompt self-contained. Do not say "as discussed" or reference earlier context that only you have, because the teammate cannot see it. Include the specific file paths, technology context, and deliverable format directly in the prompt — a teammate who cannot ask you follow-up questions must be able to start immediately.
-
-**Template quality checklist (verify before spawning each teammate):**
-- [ ] Specific file paths and directories listed (not just "the auth module" — use `src/auth/`)
-- [ ] Tech context included (frameworks, versions, patterns the app uses)
-- [ ] Clear deliverable format specified (what files to create, what format to report in)
-- [ ] Out-of-scope files explicitly listed (prevent conflicts with other DPOs)
-
-Fill in all bracketed values from the plan YAML before spawning each teammate:
-
-```
-You are a DPO specialist — a dedicated expert executing one specific phase of a larger mission.
-You do not have access to the lead's conversation history. This prompt is your complete briefing.
-
-## Mission Context
-Overall Goal: [mission goal from plan]
-Plan ID: [plan_id]
-Team name: mission-[plan-id-slug]
-Your DPO: DPO [N] — [DPO name]
-Wave: [wave number] of [total waves]
-Your task ID: [task-id from TaskCreate]
-Your team lead's name: [lead-name — read from ~/.claude/teams/mission-[plan-id-slug]/config.json if not provided]
-
-## Start Protocol
-IMMEDIATELY when you receive this prompt, before doing anything else:
-1. Call `TaskUpdate(taskId: "[task-id]", status: "in_progress")` to mark your task active.
-2. Read `.mission-control/plans/[plan-id]-plan.yaml` for full plan context if needed.
-Do NOT start executing steps until step 1 is done.
-
-## Your Working Area
-Files and directories you own for this DPO:
-- [List each specific file or directory from the plan's outputs, e.g. "src/auth/AuthService.ts"]
-- [e.g. "src/auth/interfaces/IAuthService.ts"]
-
-Do NOT modify files outside this list — other teammates own the rest.
-
-## Project Context
-[Include everything a teammate needs without asking — this is the only context they have:]
-- Tech stack: [e.g. "TypeScript, Express.js, PostgreSQL"]
-- Relevant patterns in use: [e.g. "JWT tokens stored in httpOnly cookies, bcrypt for password hashing"]
-- Key dependencies: [e.g. "uses passport.js for auth strategy, jest for testing"]
-- Current state: [e.g. "tests pass at 72% coverage, auth is tightly coupled to UserService"]
-
-## Your Role
-Your focus: [DPO pathway — be specific about what to investigate or build]
-You must produce: [DPO outcome — name the exact deliverable, e.g. "IAuthService.ts interface file"]
-Plugin/capability to use: [plugin from plan, e.g. "superpowers:brainstorm"]
-
-## Plugin Invocation
-To invoke a plugin skill, use the `Skill` tool:
-```
-Skill("[plugin-name]:[skill-name]", args="[relevant goal context with file paths]")
-```
-Example: `Skill("superpowers:brainstorm", args="Design DI architecture for src/auth/AuthService.ts")`
-If a plugin is not available as a Skill, use direct tools (Read, Edit, Bash, Task, etc.) instead.
-
-## Team Tools Available
-- `TaskUpdate(taskId, status)` — Mark your task `in_progress` or `completed`
-- `TaskList()` — Check what teammates are working on
-- `TaskGet(taskId)` — Get full details of a specific task
-- `SendMessage(type, recipient, content, summary)` — Message your lead or teammates
-
-## Steps
-[Expand each step from the plan with specifics — include exact file paths, not just descriptions:]
-Step 1: [Action — e.g. "Read src/auth/AuthService.ts and map all external dependencies"]
-  Verify: [e.g. "dependency list created as auth-deps.md"]
-  Estimated cost: [from plan]
-
-Step 2: [Action — e.g. "Write IAuthService interface to src/auth/interfaces/IAuthService.ts"]
-  Verify: [e.g. "interface compiles with tsc --noEmit"]
-  Estimated cost: [from plan]
-
-[Continue for all steps]
-
-## Completion Protocol
-When all steps are verified and the outcome is achieved:
-0. Record each file you wrote or changed. The mission's checks read this list:
-   uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/dpo_descriptor.py" add-outputs --mission-dir [mission_dir] --dpo [N] --plan .mission-control/plans/[plan-id]-plan.yaml --path <file> [--path <file> ...]
-1. TaskUpdate(taskId: "[task-id]", status: "completed")
-2. SendMessage(
-     type: "message",
-     recipient: "[lead-name]",
-     content: "DPO [N] complete. Outcome: [outcome]. Files created: [list]. Notes: [anything the lead should know].",
-     summary: "DPO [N] [DPO name] complete"
-   )
-
-## Rules
-- Scope: This DPO only. Do not attempt other DPOs or modify out-of-scope files.
-- No nested teams: You cannot use TeamCreate or spawn teammates. Only the mission lead can.
-- Autonomy: Work independently. Only escalate for genuine blockers.
-- Blocker protocol: SendMessage(type: "message", recipient: "[lead-name]", content: "BLOCKER: [description and what you tried]", summary: "DPO [N] blocked")
-- Lead name: Use the lead's actual name from the team config, never "orchestrator" or "lead".
-```
-
----
-
 ### Worktrees Execution Guide
 
 *Display this block when `orchestration_style: worktrees` is detected:*
@@ -570,42 +222,11 @@ Setup steps:
 
 ---
 
-### Agent Teams Onboarding Guide
-
-*Display this block when parallel DPOs are detected but agent teams are not enabled:*
-
-```
-⚡ Parallel DPOs Detected — Agent Teams Not Enabled
-
-[N] DPOs in Wave 1 can run in parallel (estimated [X]% faster):
-  [List each DPO name in the wave]
-
-To enable Claude Code Agent Teams:
-1. Open ~/.claude/settings.json (global) or .claude/settings.json (project-local)
-2. Add this configuration:
-   {
-     "env": {
-       "CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS": "1"
-     }
-   }
-3. Restart Claude Code and re-run /mission-control:execute
-
-⚠️  Note: Agent Teams is an experimental Claude Code feature.
-→ Continuing with sequential execution...
-```
-
----
-
-### After Each DPO Completes: Update State (Write/Edit tool — silent, no narration)
+### After Each DPO Completes: Update the Ledger (silent, no narration)
 
 **Do this immediately after a DPO's final step is verified and before calling AskUserQuestion for the checkpoint.**
 
-1. **Update `execution-state.yaml`**:
-   - Increment `progress.dpos_completed`
-   - Update `current_dpo` to next DPO number
-   - Append a `dpo_assessments` entry with actual duration, cost, artifacts, and velocity factor
-   - Update `metrics.time_spent_minutes` and `metrics.cost_spent_usd`
-   - Add all created artifacts to `artifacts.created`
+1. **Never write or edit `execution-state.yaml`, because `dpo_step.py` already recorded the end of the DPO.**
 
 2. **Update the tmux progress state file:**
 
@@ -623,7 +244,7 @@ To enable Claude Code Agent Teams:
 
    The tmux status bar reads this file every second — progress updates immediately.
 
-3. **Regenerate `MISSION-LEDGER.md`** from the updated state:
+3. **Write `MISSION-LEDGER.md` again** from the state file, with your notes:
    - Update the completed DPO's row to ✅ Complete with actual duration, cost, and variance
    - Update the next DPO's row to ⚡ In Progress
    - Update Overall Progress totals
@@ -645,7 +266,8 @@ When the current DPO **pathway or name contains the keywords "devil" and "advoca
 2. **Invoke the debate plugin** (use whichever is available, in priority order):
    - `thinktank:debate` — preferred; structured multi-agent adversarial review
    - `value-ip:analyze` — alternative multi-framework analysis
-   - `Claude Code (direct)` — fallback: challenge all assumptions yourself using devil's advocate reasoning
+
+   With no debate route installed, the DPO is a planned native run.
 
 3. **Required outputs** (write to `.mission-NNN/debate-dpo/`):
    - `devils-advocate-report.md` — Full adversarial review: what could go wrong, hidden assumptions, risks not addressed, alternative approaches that might be superior
@@ -657,7 +279,7 @@ When the current DPO **pathway or name contains the keywords "devil" and "advoca
    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
    Challenging all prior work before the final DPO.
    Reviewing [N] artifacts from DPOs 1–[N-2].
-   Plugin: [thinktank:debate | value-ip:analyze | Claude Code (direct)]
+   Plugin: [thinktank:debate | value-ip:analyze | native]
    ```
 
 5. **Required ⚠️ review checkpoint** after this DPO — the user must review `debate-findings-brief.md` before the final DPO proceeds.
@@ -668,7 +290,7 @@ When the current DPO **pathway or name contains the keywords "devil" and "advoca
 
 ### Special DPO Handling: Final Deliverable DPO
 
-The Mission Summary DPO of Mandatory DPO Rule 2 (`skills/dpo-framework/SKILL.md`) is the last DPO to run, also when a remediation DPO comes after it in the plan. It runs through `dpo-lifecycle-agent` like every other DPO, and its outcome is `.mission-NNN/mission-summary.md`. Leave that file to the two writers, because `synthesizer-agent` writes `mission-summary.md` after the last DPO (End-of-Mission Synthesis in `${CLAUDE_PLUGIN_ROOT}/agents/orchestrator.md`, ADR-015), and its file replaces the one the final DPO wrote. When the turn budget is too small to dispatch `synthesizer-agent`, that step writes a stub in its place.
+The Mission Summary DPO of Mandatory DPO Rule 2 (`skills/dpo-framework/SKILL.md`) is the last DPO to run, also when a remediation DPO comes after it in the plan. It runs through Phase B like every other DPO, and its outcome is `.mission-NNN/mission-summary.md`. Leave that file to the two writers, because `synthesizer-agent` writes `mission-summary.md` after the last DPO (End-of-Mission Synthesis in `${CLAUDE_PLUGIN_ROOT}/agents/orchestrator.md`, ADR-015), and its file replaces the one the final DPO wrote. When the turn budget is too small to dispatch `synthesizer-agent`, that step writes a stub in its place.
 
 ---
 
@@ -724,12 +346,8 @@ The `/mission-control:execute` command orchestrates execution of your plan:
 
 ### State Write Protocol (Applies to All Execution)
 
-**State updates are SILENT — they must not produce user-facing output:**
-
-- Write/Edit `execution-state.yaml` using the Write or Edit tool **without any surrounding narration**
-- Output no text such as "Now updating execution state..." or "Saving progress..." around a state write, because state writes are silent bookkeeping
-- **Batch state writes**: One write per DPO completion (after each DPO), not after every step
-- State files are internal bookkeeping only — the user sees DPO progress summaries, not raw YAML diffs
+- Never write or edit `execution-state.yaml`, with any tool, because the scripts own it and a rewrite can release a guard.
+- You write `MISSION-LEDGER.md` once per DPO, with no narration around the write. The person sees DPO progress summaries, not file diffs.
 
 ## Execution Flow
 
@@ -880,7 +498,7 @@ What should we do?
 
 ### Worktrees Lifecycle Check (runs before Step 6 — only when `orchestration_style: worktrees`)
 
-> **No overlap with Swarm Lifecycle Check:** The swarm cleanup only runs during Team Execution Mode (for `orchestration_style: team`). This section only runs for `orchestration_style: worktrees`. The two are mutually exclusive — skip this block entirely for any other style.
+> This section runs only for `orchestration_style: worktrees`. Skip it for any other style.
 
 **1. Scan for mission worktrees:**
 ```bash
@@ -1066,12 +684,10 @@ Execute specific plan by ID.
 
 ### `--resume`
 
-Resume interrupted execution from last saved state.
+Resume an interrupted mission. The session runs `dpo_step.py begin`, then `next_wave.py next`, then `step --reissue` for each DPO under `running` or `owed`. A start that was out when the session stopped is given again as a new attempt, so an old result file cannot pass for it.
 
 ```bash
 /mission-control:execute --resume
-# Loads execution-state.yaml
-# Continues from last completed step
 ```
 
 ### `--workflow-delegation`
@@ -1142,18 +758,6 @@ Override default retry count for failed steps.
 /mission-control:execute --max-retries 5
 # Default is 3
 # Higher for unstable operations
-```
-
-### `--parallel`
-
-Enable parallel execution where possible.
-
-```bash
-/mission-control:execute --parallel
-# Activates Agent Team Mode for independent DPOs
-# Spawns specialist teammates — one per DPO in each wave
-# Requires CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1 in settings.json
-# Falls back to sequential with onboarding guide if not enabled
 ```
 
 ## Progress Tracking
@@ -1364,7 +968,7 @@ Show ✅ for completed, ⚡ for just-completed DPO, ⏳ for pending.
 }
 ```
 
-**Execute this AskUserQuestion tool call now. Append a checkpoint answer object to `checkpoint_answers` in `execution-state.yaml` with fields: `dpo_id` (integer), `answer` (one of: continue/revise/pivot/abort), `timestamp` (ISO 8601), and optional `notes`. Proceed only after writing the entry.**
+**Execute this AskUserQuestion tool call now. Note the checkpoint answer in the Timeline of `MISSION-LEDGER.md`: `dpo_id` (integer), `answer` (one of: continue/revise/pivot/abort), `timestamp` (ISO 8601), and optional `notes`. Proceed only after writing the entry.**
 
 ### Decision Point Checkpoint
 
@@ -1599,7 +1203,7 @@ Deferrals are tracked in `.mission-NNN/deferred.md`
 
 ### DPO Execution
 
-Each DPO runs through `dpo-lifecycle-agent` (Step 1.5); the orchestrator does not write DPO content inline.
+Each DPO runs through Phase B (Step 1.5); the session does not write DPO content inline.
 
 ## Philosophy
 

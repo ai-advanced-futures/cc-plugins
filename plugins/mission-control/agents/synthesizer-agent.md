@@ -57,7 +57,7 @@ files are bounded-size and idempotent to re-read).
 
 1. Read `{mission_dir}/pre-flight.yaml` — extract `why_statement` and `completion_criterion`. If not found, fall back to `.mission-control/pre-flight.yaml` (backward compatibility for missions pre-dating per-mission pre-flight copies).
 2. List the DPO summaries with `find '{mission_dir}' -path '*/summaries/dpo*-summary.md'` through Bash, then read all available DPO summaries
-3. List the mission-adapter outputs with `find '{mission_dir}' -name mission-assessment-actions.json` through Bash, then read all mission-adapter outputs
+3. Read `{mission_dir}/revalidation/log.jsonl` if present: one JSON line per event of the plan revalidation after each wave (`record`, `gap_fill`, `replan`, `replan_dropped`, `end_mission`). Absent file = no revalidation ran.
 4. Read `{mission_dir}/quality-watchlist.yaml` if present. Note any entries with
    `status: pending` — these are second-pass opportunities that were flagged and not yet
    actioned. Absent file = no pending entries; proceed normally.
@@ -125,8 +125,11 @@ Write to `{mission_dir}/mission-summary.md`.
 ## Per-DPO Synthesis
 [One bullet per DPO: summary of what was produced]
 
-⚠️ Goal Drift Warning
-[Include if any mission-assessment-actions.json has goal_drift_warning: true]
+## Plan Revalidation
+[Include if the log holds a `record` event whose `decision` is not PROCEED, a cancelled DPO, or `when_overrun`]
+- Each `record` event that is not PROCEED: the DPOs it followed, its `decision`, `axes` and `reason`
+- Each cancelled DPO, from the `cancelled` of `end_mission` or the `removed` of `replan`, with its reason
+- ⚠️ Past the time: when a `record` event holds `when_overrun: true`, say that the mission went on past its time limit
 
 ⚠️ Signal Gap Warning
 [List any DPO outcomes not addressed in summaries]
