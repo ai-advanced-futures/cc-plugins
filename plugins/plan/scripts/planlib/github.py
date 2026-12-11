@@ -1987,11 +1987,15 @@ def _local(workspace):
     active = _active_records(records, active) if active else None
     intent = (active or {}).get("binding_intent")
     effective = records
-    if intent:
-        # Preview the checked binding intent without committing it or old source text.
-        bound = copy.deepcopy(model.resolve(records, intent["id"]))
-        bound["fields"]["github"] = copy.deepcopy(intent["github"])
-        effective = model.Records(bound if record["id"] == bound["id"] else record for record in records)
+    # Preview the checked binding intent and each open batch entry (PLAN-STORY-986) without committing it or old source text.
+    opened = {entry["id"]: entry["github"] for entry in [*([intent] if intent else []), *(active or {}).get("binding_batch", [])]}
+    if opened:
+        bound = {}
+        for identifier, binding in opened.items():
+            record = copy.deepcopy(model.resolve(records, identifier))
+            record["fields"]["github"] = copy.deepcopy(binding)
+            bound[record["id"]] = record
+        effective = model.Records(bound.get(record["id"], record) for record in records)
     display = _PublicationText(workspace, effective)
     return records, config, publication, active, effective, display
 
@@ -2330,7 +2334,38 @@ def _active_records(records, active):
         else:
             raise PlanError("publication binding differs from its recorded publisher intent; inspect before recovery")
         active.pop("binding_intent")
+    batch = active.get("binding_batch")
+    if batch:
+        # PLAN-STORY-986 decision 4: an import can stop after a prefix, so each entry settles alone. A before entry stays for
+        # the next call, which saves it in its own batch.
+        left = [entry for entry in batch if not _settled_after(records, active, entry)]
+        if len(left) < len(batch):
+            active["bindings"] = _bindings(records)
+        if left:
+            active["binding_batch"] = left
+        else:
+            active.pop("binding_batch")
     return active
+
+
+def _settled_after(records, active, entry):
+    """True when the record of 1 batch entry holds the binding (after), False when it does not (before). Refuse each other
+    state, as `binding_intent` does."""
+    current = model.resolve(records, entry["id"])
+    digest = model.digest(current)
+    before_revision = entry["before_revision"]
+    if active["revisions"].get(entry["id"]) != before_revision:
+        raise PlanError("publication binding intent has an inconsistent source revision")
+    if ((current.get("revision", 0) == before_revision and digest == entry["before"])
+            or _edited_after_intent(current, entry, False)):
+        if model.digest(entry["github"]) != entry["history"]["after_binding"]:
+            raise PlanError("publication binding differs from its recorded publisher intent; inspect before recovery")
+        return False
+    if ((current.get("revision") == before_revision + 1 and digest == entry["after"])
+            or _edited_after_intent(current, entry, True)):
+        active["revisions"][entry["id"]] = before_revision + 1
+        return True
+    raise PlanError("publication binding differs from its recorded publisher intent; inspect before recovery")
 
 
 def _save_heals(workspace, records):
@@ -2414,6 +2449,111 @@ def _binding(workspace, records, record, github, publication, active, pace=None,
         if final:
             _checkpoint(workspace, publication, active, pace, records=stored_records)
     return view
+
+
+REPORT_FAULTS = ("stale_skipped_ids", "tie_kept_local_ids", "skipped_dependencies", "errors")
+
+
+def _bindings_batch(workspace, records, entries, publication, active, pace=None):
+    """Save many bindings with a fixed count of store calls (PLAN-STORY-986): 1 read, 1 checkpoint, 1 `bd import` of full
+    export rows with only `metadata.plan` changed, 1 read-back, 1 checkpoint. A record with a drift or heal mark goes 1 by 1
+    through `_binding`. `entries` is a list of (id, binding). `records` gets the new bindings and revisions."""
+    if not entries:
+        return
+    index = {r["id"]: r for r in records}
+    marked = {i for i, _g in entries if {"drift", "heal"} & set(index.get(i) or model.resolve(records, i))}
+    singles = [(i, g) for i, g in entries if i in marked]
+    batch = [(i, g) for i, g in entries if i not in marked]
+    for identifier, github in singles:
+        _binding(workspace, records, model.resolve(records, identifier), github, publication, active, pace, final=False)
+    if not batch:
+        _checkpoint(workspace, publication, active, pace)
+        return
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    with _hold(workspace):
+        issues = workspace.backend.issues()
+        rows_by_id = {issue["id"]: issue for issue in issues}
+        stored_records = list(workspace.records(issues=issues))
+        _held_control(workspace, stored_records)
+        by_id = {r["id"]: r for r in stored_records}
+        plans, rows, intents, expected_by_id, late = [], [], [], {}, []
+        for identifier, github in batch:
+            stored = by_id.get(identifier) or model.resolve(stored_records, identifier)
+            if {"drift", "heal"} & set(stored):
+                # A Beads column changed after the start read: the mark is in the stored record only, so this record goes
+                # alone through `_binding` after the hold (PR 4398 review).
+                late.append((identifier, github))
+                continue
+            expected = copy.deepcopy(stored)
+            expected["fields"]["github"] = copy.deepcopy(github)
+            expected["revision"] = stored.get("revision", 0) + 1
+            expected["schema_version"], expected["workspace_id"] = 1, workspace.id
+            expected["native_id"] = stored.get("native_id") or workspace.native_id(stored["id"])
+            if "title" in expected["fields"]:  # the stored copy has the normal title, as `commit` saves it
+                expected["fields"]["title"] = model.normalize_title(expected["fields"]["title"])
+            expected.setdefault("events", []).append({"operation": "github-binding", "publication": active["fingerprint"],
+                                                      "actor": workspace.actor, "at": model.timestamp()})
+            row = copy.deepcopy(rows_by_id[expected["native_id"]])
+            row.pop("dependencies", None)
+            row.setdefault("metadata", {})
+            if not isinstance(row["metadata"], dict):
+                row["metadata"] = json.loads(row["metadata"] or "{}")
+            native = workspace._native(expected)
+            row["metadata"]["plan"] = native["metadata"]["plan"]
+            # A title with spaces at its ends: the plan copy gets the normal title, so the title column gets it too, else the
+            # next read finds a drift (D-id in the PR).
+            row["title"] = native.get("title", row.get("title"))
+            row["updated_at"] = now
+            rows.append(row)
+            expected_by_id[stored["id"]] = expected
+            active["revisions"][stored["id"]] = stored.get("revision", 0)
+            intents.append({"id": stored["id"], "before_revision": stored.get("revision", 0),
+                            "before": model.digest(stored), "after": model.digest(expected), "github": copy.deepcopy(github),
+                            "history": {"identity": _binding_identity(expected), "count": len(stored.get("events", [])),
+                                        "before_events": model.digest(stored.get("events", [])),
+                                        "after_events": model.digest(expected["events"]),
+                                        "before_binding": model.digest(stored["fields"].get("github")),
+                                        "after_binding": model.digest(github)}})
+            plans.append(expected)
+        if plans:
+            active["binding_batch"] = intents
+            _checkpoint(workspace, publication, active, pace, records=stored_records)
+            workspace._wrote = True
+            report = workspace.backend.import_rows(rows)
+            if any(report.get(key) for key in REPORT_FAULTS):
+                raise PlanError("Beads read-back of a binding batch did not match; outcome is not confirmed")
+            after_issues = workspace.backend.issues()
+            after_rows = {issue["id"]: issue for issue in after_issues}
+            settled = model.Records(workspace.records(issues=after_issues))
+            after = {r["id"]: r for r in settled}
+            for expected in plans:
+                current = after.get(expected["id"])
+                native = after_rows.get(expected["native_id"])
+                if (current is None or native is None or model.digest(current) != model.digest(expected)
+                        or workspace.field_differences(expected, native)
+                        or not workspace.edges_match(expected, settled, native.get("dependencies", []))):
+                    raise PlanError("Beads read-back of a binding batch did not match; outcome is not confirmed")
+            from . import queue
+            for expected in plans:
+                queue.update(workspace, after[expected["id"]], settled)
+            views = {}
+            index = {r["id"]: r for r in records}
+            for identifier, github in batch:
+                if identifier not in expected_by_id and model.resolve(records, identifier)["id"] not in expected_by_id:
+                    continue
+                view = copy.deepcopy(index.get(identifier) or model.resolve(records, identifier))
+                view["fields"]["github"] = copy.deepcopy(github)
+                view["revision"] = after[expected_by_id[view["id"]]["id"]].get("revision", 0)
+                views[view["id"]] = view
+            records[:] = [views.get(r["id"], r) for r in records]
+            active["revisions"] = {r["id"]: r.get("revision", 0) for r in records}
+            active["bindings"] = _bindings(records)
+            active.pop("binding_batch")
+            _checkpoint(workspace, publication, active, pace, records=settled)
+    for identifier, github in late:
+        _binding(workspace, records, model.resolve(records, identifier), github, publication, active, pace, final=False)
+    if late:
+        _checkpoint(workspace, publication, active, pace)
 
 
 def _identity(issue):
@@ -2525,20 +2665,19 @@ def _queue_part(workspace, client, local, fingerprint, writer, pace, max_writes=
                 "calls": before.get("calls", 0) + 1, "at": model.timestamp()}
     error = None
     try:
-        while entries:
-            entry = entries[0]
+        if active.get("binding_batch"):  # the before entries of a stopped batch (PLAN-STORY-986 decision 5)
+            _bindings_batch(workspace, records, [(e["id"], e["github"]) for e in active["binding_batch"]], publication, active,
+                            pacer.times())
+        # PLAN-STORY-986 decision 8: the whole queue in 1 batch. An entry that the record already holds gets no row.
+        due = []
+        for entry in entries:
             current = model.resolve(records, entry["id"])
             binding = {**(current["fields"].get("github") or {}), **{key: entry[key] for key in QUEUE_KEYS if key in entry}}
             if binding != current["fields"].get("github"):
-                # A queue part ends at its write limit (D-11169): each binding counts as 1 write, and the first binding of
-                # the call always starts.
-                if bound and bound >= pacer.limit:
-                    break
-                # The checkpoint of `_binding` still holds this entry, so after a stop the next queue part finds the binding
-                # saved and removes the entry with no write.
-                _binding(workspace, records, current, binding, publication, active, pacer.times(), final=False)
-                bound += 1
-            entries.pop(0)
+                due.append((entry["id"], binding))
+        _bindings_batch(workspace, records, due, publication, active, pacer.times())
+        bound = len(due)
+        entries.clear()
         if not entries:
             active.pop("binding_queue")
     except BaseException as exc:
@@ -2609,6 +2748,11 @@ def _apply(workspace, fingerprint, writer, client, part, max_writes):
     def rebind(record, binding, final=True):
         saved = _binding(workspace, records, record, binding, publication, active, pacer.times(), final=final)
         by_id[saved["id"]] = saved
+
+    def batch(entries):
+        _bindings_batch(workspace, records, entries, publication, active, pacer.times())
+        by_id.clear()
+        by_id.update((r["id"], r) for r in records)
     if writer != config["writer"] or snapshot["login"] != config["writer"]:
         raise PlanError("only the configured writer authenticated as the actual GitHub viewer can publish")
     records[:] = _save_heals(workspace, records)
@@ -2634,6 +2778,10 @@ def _apply(workspace, fingerprint, writer, client, part, max_writes):
         intent = active.get("binding_intent")
         if intent:
             rebind(current_record(intent["id"]), intent["github"])  # _local put it in `effective`: no `rebound`
+            if active.get("binding_batch"):
+                batch([(entry["id"], entry["github"]) for entry in active["binding_batch"]])
+        elif active.get("binding_batch"):  # the before entries of a stopped batch (PLAN-STORY-986 decision 5)
+            batch([(entry["id"], entry["github"]) for entry in active["binding_batch"]])
         elif active != publication["active"]:
             _checkpoint(workspace, publication, active, pacer.times())
     else:
@@ -2895,17 +3043,9 @@ def _apply(workspace, fingerprint, writer, client, part, max_writes):
             if binding != old:
                 # A full apply saves `published` only in a binding that is due for another reason (decision 7).
                 due.append((identifier, {**binding, "published": published}))
-        for identifier, binding in due:
-            # A part has no time budget (D-11169). It ends at its write limit, and a binding counts as 1 write against it,
-            # because each binding is 1 store hold and 1 Dolt commit and the call has a time limit (sofa-publish: 300 s). The
-            # first unit of progress of a call always starts. The due bindings that this part did not save go to the queue of
-            # the queue parts of the same fingerprint (PLAN-STORY-754, decisions 1 and 6).
-            if pacer.limit is not None and (pacer.sent or bound) and pacer.sent + bound >= pacer.limit:
-                active["binding_queue"] = {"fingerprint": fingerprint, "entries": [
-                    {"id": key, **{name: value[name] for name in QUEUE_KEYS if name in value}} for key, value in due[bound:]]}
-                raise PartEnd("part-limit", None)
-            rebind(current_record(identifier), binding, final=False)
-            bound += 1
+        # PLAN-STORY-986: the due bindings go in 1 batch with a fixed count of store calls; the batch counts as 1 write.
+        batch(due)
+        bound = len(due)
         publication["last"] = {"complete": True, "fingerprint": fingerprint, "source": source,
                                "source_revision": active["source_revision"],
                                "revisions": {r["id"]: r.get("revision", 0) for r in records},

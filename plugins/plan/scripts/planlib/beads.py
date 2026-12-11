@@ -578,6 +578,16 @@ class Beads:
         data = "".join(json.dumps(row, ensure_ascii=False, allow_nan=False) + "\n" for row in issues)
         return self._object(self._run("import", "-", stdin=data), "import")
 
+    def import_rows(self, rows: list[dict]) -> dict:
+        """Upsert full `bd export` rows in 1 process (PLAN-STORY-986). `--allow-stale` writes a row in the same second as the
+        last write of its issue. Beads can commit a prefix of the rows; the caller reads back each row."""
+        if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
+            raise BeadsError("Beads import needs a list of issue objects")
+        data = "".join(json.dumps(row, ensure_ascii=False, allow_nan=False) + "\n" for row in rows)
+        with tempfile.TemporaryDirectory(prefix="plan-beads-") as directory:
+            path = self._content_file(Path(directory), "rows.jsonl", data)
+            return self._object(self._run("import", path, "--allow-stale"), "import")
+
     def dependencies(self, issue_id: str) -> list[dict]:
         rows = self._list(self._run("dep", "list", self._id(issue_id), "--direction=down"), "dep list")
         try:

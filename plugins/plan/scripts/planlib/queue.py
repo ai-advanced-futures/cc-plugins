@@ -166,7 +166,7 @@ def update(workspace, written, records):
     """Update the entries of the written record and of its affected set after a store write (decision 3a).
     The caller holds the store lock. An error deletes `wanted.json`."""
     try:
-        _update(workspace, written, model.Records(records))
+        _update(workspace, written, records if isinstance(records, model.Records) else model.Records(records))
     except Exception:
         stale(workspace)
 
