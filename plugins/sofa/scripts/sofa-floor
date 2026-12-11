@@ -140,6 +140,8 @@ def view_model(snap, now, mode):
     if old:
         alerts.append({"level": "caution", "text": f"The snapshot is {age_words(age)} old (limit {age_words(limit)}). "
                        f"Each figure is as of {show_time(snap.get('taken_at'))}."})
+    if factory.get("session_list") == "not read":  # PLAN-STORY-1041, section 5
+        alerts.append({"level": "caution", "text": SESSION_LIST_ALERT})
     if mode == "artifact":
         alerts.append({"level": "standing by", "text": f"This published page is not live. It shows the snapshot of "
                        f"{show_time(snap.get('taken_at'))}. To see it live and act, run /sofa:floor live in the main folder."})
@@ -164,10 +166,10 @@ def view_model(snap, now, mode):
         "value": snap.get("value"),
         "cost": snap.get("cost"),
         "kpis": kpis_with_days(snap),
-        "hitl_live": any(x.get("role") == "hitl" and x.get("state") == "live" for x in snap.get("sessions") or []),
+        "hitl_live": any(x.get("role") == "hitl" and effective(x) == "live" for x in snap.get("sessions") or []),
         "chores": [{"id": x.get("id"), "station": x.get("station"), "item": x.get("item"), "words": x.get("words")}
                    for x in snap.get("open_chores") or []],
-        "session_rows": [{"name": x.get("name"), "role": x.get("role"), "state": x.get("state")}
+        "session_rows": [{"name": x.get("name"), "role": x.get("role"), "state": effective(x)}
                          for x in snap.get("sessions") or []],
         "requests": [],
         "recommendations": snap.get("recommendations") or [],
@@ -634,8 +636,8 @@ def bay_rows(snap):
             have = work.get(item["session"])
             if have is None or judged.get(item.get("id"), 0) > judged.get(have, 0):
                 work[item["session"]] = item.get("id")
-    return [{"name": x.get("name"), "station": x.get("role") or sofa_state.NO_ROLE, "state": x.get("state"),
-             "level": level.get(x.get("role") or sofa_state.NO_ROLE, "off"), "order": work.get(x.get("name"))}
+    return [{"name": x.get("name"), "station": x.get("role") or sofa_state.NO_ROLE, "state": effective(x),
+             "liveness": x.get("liveness"), "level": level.get(x.get("role") or sofa_state.NO_ROLE, "off"), "order": work.get(x.get("name"))}
             for x in snap.get("sessions") or [] if x.get("name")]
 
 
@@ -766,7 +768,7 @@ def make_action_request(snap, kind, form, now):
     and the orchestrator restarts the session."""
     def one(k):
         return ((form.get(k) or [""])[0]).strip()
-    if not any(x.get("role") == "hitl" and x.get("state") == "live" for x in snap.get("sessions") or []):
+    if not any(x.get("role") == "hitl" and effective(x) == "live" for x in snap.get("sessions") or []):
         if kind in FACTORY_LINES:
             return 409, f"hitl does not run, so this page sends nothing. Run /sofa:{kind} in the main folder."
         return 409, "hitl does not run, so this page sends nothing. Answer in Slack or in the hitl session."
@@ -785,7 +787,7 @@ def make_action_request(snap, kind, form, now):
     else:
         target = one("session")
         row = next((x for x in snap.get("sessions") or [] if x.get("name") == target), None)
-        if row is None or row.get("state") == "live":
+        if row is None or effective(row) == "live":
             return 400, "That session is not a stopped session of the team."
         line = restart_line(target, row.get("role"))
     return {"id": os.urandom(8).hex(), "kind": kind, "target": target, "question": None, "line": line,
@@ -802,7 +804,7 @@ def make_request(snap, form, now):
     asks = {a.get("id"): a for a in snap.get("open_asks") or []}
     if question not in {n.get("id") for n in snap.get("needs") or []} or question not in asks:
         return 400, "That question is not open in the needs-you list."
-    if not any(x.get("role") == "hitl" and x.get("state") == "live" for x in snap.get("sessions") or []):
+    if not any(x.get("role") == "hitl" and effective(x) == "live" for x in snap.get("sessions") or []):
         return 409, "hitl does not run, so this page sends nothing. Answer in Slack or in the hitl session."
     options = asks[question].get("options") or []
     option, typed, condition = one("option"), one("typed"), one("condition")
@@ -2602,6 +2604,16 @@ def crate_link(o):
             f'<span class="sr">{e(o["id"])} ({e(lv)})</span></a>')
 
 
+SESSION_LIST_ALERT = ("The Claude Code session list was not read, so the floor shows the store state of each "
+                      "session.")
+
+
+def effective(x):
+    """The effective state of a session row of the snapshot (PLAN-STORY-1041, section 5): live or stopped from the
+    probe, else the store state; a snapshot with no `liveness` key (an older snapshot) gives the store state."""
+    return sofa_state.effective_state({"liveness": x.get("liveness"), "state": x.get("state")})
+
+
 def session_tiles(m):
     """1 tile for each session: its level (not live: off; with an open work order: the level of that work order; else
     standing by), its name, its station and its work order."""
@@ -2614,7 +2626,9 @@ def session_tiles(m):
 
 
 def tile_html(t):
-    what = t["order"] or ("free" if t["state"] == "live" else (t["state"] or "not running"))
+    # PLAN-STORY-1041: a session that the probe could not read and that has no work order shows unknown, not free.
+    what = t["order"] or ("unknown" if t.get("liveness") == "unknown" else "free" if t["state"] == "live"
+                          else (t["state"] or "not running"))
     return (f'<a class="tile" href="#station={e(t["station"])}" data-station="{e(t["station"])}" '
             f'title="{e(t["name"])}: {e(TILE_WORDS[t["lv"]])}" '
             f'data-lv="{e(t["lv"])}"><span class="tn">{shape_svg(t["lv"], title=False)}'

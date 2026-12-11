@@ -3604,6 +3604,8 @@ def cmd_report(con, a):
     recent decisions."""
     now = parse_iso(a.at)
     day_ago = (now - timedelta(hours=24)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    sessions_read = session_liveness()  # PLAN-STORY-1041: before the reads of the store
+    words = liveness_of(con, sessions_read)
     sessions = con.execute("SELECT * FROM sessions ORDER BY name").fetchall()
     items = con.execute("SELECT * FROM items ORDER BY id").fetchall()
     asks = con.execute("SELECT * FROM asks WHERE closed_at IS NULL ORDER BY opened_at").fetchall()
@@ -3613,7 +3615,8 @@ def cmd_report(con, a):
     if a.json:
         print(json.dumps({
             "bot": bot,
-            "sessions": [dict(r, heartbeat_age=age(r["last_heartbeat"], now)) for r in sessions],
+            "sessions": [dict(r, heartbeat_age=age(r["last_heartbeat"], now),
+                              liveness=words.get(r["name"], LIVENESS_WORDS[2])) for r in sessions],
             "items": [dict(r) for r in items],
             "open_asks": [dict(r) for r in asks],
             "queue": queue,
@@ -3622,8 +3625,9 @@ def cmd_report(con, a):
         return
     print(f"bot {bot or '?'}")
     print("\nsessions")
-    table([[s["name"], s["role"], s["state"], s["item"], age(s["last_heartbeat"], now)] for s in sessions],
-          ["name", "role", "state", "item", "beat"])
+    table([[s["name"], s["role"], s["state"], words.get(s["name"], LIVENESS_WORDS[2]), s["item"],
+            age(s["last_heartbeat"], now)] for s in sessions],
+          ["name", "role", "state", "liveness", "item", "beat"])
     print("\nitems")
     table([[i["id"], f"{i['state'] or ''} (left over)" if i["left_over_at"] else i["state"], i["pr"], i["session"], i["waits_for"]]
            for i in items],
@@ -5295,7 +5299,62 @@ VERDICT_NAMES = {"verdicts", "floor", "lines", "stations", "station", "level", "
 # STORY-452: the key `factory` of the snapshot, the data of the factory band of each surface (design record of
 # PLAN-STORY-666, sections 2 and 4): the run state, and the time of the last hand-off (the last row of `messages`).
 FACTORY_RUNS = ["running", "paused", "not running"]
-FACTORY_NAMES = {"factory", "run", "last_handoff_at"}
+FACTORY_NAMES = {"factory", "run", "last_handoff_at", "session_list"}
+# PLAN-STORY-1041 (building-blocks-15, D-11693): the probe reads the Claude Code session list 1 time for each snapshot
+# and each `report`. A row with a pid gives live, a row with no pid or no row in a good read gives stopped, and a
+# failed or slow read, or a store row with no session id to read, gives unknown. The probe reads only the keys
+# `sessionId` and `pid`, makes no network call and writes nothing to the store.
+LIVENESS_WORDS = ("live", "stopped", "unknown")
+SESSION_LIST_WORDS = ("read", "not read")
+SESSION_LIST_LIMIT = 10  # seconds; SOFA_SESSION_LIST_LIMIT (tests only) sets a shorter limit
+
+
+def session_liveness(limit=None):
+    """1 read of `claude agents --json --all` with the list reader of sofa_resume.py: a map from each sessionId to True
+    when its row has a pid that is not null, else False; None when the read fails (no claude, the time limit, an exit
+    code that is not 0, no JSON, no list)."""
+    import sofa_resume
+    if limit is None:
+        try:
+            limit = float(os.environ.get("SOFA_SESSION_LIST_LIMIT") or SESSION_LIST_LIMIT)
+        except ValueError:
+            limit = SESSION_LIST_LIMIT
+    try:
+        rows = sofa_resume.read_rows(limit)
+    except sofa_resume.Unread:
+        return None
+    found = {}
+    for row in rows:
+        sid = row.get("sessionId") if isinstance(row, dict) else None
+        if isinstance(sid, str):
+            found[sid] = found.get(sid, False) or row.get("pid") is not None
+    return found
+
+
+def liveness_of(con, sessions_read):
+    """The liveness word of each `sessions` row, by name (PLAN-STORY-1041, section 2). The candidate ids are the stored
+    id, then each id of the name in `usage_logs`, the newest first, that is not the stored id of another row."""
+    rows = con.execute("SELECT name, id FROM sessions").fetchall()
+    held = {r["id"] for r in rows if r["id"]}
+    logs = {}
+    for r in con.execute("SELECT name, id FROM usage_logs ORDER BY at DESC, id DESC"):
+        logs.setdefault(r["name"], []).append(r["id"])
+    words = {}
+    for r in rows:
+        ids = [r["id"]] if r["id"] else []
+        ids += [i for i in logs.get(r["name"], []) if i and i not in held]
+        if sessions_read is None or not ids:
+            words[r["name"]] = LIVENESS_WORDS[2]
+        else:
+            words[r["name"]] = LIVENESS_WORDS[0] if any(sessions_read.get(i) for i in ids) else LIVENESS_WORDS[1]
+    return words
+
+
+def effective_state(session):
+    """The state of a session row of the snapshot that the verdicts and the run state read: live or stopped from the
+    probe, else (unknown, or an older snapshot with no `liveness`) the store state (PLAN-STORY-1041, section 5)."""
+    word = session.get("liveness")
+    return "live" if word == LIVENESS_WORDS[0] else "stopped" if word == LIVENESS_WORDS[1] else session["state"]
 
 # --- the token usage of the line (STORY-445, Done when 3) ---
 # The totals of a group of calls, the 3 periods that end at taken_at (in days), and the groups of the section
@@ -5423,7 +5482,7 @@ WHERE_NAMES = frozenset({
     POLICY_SET, *POLICY_KEYS, *POLICY_STREAMS, "fix_rate_floor", "words", "period", "supply_target_d",
     "signals", *SIGNAL_FIELDS, *SIGNAL_NUMBERS, "recommendations", *REC_FIELDS, "loop", "periods", *LOOP_PERIOD,
     "median", "count", "accepted", "changed", "declined", "result", "hours",
-    *USAGE_NAMES, *FACTORY_NAMES, *BUG_NAMES, *QUALITY_NAMES, *KPI_NAMES, *PERIOD_NAMES, *REPLAY_NAMES, *VALUE_NAMES, *COST_NAMES, *ASK_NAMES, *STALL_NAMES, "needs", *NEED_FIELDS, "open_chores", *CHORE_FIELDS,
+    *USAGE_NAMES, *FACTORY_NAMES, "liveness", *BUG_NAMES, *QUALITY_NAMES, *KPI_NAMES, *PERIOD_NAMES, *REPLAY_NAMES, *VALUE_NAMES, *COST_NAMES, *ASK_NAMES, *STALL_NAMES, "needs", *NEED_FIELDS, "open_chores", *CHORE_FIELDS,
 })
 
 # The place of each key that build_snapshot writes, as a tuple of names (a list adds no name): ("items", "id"),
@@ -5462,7 +5521,8 @@ SNAPSHOT_LAYOUT = frozenset({
     *(("verdicts", "stations", "reasons", r) for r in VERDICT_REASONS),
     ("verdicts", "orders"), *(("verdicts", "orders", f) for f in ("id", "level", "reasons")),
     *(("verdicts", "orders", "reasons", r) for r in VERDICT_REASONS),
-    ("factory",), ("factory", "run"), ("factory", "last_handoff_at"),
+    ("factory",), ("factory", "run"), ("factory", "last_handoff_at"), ("factory", "session_list"),
+    ("sessions", "liveness"),
     ("usage",), *(("usage", k) for k in ("line", "overhead", "not_tied", "state", "charges", *USAGE_GROUPS)),
     *(("usage", k, f) for k in ("line", "overhead", "not_tied") for f in USAGE_TOTALS),
     *(("usage", "charges", f) for f in ("rule", "stream", *USAGE_TOTALS)),
@@ -5988,7 +6048,7 @@ def verdict_section(snap, team_state):
             continue
         station, items = s["role"] or NO_ROLE, work.get(s["name"], [])
         stations.setdefault(station, {"levels": [], "reasons": {}, "sessions": 0})["sessions"] += 1
-        if s["state"] != "live":
+        if effective_state(s) != "live":
             note(station, "serious", "stopped_with_work") if items else note(station, "off")  # L1, L2
             for item in items:
                 order(item, "serious", "stopped_with_work")
@@ -6836,7 +6896,7 @@ def loop_section(snap, at, windows):
     return {"clear_wait_h": wait, "periods": periods}
 
 
-def build_snapshot(con, sets, at, store, roadmap=None, landed=None, selected=None):
+def build_snapshot(con, sets, at, store, roadmap=None, landed=None, selected=None, sessions_read=None):
     """Return the snapshot of version 1 as a dict. SETS are the rule sets as read from the file.
 
     ROADMAP is the result of `read_roadmap` (None: the section `roadmap` and `defects.no_stream` are null).
@@ -6859,6 +6919,11 @@ def build_snapshot(con, sets, at, store, roadmap=None, landed=None, selected=Non
         kinds = derived_work_types(rows) if section == "items" else {}
         snap[section] = [{f: scrub.value(form, item_field(r, f, kinds) if section == "items" else r[f])
                           for f, form in fields.items()} for r in rows]
+    # PLAN-STORY-1041: the liveness word of each session, from the read of the session list before the transaction.
+    words = liveness_of(con, sessions_read)
+    raw = [r["name"] for r in con.execute(SNAPSHOT_FIELDS["sessions"][0])]
+    for name, session in zip(raw, snap["sessions"]):
+        session["liveness"] = words.get(name, LIVENESS_WORDS[2])
     # STORY-458: the options of each open question, in the order of the card, and how a person answers it: with an
     # option, or with typed words when the question has no option. An ask with no words has neither (null).
     for ask in snap["open_asks"]:
@@ -6888,10 +6953,11 @@ def build_snapshot(con, sets, at, store, roadmap=None, landed=None, selected=Non
     snap["needs"] = needs_section(snap)
     # The run state (STORY-452): not running when no session is live, also when the team is paused (`/sofa:stop`
     # pauses, then stops each session), else paused when /sofa:pause holds the team, else running.
-    live = any(x["state"] == "live" for x in snap["sessions"])
+    live = any(effective_state(x) == "live" for x in snap["sessions"])
     run = FACTORY_RUNS[2] if not live else FACTORY_RUNS[1] if (row[0] if row else None) == "paused" else FACTORY_RUNS[0]
     last = con.execute("SELECT MAX(at) FROM messages").fetchone()[0]
-    snap["factory"] = {"run": run, "last_handoff_at": scrub.value(_TIME, last)}
+    snap["factory"] = {"run": run, "last_handoff_at": scrub.value(_TIME, last),
+                       "session_list": SESSION_LIST_WORDS[1] if sessions_read is None else SESSION_LIST_WORDS[0]}
     # STORY-453: the selected period, the releases of origin/main, and the windows of each section.
     snap["period"] = {"selected": selected, "releases": None if landed is None else
                       [{"pr": pr, "at": when} for when, pr in release_list(landed)]}
@@ -7123,11 +7189,12 @@ def snapshot_dict(con, a):
     landed = read_landed(a.db_path)  # STORY-520: the landed changes of origin/main, with the same git rules
     sweep_landed(con, landed, a.at)  # STORY-510: close the open work orders of each PR that landed by --at
     selected = select_period(parsed, a.at, landed)
+    sessions_read = session_liveness()  # PLAN-STORY-1041: before the transaction, so it never waits for claude
     # 1 read transaction for each read below (WAL): the sections and the guard show 1 state of the store, also when
     # another session writes while this command runs.
     con.execute("BEGIN")
     try:
-        snap = build_snapshot(con, sets, a.at, store, roadmap, landed, selected)
+        snap = build_snapshot(con, sets, a.at, store, roadmap, landed, selected, sessions_read)
         # PLAN-STORY-670: the count of unpriced calls of each model goes to the warnings of snapshot take, not into
         # the snapshot.
         a.unpriced_count = snap["cost"].pop("unpriced_count", {})
