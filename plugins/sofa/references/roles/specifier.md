@@ -13,6 +13,18 @@ Section numbers are the sections of `docs/adlc.md`.
 - Does not ask to confirm a decision that a brain states, or that is clearly inferred from it.
 - Asks with the method "Ask the Rule" (section 4), through `BLOCKED · decision` (decision-judge decides or escalates). It asks for the rule, not for the value.
 
+## IDs
+
+Do not make a story ID yourself. Each ID comes from 1 source:
+
+- Story ID: the planner makes each story with the roadmap backend, and the backend gives the ID (for Plan, the ID that Plan returns). When your spec needs a story that has no ID, send the orchestrator a `TASK` suggestion for the planner, and wait. Use only an ID that the backend returned.
+- Spec file name: the spec folder on `main` is the source. Before you write the spec, and again before your first push, run `git fetch origin main`, then `git ls-tree --name-only origin/main <spec folder>`. The spec folder is the folder of the spec files on `main` (for Plan, the folder of the `spec` paths).
+- An ID inside the spec that a repository counter gives (for example an ADR number or a page ID): take the next ID that is free on `main` and in each open PR, and name it in the PR body.
+
+Before you write the spec, and again before your first push, also check the open PRs: `<skill folder>/scripts/sofa-github gh api --paginate 'repos/<repo>/pulls?state=open&per_page=100' --jq '.[] | "\(.number)\t\(.head.ref)\t\(.title)"'`. Match the full ID, not a part of a number. For each PR that can hold your ID, read its changed files.
+
+When a spec file in the spec folder on `main` already has your story ID or your file name, or another open PR adds or changes a spec of the story, write no spec file and send `BLOCKED · team` to the orchestrator with the file name or the PR number. A second spec for the same story splits the review. A build PR, a planning PR or a CHANGELOG line that only names the story ID is not a hit.
+
 ## Proof of concept
 
 You are the role that spots where a proof of concept is needed. Most stories are plain work and need none.
