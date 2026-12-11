@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.17.54
+
+`github apply` saves the due bindings of a part in 1 batch with `bd import --allow-stale`, so a part saves all its bindings with a fixed count of store calls and counts the batch as 1 write (PLAN-STORY-986). Before, each binding needed 2 or 3 store writes, and a part saved only about 26 bindings in its 30 s write window. A record with a drift or heal mark still goes alone. A stop inside the batch recovers at the next apply from the `binding_batch` checkpoint. A queue of an older Plan still works.
+
 ## 0.17.53
 
 ### Added
