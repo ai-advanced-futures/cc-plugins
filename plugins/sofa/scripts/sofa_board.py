@@ -40,6 +40,8 @@ REQUEST_ROWS = 50   # at most this many request rows
 PLAN_ID = re.compile(r"\bPLAN-(?:STORY|FEATURE|EPIC|MILESTONE|TASK)-\d+\b")
 ISSUE_URL = re.compile(r"^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/issues/\d+$")
 OFFSET = re.compile(r"^([+-])(\d{2}):(\d{2})$")
+# the key form of claim_token in a JSON text, a JSON text in a JSON string, or a Python repr (PLAN-STORY-1053)
+TOKEN_KEY_TEXT = re.compile(r'\\*["\']claim_token\\*["\']\s*:')
 GUARD_MIN_CHARS = 4
 
 
@@ -1219,7 +1221,7 @@ def check_page(page_path, node=None):
             fails.append("data.json holds a claim_token")
         fails.append("data.json is not JSON")
         return fails
-    if has_key(data, "claim_token"):
+    if has_key(data, "claim_token") or any(TOKEN_KEY_TEXT.search(s) for s in strings(data)):
         fails.append("data.json holds a claim_token")
     fails += ["data.json holds %s" % n for n in slack_hits("\n".join(strings(data)))]
     if not isinstance(data, dict):
