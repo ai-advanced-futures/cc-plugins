@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.7.1
+
+- The snapshot and `sofa-state report` read the Claude Code session list, so a session shows as live only when its process runs (PLAN-STORY-1041). Each session gets `liveness` (live, stopped or unknown). A failed read keeps the store state, and the floor shows 1 alert.
+
 ## 22.7.0
 
 The document-fix route (PLAN-STORY-815, ADR-0031). The floor configuration has a new policy `policies.document_fix`: `refuse` (the default) or `allow`. The new command `sofa-state floor document-fix` prints the route of `origin/main`, and prints `refuse` on each failure. `/sofa:maturity` has a new Step 0b (argument `document-fix`) that asks the route and opens a PR. The reviewer and the merger read the route from the command, and no longer state it on their own: with `refuse`, a fix of a document PR after the last `APPROVE` needs a new `APPROVE` at the merge head.
