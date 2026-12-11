@@ -1,5 +1,14 @@
 # Changelog
 
+## 22.6.255
+
+Three role texts no longer order a GraphQL read that station Rule 3c forbids (follow-up of PLAN-STORY-663).
+
+- Station Rule 8: the check for a merged PR is `gh api repos/{owner}/{repo}/pulls/<n> --jq .merged`, not `gh pr view`.
+- The plan-auditor reads the merged PRs with the REST search (`gh api "search/issues?q=..."`), not with `gh pr list --search`. The search text is the same, so the list is the same.
+- The verifier reads only the newest run of the required check (`max_by(.id)`), as the merger does. Before, an old failed run stayed in the output after a rerun, and the verifier and the merger could disagree on 1 commit.
+- Merger step 4: the reason for the GraphQL exception now names the `.merged` read for a command that did merge.
+
 ## 22.6.254
 
 New `PreToolUse` hook `enterworktree-guard`. It refuses `EnterWorktree` with a `path` that is not the real absolute path of a worktree in `git worktree list --porcelain`. The session gets the cause as a tool error and can make the worktree, so a station in auto mode does not wait on a dialog that a person must answer (D-9415).
