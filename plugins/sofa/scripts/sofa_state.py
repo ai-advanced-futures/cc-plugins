@@ -5301,7 +5301,7 @@ TEAM_STATE_KEY = "team" ".state"
 # The keys of `reasons` of a station (spec, rules L1 to L7 and A1 to A3). They are words of the script, so the guard
 # skips them by their place (SNAPSHOT_LAYOUT).
 VERDICT_REASONS = ["working", "waiting", "blocked", "blocked_overdue", "stale_heartbeat", "stopped_with_work",
-                   "ask_blocks_now", "ask_blocks_later", "ask_overdue"]
+                   "unknown_with_work", "ask_blocks_now", "ask_blocks_later", "ask_overdue"]
 VERDICT_NAMES = {"verdicts", "floor", "lines", "stations", "station", "level", "state", "label", "sessions", "reasons",
                  *VERDICT_REASONS, "orders", "id"}
 # STORY-452: the key `factory` of the snapshot, the data of the factory band of each surface (design record of
@@ -6016,6 +6016,18 @@ def needs_section(snap):
              "new": n["acknowledged_at"] is None} for n in rows]
 
 
+# PLAN-STORY-1044, section 2: the id of a check order, `PR-<n>-<kind>` with a review kind word, `recheck` or
+# `domain-review` (the kind words of station Rule 6).
+_CHECK_ORDER = re.compile(r"PR-[0-9]+-(.+)")
+
+
+def check_order(order_id):
+    """True when ORDER_ID is a check order of a PR (PLAN-STORY-1044, section 2). Each other order is an own order, and
+    its holder is the Author of its PR."""
+    m = _CHECK_ORDER.fullmatch(order_id or "")
+    return bool(m) and (m.group(1).startswith(_REVIEW_WORDS + ("recheck",)) or m.group(1) == "domain-review")
+
+
 def verdict_section(snap, team_state):
     """The section `verdicts` of SNAP (STORY-448): 1 level for the floor, each line and each station, and 1 state for the
     floor and each line. The rules are in the spec: the levels L1 to L7 and A1 to A3, the verdicts V1 to V3, and the
@@ -6056,6 +6068,14 @@ def verdict_section(snap, team_state):
             continue
         station, items = s["role"] or NO_ROLE, work.get(s["name"], [])
         stations.setdefault(station, {"levels": [], "reasons": {}, "sessions": 0})["sessions"] += 1
+        # PLAN-STORY-1044, section 1: the probe word decides; a row with no `liveness` reads as unknown.
+        word = s.get("liveness") or LIVENESS_WORDS[2]
+        if word == LIVENESS_WORDS[2] and items:
+            note(station, "caution", "unknown_with_work")  # L2b
+            for item in items:
+                order(item, "caution", "unknown_with_work")
+            live = live or effective_state(s) == "live"  # section 4: a failed read never makes the line stopped
+            continue
         if effective_state(s) != "live":
             note(station, "serious", "stopped_with_work") if items else note(station, "off")  # L1, L2
             for item in items:
@@ -6063,13 +6083,15 @@ def verdict_section(snap, team_state):
             continue
         live = True
         note(station, "standing by")  # L3
+        busy = False  # section 3: the session adds 1 to `reasons.working`, whatever its count of working orders
         for item in items:
-            if item["state"] in WORKING_STATES and item["stage"] == "open":
-                note(station, "working", "working")  # L4
+            author_waits = item["state"] == "in review" and not check_order(item["id"])
+            if item["state"] in WORKING_STATES and item["stage"] == "open" and not author_waits:
+                note(station, "working")  # L4
                 order(item, "working", "working")
-                working = True
-            elif item["state"] == "waiting":
-                note(station, "caution", "waiting")  # L5
+                busy = working = True
+            elif item["state"] == "waiting" or (author_waits and item["stage"] == "open"):
+                note(station, "caution", "waiting")  # L5, L4b
                 order(item, "caution", "waiting")
             elif item["state"] == "blocked":  # L6
                 overdue = older(item["updated_at"], limit["need_critical_seconds"])
@@ -6077,7 +6099,10 @@ def verdict_section(snap, team_state):
                 order(item, "critical" if overdue else "serious", "blocked_overdue" if overdue else "blocked")
             else:
                 order(item, "standing by")  # open and not started (backlog, ready)
-        if items and older(s["last_heartbeat"], limit["heartbeat_stale_seconds"]):
+        if busy:
+            entry = stations[station]["reasons"]
+            entry["working"] = entry.get("working", 0) + 1
+        if items and word == LIVENESS_WORDS[0] and older(s["last_heartbeat"], limit["heartbeat_stale_seconds"]):
             note(station, "caution", "stale_heartbeat")  # L7
     for need in ask_needs(snap):
         note(need["station"], need["level"], need["reason"])  # A1 to A3

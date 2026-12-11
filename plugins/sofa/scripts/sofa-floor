@@ -55,8 +55,9 @@ HTML_SHAPES = {**TERMINAL_SHAPES, "off": "◌"}
 ANSI = {"caution": "33", "serious": "38;5;208", "critical": "31", "running": "32"}
 # The plain words of each reason of a station (the keys of `verdicts.stations.reasons`, STORY-448).
 REASON_WORDS = {
-    "working": "working", "waiting": "waiting", "blocked": "blocked", "blocked_overdue": "blocked too long",
+    "working": "working sessions", "waiting": "waiting", "blocked": "blocked", "blocked_overdue": "blocked too long",
     "stale_heartbeat": "no heartbeat", "stopped_with_work": "stopped with open work",
+    "unknown_with_work": "unknown with open work",
     "ask_blocks_now": "question blocks work now", "ask_blocks_later": "question for later",
     "ask_overdue": "question waits too long",
 }
@@ -159,6 +160,7 @@ def view_model(snap, now, mode):
         "lines": [{"label": x.get("label"), "level": level_of(x), "state": x.get("state")} for x in lines],
         "stations": [{"station": x.get("station"), "level": level_of(x), "sessions": x.get("sessions") or 0,
                       "reasons": reason_phrases(x.get("reasons") or {})} for x in stations],
+        "working": sum((x.get("reasons") or {}).get("working", 0) for x in stations),
         "needs": need_cards(snap),
         "orders": order_rows(snap),
         "bays": bay_rows(snap),
@@ -1914,13 +1916,12 @@ def level_html(level, scope, extra="", word=True):
             f'{shape_svg(level, title=False)}{shown}{extra}</span>')
 
 
-WORKING_STATES = {"in progress", "in review", "fix round"}
 SUPPLY_TEXT = {"enough": "Supply is enough", "running low": "Supply is running low", "starving": "Supply is starving"}
 
 
-def working_sessions(m):
-    """The sessions that hold an open work order in a working state (the run row of the band)."""
-    return {o["session"] for o in m["orders"] if o["open"] and o["state"] in WORKING_STATES and o["session"]}
+def working_count(m):
+    """The sessions that work now: the sum of `stations[].reasons.working` of the verdicts (PLAN-STORY-1044)."""
+    return m.get("working", 0)
 
 
 def header_html(m):
@@ -2038,7 +2039,7 @@ def band_html(m):
                    if m["last_handoff_at"] else '<span id="last-handoff">none yet</span>') + '</span>' + snapshot)
     else:
         live = snapshot
-    working, total = len(working_sessions(m)), len(m.get("session_rows") or [])
+    working, total = working_count(m), len(m.get("session_rows") or [])
     if m["run"] == "running":
         mark = '<span class="rundot" aria-hidden="true"></span>'
         words = f' {working} of {total} session{"s" if total != 1 else ""} work now.'
@@ -2645,7 +2646,7 @@ def line_html(m):
     for i, stage in enumerate(LINE_STAGES):
         here, more = line_orders(m, stage)
         count = len(here) + more
-        working = sum(1 for o in here if o["open"] and o["state"] in WORKING_STATES)
+        working = sum(1 for o in here if o["open"] and o.get("level") == "working")
         held = sum(1 for o in here if o["held"] and o["open"])
         if stage == "merged":
             sub = "on main" + (f"; the last {len(here)} shown" if more else "")
@@ -2692,7 +2693,7 @@ def bays_html(m):
                     f'<span class="bay-what">{e(what)}</span><div class="tiles">{"".join(tile_html(t) for t in mine)}</div></div>')
     legend = "".join(f'<span>{shape_svg(k)}{e(w)}</span>' for k, w in TILE_WORDS.items())
     return ('<div class="panel" role="region" aria-label="The floor" style="display:grid;gap:10px"><div class="split"><h3>The floor</h3>'
-            f'<span class="muted num" style="font-size:.85rem">{len(tiles)} sessions · {counts.get("working", 0)} working · '
+            f'<span class="muted num" style="font-size:.85rem">{len(tiles)} sessions · {working_count(m)} working · '
             f'{holding} holding work · {counts.get("standing by", 0)} standing by</span></div>'
             f'<div class="legend">{legend}</div>{ticker_html(m)}'
             f'<div class="floorwrap"><div class="bays">{"".join(bays)}</div></div></div>')
