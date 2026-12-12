@@ -4,12 +4,13 @@
 # `run --writer <login> --actor <actor> [--max-writes N] [--minutes M]` (`PART_WRITES` 10, 1 to 400; `RUN_MINUTES` 55, 1 to 240) holds the non-waiting lock `.sofa/publish/run.lock` (a held lock: exit 2 `a run is active`), reads the publication switch (`read_state`; off: exit 2 `publication is disabled`, no Plan call), and loops with the outcome table of the tracker as code.
 # It makes a preview (time limit `PREVIEW_LIMIT`, 420 seconds: `PLAN_LOCK_WAIT` 240 plus `READ_ALLOWANCE` 180, PLAN-STORY-852; the `lock waits` read has `WAITS_LIMIT`, 240 seconds) at the start and after each `fingerprint-changed`, `recovered` or `unknown-create` retry, and applies each other part with the fingerprint of its last preview (`github apply --part`).
 # Before each Plan call after the first preview and the first apply, it sleeps a pace from `plan lock waits --hours 1 --json`: `min(60, max(5, ceil(wait.p90)))`, 60 for `starvation` true, 30 for a failed read (`pace_of`).
-# A `wait` with `next_at` before the deadline sleeps to `next_at` in place of the pace; after the deadline it ends, done.
+# A `wait` with `next_at` sleeps to `next_at` in place of the pace; when `next_at` plus `APPLY_LIMIT` is after the deadline, it ends, done (PLAN-STORY-1010).
 # The third `fingerprint-changed`, or the third `busy`/`read-stopped`, in a row ends, next-tick (exit 3).
 # A `stopped` or `incomplete` runs Plan `recover` and `check` 1 time; a second stop with no part between, or `recover-failed`, ends, blocked (exit 1).
 # An `unknown-create` gets 1 more apply after `RETRY_WAIT` (31) seconds with a new preview (`retry` key); a second ends, blocked.
 # `refused`, `log-not-writable` and each other word end, blocked.
 # At the deadline it ends `time-up`, done (exit 0).
+# A preview or an apply of the full form starts only when the pace and its limit end at or before the deadline; else the run ends `time-up`, done. An apply has the limit `APPLY_LIMIT`, 480 seconds: `PLAN_LOCK_WAIT` 240 plus `APPLY_ALLOWANCE` 240 (PLAN-STORY-1010). A recover after a stop is not checked.
 # Each Plan step writes 1 JSON line to stdout and to `<main folder>/.sofa/publish/log.jsonl` with `command: run` and `run` (the start time); the end line has `end: true`, `class`, and the counts `parts`, `writes`, `previews`, `recovers` and `seconds`.
 # Before each apply, `run` opens the log with the access of the append and no write (`log_takes_a_line`); when it cannot take a line, it makes no apply and prints the end line `log-not-writable` only on stdout, with the `errno` name and no path (PLAN-STORY-662).
 # Each other file error gives exit 1 and 1 fixed line with the `errno` name.
@@ -125,8 +126,11 @@ PLAN_LOCK_WAIT = 240
 # The time of the store read and 1 live board read after the lock (86 to 111 s measured, PLAN-STORY-805).
 READ_ALLOWANCE = 180
 # The time limit of 1 preview in seconds (PLAN-STORY-852): a preview that gets the lock at the end of its wait still reads the board.
-# The apply keeps the default limit of `run`.
 PREVIEW_LIMIT = PLAN_LOCK_WAIT + READ_ALLOWANCE
+# The time of 1 part after its start hold: the board read and the writes (max 213.9 s measured, PLAN-STORY-1010).
+APPLY_ALLOWANCE = 240
+# The time limit of 1 apply in seconds (PLAN-STORY-1010): an apply that gets the lock at the end of its wait still does its part.
+APPLY_LIMIT = PLAN_LOCK_WAIT + APPLY_ALLOWANCE
 # The time limit of the `lock waits` read in seconds; it reads no board.
 WAITS_LIMIT = 240
 # PLAN-STORY-659: the apply after an unknown-create starts 31 seconds after it.
@@ -502,7 +506,8 @@ def apply_part(plan, fingerprint, args, writes):
     started = time.monotonic()
     try:
         _, result, error = ask(plan, ["github", "apply", "--fingerprint", fingerprint, "--writer", args.writer,
-                                      "--actor", args.actor, "--part", "--max-writes", str(writes), "--json"])
+                                      "--actor", args.actor, "--part", "--max-writes", str(writes), "--json"],
+                                 limit=APPLY_LIMIT)
     except PlanTimeout as exc:
         found["seconds_apply"] = round(time.monotonic() - started, 1)
         found["outcome"], found["detail"] = "stopped", one_line(exc)
@@ -535,7 +540,7 @@ def apply_item(plan, identifier, args, overwrite=()):
         command[-1:-1] = ["--overwrite", key]
     started = time.monotonic()
     try:
-        _, result, error = ask(plan, command)
+        _, result, error = ask(plan, command, limit=APPLY_LIMIT)
     except PlanTimeout as exc:
         found["seconds_apply"] = round(time.monotonic() - started, 1)
         found["outcome"], found["detail"] = "stopped", one_line(exc)
@@ -693,13 +698,16 @@ class Run:
     def line(self, keys):
         return write(self.files, {"command": "run", "run": self.id, "max_writes": self.writes, **keys})
 
-    def before_call(self):
-        """Sleep the pace before each Plan call after the first preview and the first apply of the run (Decision 5)."""
+    def before_call(self, limit):
+        """Sleep the pace before each Plan call after the first preview and the first apply of the run (Decision 5).
+        PLAN-STORY-1010 (D-11473): give None, with no sleep, when the pace and `limit` end after the deadline.
+        A `limit` of None (a recover, D-11474) turns the check off."""
         self.calls += 1
-        if self.calls <= 2:
-            return 0
-        seconds = pace_of(self.plan)
-        pause(seconds)
+        seconds = 0 if self.calls <= 2 else pace_of(self.plan)
+        if limit is not None and wall() + seconds + limit > self.deadline:
+            return None
+        if seconds:
+            pause(seconds)
         return seconds
 
     def end(self, word, klass, detail=None, next_at=None, extra=None):
@@ -729,7 +737,9 @@ class Run:
     def preview(self, five_xx_first=None):
         """Make a preview. Give None, or (word, detail, line) of a failure. The failure line is written here. A preview
         5xx (PLAN-STORY-1020) gets the key `retry`: True when 1 more preview comes."""
-        waited = self.before_call()
+        waited = self.before_call(PREVIEW_LIMIT)
+        if waited is None:
+            return "time-up", None, None
         started = time.monotonic()
         found, failure = read_preview(self.plan)
         self.counts["previews"] += 1
@@ -777,6 +787,8 @@ class Run:
                 failure = self.preview(preview_5xx_first)
                 if failure is not None:
                     word, detail, line = failure
+                    if line is None:
+                        return self.end("time-up", "done")
                     if word in ("busy", "read-stopped"):
                         busy += 1
                         if busy >= 3:
@@ -808,7 +820,10 @@ class Run:
                 detail = f"the log cannot take a line ({errno_name(blocked)}); no apply was made"
                 self.log_not_writable(detail)
                 return EXIT["blocked"]
-            waited = self.before_call() + pending_wait
+            waited = self.before_call(APPLY_LIMIT)
+            if waited is None:
+                return self.end("time-up", "done")
+            waited += pending_wait
             pending_wait = 0.0
             baseline = wall()
             keys = apply_part(self.plan, self.fingerprint, self.args, self.writes)
@@ -838,7 +853,7 @@ class Run:
                 at = timestamp(keys["next_at"]) if keys["next_at"] else None
                 if at is None:
                     continue
-                if at > self.deadline:
+                if at + APPLY_LIMIT > self.deadline:
                     return self.end("wait", "done", next_at=keys["next_at"])
                 seconds = max(0.0, at - wall())
                 pause(seconds)
@@ -1053,7 +1068,7 @@ class Run:
                 detail = f"the log cannot take a line ({errno_name(blocked)}); no apply was made"
                 self.log_not_writable(detail)
                 return EXIT["blocked"], None
-            waited = self.before_call()
+            waited = self.before_call(None)  # the item form keeps the deadline check at the top (PLAN-STORY-1010 scope)
             at = now()  # D-11509: before the apply, so a mark written during the apply is later
             keys = apply_item(self.plan, identifier, self.args)
             keys["seconds_wait"] = waited
@@ -1129,7 +1144,7 @@ class Run:
         """1 recover for each stop (Fact 4). Give None to go on, or the exit code of the end."""
         if recovered_since_part:
             return self.end("stopped", "blocked", "a second stop came with no part after the last recover")
-        waited = self.before_call()
+        waited = self.before_call(None)
         keys = recover_keys(self.plan, self.args.actor)
         self.counts["recovers"] += 1
         self.line({"seconds_wait": waited, **keys})
