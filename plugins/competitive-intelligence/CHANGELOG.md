@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.12.24
+
+- `analyze` now says when its result file gets the gap `Web research`: when a `WebSearch` or `WebFetch` call of its own session was refused. Before, the text named a phase agent, and `analyze` starts none.
+
 ## 1.12.23
 
 - Fix the first ingest of an `analyze` run with no earlier `discover` run. It stopped with `unknown competitor id` or `no competitor of the run has the name`. `ingest` now also finds the competitor of a lens item by the name in `analysis-<competitor>.json`.
