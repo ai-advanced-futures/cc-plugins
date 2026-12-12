@@ -151,6 +151,7 @@ class Ingest:
         self.names: dict[str, Path] = {}
         self.notes: dict[str, str] = {}
         self.files: list[Path] = []  # the files of the session, which process() sets (STORY-284)
+        self.unpaged: list[tuple] = []  # (file, list, number, reason) of each lens item with no page (PLAN-STORY-1132)
         self.market_page = None
         self.run_p = None
         self.run_ref = None
@@ -585,16 +586,25 @@ class Ingest:
     def lens_list(self, lens, key, extra=None):
         def handler(name, data):
             skel = dict(data)
+            holds = {}  # page path -> the number of the item that the page holds
 
             def one(item, i):
                 if not isinstance(item, dict) or lens_ident(item) is None:
+                    self.unpaged.append((name, key, i, "the item names no competitor"))
                     return item
                 comp = self.lens_competitor(name, item)
                 page = self.lens_page(lens, comp, name, NO, lens_ident(item))
+                if page.path in holds:
+                    self.unpaged.append((name, key, holds[page.path], "a later item has the same competitor"))
+                holds[page.path] = i
                 page.fm.setdefault("record", {})[name] = extra(name, item, comp, page) if extra else item
                 return self.mark(page)
 
             self.each(skel, key, one)
+            # An item with no page stays as it is in the raw record of the file, so its data is not lost.
+            for file, _, i, _ in self.unpaged:
+                if file == name:
+                    skel[key][i] = data[key][i]
             return skel
 
         return handler
@@ -602,7 +612,8 @@ class Ingest:
     def lens_competitor(self, name, item):
         """The competitor of a lens item (STORY-285, D-10833), in this order: the id of the run, the 1 analysis-*.json
         of the run with that competitor_id, then 1 Competitor page of the run or the graph with the name of the item.
-        A lens item never makes a Competitor page. 2 or more analysis files with the id stop the ingest (D-902)."""
+        Then the 1 analysis file that names the competitor (PLAN-STORY-1132): in a first analyze run, only that file does.
+        A lens item never makes a Competitor page. 2 or more analysis files for it stop the ingest (D-902)."""
         cid = item.get("competitor_id") if isinstance(item.get("competitor_id"), str) and item["competitor_id"] else None
         named = item.get("competitor") if isinstance(item.get("competitor"), str) and item["competitor"].strip() else None
         if cid in self.cids:
@@ -626,11 +637,31 @@ class Ingest:
                 return self.pages[self.names[fold(named)]]
             if any(p.type == "Competitor" and fold(p.fm.get("name")) == fold(named) for p in self.pages.values()):
                 return self.competitor(named)
+        found = self.analysis_files_of(cid, named)
+        if len(found) > 1:
+            raise DataError(f"{name}: the competitor {named or cid!r} is in {len(found)} analysis files "
+                            f"({', '.join(sorted(f[0] for f in found))})")
+        if found:
+            return self.comp_by_id(*found[0][1:])
         text = (f"unknown competitor id {cid!r}: no competitor of the run has this id" if cid
                 else f"{name}: no competitor of the run has the name {named!r}")
         if named and cid:
             text += f", and no competitor of the graph has the name {named!r}"
         raise DataError(text)
+
+    def analysis_files_of(self, cid, named):
+        """(file name, its id or None, its competitor) of each analysis-*.json with the name of a lens item. For an item
+        with only an id: each file with no id of its own whose competitor name has the slug of that id."""
+        found = []
+        for path in self.files:
+            data = read_json(path) if fnmatch.fnmatch(path.name, "analysis-*.json") else None
+            given = data.get("competitor") if isinstance(data, dict) else None
+            if not isinstance(given, str) or not given.strip():
+                continue
+            own = data["competitor_id"] if isinstance(data.get("competitor_id"), str) and data["competitor_id"] else None
+            if fold(given) == fold(named) if named else not own and slug(cid) and slug(given) == slug(cid):
+                found.append((path.name, own, given))
+        return found
 
     def moats(self, name, item, comp, lens_page):
         out = dict(item)
@@ -1177,9 +1208,12 @@ def run(root, path=None, result_file=None, actor=None) -> list[str]:
                               encoding="utf-8")
     lines += notes
     lines += [f"NO PAGE: {name}: no page holds an item of the file, so ingest did not remove it" for name in no_page]
+    unpaged = sorted(u for u in ing.unpaged if u[0] not in no_page)
+    lines += [f"NO PAGE: {name}: no lens page holds {key}[{i}], because {why}" for name, key, i, why in unpaged]
     lines += [ing.start_note] if ing.start_note else []
     lines.append(f"ingested {run_id} as {ing.run_ref}: {len(done)} files, removed {len(removed)}, "
-                 f"kept {len(done) - len(removed)}" + (f", no page {len(no_page)}" if no_page else ""))
+                 f"kept {len(done) - len(removed)}" + (f", no page {len(no_page)}" if no_page else "")
+                 + (f", items with no page {len(unpaged)}" if unpaged else ""))
     warnings = [i.text() for i in issues if i.level != ERROR]
     lines += warnings[:10] + ([f"... and {len(warnings) - 10} more warnings"] if len(warnings) > 10 else [])
     return lines
