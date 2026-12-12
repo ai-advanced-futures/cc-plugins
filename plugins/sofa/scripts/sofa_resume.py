@@ -9,9 +9,9 @@
 # Each child runs in its own process group.
 #
 # `sofa_resume.py duplicates [--limit SECONDS]` (PLAN-STORY-964, spec `docs/superpowers/specs/2026-12-09-PLAN-STORY-964-a-check-finds-2-live-sessions-with-1-store-name-design.md`): a read-only check that the orchestrator runs at its start, at each fill of the queue and after each start with `dispatch.sh` (`references/roles/orchestrator.md`, "Duplicate sessions").
-# It reads `claude agents --json --all`, `sofa-state session list --json` and `sofa-state session ids --name <name> --json` for each store name.
+# It reads `claude agents --json --all`, `sofa-state session list --json` and `sofa-state session ids --all --json` (1 call for all store names, PLAN-STORY-1021).
 # A row with a `pid` holds a store name when its `sessionId` starts with the id of the store row of the name (always, also when 2 names share the id), or, only when no other store name holds the `sessionId`, when it is an id of the name whose `holders` are empty or only the name (as `stop-older`), or when its list name is the store name (D-11453, D-11455, spec PR 4328).
-# A store name with 2 or more live jobs (different job ids, also with 1 `sessionId`) gives 1 stdout line: `duplicate <store name>: <job id> (<sessionId>, pid <pid>, list name <name>, store row yes|no); ...`.
+# A store name with 2 or more live jobs (different job ids, also with 1 `sessionId`) gives 1 stdout line: `duplicate <store name>: <job id> (<sessionId>, pid <pid>, list name <name>, store row yes|shared|no); ...`.
 # A live row whose job id is not 8 hexadecimal characters (an interactive session) is never in a `duplicate` line: it gives 1 line `not a job <store name>: <sessionId> (pid <pid>, list name <name>)` after the `duplicate` lines (D-11454).
 # `store row yes` marks each row whose `sessionId` starts with the id of the store row.
 # Exit 0: no duplicate.
@@ -22,6 +22,7 @@
 #
 # `sofa_resume.py stop-older --name <name>` and `sofa-state session ids --name <name> [--json]` (PLAN-STORY-768, spec `docs/superpowers/specs/2026-12-04-PLAN-STORY-768-sofa-a-fresh-start-stops-each-older-live-session-of-the-store-name-by-its-id-design.md`): `dispatch.sh` with no `--resume` runs `stop-older` after the dry-run exit and before the start.
 # `session ids` reads the full ids of the name in `usage_logs` (oldest first; `--json` adds `at` and `holders`, the other `sessions` rows that name the id), opens the store read-only, and prints nothing for a missing store.
+# `session ids --all [--json]` (PLAN-STORY-1021) reads the ids of each name of `usage_logs` in 1 call: with `--json`, 1 JSON object with a key for each name (Python `sorted` order) and the items of the per-name form; with no `--json`, `<name> <id>` lines. A missing store gives `{}`.
 # `stop-older` keeps each id that no other name holds and that is not `CLAUDE_CODE_SESSION_ID`, reads `claude agents --json --all`, runs `claude stop <job id>` for each row with a `pid`, and reads again until no such row has a `pid`.
 # A failure at any step exits 5, and `dispatch.sh` then starts no session and exits 5.
 # END NOTES
@@ -304,6 +305,30 @@ def session_ids(name, limit):
     return items
 
 
+def all_session_ids(limit):
+    """The ids of each name of usage_logs in 1 call: `sofa-state session ids --all --json` (PLAN-STORY-1021)."""
+    state = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sofa-state")
+    try:
+        done = run([sys.executable, state, "session", "ids", "--all", "--json"], limit)
+    except OSError as error:
+        raise Unread(f"sofa-state did not start ({type(error).__name__})") from None
+    if done is None:
+        raise Unread(f"sofa-state did not end in {limit:g} seconds")
+    code, out, err = done
+    if code != 0:
+        raise Unread(f"sofa-state exited {code}: {' '.join(err.split())}")
+    try:
+        every = json.loads(out)
+    except ValueError:
+        raise Unread("sofa-state gave no JSON") from None
+    if not isinstance(every, dict) or not all(
+            isinstance(k, str) and isinstance(v, list)
+            and all(isinstance(i, dict) and isinstance(i.get("id"), str) for i in v)
+            for k, v in every.items()):
+        raise Unread("sofa-state gave no map of ids")
+    return every
+
+
 def stop_older(args):
     try:
         items = session_ids(args.name, args.limit)
@@ -433,7 +458,8 @@ def duplicates(args):
     live = [row for row in rows if runs(row)]
     try:
         names = store_json(["session", "list"], args.limit)
-        ids = {str(n.get("name") or ""): session_ids(str(n.get("name") or ""), args.limit)
+        every = all_session_ids(args.limit)
+        ids = {str(n.get("name") or ""): every.get(str(n.get("name") or ""), [])
                for n in names if n.get("name")}
     except Unread as why:
         print(f"cannot read the store: {why}", file=sys.stderr)

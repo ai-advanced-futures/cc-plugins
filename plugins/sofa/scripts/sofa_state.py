@@ -782,6 +782,8 @@ def cmd_session_ids(con, a):
     """Print each full session id that usage_logs holds for the name, oldest first (PLAN-STORY-768). With --json,
     each item also has `holders`: the names of the sessions rows that hold the id. con is None when there is no
     store: then the name has no ids."""
+    if getattr(a, "all", False):
+        return session_ids_all(con, a)
     items = []
     if con is not None:
         try:
@@ -798,6 +800,33 @@ def cmd_session_ids(con, a):
         return
     for item in items:
         print(item["id"])
+
+
+def session_ids_all(con, a):
+    """`session ids --all` (PLAN-STORY-1021): the ids of each name of usage_logs in 1 read, as 1 JSON object.
+    2 SELECTs; the names are sorted in Python, so the order does not depend on the collation of SQLite. Each item
+    is the item of the per-name form. A name with no usage_logs row is not a key. No store or no table: {}."""
+    out = {}
+    if con is not None:
+        try:
+            holders = {}
+            for r in con.execute("SELECT id, name FROM sessions"):
+                holders.setdefault(r["id"], []).append(r["name"])
+            grouped = {}
+            for r in con.execute("SELECT name, id, at FROM usage_logs ORDER BY at, id"):
+                grouped.setdefault(r["name"], []).append(
+                    {"id": r["id"], "at": r["at"], "holders": sorted(holders.get(r["id"], []))})
+            out = {name: grouped[name] for name in sorted(grouped)}
+        except sqlite3.OperationalError as e:
+            if "no such table" not in str(e):
+                raise
+            out = {}
+    if a.json:
+        print(json.dumps(out))
+        return
+    for name, items in out.items():
+        for item in items:
+            print(f"{name} {item['id']}")
 
 
 def run_read_only(a):
@@ -7684,8 +7713,12 @@ def build_parser():
     sp = leaf(s, "list", cmd_session_list, "print all sessions")
     sp.add_argument("--json", action="store_true")
     sp = leaf(s, "ids", cmd_session_ids, "print each full session id of the name in usage_logs, oldest first; "
-              "--json adds the time and the names of the sessions rows that hold the id. It makes no store")
-    sp.add_argument("--name", required=True)
+              "--json adds the time and the names of the sessions rows that hold the id. --all in place of --name "
+              "reads the ids of each name of usage_logs in 1 read (--json: 1 object with a key for each name; "
+              "text: `<name> <id>` lines). It makes no store")
+    who = sp.add_mutually_exclusive_group(required=True)
+    who.add_argument("--name")
+    who.add_argument("--all", action="store_true")
     sp.add_argument("--json", action="store_true")
     sp.set_defaults(read_only=True)
 
