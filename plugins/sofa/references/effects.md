@@ -33,7 +33,7 @@ Each check is 1 read-only command with a 30-second timeout. No answer in that ti
 | `pr-comment`, `pr-review`, `issue-comment` | `pr:<n>` or `issue:<n>` | the `gh api` list of comments or reviews, 1 page of 100; author is the App and the body contains the marker | 1 match; the evidence is its ID | the page has fewer than 100 items and no match |
 | `issue-open` | `repo:<name>` | `gh issue list --search "<OP> in:body" --state all` | 1 match | — |
 | `merge` | `pr:<n>` | `gh pr view <n> --json state,mergeCommit` | `MERGED`; the evidence is the merge commit | `OPEN` and the head is the head of the checkpoint |
-| `slack-post` | `card:<n>` | the key `hitl.post.<n>` of `sofa-state kv get`, then `sofa-slack replies <ts>` | the key has a ts and the read finds it | — |
+| `slack-post` | `card:<n>` | the key `hitl.post.<n>` of `sofa-state kv get`, then `sofa-chat read --id <id> --adapter <adapter>` | the key has an id and the read finds it | — |
 
 The comment kinds and `issue-open` write the marker `<!-- sofa-op: <OP> -->` as the last line of the body.
 

@@ -2289,7 +2289,7 @@ def cmd_decision_list(con, a):
 # STORY-458: the limits of the words of a card. A text has no control character other than a new line or a tab.
 ASK_TEXT_MAX, ASK_OPTIONS_MAX = 2000, 6
 _ASK_TEXT = re.compile(r"[^\x00-\x08\x0b-\x1f\x7f]{1,2000}")
-ASK_CHANNELS = ["slack", "teams", "claude"]
+ASK_CHANNELS = ["slack", "teams", "generic", "claude"]  # "generic": the generic chat adapter (ADR-0055)
 
 
 def check_ask_words(a):
@@ -2380,7 +2380,7 @@ def cmd_ask_approve(con, a):
     con.commit()
 
 
-NEED_CHANNELS = ["slack", "teams", "claude", "page"]
+NEED_CHANNELS = ["slack", "teams", "generic", "claude", "page"]
 _PERSON = re.compile(r"human:[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 
 
@@ -3663,7 +3663,8 @@ def cmd_open_work(con, a):
                 "last_read": None if ts is None else _kv_one(con, f"hitl.{ts}"),
                 "interjected": None if ts is None else _kv_one(con, f"hitl.interject.{ts}")})
         out["cards"] = cards
-        routes = [v or "" for _, v in _kv_prefix(con, "slack.route.")]
+        # The route keys of the chat contract (ADR-0055), and the keys of a version before it.
+        routes = [v or "" for prefix in ("slack.route.", "chat.route.") for _, v in _kv_prefix(con, prefix)]
 
         def last(kind, extra=()):
             dates = [v[len(kind):] for v in routes if v.startswith(kind) and _DATE.fullmatch(v[len(kind):])]
@@ -5751,7 +5752,7 @@ SNAPSHOT_FIELDS: dict[str, tuple[str, dict]] = {
     "open_asks": ("SELECT a.*, n.at AS acknowledged_at FROM asks a LEFT JOIN need_acks n ON n.need = a.id "
                   "WHERE a.closed_at IS NULL ORDER BY a.opened_at", {
         "id": _ID, "story": _ID, "priority": _STATE, "opened_at": _TIME, "acknowledged_at": _TIME,
-        "question": _CARD_TEXT, "reason": _CARD_TEXT, "channel": {"slack", "teams", "claude"}}),
+        "question": _CARD_TEXT, "reason": _CARD_TEXT, "channel": {"slack", "teams", "generic", "claude"}}),
     "decisions_24h": ("SELECT * FROM decisions WHERE at >= ? ORDER BY at", {
         "id": _ID, "story": _ID, "level": _LEVEL, "confidence": _CONFIDENCE,
         "reversibility": _REVERSIBILITY, "visibility": _VISIBILITY, "at": _TIME, "vetoed_at": _TIME}),

@@ -10,7 +10,7 @@ TIER ?=
 # slack (sofa-slack with the fake Slack API, no paid session),
 # slacklive (live /sofa:setup sessions, step 5, with the fake Slack API),
 # skillslive (live /sofa:setup sessions, step 2.5, the factory skills; needs the network),
-# hitllive (live hitl sessions that post a card with sofa-slack post, with the fake Slack API),
+# hitllive (live hitl sessions that post a card with sofa-chat post, with the fake Slack API),
 # snapshot (sofa-state snapshot take and decision log on fixture stores with a scratch bare origin that gets no call, no paid session),
 # worktree (7 live implementer sessions that check a worktree path by station Rule 3 before EnterWorktree, PLAN-STORY-700),
 # logfault (real faults of macOS on the log of sofa-publish, PLAN-STORY-662; no paid session, but CI cannot run it: macOS only).

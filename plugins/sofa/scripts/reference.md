@@ -212,7 +212,10 @@ A bullet is the spec of one script or of one area of `sofa-state`.
 - `sofa-github`: the GitHub App identity of the team (STORY-148). (notes: the NOTES block at the top of the file)
 - `slack_web.py`: the Slack Web API calls of `sofa-slack` and `sofa-people` (a module, not a command). (notes: the NOTES block at the top of the file)
 - `sofa-slack`: the Slack app of the team. (notes: the NOTES block at the top of the file)
-- `sofa-chat`: the one door from sofa to product-messenger, and the switch between Slack and Teams. (notes: the NOTES block at the top of the file)
+- `sofa-chat`: the one door from sofa to a chat, and the switch between the chat targets. (notes: the NOTES block at the top of the file)
+- `chat_door.py`: the chat contract commands of `sofa-chat` (ADR-0055). (notes: the text at the top of the file)
+- `chat_contract.py`: the chat contract and the helper of a chat adapter script (ADR-0055). (notes: the text at the top of the file)
+- `chat-adapter-example`: an example of a generic chat adapter script. (notes: the text at the top of the file)
 - `slack-listen` and `slack_listen.py` (STORY-526): the Slack listener of the chat-connector. (notes: the NOTES block at the top of the file)
 - `chat-watch`: (notes: the NOTES block at the top of the file)
 

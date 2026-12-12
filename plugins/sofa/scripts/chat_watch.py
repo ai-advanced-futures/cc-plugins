@@ -12,7 +12,11 @@ script chat-watch, STORY-526).
       Print 1 JSON line: slack, teams, the process of the watch, the heartbeat of the watch, the Slack position and the
       count of the open Teams events. Exit 0, also with no watch.
 
-A Slack event is a line of the spool of slack-listen (.sofa/slack-events.jsonl), named by its seq. A Teams event is a
+An event of a chat adapter (ADR-0055: slack, or generic, the adapter script of the sofa instance) is a line of the
+chat spool of that adapter (.sofa/chat/<adapter>/spool.<first>.jsonl), named by its seq; --adapter names the adapter
+of a --seq (needed when the team has a generic adapter). A line of an old Slack spool (.sofa/slack-events.jsonl) keeps its seq. The watch prints
+no result line of a send; it prints {"type": "send-late", ...} for a result that came after the wait of sofa-chat
+ended, and {"type": "adapter-stale", ...} when the generic script writes no heartbeat. A Teams event is a
 file of the chat inbox (.sofa/chat/inbox/sofa-hitl/ and sofa-requests/, and their taken/ folders), named by its key
 <folder>/<file name>. The receipts are in .sofa/chat-receipts.jsonl (mode 600): 1 line with at, seq or key, action and
 reason, and no text. Each append holds the lock .sofa/chat-receipts.lock, and each hour the watch writes the file again
@@ -39,6 +43,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import chat_contract as cc  # noqa: E402
 import readiness as rd  # noqa: E402
 import slack_listen as sl  # noqa: E402
 
@@ -51,6 +56,9 @@ TEAMS_START_KEY = KV_CHAT + "watch.teams_start"
 SEQ_KEY = KV_CHAT + "connector.seq"
 PAUSED_KEY = KV_CHAT + "connector.paused"
 HANDOVER_KEY = KV_CHAT + "connector.handover"
+GENERIC_KEY = KV_CHAT + "adapter.generic.command"
+ROUTE_KEY = KV_CHAT + "route."  # chat.route.<adapter>.<message id>
+KEEP_DONE = sl.KEEP_DONE
 
 INBOX_FOLDERS = ("sofa-hitl", "sofa-requests")
 PRPOST = "requests:prpost:"
@@ -105,8 +113,10 @@ def receipts_lock(root):
 
 # ---------------------------------------------------------------- receipts
 
-def write_receipt(root, action, seq=None, key=None, reason=None):
+def write_receipt(root, action, seq=None, key=None, reason=None, adapter="slack"):
     line = {"seq": seq} if key is None else {"key": key}
+    if key is None and adapter != "slack":  # a receipt with no adapter is a receipt of slack, as before ADR-0055
+        line["adapter"] = adapter
     line["action"] = action
     if reason is not None:
         line["reason"] = reason
@@ -118,13 +128,15 @@ def write_receipt(root, action, seq=None, key=None, reason=None):
         raise Fail(f"cannot write a receipt to {sl.Paths(root).receipts.name} ({type(e).__name__})") from None
 
 
-def spool_floor(root):
-    """The first seq of the oldest spool file that is kept, or None when no spool file has a line. The live spool is
-    read before the list of the rotated files: a rotation between the 2 reads then gives the same first seq 2 times,
-    not a first seq that is too high."""
-    paths = sl.Paths(root)
-    firsts = [line["seq"] for line in sl.read_lines(paths.spool)[:1]]
-    firsts += [first for first, _ in paths.rotated()]
+def spool_floor(root, adapter="slack"):
+    """The first seq of the oldest spool file of ADAPTER that is kept, or None when no spool file has a line. The live
+    spool is read before the list of the rotated files: a rotation between the 2 reads then gives the same first seq 2
+    times, not a first seq that is too high."""
+    firsts = [first for first, path in cc.spool_files(sl.chat_dir(root, adapter))[:1] if cc.count_lines(path)]
+    if adapter == "slack":
+        paths = sl.Paths(root)
+        firsts += [line["seq"] for line in sl.read_lines(paths.spool)[:1]]
+        firsts += [first for first, _ in paths.rotated()]
     return min(firsts) if firsts else None
 
 
@@ -149,7 +161,7 @@ def _rewrite_receipts(root):
             return 0
         except OSError as e:
             raise Fail(f"rewrite of the receipts: cannot read {paths.receipts.name} ({type(e).__name__})") from None
-        floor = spool_floor(root)
+        floors = {adapter: spool_floor(root, adapter) for adapter in cc.ADAPTERS}
         try:
             keys = scan_inbox(root, strict=True)
         except OSError as e:
@@ -164,6 +176,7 @@ def _rewrite_receipts(root):
                 continue
             seq, key = obj.get("seq"), obj.get("key")
             if isinstance(seq, int) and not isinstance(seq, bool):
+                floor = floors.get(obj.get("adapter", "slack"))
                 if floor is None or seq >= floor:
                     kept.append(text)
             elif isinstance(key, str) and key in keys:
@@ -316,6 +329,22 @@ def prune_taken(root, now):
                 continue
 
 
+def prune_generic(root, now):
+    """The generic spool: delete a file that is not the live one, that the position has passed and that is
+    RETAIN_DAYS old, and each such file MAX_AGE_DAYS old. Delete each old file of outbox/done."""
+    folder = sl.chat_dir(root, "generic")
+    files = cc.spool_files(folder)
+    at = sl.position(root, "generic") if len(files) > 1 else 0
+    for (_, path), (nxt, _) in zip(files, files[1:]):
+        try:
+            age = now - path.stat().st_mtime
+        except OSError:
+            continue
+        if age >= sl.MAX_AGE_DAYS * 86400 or (age >= sl.RETAIN_DAYS * 86400 and at >= nxt - 1):
+            path.unlink(missing_ok=True)
+    cc.prune_done(folder / "outbox", now, KEEP_DONE)
+
+
 # ---------------------------------------------------------------- the 2 states and sofa-chat
 
 def run_chat(root, args):
@@ -373,22 +402,30 @@ class Watcher:
     def __init__(self, root, state_get, state_set, sofa_chat, slack_row, clock=time.time):
         self.root, self.state_get, self.state_set, self.clock = root, state_get, state_set, clock
         self.sofa_chat, self.slack_row = sofa_chat, slack_row
-        self.slack = self.teams = False
+        self.slack = self.teams = self.generic = False
         self.handover = False
         self.show_failed = False
-        self.printed = sl.position(root)
+        self.printed = {adapter: sl.position(root, adapter) for adapter in cc.ADAPTERS}
+        # The send results of each adapter: the ids of the own posts, the result of each entry, and the last line read.
+        self.own = {adapter: set() for adapter in cc.ADAPTERS}
+        self.results = {adapter: {} for adapter in cc.ADAPTERS}
+        self.results_at = {adapter: 0 for adapter in cc.ADAPTERS}
+        self.adapter_stale_at = None
         self.teams_printed = set()
         self.last_states = self.last_heartbeat = self.last_ensure = self.last_prune = self.last_rewrite = None
         self.stale_at = None
         self.error = None  # the text of the Fail that stopped the last step, for stderr
         # The marks of the files at the last full read: a step with the same marks reads no file again.
-        self.spool_mark = self.receipts_mark = None
+        self.spool_mark = {adapter: None for adapter in cc.ADAPTERS}
+        self.receipts_mark = None
         self.receipts_cache = {}
+        self.bad_seen = {}
 
     def start(self):
         out = self.read_states(self.clock(), first=True)
         print_open = self.open_count() if self.teams else 0
-        out.append({"type": "watch-start", "slack": self.slack, "teams": self.teams, "from_seq": self.printed,
+        out.append({"type": "watch-start", "slack": self.slack, "teams": self.teams, "generic": self.generic,
+                    "from_seq": self.printed["slack"], "generic_from_seq": self.printed["generic"],
                     "teams_open": print_open})
         return out
 
@@ -398,6 +435,7 @@ class Watcher:
         self.last_states = now
         out = []
         slack = bool(self.slack_row())
+        generic = self.state_get(GENERIC_KEY) is not None
         teams, error = teams_show(self.sofa_chat)
         if error is not None:
             if not self.show_failed:
@@ -409,11 +447,11 @@ class Watcher:
         was_handover, self.handover = self.handover, self.state_get(HANDOVER_KEY) == "done"
         if self.handover and not was_handover:
             self.forget_not_done()
-        changed = (slack, teams) != (self.slack, self.teams)
+        changed = (slack, teams, generic) != (self.slack, self.teams, self.generic)
         was_teams = self.teams
-        self.slack, self.teams = slack, teams
+        self.slack, self.teams, self.generic = slack, teams, generic
         if changed and not first:
-            out.append({"type": "chats", "slack": slack, "teams": teams})
+            out.append({"type": "chats", "slack": slack, "teams": teams, "generic": generic})
         if teams and not was_teams:
             self.last_ensure = None
         if teams and (first or not was_teams):
@@ -467,8 +505,11 @@ class Watcher:
             if self.last_states is None or now - self.last_states >= STATES_SECONDS:
                 out.extend(self.read_states(now))
             if self.slack:
-                self.slack_lines(out)
+                self.adapter_lines("slack", out)
                 out.extend(self.stale(now))
+            if self.generic:
+                self.adapter_lines("generic", out)
+                out.extend(self.adapter_stale(now))
             if self.teams:
                 self.teams_lines(out)
                 if self.last_ensure is None or now - self.last_ensure >= POLLER_SECONDS:
@@ -477,50 +518,104 @@ class Watcher:
             self.last_heartbeat = now
             at = sl.position(self.root)
             beat = {"at": sl.iso(now), "pid": os.getpid(), "position": at, "teams_open": self.open_count() if self.teams else 0}
+            if self.generic:
+                beat["generic_position"] = sl.position(self.root, "generic")
             self.state_set(WATCH_HEARTBEAT_KEY, json.dumps(beat))
             self.state_set(SEQ_KEY, str(at))
         if self.last_prune is None or now - self.last_prune >= PRUNE_SECONDS:
             self.last_prune = now
             prune_taken(self.root, time.time())  # a file time is wall-clock time, not the clock of the watch
+            if self.generic:
+                prune_generic(self.root, time.time())
+            # An outbox entry with a result holds the words of a message: it goes after KEEP_DONE.
+            cc.prune_done(sl.chat_dir(self.root, "slack") / "outbox", time.time(), KEEP_DONE)
 
-    def route_of(self, line):
-        """Decision 2: the value of slack.route.<ts>, else a form of the hitl keys, else None. A message uses its
-        thread_ts (its own ts at the top level), a reaction the ts of its message."""
-        key = line.get("item_ts") if line["type"] in ("reaction_added", "reaction_removed") else (line.get("thread_ts") or line.get("ts"))
+    def route_of(self, line, adapter="slack"):
+        """Decision 2 and ADR-0055: the value of chat.route.<adapter>.<id>, else of slack.route.<id> (slack only, a key
+        of an older version), else a form of the hitl keys, else None. A message uses the id of its thread (its own id
+        at the top level), a reaction the id of its message."""
+        key = line.get("target") if line["type"] in ("reaction_added", "reaction_removed") else (line.get("thread") or line.get("id"))
         if line["type"] == "gap" or not key:
             return None
-        for prefix, label in ROUTE_KEYS:
+        keys = ((ROUTE_KEY + adapter + ".", None),) + (ROUTE_KEYS if adapter == "slack" else ROUTE_KEYS[1:])
+        for prefix, label in keys:
             value = self.state_get(prefix + key)
             if value is not None:
                 return value if label is None else label + value
         return None
 
-    def slack_lines(self, out):
-        """Add the new lines of the spool to OUT. The position moves only after the route read of a line. With no
-        change of a spool file since the last read that ended, the step reads no file."""
-        paths = sl.Paths(self.root)
-        mark = (file_mark(paths.spool), tuple(paths.rotated()))
-        if mark == self.spool_mark:
+    def read_results(self, adapter, out):
+        """Read the new result lines of ADAPTER: keep the id of each own post, and print send-late for a result of an
+        entry that the door left in uncertain/ (the wait of sofa-chat ended before the result)."""
+        for line in sl.spool_lines(self.root, self.results_at[adapter], adapter, kinds=(cc.RESULT,)):
+            self.results_at[adapter] = line["seq"]
+            self.results[adapter].setdefault(line["entry"], line)
+            if line.get("id"):
+                self.own[adapter].add(line["id"])
+        outbox = sl.chat_dir(self.root, adapter) / "outbox"
+        try:
+            names = sorted(os.listdir(outbox / "uncertain"))
+        except OSError:
+            names = []
+        for name in names:
+            found = self.results[adapter].get(name)
+            if found is not None and cc.move(outbox, name, "uncertain", "done"):
+                late = {"type": "send-late", "chat": adapter, "entry": name, "state": found["state"]}
+                late.update({k: found[k] for k in ("id", "error") if found.get(k)})
+                out.append(late)
+
+    def adapter_lines(self, adapter, out):
+        """Add the new event lines of the spool of ADAPTER to OUT. The position moves only after the route read of a
+        line. With no change of a spool file since the last read that ended, the step reads no file."""
+        files = cc.spool_files(sl.chat_dir(self.root, adapter))
+        mark = (sl.Paths(self.root).marks() if adapter == "slack" else (tuple(files), file_mark(files[-1][1]) if files else None),
+                file_mark(sl.chat_dir(self.root, adapter) / "outbox" / "uncertain"))
+        if mark == self.spool_mark[adapter]:
             return
-        self.spool_mark = None  # a Fail below leaves lines to read, so the next step reads again
-        for line in sl.spool_lines(self.root, self.printed):
-            route = self.route_of(line)
-            self.printed = line["seq"]
+        self.spool_mark[adapter] = None  # a Fail below leaves lines to read, so the next step reads again
+        self.read_results(adapter, out)
+        bad = []
+        for line in sl.spool_lines(self.root, self.printed[adapter], adapter, bad=lambda number, why: bad.append((number, why))):
+            route = self.route_of(line, adapter)
+            self.printed[adapter] = line["seq"]
+            if line["type"] == "message" and line.get("id") in self.own[adapter]:
+                # ADR-0055 item 8: the adapter drops its own posts, and the watch drops one that still came.
+                write_receipt(self.root, "drop", seq=line["seq"], reason="own-post", adapter=adapter)
+                continue
             if line["type"] in ("reaction_added", "reaction_removed"):
                 if route is None:
-                    write_receipt(self.root, "drop", seq=line["seq"], reason="reaction-not-routed")
+                    write_receipt(self.root, "drop", seq=line["seq"], reason="reaction-not-routed", adapter=adapter)
                     continue
                 if route.startswith(PRPOST):
-                    write_receipt(self.root, "drop", seq=line["seq"], reason="prpost-read")
+                    write_receipt(self.root, "drop", seq=line["seq"], reason="prpost-read", adapter=adapter)
                     continue
                 if route.startswith(REPORT):
-                    write_receipt(self.root, "drop", seq=line["seq"], reason="report-read")
+                    write_receipt(self.root, "drop", seq=line["seq"], reason="report-read", adapter=adapter)
                     continue
-            shown = {"chat": "slack", **line, "route": route}
+            shown = {"chat": adapter, **line, "route": route}
             if len(shown.get("text") or "") > TEXT_CUT:
                 shown["text"], shown["text_cut"] = shown["text"][:TEXT_CUT], True
             out.append(shown)
-        self.spool_mark = mark
+        seen = self.bad_seen.setdefault(adapter, set())
+        for number, why in bad:
+            if number not in seen:  # a bad line is skipped and logged 1 time (ADR-0055 item 4)
+                seen.add(number)
+                self.error = f"the {adapter} spool line {number} is skipped: {why}"
+        self.spool_mark[adapter] = mark
+
+    def adapter_stale(self, now):
+        """adapter-stale when the heartbeat file of the generic script is older than STALE_SECONDS, or is not there."""
+        try:
+            at = os.stat(sl.chat_dir(self.root, "generic") / "heartbeat").st_mtime
+        except OSError:
+            at = None
+        if at is not None and time.time() - at <= STALE_SECONDS:  # a file time is wall-clock time
+            self.adapter_stale_at = None
+            return []
+        if self.adapter_stale_at is not None and now - self.adapter_stale_at < STALE_REPEAT_SECONDS:
+            return []
+        self.adapter_stale_at = now
+        return [{"type": "adapter-stale", "adapter": "generic", "heartbeat_at": sl.iso(at) if at is not None else None}]
 
     def receipts(self):
         """key_receipts, read again only when the receipts file changed."""
@@ -597,16 +692,16 @@ def root_of(args):
     return root
 
 
-def spool_line(root, seq):
-    for line in sl.spool_lines(root, seq - 1):
+def spool_line(root, seq, adapter="slack"):
+    for line in sl.spool_lines(root, seq - 1, adapter):
         if line["seq"] == seq:
             return line
     return None
 
 
-def check_seq(root, seq):
-    if spool_line(root, seq) is None:
-        raise Fail(f"no spool line with seq {seq}", 2)
+def check_seq(root, seq, adapter="slack"):
+    if spool_line(root, seq, adapter) is None:
+        raise Fail(f"no {adapter} spool line with seq {seq}", 2)
 
 
 def check_key(root, key):
@@ -639,13 +734,24 @@ def move_after_handover(root, key, path, in_taken):
     os.utime(target, None)
 
 
+def seq_adapter(root, args):
+    """Set args.adapter for a --seq. With no --adapter it is slack, but only for a team with no generic adapter: with
+    both adapters, a Slack line and a generic line can have the same seq, so a call with no --adapter is refused."""
+    if args.adapter is None:
+        if sl.Paths(root).db.exists() and sl.kv_get(root, GENERIC_KEY) is not None:
+            raise Fail("give --adapter slack or --adapter generic (the chat value of the line): "
+                       "the team has a generic adapter, and each adapter has its own seq numbers", 2)
+        args.adapter = "slack"
+
+
 def cmd_ack(args):
     root = root_of(args)
     if args.key is None:
         if args.action == "wake":
             raise Fail("--action wake is only for a --key", 2)
-        check_seq(root, args.seq)
-        write_receipt(root, args.action, seq=args.seq)
+        seq_adapter(root, args)
+        check_seq(root, args.seq, args.adapter)
+        write_receipt(root, args.action, seq=args.seq, adapter=args.adapter)
         return 0
     path, in_taken = check_key(root, args.key)
     write_receipt(root, args.action, key=args.key)
@@ -660,8 +766,9 @@ def cmd_drop(args):
     if not reason or len(reason) > REASON_MAX or "\n" in reason or "\r" in reason:
         raise Fail(f"--reason must be 1 line of 1 to {REASON_MAX} characters", 2)
     if args.key is None:
-        check_seq(root, args.seq)
-        write_receipt(root, "drop", seq=args.seq, reason=reason)
+        seq_adapter(root, args)
+        check_seq(root, args.seq, args.adapter)
+        write_receipt(root, "drop", seq=args.seq, reason=reason, adapter=args.adapter)
         return 0
     path, in_taken = check_key(root, args.key)
     write_receipt(root, "drop", key=args.key, reason=reason)
@@ -685,9 +792,10 @@ def cmd_drops(args):
 def cmd_show(args):
     root = root_of(args)
     if args.key is None:
-        line = spool_line(root, args.seq)
+        seq_adapter(root, args)
+        line = spool_line(root, args.seq, args.adapter)
         if line is None:
-            raise Fail(f"no spool line with seq {args.seq}")
+            raise Fail(f"no {args.adapter} spool line with seq {args.seq}")
         print(json.dumps(line, ensure_ascii=False))
         return 0
     path, _ = check_key(root, args.key)
@@ -712,9 +820,10 @@ def cmd_status(args):
     if teams:
         done = key_receipts(root)
         opened = sum(1 for key, (_, in_taken) in scan_inbox(root).items() if not teams_done(done.get(key, []), in_taken, handover))
-    print(json.dumps({"slack": slack_row(root), "teams": teams, "watch": sl.lock_holder(lock_path(root)),
+    generic = sl.Paths(root).db.exists() and sl.kv_get(root, GENERIC_KEY) is not None
+    print(json.dumps({"slack": slack_row(root), "teams": teams, "generic": generic, "watch": sl.lock_holder(lock_path(root)),
                       "heartbeat": beat if isinstance(beat, dict) else None, "position": sl.position(root),
-                      "teams_open": opened}))
+                      "generic_position": sl.position(root, "generic"), "teams_open": opened}))
     return 0
 
 
@@ -756,6 +865,7 @@ def main(argv=None):
             group = p.add_mutually_exclusive_group(required=True)
             group.add_argument("--seq", type=int)
             group.add_argument("--key")
+            p.add_argument("--adapter", choices=cc.ADAPTERS, help="the chat adapter of --seq: the chat value of the line (needed when the team has a generic adapter)")
         return p
 
     leaf("watch", cmd_watch)

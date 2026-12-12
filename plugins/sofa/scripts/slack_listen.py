@@ -12,9 +12,15 @@
   slack-listen stop --root MAIN_FOLDER
       Send SIGTERM to the process that holds the lock of the listener. Exit 1 when no process holds it.
 
-The watch of the spool, and its receipts (chat-receipts.jsonl), are in chat-watch (chat_watch.py). The files of the
-listener are in .sofa/ of the main folder (git ignores it), each with mode 600: slack-events.jsonl (the spool, 1 JSON
-line for each human event), slack-listen.log and the lock file. No file and no output holds a token. The state store
+The listener is the process of the slack chat adapter (ADR-0055, chat_contract.py). Its spool is
+.sofa/chat/slack/spool.<first>.jsonl: 1 JSON line for each human event, with the neutral field names (id, thread,
+target), and 1 result line for each send. It takes each send of .sofa/chat/slack/outbox/new by a rename to taken/
+before it runs sofa-slack for it. A spool of an older version (.sofa/slack-events.jsonl, with seq, ts, thread_ts and
+item_ts) is read and never written: the first new spool file starts at the number after its last seq.
+
+The watch of the spool, and its receipts (chat-receipts.jsonl), are in chat-watch (chat_watch.py). The other files of
+the listener are in .sofa/ of the main folder (git ignores it), each with mode 600: slack-listen.log and the lock
+file. No file and no output holds a token. The state store
 holds the heartbeat (slack.listen.heartbeat) and the listen mark (slack.listen.mark) of the listener. The listener
 writes to the store only with sofa-state, never with SQLite.
 
@@ -23,6 +29,7 @@ Exit code: 0 on success, 1 on a failed check or a failed start, 2 on a usage err
 """
 
 import argparse
+import contextlib
 import fcntl
 import json
 import os
@@ -31,6 +38,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.parse
@@ -40,10 +48,14 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import chat_contract as cc  # noqa: E402
 import readiness as rd  # noqa: E402
 from slack_web import LOOPBACK_HOSTS, Fail, api_base, find_channel_id, slack_call, slack_pages  # noqa: E402
 
-SPOOL_MAX_BYTES = 1024 * 1024      # the spool rotates above this size
+SPOOL_MAX_BYTES = cc.SPOOL_MAX_BYTES  # the spool rotates above this size
+OUTBOX_SECONDS = 0.3               # the listener looks for a new send this often
+SEND_TIMEOUT = 150                 # sofa-slack waits at most 2 times 60 seconds for Slack
+KEEP_DONE = 30 * 86400             # an outbox entry with a result is deleted after this age
 RECENT_KEYS = 5000                 # the dedup keys: the last lines of the spool
 GAP_SECONDS = 5                    # an outage longer than this gives a gap line
 HEARTBEAT_SECONDS = 60
@@ -55,6 +67,7 @@ START_WAIT_SECONDS = 20
 RETAIN_DAYS = 7                    # a rotated file that the connector has read is deleted after this age
 MAX_AGE_DAYS = 30                  # each rotated file is deleted after this age
 
+CONTRACT = 1                       # the version of the chat contract that this listener works
 HEARTBEAT_KEY = "slack.listen.heartbeat"
 MARK_KEY = "slack.listen.mark"
 TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
@@ -91,9 +104,10 @@ class Paths:
         self.log = self.sofa / "slack-listen.log"
         self.spool = self.sofa / "slack-events.jsonl"
         self.receipts = self.sofa / "chat-receipts.jsonl"
+        self.chat = self.sofa / "chat" / "slack"  # the folder of the slack adapter (chat_contract.Folder)
 
     def rotated(self):
-        """The rotated spool files, oldest first, as (first seq, path)."""
+        """The rotated spool files of an older version, oldest first, as (first seq, path)."""
         found = []
         for path in self.sofa.glob("slack-events.*.jsonl"):
             middle = path.name[len("slack-events."):-len(".jsonl")]
@@ -102,9 +116,22 @@ class Paths:
         return sorted(found)
 
     def spool_files(self):
-        """Each spool file in the order of its seq numbers."""
+        """Each spool file of an older version in the order of its seq numbers."""
         files = [path for _, path in self.rotated()]
         return files + ([self.spool] if self.spool.exists() else [])
+
+    def marks(self):
+        """A value that changes when a spool file of the slack adapter changes, old form or new."""
+        files = cc.spool_files(self.chat)
+        return (tuple(self.rotated()), _mark(self.spool), tuple(files), _mark(files[-1][1]) if files else None)
+
+
+def _mark(path):
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return st.st_ino, st.st_size, st.st_mtime_ns
 
 
 def append_private(path, text):
@@ -256,13 +283,14 @@ def dedup_keys(record):
     if record.get("event_id"):
         keys.append("ev:" + record["event_id"])
     if record.get("type") == "message":
-        keys.append(f"msg:{record['channel']}:{record['ts']}")
+        keys.append(f"msg:{record['id']}")
     return keys
 
 
 class Spool:
-    """.sofa/slack-events.jsonl: 1 JSON line for each human event, with a seq number that rises by 1. One lock makes
-    the dedup, the seq number and the append 1 step."""
+    """The chat spool of the slack adapter (.sofa/chat/slack/spool.<first>.jsonl): 1 JSON line for each human event and
+    for each send result. The reader gives each line its number, which is its seq. One lock makes the dedup and the
+    append 1 step. Only the listener appends, under the lock of the listener."""
 
     def __init__(self, root, clock=time.time):
         self.paths = Paths(root)
@@ -270,6 +298,7 @@ class Spool:
         self.lock = threading.Lock()
         self.seq = 0
         self.keys = {}
+        cc.Folder(self.paths.sofa, "slack").make()
         self._load()
 
     def _remember(self, keys):
@@ -281,15 +310,24 @@ class Spool:
 
     def _load(self):
         """The last seq number, and the dedup keys of the last RECENT_KEYS lines."""
-        recent = []
-        for path in reversed(self.paths.spool_files()):
-            recent = read_lines(path) + recent
-            if len(recent) >= RECENT_KEYS:
-                break
-        if recent:
-            self.seq = max(line["seq"] for line in recent)
-        for line in recent[-RECENT_KEYS:]:
+        recent = spool_lines(self.paths.root)[-RECENT_KEYS:]
+        self.seq = last_seq(self.paths.root)
+        for line in recent:
             self._remember(dedup_keys(line))
+
+    def _live(self):
+        """The spool file for the next line. The first file starts at the number after the last seq of an old spool."""
+        if not cc.spool_files(self.paths.chat):
+            return self.paths.chat / f"spool.{legacy_last(self.paths.root) + 1}.jsonl"
+        live = cc.rotate(self.paths.chat, SPOOL_MAX_BYTES)
+        if not live.stat().st_size and len(cc.spool_files(self.paths.chat)) > 1:
+            self.prune()
+        return live
+
+    def _write(self, line):
+        cc.append_line(self._live(), line)
+        self.seq = cc.last_number(self.paths.chat)
+        return self.seq
 
     def append(self, record):
         """Add RECORD (the keys of a spool line after received) and return its seq, or None for a repeat."""
@@ -297,44 +335,57 @@ class Spool:
             keys = dedup_keys(record)
             if any(key in self.keys for key in keys):
                 return None
-            self._rotate()
-            self.seq += 1
-            line = {"seq": self.seq, "received": iso(self.clock())}
+            line = {"received": iso(self.clock()), "adapter": "slack"}
             line.update(record)
-            append_private(self.paths.spool, json.dumps(line, ensure_ascii=False) + "\n")
+            seq = self._write(line)
             self._remember(keys)
-            return self.seq
+            return seq
 
-    def _rotate(self):
-        path = self.paths.spool
-        try:
-            if path.stat().st_size <= SPOOL_MAX_BYTES:
-                return
-        except OSError:
-            return
-        first = read_lines(path)[:1]
-        if not first:
-            return
-        os.replace(path, self.paths.sofa / f"slack-events.{first[0]['seq']}.jsonl")
-        self.prune()
+    def result(self, entry, state, id=None, error=None):
+        """Add the result line of the outbox entry ENTRY."""
+        line = {"type": cc.RESULT, "entry": entry, "state": state, "adapter": "slack", "received": iso(self.clock())}
+        if id:
+            line["id"] = id
+        if error:
+            line["error"] = " ".join(str(error).split())[:300]
+        with self.lock:
+            return self._write(line)
 
     def prune(self):
-        """Delete a rotated file that the position has passed and that is RETAIN_DAYS old, and each one MAX_AGE_DAYS old."""
+        """Delete a spool file that is not the live one, that the position has passed and that is RETAIN_DAYS old, and
+        each one MAX_AGE_DAYS old. An old-form spool file counts as not live when a new-form file is there."""
         now = self.clock()
         at = position(self.paths.root)
-        for _, path in self.paths.rotated():
+        files = cc.spool_files(self.paths.chat)
+        ended = [(nxt - 1, path) for (_, path), (nxt, _) in zip(files, files[1:])]
+        for path in self.paths.spool_files() if files else [path for _, path in self.paths.rotated()]:
+            lines = read_lines(path)
+            ended.append((lines[-1]["seq"] if lines else 0, path))
+        for last, path in ended:
             try:
                 age = now - path.stat().st_mtime
             except OSError:
                 continue
-            lines = read_lines(path)
-            last = lines[-1]["seq"] if lines else 0
             if age >= MAX_AGE_DAYS * 86400 or (age >= RETAIN_DAYS * 86400 and at >= last):
                 path.unlink(missing_ok=True)
+        cc.prune_done(self.paths.chat / "outbox", time.time(), KEEP_DONE)  # a file time is wall-clock time
 
 
-def spool_lines(root, after=0):
-    """The spool lines with a seq above AFTER, in order."""
+OLD_NAMES = (("ts", "id"), ("thread_ts", "thread"), ("item_ts", "target"))
+
+
+def neutral(line):
+    """A line of an old-form spool with the neutral field names. A reaction line keeps the time of its event as id."""
+    out = {name: value for name, value in line.items() if name not in ("ts", "thread_ts", "item_ts", "channel")}
+    for old, new in OLD_NAMES:
+        if old in line:
+            out[new] = line[old]
+    out["adapter"] = "slack"
+    return out
+
+
+def legacy_lines(root, after=0):
+    """The lines of an old-form spool (.sofa/slack-events*.jsonl) with a seq above AFTER, with the neutral names."""
     paths = Paths(root)
     rotated = paths.rotated()
     files = []
@@ -346,19 +397,52 @@ def spool_lines(root, after=0):
         files.append(path)
     if paths.spool.exists():
         files.append(paths.spool)
-    return [line for path in files for line in read_lines(path) if line["seq"] > after]
+    return [neutral(line) for path in files for line in read_lines(path) if line["seq"] > after]
 
 
-def receipts(root):
-    """The receipts of the Slack lines: seq -> the last receipt line of that seq."""
-    return {line["seq"]: line for line in read_lines(Paths(root).receipts)}
+def legacy_last(root):
+    """The last seq of an old-form spool (0 with none)."""
+    paths = Paths(root)
+    for path in reversed(paths.spool_files()):
+        lines = read_lines(path)
+        if lines:
+            return max(line["seq"] for line in lines)
+    return 0
 
 
-def position(root):
-    """The highest seq S such that each spool line up to S has a receipt (0 when the first line has none and no line
-    went before it). The order of the receipts does not count."""
-    done = receipts(root)
-    seqs = [line["seq"] for line in spool_lines(root)]
+def chat_dir(root, adapter):
+    return Paths(root).sofa / "chat" / adapter
+
+
+def last_seq(root, adapter="slack"):
+    """The number of the last line of the spool of ADAPTER."""
+    last = cc.last_number(chat_dir(root, adapter))
+    return last if last or adapter != "slack" else legacy_last(root)
+
+
+def spool_lines(root, after=0, adapter="slack", kinds=cc.EVENT_TYPES, bad=None):
+    """The spool lines of ADAPTER with a seq above AFTER and a type of KINDS, in order, each with its seq. For slack,
+    the lines of an old-form spool come first."""
+    files = cc.spool_files(chat_dir(root, adapter))
+    lines = []
+    if adapter == "slack" and (not files or after < files[0][0] - 1):
+        first = files[0][0] if files else None
+        lines = [line for line in legacy_lines(root, after) if first is None or line["seq"] < first]
+    lines += [dict(obj, seq=number) for number, obj in cc.read_spool(chat_dir(root, adapter), after, bad)]
+    return [line for line in lines if line.get("type") in kinds]
+
+
+def receipts(root, adapter="slack"):
+    """The receipts of the spool lines of ADAPTER: seq -> the last receipt line of that seq. A receipt with no adapter
+    is a receipt of slack."""
+    return {line["seq"]: line for line in read_lines(Paths(root).receipts) if line.get("adapter", "slack") == adapter}
+
+
+def position(root, adapter="slack"):
+    """The highest seq S such that each event line of the spool up to S has a receipt (0 when the first line has none
+    and no line went before it). The order of the receipts does not count. A result line needs no receipt."""
+    done = receipts(root, adapter)
+    seqs = [line["seq"] for line in spool_lines(root, adapter=adapter)]
     at = (seqs[0] - 1) if seqs else 0
     for seq in seqs:
         if seq not in done:
@@ -379,9 +463,9 @@ def classify(event, channel, bot_user):
             return None
         if event.get("subtype") not in HUMAN_SUBTYPES or not isinstance(event.get("ts"), str):
             return None
-        record = {"type": "message", "channel": channel, "ts": event["ts"]}
+        record = {"type": "message", "id": event["ts"]}
         if event.get("thread_ts") and event["thread_ts"] != event["ts"]:
-            record["thread_ts"] = event["thread_ts"]
+            record["thread"] = event["thread_ts"]
         record["user"] = str(event.get("user") or "")
         record["text"] = str(event.get("text") or "")
         return record
@@ -391,8 +475,8 @@ def classify(event, channel, bot_user):
             return None
         if not isinstance(event.get("event_ts"), str) or not isinstance(item.get("ts"), str):
             return None
-        return {"type": kind, "channel": channel, "ts": event["event_ts"], "user": str(event.get("user") or ""),
-                "reaction": str(event.get("reaction") or ""), "item_ts": item["ts"]}
+        return {"type": kind, "id": event["event_ts"], "user": str(event.get("user") or ""),
+                "reaction": str(event.get("reaction") or ""), "target": item["ts"]}
     return None
 
 
@@ -428,7 +512,9 @@ class Listener:
         now = self.clock()
         with self.state_lock:
             self.last_heartbeat = now
-            body = {"at": iso(now), "pid": os.getpid(), "state": self.state, "seq": self.spool.seq, "since": self.since}
+            # "contract": this listener writes the chat contract spool and works the outbox (ADR-0055).
+            body = {"at": iso(now), "pid": os.getpid(), "state": self.state, "seq": self.spool.seq, "since": self.since,
+                    "contract": CONTRACT}
             move_mark = self.state == "connected" and not self.recovering
         self._set(HEARTBEAT_KEY, json.dumps(body))
         if move_mark:
@@ -571,6 +657,66 @@ class Listener:
             self.heartbeat()
 
 
+# ---------------------------------------------------------------- the sends of the outbox
+
+SEND_CALLS = ("postMessage", "reactions.add", "reactions.remove")
+
+
+def slack_send(root, channel, entry, run=subprocess.run):
+    """Do the send ENTRY with sofa-slack, which calls Slack with the bot token. Return (state, id, error).
+    Exit 0 is sent. Exit 2 and 3 are not-sent: sofa-slack made no send call. Exit 1 is not-sent, but uncertain when
+    the send call got no clear answer of Slack, or when Slack took the post and it was not a post of the app."""
+    tool = [sys.executable, str(HERE / "sofa-slack")]
+    tail = ["--root", str(root)] + (["--channel", channel] if channel else [])
+    text = None
+    try:
+        if entry["op"] == "post":
+            fd, text = tempfile.mkstemp(prefix=".send.", suffix=".txt", dir=Paths(root).chat)
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(entry["text"])
+            args = ["post", "--text-file", text] + (["--thread", entry["thread"]] if entry.get("thread") else [])
+        elif entry["op"] in ("react", "unreact"):
+            args = [entry["op"], "--ts", entry["target"], "--name", entry["reaction"]]
+        else:
+            return "not-sent", None, "the slack adapter reads with sofa-chat read, not through the outbox"
+        try:
+            done = run(tool + args + tail, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=SEND_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            return "uncertain", None, f"sofa-slack did not end after {SEND_TIMEOUT} seconds"
+        except OSError as e:
+            return "not-sent", None, f"sofa-slack did not start ({type(e).__name__})"
+    finally:
+        if text:
+            with contextlib.suppress(OSError):
+                os.unlink(text)
+    lines = done.stderr.strip().splitlines()
+    error = lines[-1].removeprefix("sofa-slack: ") if lines else f"sofa-slack exit {done.returncode}"
+    if done.returncode == 0:
+        try:
+            return "sent", json.loads(done.stdout).get("ts") or None, None
+        except (ValueError, AttributeError):
+            return "uncertain", None, "sofa-slack printed no JSON line"
+    if done.returncode == 1 and ("not posted as the app" in error or any(
+            f"{call}: no answer" in error or f"{call}: Slack answered HTTP" in error for call in SEND_CALLS)):
+        return "uncertain", None, error
+    return "not-sent", None, error
+
+
+def work_outbox(root, spool, send):
+    """Take each waiting send of the outbox by a rename BEFORE the send, do it with SEND(entry), and write its result
+    line. Return the count of the entries."""
+    outbox = Paths(root).chat / "outbox"
+    count = 0
+    while True:
+        got = cc.take(outbox)
+        if got is None:
+            return count
+        name, entry = got
+        state, new_id, error = ("not-sent", None, "the entry is not valid") if entry is None else send(entry)
+        spool.result(name, state, new_id, error)
+        count += 1
+
+
 # ---------------------------------------------------------------- the WebSocket address
 
 def check_wss_url(url):
@@ -648,7 +794,17 @@ def cmd_run(args):
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
     signal.signal(signal.SIGINT, lambda *_: stop.set())
     spool = Spool(root)
+    # A send that an earlier listener took and did not finish gets the result uncertain: it is never sent again.
+    cc.sweep(paths.chat, "slack", append=lambda line: spool.result(line["entry"], line["state"], error=line["error"]))
     spool.prune()
+
+    def sends():
+        while not stop.is_set():
+            try:
+                work_outbox(root, spool, lambda entry: slack_send(root, args.channel, entry))
+            except (OSError, cc.ContractError) as e:
+                log(f"the outbox work failed ({type(e).__name__})")
+            stop.wait(OUTBOX_SECONDS)
     listener = Listener(root, channel, bot_user, bot, spool, lambda key: kv_get(root, key), lambda key, value: kv_set(root, key, value))
     logging.getLogger("slack_sdk").setLevel(logging.WARNING)  # a URL with a ticket goes to no log
 
@@ -688,6 +844,7 @@ def cmd_run(args):
     except Exception as e:
         log(f"no connection ({type(e).__name__})")
         return 1
+    threading.Thread(target=sends, daemon=True).start()
     log("listener started")
     code = 0
     while not stop.is_set():
@@ -713,6 +870,20 @@ def cmd_start(args):
     if not uv:
         raise Fail("uv is not on PATH; the listener needs it (https://docs.astral.sh/uv/)")
     holder = lock_holder(paths.listen_lock)
+    if holder is not None and old_listener(root, holder):
+        # A listener of a version before ADR-0055 takes no send of the outbox: stop it, and start this version.
+        if holder > 1:
+            try:
+                os.kill(holder, signal.SIGTERM)
+            except (ProcessLookupError, PermissionError):
+                pass
+        for _ in range(100):
+            if lock_holder(paths.listen_lock) is None:
+                break
+            time.sleep(0.1)
+        holder = lock_holder(paths.listen_lock)
+        if holder is not None:
+            raise Fail(f"the listener of an older version (pid {holder}) did not stop; run slack-listen stop, then start")
     if holder is not None:
         print(f"running pid {holder}")
         return 0
@@ -742,6 +913,18 @@ def cmd_start(args):
                "read .sofa/slack-listen.log and run status")
 
 
+def old_listener(root, holder):
+    """True when the listener HOLDER is of a version before the chat contract: its heartbeat names its pid and has no
+    "contract" value. With no heartbeat of that pid, the answer is False, so a listener that just started stays."""
+    if not holder or holder <= 1 or not Paths(root).db.exists():
+        return False
+    try:
+        beat = json.loads(kv_get(root, HEARTBEAT_KEY) or "null")
+    except (ValueError, Fail):
+        return False
+    return isinstance(beat, dict) and beat.get("pid") == holder and "contract" not in beat
+
+
 def heartbeat_of(root):
     value = kv_get(root, HEARTBEAT_KEY) if Paths(root).db.exists() else None
     try:
@@ -755,8 +938,7 @@ def cmd_status(args):
     root = Path(args.root).resolve()
     paths = sofa_dir(root)
     beat = heartbeat_of(root)
-    lines = spool_lines(root)
-    print(json.dumps({"heartbeat": beat, "last_seq": lines[-1]["seq"] if lines else 0, "listener": lock_holder(paths.listen_lock)}))
+    print(json.dumps({"heartbeat": beat, "last_seq": last_seq(root), "listener": lock_holder(paths.listen_lock)}))
     return 0 if beat else 1
 
 

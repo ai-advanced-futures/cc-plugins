@@ -1,0 +1,105 @@
+# A generic chat adapter script
+
+A sofa instance connects its own chat tool with 1 script, the generic chat adapter (ADR-0055).
+The plugin holds no code of that chat tool. The script holds its own configuration and its own secrets.
+
+`scripts/chat-adapter-example` is a script that works, with a folder as its "chat tool". Copy it as a start.
+`scripts/chat_contract.py` is the helper. It uses only the Python standard library.
+
+## Register, test and start
+
+```bash
+sofa-chat adapter set [--can-read] [--env NAME]... -- COMMAND [ARG]...
+sofa-chat adapter check
+sofa-chat use generic
+sofa-chat adapter start
+```
+
+- `adapter set` keeps the start command in the state store. The command holds no secret.
+- Give `--can-read` only when the script has the read operation.
+- Give `--env NAME` for each environment value that the script needs. The script gets no other value of the session.
+- `adapter check` is the conformance test. It runs the script in a temporary folder with `SOFA_CHAT_CHECK=1`.
+  The script sends 1 test post and 1 test reaction to its chat tool, so point it at a test place when that value is set.
+- The chat-connector role starts the script with `adapter start`, and starts it again when its heartbeat is stale.
+
+## What the script gets
+
+| Environment value | Content |
+|---|---|
+| `SOFA_CHAT_SPOOL` | The chat spool file. The script appends lines to it. |
+| `SOFA_CHAT_OUTBOX` | The chat outbox folder, with `new/` and `taken/`. |
+| `SOFA_CHAT_HEARTBEAT` | The heartbeat file. |
+| `SOFA_CHAT_ADAPTER` | The name of the adapter (`generic`). |
+| `SOFA_CHAT_HELPER` | The folder of `chat_contract.py`. |
+
+The script also gets `PATH`, `HOME`, `LANG`, `LC_ALL`, `TMPDIR`, and each `--env` name.
+The start command holds the adapter lock for the script. The script needs no lock code.
+
+## The rules of a script
+
+1. **Heartbeat.** Change the time of the heartbeat file at the start and at least each 60 seconds.
+   After 180 seconds with no change, the chat-connector stops the script and starts it again.
+2. **Whole lines.** Append each spool line in 1 write, with its new line. The reader skips a line that is not valid.
+3. **Take before the send.** Rename an entry from `outbox/new/` to `outbox/taken/` before the send. Never read `outbox/taken/` again.
+   A restart then cannot send a message 2 times.
+4. **1 result for each entry.** After the send, append 1 result line: `sent` (with the id of the new message), `not-sent`, or `uncertain`.
+   Use `not-sent` only when the chat tool gave a clear refusal. Use `uncertain` when the send call got no clear answer.
+5. **No own events.** Write no line for a post or a reaction of the script's own account.
+6. **Stop.** End in 10 seconds after `SIGTERM`.
+7. **No secret in a file of sofa.** Write no token to the spool, to a result, or to the output of the script.
+
+With the helper, rules 2 to 4 are these calls:
+
+```python
+import os, sys
+sys.path.insert(0, os.environ["SOFA_CHAT_HELPER"])
+import chat_contract as cc
+
+adapter = cc.Adapter.from_env()
+adapter.beat()                                         # rule 1
+adapter.message(id, user, text, thread=None)           # an event of a person
+adapter.reaction(target, user, reaction, removed=False)
+got = adapter.take()                                   # rule 3: (name, entry) or None
+adapter.result(name, "sent", id=new_id)                # rule 4
+```
+
+A script in another language runs the commands of the helper: `python3 "$SOFA_CHAT_HELPER/chat_contract.py" message|reaction|take|result|beat`.
+
+## The lines of the spool
+
+Each line is 1 JSON object. The helper adds `adapter` and `at`.
+
+| `type` | Fields |
+|---|---|
+| `message` | `id`, `user`, `text`, and `thread` (the id of the first message of the thread) for a reply |
+| `reaction_added`, `reaction_removed` | `target` (the id of the message), `user`, `reaction` |
+| `gap` | `from`, `to`: the script did not listen in this time. The start command writes this line. |
+| `result` | `entry` (the file name of the outbox entry), `state`, and `id`, `error` or `items` |
+
+- An id is a text of 1 to 256 characters with no control character.
+- `user` is the user ID of the chat tool. `sofa-chat user set --slug <person> --id <user ID>` links it to a person page.
+- `reaction` is a Slack reaction name with no colons, such as `white_check_mark`. Convert the names of the chat tool to it.
+- `text` uses the Slack mark form. Convert the marks of the chat tool to it. A mention is `<@USER_ID>`.
+
+## The entries of the outbox
+
+Each file of `outbox/new/` is 1 JSON object.
+
+| `op` | Fields | Result |
+|---|---|---|
+| `post` | `text`, and `thread` for a reply in a thread | `sent` with the `id` of the new message |
+| `react`, `unreact` | `target`, `reaction` | `sent` |
+| `read` | `target` (a message id) | `sent` with `items` |
+
+The items of a read are the messages of the thread (`type: message`, `id`, `thread`, `user`, `text`, and `own` true for a post of the script)
+and the reactions of the message `target` (`type: reaction`, `target`, `reaction`, `users`).
+A script with no read operation is set with no `--can-read`, and it gets no `read` entry.
+After a gap, a person then confirms each open question again.
+
+## What the plugin does
+
+- `sofa-chat post`, `react`, `unreact` and `read` write the entry and wait for the result line (30 seconds, or `--wait`).
+  When no script took the entry in that time, `sofa-chat` takes it back, and the result is `not-sent`.
+  When the script took it and gave no result, the result is `uncertain`, and nothing sends the entry again.
+- The chat watch reads the spool, gives each line its number, and routes each event to a role.
+- The start command starts a new spool file when the live file is above 1 MiB. The script appends only to the file that it got.

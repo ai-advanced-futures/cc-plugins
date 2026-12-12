@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # NOTES (moved from reference.md; a new note goes as a comment at its test case or function, not here)
-# `sofa-chat`: the one door from sofa to product-messenger, and the switch between Slack and Teams.
+# `sofa-chat`: the one door from sofa to a chat (the Teams mailbox path through product-messenger, and the chat contract commands of `chat_door.py`, ADR-0055), and the switch between the chat targets.
 # Each messenger call runs `$SOFA_MESSENGER_CLI` (tests) or `sh $PRODUCT_MESSENGER_ROOT/scripts/py.sh $PRODUCT_MESSENGER_ROOT/scripts/messenger_cli.py`, with `--contract 5` first; with neither it exits 3 with `MESSENGER_MISSING`.
 # `show` prints `{"target", "slack", "teams"}`; `use slack|teams` writes the kv value `chat.target` only when that target is set up (Slack: the Slack row of section 1 and the bot token; Teams: the 4 kv values `chat.teams.*`), else exit 1.
 # `send --cards F --role hitl|requests` sends with the job `sofa`, the Team prefix as the subject and the correlation `sofa-<role>`; `say`, `close`, `clear-pending` and `listen` (`--correlation sofa-requests`) pass through.
@@ -20,16 +20,23 @@
 # `person find` exits 1 when no page has the value or the value is not of the form `^[A-Za-z0-9][A-Za-z0-9._-]*$` (it then runs no lookup), and 3 when `sofa-people list` or the store read fails (PLAN-STORY-750).
 # Tests: `../tests/sofa-chat.test.sh`.
 # END NOTES
-"""sofa-chat: the one door from sofa to product-messenger, and the switch between Slack and Teams.
+"""sofa-chat: the one door from sofa to a chat, and the switch between the chat targets.
 
-  show     Print 1 JSON line: target (slack, teams or none), slack (set up or not), teams (set up
-           or not). The target is the kv value chat.target of the state store. With no value, it is
-           slack when the Slack row of section 1 of docs/adlc.md is a channel, else none.
-  use slack|teams
+  show     Print 1 JSON line: target (slack, teams, generic or none), slack (set up or not), teams
+           (set up or not), generic (a generic adapter script is set or not). The target is the kv
+           value chat.target of the state store. With no value, it is slack when the Slack row of
+           section 1 of docs/adlc.md is a channel, else none.
+  use slack|teams|generic|none
            Set the target (the kv value chat.target) and print the new show line. Refuse (exit 1, the
            fix in 1 line) a target that is not set up: Slack needs the Slack row of section 1 and the
            bot token; Teams needs the 4 kv values chat.teams.channel, chat.teams.requests_repo,
-           chat.teams.answers_repo and chat.teams.service_login (sofa-chat setup-teams).
+           chat.teams.answers_repo and chat.teams.service_login (sofa-chat setup-teams); generic needs
+           the start command of the adapter script (sofa-chat adapter set).
+  post, react, unreact, read, link, adapter set|start|stop|status|check, user set|find|list
+           The commands of the chat contract (ADR-0055) for the adapters slack and generic. Their text
+           is in chat_door.py, and the rules of an adapter script are in references/chat-adapter.md.
+           The commands below (send to listen, and the others of Teams) are the Teams mailbox path,
+           which is outside the chat contract.
   send --cards FILE --role hitl|requests
            messenger send --job sofa --subject <Team prefix of section 1> --cards FILE
            --correlation sofa-<role>. Print the lines of messenger.
@@ -126,6 +133,7 @@ sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import readiness as rd  # noqa: E402
+import chat_door  # noqa: E402
 
 STATE = HERE / "sofa-state"
 CONTRACT = ["--contract", "5"]
@@ -312,11 +320,17 @@ def target():
     value = kv_get(TARGET_KEY)
     if value:
         return value
-    return "slack" if slack_channel() else "none"
+    return "slack" if slack_channel() else "none"  # the value none of chat.target is a target too: no chat
 
 
 def show_line():
-    return json.dumps({"target": target(), "slack": slack_ready(), "teams": teams_values() is not None})
+    return json.dumps({"target": target(), "slack": slack_ready(), "teams": teams_values() is not None,
+                       "generic": door().command() is not None})
+
+
+def door():
+    """The chat contract commands (chat_door.py) with the store and the folder of this call."""
+    return chat_door.Door(Fail, kv_get, kv_set, lambda: store_path(ROOT).parent, lambda: ROOT, target)
 
 
 def subject():
@@ -810,6 +824,11 @@ def cmd_use(args):
     if args.target == "teams":
         if teams_values() is None:
             raise Fail(TEAMS_MISSING, 1)
+    elif args.target == "generic":
+        if door().command() is None:
+            raise Fail("no generic adapter is set. Fix: sofa-chat adapter set -- COMMAND", 1)
+    elif args.target == "none":
+        pass
     elif not slack_channel():
         raise Fail("docs/adlc.md has no Slack channel in section 1. Fix: run /sofa:setup (step 5)", 1)
     elif not rd.slack_token(ROOT):
@@ -960,7 +979,7 @@ def main():
     p = sub.add_parser("show", parents=[common])
     p.set_defaults(run=cmd_show)
     p = sub.add_parser("use", parents=[common])
-    p.add_argument("target", choices=("slack", "teams"))
+    p.add_argument("target", choices=("slack", "teams", "generic", "none"))
     p.set_defaults(run=cmd_use)
     p = sub.add_parser("send", parents=[common])
     p.add_argument("--cards", required=True, help="the cards file of messenger send")
@@ -1017,6 +1036,7 @@ def main():
     p.set_defaults(run=cmd_check)
     p = sub.add_parser("paths", parents=[common])
     p.set_defaults(run=cmd_paths)
+    chat_door.register(sub, common, door(), lambda: [p["slug"] for p in people()])
     args = parser.parse_args()
     ROOT = args.root
     try:

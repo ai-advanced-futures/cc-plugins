@@ -1,0 +1,504 @@
+"""chat_door: the chat contract commands of sofa-chat (ADR-0055). sofa-chat gives it the state store and the folder.
+
+  Each command of the first 4 groups takes --adapter slack|generic: the adapter of a message that exists (a reply,
+  a mark, a read, a link). With no --adapter, the command uses the chat target (a new card or a new post).
+
+  post --text-file F [--thread ID] [--wait S]
+  react --id ID --name NAME [--wait S]
+  unreact --id ID --name NAME [--wait S]
+      Put 1 send in the outbox of the adapter of the target (slack or generic), wait up to S seconds (default 30)
+      and print 1 JSON line: adapter, entry, state, and id or error. Exit 0 for sent, 1 for not-sent, 4 for
+      uncertain. An uncertain send is NOT sent again by a second call of the same text: read the chat first.
+  read --id ID [--wait S]
+      Print 1 JSON line for each message of the thread ID (type message: id, thread, user, text, own) and for each
+      reaction of the message ID (type reaction: target, reaction, users). Exit 3 when the adapter has no read.
+  link --id ID
+      Print the link of the message ID. Exit 3 when the adapter gives no link (the generic adapter).
+  adapter set [--can-read] [--env NAME]... -- COMMAND [ARG]...
+      Keep the start command of the generic adapter script in the state store. The script gets only PATH, HOME,
+      LANG, TMPDIR, each NAME of --env, and the 4 SOFA_CHAT_ values. The command holds no secret.
+  adapter start | stop | status
+      start: when the script runs and its heartbeat is fresh, print "running pid N". Else stop a script with a stale
+      heartbeat, take the adapter lock, give the result uncertain to each taken entry with no result, append a gap
+      line to the spool, start the script detached, and wait up to 20 seconds for its heartbeat.
+  adapter check [--wait S]
+      The conformance test of the script, in a temporary folder, with SOFA_CHAT_CHECK=1: 1 line for each check
+      (ok or FAIL). The script sends 1 test post and 1 test reaction to its chat tool. Exit 1 for a FAIL.
+  user set --slug S --id ID | user find (--slug S | --id ID) | user list
+      The user ID of a person in the generic chat tool, only in the state store (never on a person page).
+"""
+
+import json
+import os
+import shutil
+import signal
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import chat_contract as cc  # noqa: E402
+import slack_listen as sl  # noqa: E402
+
+# Each key is built from parts: a quoted "chat.<word>.<word>" reads as a Slack method to the scope test of sofa-slack.
+KV_CHAT = "chat."
+COMMAND_KEY = KV_CHAT + "adapter.generic.command"
+READ_KEY = KV_CHAT + "adapter.generic.read"
+ENV_KEY = KV_CHAT + "adapter.generic.env"
+USER_KEY = KV_CHAT + "user.generic."
+DEFAULT_WAIT = 30.0
+START_WAIT = 20.0
+STOP_WAIT = 10.0
+STALE_SECONDS = 180
+BASE_ENV = ("PATH", "HOME", "LANG", "LC_ALL", "TMPDIR")
+ENV_NAME_OK = cc.re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")
+SLUG_OK = cc.re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+RESERVED_ENV = (cc.ENV_SPOOL, cc.ENV_OUTBOX, cc.ENV_HEARTBEAT, cc.ENV_ADAPTER, "SOFA_CHAT_HELPER", "SOFA_CHAT_CHECK")
+EXIT = {"sent": 0, "not-sent": 1, "uncertain": 4}
+CHECK_TEXT = "sofa conformance test: ignore this message"
+
+
+class Door:
+    """What sofa-chat gives: fail(message, code) makes its Fail, kv_get and kv_set use the state store, sofa() is the
+    folder of the store (.sofa), root() the folder of --root, and target() the chat target."""
+
+    def __init__(self, fail, kv_get, kv_set, sofa, root, target):
+        self.fail, self.kv_get, self.kv_set, self.sofa, self.root, self.target = fail, kv_get, kv_set, sofa, root, target
+
+    def command(self):
+        value = self.kv_get(COMMAND_KEY)
+        try:
+            command = json.loads(value) if value else None
+        except ValueError:
+            command = None
+        return command if isinstance(command, list) and command and all(isinstance(x, str) for x in command) else None
+
+    def adapter(self, named=None):
+        """The adapter NAMED (the option --adapter), else the adapter of the target, or a Fail for a target with no
+        adapter. A reply, a mark and a read of a message that exists name the adapter of that message, because the
+        target can change after the message was posted."""
+        if named:
+            return named
+        target = self.target()
+        if target == "teams":
+            raise self.fail("the target is teams: the Teams mailbox has its own commands (send, say, close)", 3)
+        if target not in cc.ADAPTERS:
+            raise self.fail("no chat is the target. Fix: sofa-chat use slack, or sofa-chat use generic", 3)
+        return target
+
+    def folder(self, adapter):
+        return cc.Folder(self.sofa(), adapter).make()
+
+
+# ---------------------------------------------------------------- the sends
+
+def read_text(door, name):
+    """The text of the small regular file NAME. A link, a large file and a secret shape are refused with exit 2."""
+    try:
+        fd = os.open(name, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+    except OSError:
+        raise door.fail(f"--text-file {name!r} is not a readable text file", 2)
+    with os.fdopen(fd, "rb") as fh:
+        if not stat.S_ISREG(os.fstat(fh.fileno()).st_mode):
+            raise door.fail(f"--text-file {name!r} is not a regular file", 2)
+        data = fh.read(cc.TEXT_MAX_BYTES + 1)
+    if len(data) > cc.TEXT_MAX_BYTES:
+        raise door.fail(f"--text-file {name!r} is larger than {cc.TEXT_MAX_BYTES} bytes; nothing is sent", 2)
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        raise door.fail(f"--text-file {name!r} is not a readable text file", 2)
+    if not text.strip():
+        raise door.fail("the text file is empty", 2)
+    found = cc.secret_problem(text)
+    if found:
+        raise door.fail(f"the text file holds a secret of the form {found[0]} on line {found[1]}; "
+                        "remove it and run the command again. Nothing is sent", 2)
+    return text
+
+
+def check_wait(door, value):
+    if not 0 < value <= 600:
+        raise door.fail("--wait must be above 0 and not above 600 seconds", 2)
+    return value
+
+
+def send(door, entry, wait, named=None):
+    adapter = door.adapter(named)
+    if adapter == "generic" and door.command() is None:
+        raise door.fail("no generic adapter is set. Fix: sofa-chat adapter set -- COMMAND", 3)
+    why = cc.entry_problem(entry)
+    if why:
+        raise door.fail(why, 2)
+    seconds = check_wait(door, wait)
+    try:
+        folder = door.folder(adapter)
+        if adapter == "slack" and sl.lock_holder(door.sofa() / "slack-listen.pid.lock") is None:
+            # No listener runs (before the handover, or a team with no app token): this command sends with
+            # sofa-slack itself, as the listener does. It writes no outbox entry, so no later listener sends it again.
+            state, message, error = sl.slack_send(door.root(), None, entry)
+            result = {"type": cc.RESULT, "entry": "direct", "state": state}
+            result.update({k: v for k, v in (("id", message), ("error", error)) if v is not None})
+            return adapter, result
+        result = cc.send(folder.dir, entry, seconds)
+    except OSError as e:
+        raise door.fail(f"cannot write the outbox of the {adapter} adapter ({type(e).__name__})", 1)
+    return adapter, result
+
+
+def print_result(adapter, result):
+    shown = {"adapter": adapter, "entry": result["entry"], "state": result["state"]}
+    for name in ("id", "error"):
+        if result.get(name) is not None:
+            shown[name] = result[name]
+    print(json.dumps(shown, ensure_ascii=False))
+    if result["state"] == "not-sent":
+        fix = "sofa-chat adapter start" if adapter == "generic" else "slack-listen start"
+        print(f"sofa-chat: not sent ({result.get('error', 'no reason given')}). When the adapter does not run: {fix}",
+              file=sys.stderr)
+    elif result["state"] == "uncertain":
+        print("sofa-chat: the send is uncertain. Read the chat before you send the text again", file=sys.stderr)
+    return EXIT[result["state"]]
+
+
+def cmd_post(door, args):
+    entry = {"op": "post", "text": read_text(door, args.text_file)}
+    if args.thread:
+        entry["thread"] = args.thread
+    return print_result(*send(door, entry, args.wait, args.adapter))
+
+
+def cmd_react(door, args):
+    entry = {"op": args.command, "target": args.id, "reaction": args.name}
+    return print_result(*send(door, entry, args.wait, args.adapter))
+
+
+def slack_tool(door, *args):
+    """The stdout lines of sofa-slack ARGS as JSON objects. The slack adapter reads with the bot token."""
+    done = subprocess.run([sys.executable, str(HERE / "sofa-slack"), *args, "--root", str(door.root())],
+                          capture_output=True, text=True, stdin=subprocess.DEVNULL, check=False)
+    if done.returncode != 0:
+        lines = done.stderr.strip().splitlines()
+        raise door.fail(lines[-1].removeprefix("sofa-slack: ") if lines else f"sofa-slack {args[0]} failed", done.returncode)
+    return [json.loads(line) for line in done.stdout.splitlines() if line.strip()]
+
+
+def cmd_read(door, args):
+    adapter = door.adapter(args.adapter)
+    if not cc.is_id(args.id):
+        raise door.fail("--id is not a message id", 2)
+    if adapter == "slack":
+        items = []
+        for m in slack_tool(door, "replies", "--thread", args.id):
+            item = {"type": "message", "id": m.get("ts"), "user": m.get("user") or "", "text": m.get("text") or "",
+                    "own": bool(m.get("bot_id"))}
+            if m.get("ts") != args.id:
+                item["thread"] = args.id
+            items.append(item)
+        for r in slack_tool(door, "reactions", "--ts", args.id):
+            if r.get("name"):
+                items.append({"type": "reaction", "target": args.id, "reaction": r["name"], "users": r.get("users") or []})
+    else:
+        if door.kv_get(READ_KEY) != "1":
+            raise door.fail("the generic adapter has no read. After a gap, a person confirms each open question again", 3)
+        adapter, result = send(door, {"op": "read", "target": args.id}, args.wait, adapter)
+        if result["state"] != "sent":
+            return print_result(adapter, result)
+        items = [item for item in result.get("items") or [] if isinstance(item, dict)]
+        for item in items:
+            if item.get("type") == "message":
+                item["own"] = item.get("own") is True  # a script can leave it out for the message of a person
+    for item in items:
+        print(json.dumps(item, ensure_ascii=False))
+    return 0
+
+
+def cmd_link(door, args):
+    if door.adapter(args.adapter) != "slack":
+        raise door.fail("the generic adapter gives no link of a message", 3)
+    done = subprocess.run([sys.executable, str(HERE / "sofa-slack"), "link", "--ts", args.id, "--root", str(door.root())],
+                          capture_output=True, text=True, stdin=subprocess.DEVNULL, check=False)
+    if done.returncode != 0:
+        lines = done.stderr.strip().splitlines()
+        raise door.fail(lines[-1].removeprefix("sofa-slack: ") if lines else "sofa-slack link failed", done.returncode)
+    print(done.stdout.strip())
+    return 0
+
+
+# ---------------------------------------------------------------- the generic adapter script
+
+def cmd_adapter_set(door, args):
+    command = args.argv[1:] if args.argv[:1] == ["--"] else args.argv
+    if not command:
+        raise door.fail("give the start command after --: sofa-chat adapter set -- COMMAND [ARG]...", 2)
+    if cc.secret_problem("\n".join(command)):
+        raise door.fail("the command holds a secret shape. The script reads its secrets itself; nothing is stored", 2)
+    for name in args.env or []:
+        if not ENV_NAME_OK.fullmatch(name) or name in RESERVED_ENV:
+            raise door.fail(f"--env {name!r} is not a name of an environment value that the script can get", 2)
+    door.kv_set(COMMAND_KEY, json.dumps(command))
+    door.kv_set(READ_KEY, "1" if args.can_read else "0")
+    door.kv_set(ENV_KEY, json.dumps(sorted(set(args.env or []))))
+    print(json.dumps({"command": command, "read": bool(args.can_read), "env": sorted(set(args.env or []))}))
+    return 0
+
+
+def script_env(door, spool, outbox, heartbeat, extra=None):
+    names = list(BASE_ENV)
+    try:
+        names += [n for n in json.loads(door.kv_get(ENV_KEY) or "[]") if isinstance(n, str)]
+    except ValueError:
+        pass
+    env = {name: os.environ[name] for name in names if name in os.environ}
+    env.update({cc.ENV_SPOOL: str(spool), cc.ENV_OUTBOX: str(outbox), cc.ENV_HEARTBEAT: str(heartbeat),
+                cc.ENV_ADAPTER: "generic", "SOFA_CHAT_HELPER": str(HERE)})
+    env.update(extra or {})
+    return env
+
+
+def heartbeat_time(path):
+    try:
+        return os.stat(path).st_mtime
+    except OSError:
+        return None
+
+
+def stop_pid(pid):
+    """SIGTERM to the process group that PID leads, else to PID. False when there is no such process."""
+    if pid and pid > 1:
+        try:
+            if os.getpgid(pid) == pid and pid != os.getpgrp():
+                os.killpg(pid, signal.SIGTERM)
+            else:
+                os.kill(pid, signal.SIGTERM)
+        except (ProcessLookupError, PermissionError):
+            return False
+        return True
+    return False
+
+
+def wait_free(lock, seconds):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if sl.lock_holder(lock) is None:
+            return True
+        time.sleep(0.1)
+    return sl.lock_holder(lock) is None
+
+
+def spawn(door, command, env, log_path, fds=()):
+    out = os.open(log_path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+    try:
+        return subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=out, stderr=out, start_new_session=True,
+                                pass_fds=fds, env=env, cwd=str(door.root()))
+    except OSError as e:
+        raise door.fail(f"the adapter command did not start ({type(e).__name__}): {command[0]}", 1)
+    finally:
+        os.close(out)
+
+
+def wait_heartbeat(proc, heartbeat, seconds):
+    """True when the heartbeat file is there before SECONDS end, False when the process ended, None for no heartbeat."""
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if heartbeat_time(heartbeat) is not None:
+            return True
+        if proc.poll() is not None:
+            return False
+        time.sleep(0.1)
+    return None
+
+
+def cmd_adapter_start(door, args):
+    command = door.command()
+    if command is None:
+        raise door.fail("no generic adapter is set. Fix: sofa-chat adapter set -- COMMAND", 3)
+    f = door.folder("generic")
+    holder = sl.lock_holder(f.lock)
+    if holder is not None:
+        at = heartbeat_time(f.heartbeat)
+        if at is not None and time.time() - at <= STALE_SECONDS:
+            print(f"running pid {holder}")
+            return 0
+        stop_pid(holder)
+        if not wait_free(f.lock, STOP_WAIT):
+            raise door.fail(f"pid {holder} holds the adapter lock with a stale heartbeat and did not stop", 1)
+    fd, other = sl.take_lock(f.lock)
+    if fd is None:
+        print(f"running pid {other}")
+        return 0
+    try:
+        cc.sweep(f.dir, "generic")
+        spool = cc.rotate(f.dir)
+        last = heartbeat_time(f.heartbeat)
+        # The gap line: the script did not listen from its last heartbeat (None for a first start) to now.
+        cc.append_line(spool, {"type": "gap", "from": cc.iso(last) if last else None, "to": cc.iso(time.time()),
+                               "adapter": "generic", "source": "start"})
+        f.heartbeat.unlink(missing_ok=True)
+        proc = spawn(door, command, script_env(door, spool, f.outbox, f.heartbeat), f.log, fds=(fd,))
+        os.ftruncate(fd, 0)
+        os.pwrite(fd, f"{proc.pid}\n".encode(), 0)
+    finally:
+        os.close(fd)  # the script keeps the lock: it has the same open file
+    alive = wait_heartbeat(proc, f.heartbeat, START_WAIT)
+    if alive is False:
+        raise door.fail(f"the adapter script ended at once (exit {proc.returncode}); read {f.log}", 1)
+    if alive is None:
+        raise door.fail(f"the adapter script runs (pid {proc.pid}) and wrote no heartbeat in {START_WAIT:g} seconds; "
+                        f"read {f.log}", 1)
+    print(f"started pid {proc.pid}")
+    return 0
+
+
+def cmd_adapter_stop(door, args):
+    f = door.folder("generic")
+    pid = sl.lock_holder(f.lock)
+    if not stop_pid(pid):
+        print("not running")
+        return 1
+    if not wait_free(f.lock, STOP_WAIT):
+        raise door.fail(f"pid {pid} got SIGTERM and still holds the adapter lock after {STOP_WAIT:g} seconds", 1)
+    print(f"stopped pid {pid}")
+    return 0
+
+
+def cmd_adapter_status(door, args):
+    f = door.folder("generic")
+    at = heartbeat_time(f.heartbeat)
+    print(json.dumps({"adapter": "generic", "set": door.command() is not None, "read": door.kv_get(READ_KEY) == "1",
+                      "pid": sl.lock_holder(f.lock), "heartbeat_at": cc.iso(at) if at else None,
+                      "last": cc.last_number(f.dir), "waiting": len(cc.waiting(f.outbox))}))
+    return 0
+
+
+def cmd_adapter_check(door, args):
+    command = door.command()
+    if command is None:
+        raise door.fail("no generic adapter is set. Fix: sofa-chat adapter set -- COMMAND", 3)
+    wait = check_wait(door, args.wait)
+    base = Path(tempfile.mkdtemp(prefix="sofa-chat-check-"))
+    spool, outbox, heartbeat = base / "spool.1.jsonl", base / "outbox", base / "heartbeat"
+    cc.make_outbox(outbox)
+    failed = []
+
+    def report(ok, what, fix=""):
+        print(f"ok   {what}" if ok else f"FAIL {what}: {fix}")
+        if not ok:
+            failed.append(what)
+        return ok
+
+    left = "1000000000000000000-00000000.json"  # an entry that a stopped run took and did not finish
+    (outbox / "taken" / left).write_text(json.dumps({"op": "post", "text": CHECK_TEXT}))
+    proc = spawn(door, command, script_env(door, spool, outbox, heartbeat, {"SOFA_CHAT_CHECK": "1"}), base / "log")
+    try:
+        if not report(wait_heartbeat(proc, heartbeat, START_WAIT) is True, "the script writes the heartbeat file",
+                      f"it must change the time of $SOFA_CHAT_HEARTBEAT at the start and each 60 seconds; read {base / 'log'}"):
+            return 1
+        post = cc.send(base, {"op": "post", "text": CHECK_TEXT}, wait)
+        report(post["state"] == "sent" and cc.is_id(post.get("id")), "a post gets the result sent with the id of the message",
+               f"the result was {post['state']} ({post.get('error', 'no id')})")
+        if post["state"] == "sent" and cc.is_id(post.get("id")):
+            react = cc.send(base, {"op": "react", "target": post["id"], "reaction": "eyes"}, wait)
+            report(react["state"] == "sent", "a reaction gets the result sent", f"the result was {react['state']}")
+        bad = []
+        lines = cc.read_spool(base, bad=lambda number, why: bad.append(f"line {number}: {why}"))
+        report(not bad, "each spool line is whole and valid", "; ".join(bad[:3]))
+        report(left not in cc.results(lines) and cc.where(outbox, left) == "taken",
+               "an entry of taken/ is not sent again", "the script must read only outbox/new")
+        report(cc.waiting(outbox) == [], "each entry leaves outbox/new before its result", "rename it to taken/ first")
+        own = [o for _, o in lines if o["type"] == "message" and o.get("id") == post.get("id")]
+        report(not own, "the script writes no line for its own post", "drop each post and reaction of the script itself")
+    finally:
+        stopped = proc.poll() is not None or stop_pid(proc.pid)
+        try:
+            proc.wait(timeout=STOP_WAIT)
+        except subprocess.TimeoutExpired:
+            stopped = False
+            if proc.pid > 1:
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except (ProcessLookupError, PermissionError):
+                    pass
+    report(stopped, "the script stops on SIGTERM", f"it ran {STOP_WAIT:g} seconds after the signal")
+    if not failed:
+        shutil.rmtree(base, ignore_errors=True)
+    return 1 if failed else 0
+
+
+# ---------------------------------------------------------------- the user IDs of the generic chat
+
+def users(door, slugs):
+    return {slug: value for slug in slugs for value in [door.kv_get(USER_KEY + slug)] if value}
+
+
+def cmd_user(door, args, slugs):
+    known = slugs()
+    if args.action == "set":
+        if args.slug not in known:
+            raise door.fail(f"no person page with the slug {args.slug}. Fix: sofa-people list", 1)
+        if not cc.is_id(args.id):
+            raise door.fail("--id is not a user id", 2)
+        other = [slug for slug, value in users(door, known).items() if value == args.id and slug != args.slug]
+        if other:
+            raise door.fail(f"the person {other[0]} has this user id already", 1)
+        door.kv_set(USER_KEY + args.slug, args.id)
+        print(json.dumps({"slug": args.slug, "id": args.id}))
+        return 0
+    found = users(door, known)
+    if args.action == "list":
+        for slug in sorted(found):
+            print(json.dumps({"slug": slug, "id": found[slug]}))
+        return 0
+    for slug, value in sorted(found.items()):
+        if slug == args.slug or (args.id is not None and value == args.id):
+            print(json.dumps({"slug": slug, "id": value}))
+            return 0
+    return 1
+
+
+def register(sub, common, door, slugs):
+    """Add the commands to the parser of sofa-chat."""
+    def leaf(parent, name, run):
+        p = parent.add_parser(name, parents=[common])
+        p.set_defaults(run=lambda args: run(door, args))
+        if parent is sub:
+            p.add_argument("--adapter", choices=cc.ADAPTERS, help="the adapter of a message that exists (default: the target)")
+        return p
+
+    def wait(p):
+        p.add_argument("--wait", type=float, default=DEFAULT_WAIT, help="seconds to wait for the result (default 30)")
+        return p
+
+    p = wait(leaf(sub, "post", cmd_post))
+    p.add_argument("--text-file", required=True)
+    p.add_argument("--thread", help="the id of the first message of the thread")
+    for name in ("react", "unreact"):
+        p = wait(leaf(sub, name, cmd_react))
+        p.add_argument("--id", required=True)
+        p.add_argument("--name", required=True, help="a Slack reaction name with no colons, such as eyes")
+    wait(leaf(sub, "read", cmd_read)).add_argument("--id", required=True)
+    leaf(sub, "link", cmd_link).add_argument("--id", required=True)
+    adapter = sub.add_parser("adapter").add_subparsers(dest="action", required=True)
+    p = leaf(adapter, "set", cmd_adapter_set)
+    p.add_argument("--can-read", action="store_true", help="the script has the read operation")
+    p.add_argument("--env", action="append", metavar="NAME", help="an environment value that the script gets")
+    p.add_argument("argv", nargs="...", help="-- COMMAND [ARG]...")
+    leaf(adapter, "start", cmd_adapter_start)
+    leaf(adapter, "stop", cmd_adapter_stop)
+    leaf(adapter, "status", cmd_adapter_status)
+    wait(leaf(adapter, "check", cmd_adapter_check))
+    user = sub.add_parser("user").add_subparsers(dest="action", required=True)
+    for name in ("set", "find", "list"):
+        p = user.add_parser(name, parents=[common])
+        p.set_defaults(run=lambda args: cmd_user(door, args, slugs))
+        if name == "set":
+            p.add_argument("--slug", required=True)
+            p.add_argument("--id", required=True)
+        elif name == "find":
+            group = p.add_mutually_exclusive_group(required=True)
+            group.add_argument("--slug")
+            group.add_argument("--id")

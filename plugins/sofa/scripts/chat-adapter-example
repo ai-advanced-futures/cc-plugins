@@ -1,0 +1,93 @@
+#!/usr/bin/env python3
+"""chat-adapter-example: an example of a generic chat adapter script of sofa (ADR-0055).
+
+It connects no real chat tool. Its "chat tool" is the folder $SOFA_CHAT_LOOPBACK:
+
+  in/*.json    1 file for each event of a person: a spool line with no adapter (type message, reaction_added or
+               reaction_removed). The script writes the line to the chat spool and deletes the file.
+  sent.jsonl   1 line for each send of the script, with the id that the "chat tool" gave.
+
+Copy it as the start of a script for a real chat tool: put the calls of the chat tool where the comments say so.
+The rules of a script are in references/chat-adapter.md. Register and test it with:
+
+  sofa-chat adapter set --env SOFA_CHAT_LOOPBACK -- python3 <this file>
+  sofa-chat adapter check
+"""
+
+import json
+import os
+import signal
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, os.environ.get("SOFA_CHAT_HELPER") or str(Path(__file__).resolve().parent))
+import chat_contract as cc  # noqa: E402
+
+BEAT_SECONDS = 30
+
+
+def read_sent(sent):
+    try:
+        return [json.loads(line) for line in sent.read_text(encoding="utf-8").splitlines() if line.strip()]
+    except OSError:
+        return []
+
+
+def do_send(sent, entry):
+    """Do 1 send in the chat tool and return its id. A real script calls its chat tool here, and converts the Slack
+    mark form of entry["text"] and the Slack reaction name to the form of its chat tool."""
+    done = dict(entry, id=f"loop-{len(read_sent(sent)) + 1}")
+    with open(sent, "a", encoding="utf-8") as fh:
+        fh.write(json.dumps(done, ensure_ascii=False) + "\n")
+    return done["id"]
+
+
+def main():
+    loop = Path(os.environ.get("SOFA_CHAT_LOOPBACK") or ".")
+    inbox, sent = loop / "in", loop / "sent.jsonl"
+    inbox.mkdir(parents=True, exist_ok=True)
+    adapter = cc.Adapter.from_env()
+    stop = []
+    signal.signal(signal.SIGTERM, lambda *_: stop.append(1))
+    signal.signal(signal.SIGINT, lambda *_: stop.append(1))
+    beat_at = 0.0
+    while not stop:
+        if time.monotonic() - beat_at >= BEAT_SECONDS:
+            adapter.beat()
+            beat_at = time.monotonic()
+        # 1. The events of the chat tool. A real script drops each post and each reaction of its own account here.
+        for path in sorted(inbox.glob("*.json")):
+            try:
+                event = json.loads(path.read_text(encoding="utf-8"))
+                if event.get("type") == "message":
+                    adapter.message(event["id"], event.get("user", ""), event.get("text", ""), event.get("thread"))
+                else:
+                    adapter.reaction(event["target"], event.get("user", ""), event.get("reaction", ""),
+                                     removed=event.get("type") == "reaction_removed")
+            except (ValueError, KeyError, cc.ContractError) as e:
+                print(f"dropped {path.name}: {e}", file=sys.stderr, flush=True)
+            path.unlink(missing_ok=True)
+        # 2. The sends. take() renames the entry to taken/ BEFORE the send, so a restart cannot send it again.
+        got = adapter.take()
+        while got is not None:
+            name, entry = got
+            try:
+                if entry["op"] == "read":
+                    items = [{"type": "message", "id": s["id"], "thread": s.get("thread"), "user": "", "text": s["text"],
+                              "own": True} for s in read_sent(sent)
+                             if s["op"] == "post" and entry["target"] in (s["id"], s.get("thread"))]
+                    adapter.result(name, "sent", items=items)
+                else:
+                    adapter.result(name, "sent", id=do_send(sent, entry))
+            except OSError as e:
+                # The chat tool gave a clear refusal: not-sent. A real script gives uncertain after a timeout of the
+                # send call, because the message can be in the chat.
+                adapter.result(name, "not-sent", error=type(e).__name__)
+            got = adapter.take()
+        time.sleep(0.1)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
