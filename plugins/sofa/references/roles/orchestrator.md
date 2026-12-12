@@ -232,6 +232,14 @@ The sessions of hitl, requests and monitoring keep their open work only in their
    - When the ready message does not come within 10 minutes, the status check sends the session 1 `station-start` `TASK` (see "Status check"). A missing ready message never starts step 3 again, because the fresh session can be live, and 2 sessions then have the same name.
 5. If the dispatch script exits with a code that is not 0, run step 3 1 time more. Exit 5 is such a code: a live session of the name still runs, and the script started no session. Give the output of the script to the troubleshooter. After a second failure, send a `TASK` to the troubleshooter with the role and the output of the script. If the dispatch script exits with 0 and the check of step 4 fails, do not run step 3 again, because a slow fresh session can be live and 2 sessions then have the same name. Send the `TASK` to the troubleshooter at once, with the role, the output of the script and the output of the check. The fresh session marks its own started rows as left over (`sofa-state session upsert`).
 
+#### With the executor on
+
+These rules apply only when `sofa-state kv get lifecycle.executor` prints `on` (PLAN-STORY-1001, ADR-0047). When it prints another value, do the steps above.
+- Do not run steps 1, 3 and 5 yourself. For each restart of this section, of "Colour check", of the timer roles, of the chat-connector and of the floor, run from the main folder: `<skill folder>/scripts/sofa-lifecycle request --station <name> --kind restart --cause <cause> --expect-session <full session id> --expect-generation <generation> --request <new UUID> --prompt-file <file>`. Use `--cause stopped` for a session that Claude Code stopped, else `--cause planned`. Write the prompt file as step 2 says. `sofa-state attempt show --station <name>` gives the generation of the open attempt.
+- A colour restart is 1 `planned` request. `colour.restart.<name>` stays the limit of 1 colour restart.
+- Exit 0: the fresh session is confirmed; do step 4 from `sofa-state kv set ready.restart.<name>`. Exit 6: the session started and is not confirmed yet; the executor confirms it at its next run. Exit 3 or 4: send the output to the troubleshooter, and do not run the dispatch script yourself. Exit 5: the executor cannot run; send `BLOCKED · team` to the person with the output, and do no lifecycle step yourself.
+- The dispatch script refuses a start of a name that has a store row with exit 7 when the start has no executor operation.
+
 ## Duplicate sessions
 
 Run `python3 <skill folder>/scripts/sofa_resume.py duplicates` from the main folder at your start, at each fill of the queue, and after each start with the dispatch script. It reads `claude agents --json --all`, not `ListAgents`, because `ListAgents` can miss a live session.

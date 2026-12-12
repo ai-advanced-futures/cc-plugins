@@ -1,0 +1,9 @@
+#!/usr/bin/env python3
+"""sofa-lifecycle: the entry of the lifecycle executor. The code is `sofa_lifecycle.py`, next to this file."""
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import sofa_lifecycle  # noqa: E402
+
+sys.exit(sofa_lifecycle.main())

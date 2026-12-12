@@ -113,6 +113,7 @@
 # start print the same name: a caller that starts k sessions asks for k names.
 # Exit 5 when the sessions or the store cannot be read.
 #
+# Exit 7: the lifecycle executor is on and the start has no executor operation (PLAN-STORY-1001).
 # Exit 0 when the session started (or on --dry-run), 1 when claude gave no
 # session id, 2 on a bad argument, a bad ADLC file or a broken App setup, 3 when
 # the session of --resume still runs (no session started, or the copy stopped),
@@ -299,6 +300,22 @@ if [ -z "$resume" ]; then
       fi
       fail "the prompt has the store name line \"$store_line\", but --role and --n give the session name $name; no session started. To start the session of that store name, $hint."
     fi
+  fi
+fi
+
+# PLAN-STORY-1001, ADR-0047: when `kv lifecycle.executor` is `on`, a fresh start of a
+# name with a store row needs SOFA_LIFECYCLE_OP of an executor row in state
+# `launching` of that name; else exit 7, before any stop. Off: no change. No guard
+# on --dry-run and on --resume (the resume of a person).
+if [ -z "$resume" ] && [ "$dry_run" -eq 0 ]; then
+  lifecycle_cmd="${DISPATCH_SOFA_LIFECYCLE:-$(cd "$(dirname "$0")" && pwd)/sofa-lifecycle}"   # test variable
+  lifecycle_rc=0
+  (cd "$cwd" && "$lifecycle_cmd" guard --name "$name") >&2 || lifecycle_rc=$?
+  # D-11981: only the refusal of the guard (exit 7) stops the start. Another code (a crash, a
+  # locked store) gives 1 warning line, and the start goes on as before the executor.
+  if [ "$lifecycle_rc" -eq 7 ]; then exit 7; fi
+  if [ "$lifecycle_rc" -ne 0 ]; then
+    echo "dispatch.sh: warning: sofa-lifecycle guard exited $lifecycle_rc; the start goes on" >&2
   fi
 fi
 

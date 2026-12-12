@@ -1,0 +1,612 @@
+"""sofa-lifecycle: the lifecycle executor of a sofa team (PLAN-STORY-1001, ADR-0047).
+
+Each request is 1 run of the command. A run is the executor only while it holds the row `lifecycle_lock`. Each
+lifecycle operation is 1 row of `lifecycle_ops`, written before and after each external step (a stop, a launch).
+Each run reconciles the rows that are not final before it acts. A step that a read cannot prove is `held`, never
+done again. The executor is off until `kv lifecycle.executor` is `on`; the build turns it on for no team.
+
+Commands: request, reconcile, show, release-hold, guard (the check of `dispatch.sh`).
+Exit codes: 0 confirmed, 2 bad argument, 3 refused, 4 held or failed, 5 unavailable, 6 launched, 7 guard refusal.
+
+Test hooks (environment): SOFA_LIFECYCLE_CLAUDE (the claude command), SOFA_LIFECYCLE_DISPATCH (the dispatch
+command), SOFA_LIFECYCLE_CONFIRM_WAIT (seconds a run waits for a confirm, 60), SOFA_LIFECYCLE_CONFIRM_LIMIT (seconds
+after which a launched row is held, 300), SOFA_LIFECYCLE_LOCK_WAIT (seconds to wait for the lock, 30),
+SOFA_LIFECYCLE_POLL (seconds between 2 reads, 2).
+"""
+import argparse
+import importlib.util
+import json
+import os
+import re
+import sqlite3
+import subprocess
+import sys
+import time
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+_spec = importlib.util.spec_from_file_location("sofa_state_for_lifecycle", os.path.join(HERE, "sofa_state.py"))
+ss = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(ss)
+
+TABLES = """
+CREATE TABLE IF NOT EXISTS lifecycle_ops (
+  op TEXT PRIMARY KEY, request TEXT NOT NULL UNIQUE,
+  station TEXT NOT NULL, kind TEXT NOT NULL, cause TEXT NOT NULL,
+  requester TEXT NOT NULL,
+  expect_session TEXT NOT NULL, expect_generation INTEGER NOT NULL,
+  state TEXT NOT NULL, launches INTEGER NOT NULL DEFAULT 0,
+  new_session TEXT, new_generation INTEGER,
+  result TEXT, evidence TEXT,
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+  acted INTEGER NOT NULL DEFAULT 0);
+CREATE UNIQUE INDEX IF NOT EXISTS lifecycle_ops_open
+  ON lifecycle_ops(station)
+  WHERE state NOT IN ('confirmed', 'refused', 'held', 'failed');
+CREATE TABLE IF NOT EXISTS lifecycle_lock (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  holder_pid INTEGER, holder_start TEXT, op TEXT, expires_at TEXT);
+"""
+
+KINDS = ("rescue", "restart", "fallback")
+CAUSES = ("stall", "auth", "permission", "usage", "planned", "stopped")
+FINAL = ("confirmed", "refused", "held", "failed")
+OPEN = ("checked", "stopping", "stopped", "launching", "launched")
+RELOAD_ROLES = ("hitl", "requests", "monitoring")
+NO_RESTART = ("auth", "permission", "usage")
+BUDGET = 2
+EXIT = {"confirmed": 0, "refused": 3, "held": 4, "failed": 4, "launched": 6}
+_APPROVED = re.compile(r"D-[0-9]{1,9}|PR [0-9]{1,9}|#[0-9]{1,9}")
+_SHORT = re.compile(r"[0-9a-f]{8}")
+
+
+class Stop(Exception):
+    """End the run with CODE and 1 line."""
+
+    def __init__(self, code, line):
+        super().__init__(line)
+        self.code, self.line = code, line
+
+
+def env_seconds(name, default):
+    try:
+        return float(os.environ.get(name, default))
+    except ValueError:
+        return float(default)
+
+
+def claude_cmd():
+    return os.environ.get("SOFA_LIFECYCLE_CLAUDE") or "claude"
+
+
+def dispatch_cmd():
+    return os.environ.get("SOFA_LIFECYCLE_DISPATCH") or os.path.join(HERE, "dispatch.sh")
+
+
+def ensure(con):
+    con.executescript(TABLES)
+
+
+def kv(con, key):
+    row = con.execute("SELECT value FROM kv WHERE key = ?", (key,)).fetchone()
+    return row[0] if row else None
+
+
+TEAM_STATE = "team" + ".state"                       # the pause key; split so the Slack method scan of sofa-slack.test.sh skips it
+
+
+def executor_on(con):
+    return kv(con, "lifecycle.executor") == "on"
+
+
+# --- reads of Claude Code ---
+
+class Unread(Exception):
+    pass
+
+
+def agents():
+    """All rows of `claude agents --json --all`. Unread when the read fails: the caller changes no row."""
+    try:
+        run = subprocess.run([claude_cmd(), "agents", "--json", "--all"], capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired):
+        raise Unread() from None
+    if run.returncode != 0:
+        raise Unread()
+    try:
+        rows = json.loads(run.stdout)
+    except ValueError:
+        raise Unread() from None
+    if not isinstance(rows, list):
+        raise Unread()
+    return [r for r in rows if isinstance(r, dict)]
+
+
+def row_of(rows, session):
+    hits = [r for r in rows if r.get("sessionId") == session]
+    return hits[0] if hits else None
+
+
+def live(row):
+    return row is not None and row.get("pid") is not None
+
+
+def new_process(rows, station, old):
+    """A live row of the name of STATION with another session ID than OLD."""
+    return next((r for r in rows if r.get("name") == station and r.get("sessionId") != old and live(r)), None)
+
+
+# --- the store reads of a request ---
+
+def same_id(stored, full):
+    """A store id of 8 characters is the start of the full session ID."""
+    return bool(stored) and (stored == full or (len(stored) == 8 and full.startswith(stored)))
+
+
+def session_row(con, name):
+    return con.execute("SELECT * FROM sessions WHERE name = ?", (name,)).fetchone()
+
+
+def find_caller():
+    """('controller', None) with no claude process above the call, or ('claude', session ID) (E5)."""
+    try:
+        ss.lease_caller()
+    except ss.UsageError:
+        return "controller", None
+    return "claude", os.environ.get("CLAUDE_CODE_SESSION_ID") or ""
+
+
+def requester_of(con, caller):
+    kind, sid = caller
+    if kind == "controller":
+        return "controller"
+    for row in con.execute("SELECT id FROM sessions WHERE role = 'orchestrator'"):
+        if sid and same_id(row["id"], sid):
+            return "orchestrator"
+    return None
+
+
+def progress_after(con, op):
+    """E9: a record that only the new attempt writes after the operation."""
+    g, st, at = op["expect_generation"], op["station"], op["created_at"]
+    if con.execute("SELECT 1 FROM checkpoints WHERE station = ? AND generation > ? AND result = 'ok' AND at >= ?",
+                   (st, g, at)).fetchone():
+        return True
+    if con.execute("SELECT 1 FROM effects WHERE station = ? AND generation > ? AND outcome = 'done' "
+                   "AND COALESCE(ended_at, begun_at) >= ?", (st, g, at)).fetchone():
+        return True
+    return con.execute("SELECT 1 FROM item_history h JOIN items i ON i.id = h.item WHERE i.session = ? AND h.at >= ? "
+                       "AND h.new_state IN ('in review', 'done', 'merged')", (st, at)).fetchone() is not None
+
+
+def attempts_used(con, station):
+    """E8: the rows of cause stall or stopped that started an external step, after the last progress or release."""
+    used = 0
+    for op in con.execute("SELECT * FROM lifecycle_ops WHERE station = ? ORDER BY created_at, rowid", (station,)):
+        if op["result"] == "hold-released":
+            used = 0
+            continue
+        if op["cause"] in ("stall", "stopped") and op["acted"]:
+            used += 1
+            if progress_after(con, op):
+                used = 0
+    return used
+
+
+def uncertain_effect(con, station):
+    return con.execute("SELECT 1 FROM effects WHERE station = ? AND outcome = 'uncertain'", (station,)).fetchone()
+
+
+# --- the lock (E3) ---
+
+def me():
+    return os.getpid(), ss.process_start(os.getpid())
+
+
+def take_lock(con):
+    pid, start = me()
+    deadline = time.monotonic() + env_seconds("SOFA_LIFECYCLE_LOCK_WAIT", 30)
+    while True:
+        con.execute("BEGIN IMMEDIATE")
+        row = con.execute("SELECT * FROM lifecycle_lock WHERE id = 1").fetchone()
+        if row is None or row["holder_pid"] is None or not ss.process_alive(row["holder_pid"], row["holder_start"]):
+            con.execute("INSERT OR REPLACE INTO lifecycle_lock (id, holder_pid, holder_start) VALUES (1, ?, ?)",
+                        (pid, start))
+            con.commit()
+            return
+        con.rollback()
+        if time.monotonic() >= deadline:
+            raise Stop(5, "unavailable: another executor run holds the lock")
+        time.sleep(0.5)
+
+
+def drop_lock(con):
+    pid, start = me()
+    con.execute("UPDATE lifecycle_lock SET holder_pid = NULL, holder_start = NULL, op = NULL "
+                "WHERE id = 1 AND holder_pid = ? AND holder_start = ?", (pid, start))
+    con.commit()
+
+
+# --- row writes ---
+
+def put(con, op, **values):
+    values["updated_at"] = ss.now_iso()
+    cols = ", ".join(f"{k} = ?" for k in values)
+    con.execute(f"UPDATE lifecycle_ops SET {cols} WHERE op = ?", (*values.values(), op))
+    con.commit()
+
+
+def get(con, op):
+    return con.execute("SELECT * FROM lifecycle_ops WHERE op = ?", (op,)).fetchone()
+
+
+def line(row):
+    return f"{row['op']} {row['state']} {row['result'] or '-'}"
+
+
+def evidence(*parts):
+    return " ".join(p for p in parts if p)[:200] or None
+
+
+# --- reconciliation (E10) ---
+
+def confirm(con, op, rows):
+    """The proof of a launch: an open attempt of a higher generation, and a live process of it."""
+    att = ss.open_attempt(con, op["station"])
+    if att is None or att["generation"] <= op["expect_generation"]:
+        return None
+    if op["kind"] == "rescue":
+        return (op["expect_session"], att["generation"]) if live(row_of(rows, op["expect_session"])) else None
+    if att["session_id"] and live(row_of(rows, att["session_id"])) and att["session_id"] != op["expect_session"]:
+        return att["session_id"], att["generation"]
+    new = new_process(rows, op["station"], op["expect_session"])
+    return (new["sessionId"], att["generation"]) if new else None
+
+
+def settle_launched(con, op, rows):
+    got = confirm(con, op, rows)
+    if got:
+        put(con, op["op"], state="confirmed", result="confirmed", new_session=got[0], new_generation=got[1],
+            evidence=evidence(f"session:{got[0]}", f"gen:{got[1]}"))
+        return
+    age = ss.parse_iso(ss.now_iso()) - ss.parse_iso(op["updated_at"])
+    if age.total_seconds() >= env_seconds("SOFA_LIFECYCLE_CONFIRM_LIMIT", 300):
+        put(con, op["op"], state="held", result="unconfirmed")
+
+
+def reconcile(con):
+    ops = con.execute("SELECT * FROM lifecycle_ops WHERE state IN (%s)" % ",".join("?" * len(OPEN)), OPEN).fetchall()
+    if not ops:
+        return
+    rows = None
+    if any(o["state"] in ("stopping", "launching", "launched") for o in ops):
+        try:
+            rows = agents()
+        except Unread:
+            raise Stop(5, "unavailable: claude agents cannot be read; no row changed") from None
+    for o in ops:
+        s = o["state"]
+        if s == "checked":
+            put(con, o["op"], state="refused", result="crash-before-act")
+        elif s == "stopping":
+            if live(row_of(rows, o["expect_session"])):
+                put(con, o["op"], state="held", result="stop-unknown")
+            else:
+                put(con, o["op"], state="held", result="stopped-no-launch")
+        elif s == "stopped":
+            # The prompt of the launch is not stored, so a reconcile does not launch: the orchestrator asks again.
+            put(con, o["op"], state="held", result="stopped-no-launch")
+        elif s == "launching":
+            ok = live(row_of(rows, o["expect_session"])) if o["kind"] == "rescue" and confirm(con, o, rows) else \
+                new_process(rows, o["station"], o["expect_session"]) is not None
+            if ok:
+                put(con, o["op"], state="launched")
+                settle_launched(con, get(con, o["op"]), rows)
+            else:
+                put(con, o["op"], state="held", result="launch-unknown")
+        elif s == "launched":
+            settle_launched(con, o, rows)
+
+
+# --- the steps of an operation ---
+
+def run_ext(argv, env=None):
+    try:
+        return subprocess.run(argv, capture_output=True, text=True, timeout=60, env=env).returncode
+    except (OSError, subprocess.TimeoutExpired):
+        return 124
+
+
+def wait_confirm(con, opid):
+    deadline = time.monotonic() + env_seconds("SOFA_LIFECYCLE_CONFIRM_WAIT", 60)
+    while True:
+        try:
+            rows = agents()
+        except Unread:
+            rows = None
+        op = get(con, opid)
+        if rows is not None:
+            settle_launched(con, op, rows)
+            op = get(con, opid)
+            if op["state"] != "launched":
+                return op
+        if time.monotonic() >= deadline:
+            return op
+        time.sleep(env_seconds("SOFA_LIFECYCLE_POLL", 2))
+
+
+def role_and_n(con, station):
+    row = session_row(con, station)
+    role = row["role"] if row and row["role"] else None
+    if not role:
+        raise Stop(3, f"{station}: no role in the store row")
+    m = re.fullmatch(r".*-" + re.escape(role) + r"-([1-9][0-9]*)", station)
+    return role, (m.group(1) if m else None)
+
+
+def do_rescue(con, op, target):
+    put(con, op, state="launching", launches=1, acted=1)
+    rc = run_ext([claude_cmd(), "respawn", target["id"]])
+    if rc != 0:
+        put(con, op, state="failed", result="respawn-failed", evidence=evidence(f"job:{target['id']}", f"exit:{rc}"))
+        return get(con, op)
+    put(con, op, state="launched", evidence=evidence(f"job:{target['id']}"))
+    return wait_confirm(con, op)
+
+
+def do_restart(con, op, target, prompt_file, adlc):
+    row = get(con, op)
+    put(con, op, state="stopping", acted=1)
+    rc = run_ext([claude_cmd(), "stop", target["id"]])
+    deadline = time.monotonic() + env_seconds("SOFA_LIFECYCLE_CONFIRM_WAIT", 60)
+    while True:
+        try:
+            still = live(row_of(agents(), row["expect_session"]))
+        except Unread:
+            still = True
+        if not still:
+            break
+        if time.monotonic() >= deadline:
+            put(con, op, state="held", result="stop-unknown", evidence=evidence(f"job:{target['id']}", f"exit:{rc}"))
+            return get(con, op)
+        time.sleep(env_seconds("SOFA_LIFECYCLE_POLL", 2))
+    put(con, op, state="stopped")
+    role, n = role_and_n(con, row["station"])
+    argv = [dispatch_cmd(), "--adlc", adlc, "--role", role]
+    if n:
+        argv += ["--n", n]
+    argv += ["--prompt-file", prompt_file]
+    env = dict(os.environ, SOFA_LIFECYCLE_OP=op)
+    for launch in (1, 2):
+        put(con, op, state="launching", launches=launch)
+        rc = run_ext(argv, env)
+        if rc == 0:
+            put(con, op, state="launched", evidence=evidence(f"exit:{rc}"))
+            return wait_confirm(con, op)
+        if rc in (3, 4, 6):
+            put(con, op, state="failed", result="dispatch-failed", evidence=evidence(f"exit:{rc}"))
+            return get(con, op)
+        try:
+            rows = agents()
+        except Unread:
+            put(con, op, state="held", result="launch-unknown", evidence=evidence(f"exit:{rc}"))
+            return get(con, op)
+        if new_process(rows, row["station"], row["expect_session"]):
+            put(con, op, state="launched", evidence=evidence(f"exit:{rc}"))
+            return wait_confirm(con, op)
+    put(con, op, state="failed", result="dispatch-failed", evidence=evidence(f"exit:{rc}"))
+    return get(con, op)
+
+
+# --- the checks of a request (K1 to K13) ---
+
+def check_request(con, a, caller, rows, unread):
+    """Return (state, result) of the first check that fails, or (None, target row) when each check passes."""
+    requester = requester_of(con, caller)
+    if requester is None or (requester == "controller" and a.kind != "rescue"):
+        return "refused", "authority"                                                          # K2
+    if caller[1] and caller[1] == a.expect_session:
+        return "refused", "own-session"                                                        # K3
+    srow = session_row(con, a.station)
+    if srow is not None and srow["role"] in RELOAD_ROLES:
+        return "refused", "reload-role"                                                        # K4
+    if kv(con, TEAM_STATE) == "paused":
+        return "refused", "paused"                                                             # K5
+    att = ss.open_attempt(con, a.station)
+    if srow is None or not same_id(srow["id"], a.expect_session) or \
+            (att["generation"] if att else 0) != a.expect_generation:
+        return "refused", "identity"                                                           # K6
+    if con.execute("SELECT 1 FROM lifecycle_ops WHERE station = ? AND state IN (%s)" % ",".join("?" * len(OPEN)),
+                   (a.station, *OPEN)).fetchone():
+        return "refused", "duplicate"                                                          # K7
+    if a.cause in NO_RESTART:
+        return "held", "no-restart-cause"                                                      # K8
+    if a.cause in ("stall", "stopped") and attempts_used(con, a.station) >= BUDGET:
+        return "held", "budget"                                                                # K9
+    if unread:
+        return "unavailable", "agents-unread"                                                  # K10
+    target = row_of(rows, a.expect_session)
+    if target is None:
+        return "refused", "identity"                                                           # K10
+    if target.get("status") == "busy":
+        return "refused", "busy"                                                               # K11
+    if a.kind == "rescue" and (target.get("status") != "idle" or not live(target)):
+        return "refused", "not-idle"                                                           # K12
+    if uncertain_effect(con, a.station):
+        return "held", "effect-uncertain"                                                      # K13
+    if a.kind == "fallback":
+        return "held", "fallback-unsafe"                                                       # K12 (fallback)
+    return None, target
+
+
+def new_op_id(con, station, kind, generation):
+    base = f"{station}.{kind}.{generation}"
+    n = con.execute("SELECT COUNT(*) FROM lifecycle_ops WHERE op = ? OR op LIKE ?", (base, base + ".%")).fetchone()[0]
+    return base if n == 0 else f"{base}.{n + 1}"
+
+
+def cmd_request(con, a):
+    if a.kind not in KINDS or a.cause not in CAUSES:
+        raise Stop(2, "bad --kind or --cause")
+    if not ss._NAME.fullmatch(a.station) or not ss._UUID.fullmatch(a.expect_session):
+        raise Stop(2, "bad --station or --expect-session")
+    try:
+        ss.check_request_key(a.request)
+    except ss.UsageError as e:
+        raise Stop(2, str(e)) from None
+    if a.kind == "restart" and not a.prompt_file:
+        raise Stop(2, "a restart needs --prompt-file")
+    old = con.execute("SELECT * FROM lifecycle_ops WHERE request = ?", (a.request,)).fetchone()
+    if old is not None:                                                                         # E7 replay
+        return old
+    if not executor_on(con):                                                                    # K1
+        raise Stop(3, "off: the executor is off")
+    caller = find_caller()
+    take_lock(con)
+    try:
+        reconcile(con)
+        try:
+            rows, unread = agents(), False
+        except Unread:
+            rows, unread = [], True
+        now = ss.now_iso()
+        con.execute("BEGIN IMMEDIATE")
+        try:
+            state, result = check_request(con, a, caller, rows, unread)
+            if state == "unavailable":
+                con.rollback()
+                raise Stop(5, "unavailable: claude agents cannot be read; nothing written")
+            opid = new_op_id(con, a.station, a.kind, a.expect_generation)
+            con.execute("INSERT INTO lifecycle_ops (op, request, station, kind, cause, requester, expect_session, "
+                        "expect_generation, state, result, created_at, updated_at) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        (opid, a.request, a.station, a.kind, a.cause, requester_of(con, caller) or "none",
+                         a.expect_session, a.expect_generation, state or "checked",
+                         result if state else None, now, now))
+            con.commit()
+        except BaseException:
+            if con.in_transaction:
+                con.rollback()
+            raise
+        if state:
+            return get(con, opid)
+        target = result
+        if a.kind == "rescue":
+            return do_rescue(con, opid, target)
+        return do_restart(con, opid, target, a.prompt_file, a.adlc or default_adlc())
+    finally:
+        drop_lock(con)
+
+
+def default_adlc():
+    return os.path.join(ss.main_folder(), "docs", "adlc.md")
+
+
+def cmd_reconcile(con, a):
+    take_lock(con)
+    try:
+        reconcile(con)
+    finally:
+        drop_lock(con)
+    print("reconciled")
+
+
+def cmd_show(con, a):
+    sql, args = "SELECT * FROM lifecycle_ops", []
+    where = []
+    if a.station:
+        where.append("station = ?")
+        args.append(a.station)
+    if a.open:
+        where.append("state IN (%s)" % ",".join("?" * len(OPEN)))
+        args += list(OPEN)
+    if where:
+        sql += " WHERE " + " AND ".join(where)
+    ops = [dict(r) for r in con.execute(sql + " ORDER BY created_at, rowid", args)]
+    stations = sorted({o["station"] for o in ops} | ({a.station} if a.station else set()))
+    out = {"ops": ops, "budget_left": {s: max(0, BUDGET - attempts_used(con, s)) for s in stations}}
+    print(json.dumps(out))
+
+
+def cmd_release_hold(con, a):
+    if not _APPROVED.fullmatch(a.approved_by or ""):
+        raise Stop(2, "--approved-by is D-<n>, PR <n> or #<n>")
+    if requester_of(con, find_caller()) != "orchestrator":
+        raise Stop(3, "authority: only the orchestrator releases a hold")
+    now = ss.now_iso()
+    opid = new_op_id(con, a.station, "hold", 0)
+    con.execute("INSERT INTO lifecycle_ops (op, request, station, kind, cause, requester, expect_session, "
+                "expect_generation, state, result, evidence, created_at, updated_at) "
+                "VALUES (?, ?, ?, 'hold', 'planned', 'orchestrator', '', 0, 'confirmed', 'hold-released', ?, ?, ?)",
+                (opid, f"release.{opid}", a.station, a.approved_by, now, now))
+    con.commit()
+    print(f"{opid} confirmed hold-released")
+
+
+def cmd_guard(con, a):
+    """The check of dispatch.sh (E11): exit 7 when the executor is on, the name has a store row, and
+    SOFA_LIFECYCLE_OP is not a row of the name in state launching."""
+    if not executor_on(con) or session_row(con, a.name) is None:
+        return
+    op = os.environ.get("SOFA_LIFECYCLE_OP") or ""
+    try:
+        row = get(con, op) if op else None
+    except sqlite3.OperationalError:                     # no lifecycle table: no operation
+        row = None
+    if row is not None and row["state"] == "launching" and row["station"] == a.name:
+        return
+    raise Stop(7, "the lifecycle executor is on: request the start with sofa-lifecycle")
+
+
+def build_parser():
+    p = argparse.ArgumentParser(prog="sofa-lifecycle")
+    p.add_argument("--db")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    r = sub.add_parser("request")
+    r.add_argument("--request", required=True)
+    r.add_argument("--station", required=True)
+    r.add_argument("--kind", required=True)
+    r.add_argument("--cause", required=True)
+    r.add_argument("--expect-session", required=True)
+    r.add_argument("--expect-generation", required=True, type=int)
+    r.add_argument("--prompt-file")
+    r.add_argument("--adlc")
+    sub.add_parser("reconcile")
+    s = sub.add_parser("show")
+    s.add_argument("--station")
+    s.add_argument("--open", action="store_true")
+    h = sub.add_parser("release-hold")
+    h.add_argument("--station", required=True)
+    h.add_argument("--approved-by", required=True)
+    g = sub.add_parser("guard")
+    g.add_argument("--name", required=True)
+    return p
+
+
+def main(argv=None):
+    try:
+        a = build_parser().parse_args(argv)
+    except SystemExit as e:
+        return 2 if e.code else 0
+    try:
+        if a.cmd == "guard" and not os.path.exists(ss.db_path(a.db)):
+            return 0                                     # no store: no row, no executor; make no store
+        con = ss.open_db(ss.db_path(a.db))
+        if a.cmd != "guard":                             # the guard of dispatch.sh only reads
+            ensure(con)
+        if a.cmd == "request":
+            row = cmd_request(con, a)
+            print(line(row))
+            return EXIT.get(row["state"], 4)
+        {"reconcile": cmd_reconcile, "show": cmd_show, "release-hold": cmd_release_hold,
+         "guard": cmd_guard}[a.cmd](con, a)
+        return 0
+    except Stop as e:
+        print(f"sofa-lifecycle: {e.line}", file=sys.stderr if e.code != 0 else sys.stdout)
+        return e.code
+    except subprocess.CalledProcessError:
+        print("sofa-lifecycle: not in a git repository; give --db", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

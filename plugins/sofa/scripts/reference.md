@@ -14,6 +14,7 @@ A bullet is the spec of one script or of one area of `sofa-state`.
 - `dispatch.sh`: starts one background Claude Code session for one role. (notes: the NOTES block at the top of the file)
 - `sofa_resume.py`: (notes: the NOTES block at the top of the file)
 - `sofa-resume-probe`: (notes: the NOTES block at the top of the file)
+- `sofa-lifecycle` and `sofa_lifecycle.py`: (notes: the NOTES block at the top of the file)
 - `readiness.py`: checks if a repository is ready for a sofa team. (notes: the NOTES block at the top of the file)
 - `sofa_plan.py`: selects `Roadmap backend` and `Plan workspace` from the main checkout, resolves installed Plan, and checks `describe`, `check`, and `list`. (notes: the NOTES block at the top of the file)
 - `sofa_publication.py`: optional Plan-to-GitHub publication controls. (notes: the NOTES block at the top of the file)
