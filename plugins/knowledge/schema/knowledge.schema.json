@@ -439,7 +439,8 @@
                 "paper",
                 "survey",
                 "dataset",
-                "transcript"
+                "transcript",
+                "note"
             ],
             "title": "SourceKind",
             "type": "string"

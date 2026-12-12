@@ -33,6 +33,8 @@ enums:
       survey:
       dataset:
       transcript:
+      note:
+        description: "A short note that a person wrote: a meeting note, a chat note, or a memo."
   EntityKind:
     permissible_values:
       organization:
