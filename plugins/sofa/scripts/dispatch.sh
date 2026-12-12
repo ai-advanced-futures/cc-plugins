@@ -70,6 +70,8 @@
 # Each session that is not the merger also gets permissions.deny rules for a
 # forced push (PLAN-STORY-713), so it gets a --settings value also with no App
 # values and no output style. A resume gets no new value.
+# The support session also gets the deny rule `Bash(*sofa-state* ask approve*)`
+# (PLAN-STORY-1113), because only hitl writes the Approve record.
 # On a resume, dispatch.sh runs `sofa-github settings` only for its exit code, and
 # `sofa_resume.py check --need-app` refuses a session with no App env in its saved
 # settings when the store has App values (STORY-386).
@@ -400,6 +402,12 @@ print(json.dumps(data, separators=(",", ":")))' "$settings" "${push_deny[@]}")" 
     for claude in 'claude' 'command claude' '*/claude'; do
       session_deny+=("Bash($claude rm *)")
     done
+  fi
+  # The support session also gets a rule that denies the Approve record write of
+  # hitl, `sofa-state ask approve` (PLAN-STORY-1113, D-11900, ADR-0033), as the last
+  # rule. A resume copy loses this rule, so it is a guard against a write by mistake only.
+  if [ "$role" = "support" ]; then
+    session_deny+=("Bash(*sofa-state* ask approve*)")
   fi
   settings="$(python3 -I -c '
 import json, sys

@@ -37,7 +37,8 @@ This file is the inventory of the operations of the team, and it says how the au
   - A stop of processes by a pattern: `Bash(pkill *)`, `Bash(killall *)`.
   - The store: `Bash(sqlite3 *state.db*)`, also for a read.
   - `claude rm`, in 3 text forms: `Bash(claude rm *)`, `Bash(command claude rm *)`, `Bash(*/claude rm *)`. Each session gets them except the orchestrator.
-- The counts: the orchestrator gets 78 rules, the merger 9, and each other role 81, plus the rules of `sofa-github` and of Plan.
+  - The Approve record write of hitl, only for the support session, as the last rule: `Bash(*sofa-state* ask approve*)` (PLAN-STORY-1113, D-11900).
+- The counts: the orchestrator gets 78 rules, the merger 9, and the support role 82, and each other role 81, plus the rules of `sofa-github` and of Plan.
 - The safe routes are in the station skill, Rule 6c: 1 session by its name or its id, `kill <pid>` of your own run, the `sofa-state` CLI, and a `TASK` to the orchestrator for `claude rm`.
 - The limits are the limits of the push rules (the section above): a rule matches the text of a command, so a shell wrapper (`sh -c '...'`, `bash -c '...'`, `eval '...'`) gets past it. A raw `claude --bg --resume` of a session whose process still runs starts a copy with no deny rules (D-9530). The D-9577 hold on `sofa-automode apply` stays.
 - The rules can refuse a command that does not do the action:
