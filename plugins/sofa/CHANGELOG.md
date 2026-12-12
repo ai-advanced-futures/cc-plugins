@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.9.10
+
+The dispatch gate counts 1 failure for a probe that is a restart. Before, the launch of the restart itself made the first stall record after the time limit a second failure, so the hold waited longer than necessary. The gate stays off by default (PLAN-STORY-1147).
+
 ## 22.9.9
 
 The dispatch gate counts 1 failed probe 1 time. Before, 2 records of 1 stall, or a record and the time limit, could add up to 3 failures, so a hold could reach `held` after 1 bad probe. A probe that is in flight when the hold goes back to its wait now gets the result `ended`. A stall record of a resumed or respawned station now uses the last launch profile of that station, so the hold pauses only the shared route, host or account and not the full factory. The gate stays off by default (PLAN-STORY-1128).
