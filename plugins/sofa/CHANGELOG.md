@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.9.11
+
+New command `scripts/sofa-stall-detect scan --db DB [--projects DIR] [--now ISO] [--dry-run]` (PLAN-STORY-1080). It finds each live station whose session an API failure blocks, from the transcript of the session, with no model turn. For each stall episode it writes at most 1 stall record of each kind through `sofa-dispatch-gate record`: source `sofa-stall-detect.stuck` when the turn ended on an API error, and source `sofa-stall-detect.retry` when a retry run is older than 600 seconds. It takes no recovery action. The command is off: no schedule, hook or role file runs it, so nothing changes for a team until a person runs it.
+
 ## 22.9.10
 
 The dispatch gate counts 1 failure for a probe that is a restart. Before, the launch of the restart itself made the first stall record after the time limit a second failure, so the hold waited longer than necessary. The gate stays off by default (PLAN-STORY-1147).
