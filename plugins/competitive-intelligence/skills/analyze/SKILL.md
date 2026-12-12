@@ -185,7 +185,7 @@ You run in the main conversation, so you ask the person. You read each lens skil
    - At the top level of `analysis-{competitor}.json` and of `swot-{competitor}.json`, write `competitor`, the name of the competitor. When the ecosystem mapping gives the competitor an `id`, also write `competitor_id`, that id. Ingest uses them to link the pages of the files to the competitor.
 
 8. WRITE THE RESULT FILE:
-   - When a phase agent says that the web tools were refused, add a gap to the result file with the `kind` `risk`, the label `Web research`, and a `why` that names the refused tools. Give the type `model` to a source that no web call checked, because a reader must not take that finding as checked.
+   - When a `WebSearch` or `WebFetch` call of this session was refused, add a gap to the result file with the `kind` `risk`, the label `Web research`, and a `why` that names the refused tools. Give the type `model` to a source that no web call checked, because a reader must not take that finding as checked.
    - Read `${CLAUDE_PLUGIN_ROOT}/agents/deliverable-generator.md` with the Read tool and follow its `## Result file` section, in every run.
 
 9. INGEST THE RUN:
