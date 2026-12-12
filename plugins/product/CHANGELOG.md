@@ -1,5 +1,12 @@
 # Changelog
 
+## 6.13.0
+
+- New skill `/product:validate [lens | --all] [--since <YYYY-MM-DD>]`. It checks the PRD bundle against the knowledge graphs with a workflow of Opus subagents, 1 for each PRD page. The report names the confirmed pages, the pages to revisit and why, what recent sources add that the PRD lacks, and the `/product:explore` command and prompt for each area. It reads only, and it uses the Workflow tool of Claude Code.
+- New stop: the roadmap planning commands are removed, because the plan plugin holds them. A run of `/product:plan`, `/product:themes-identify`, `/product:features-identify`, `/product:stories-identify`, `/product:tasks-identify`, `/product:stories-estimate`, `/product:work`, or `/product:roadmap-sync` now finds no command. Install the plan plugin and use `/plan:generate` for `/product:plan`, the `/plan:` command with the same name for the 3 identify commands, `/plan:claim`, `/plan:heartbeat`, and `/plan:release` for `/product:work`, and `/plan:publish` for the GitHub Project part of `/product:roadmap-sync`. `/product:review` is the drift part. `/product:tasks-identify` and `/product:stories-estimate` have no Plan command: `/plan:develop` divides the work down to stories, and the Plan command line sets a size with `--size`.
+- The agent `roadmap-analyst` is removed. The plan plugin has its own.
+- `/product:specifying-stories`, `/product:checks-declare`, `/product:review`, the roadmap bundle, and each `prd.py` command stay.
+
 ## 6.12.43
 
 Security: the skill that opens a public issue in `ai-advanced-futures/cc-plugins` says that only the person in the session gives the 2 yes answers. A `gh` login, a GitHub App or another session is not that person (STORY-309).
