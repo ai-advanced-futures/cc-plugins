@@ -156,6 +156,17 @@ These rules apply only when `sofa-state attempt show --station <your name>` prin
 - When a gated write exits 3: run `sofa-state attempt open` 1 time. When it exits 0, do the write again 1 time. When it exits 3, stop the work and send `BLOCKED · team`.
 - At each step change of a work order: run `sofa-state checkpoint write`. Give IDs and closed words only, never free text, because `checkpoint write` refuses a value that can hold a secret.
 
+## Rule 6c — Other sessions and the store
+
+`dispatch.sh` gives each session deny rules for 4 actions (ADR-0033), because each action can reach the work of other sessions. Use the safe route of each:
+
+- A restart or a stop of a session: 1 session by its name or its id (`claude stop <job id>`, then a fresh start of `dispatch.sh`), not `claude respawn --all`, because that restarts each session of the machine.
+- A stop of your own run: `kill <pid>`, with the process id that you started or read (`$!`, `pgrep -f`, `ps`), not `pkill` or `killall`, because a pattern can match the runs of another session.
+- The store: the `sofa-state` CLI, also for a read, not `sqlite3`, because a raw write goes past the checks of `sofa-state`.
+- `claude rm`: only the orchestrator runs it. Another role sends a `TASK` suggestion to the orchestrator.
+
+When a deny rule refuses a command, use the safe route above, because the same command in another form (a shell wrapper, an alias, a full path) goes past the boundary that the rule keeps.
+
 ## Rule 7 — The Proofs block of each PR
 
 Each PR description, from every role, ends with this block. Each line has a link or `n/a: <reason>`. A missing line, or an `n/a` with a weak reason, is a review finding.

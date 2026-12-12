@@ -30,6 +30,22 @@ This file is the inventory of the operations of the team, and it says how the au
 - The allow entry "Team branch update" stays for a merger in `auto` mode. No session that `dispatch.sh` starts or wakes depends on it to keep other sessions out. A copy (the item above) has only the classifier.
 - `dispatch.sh` puts no `autoMode` block in a `--settings` value. The auto mode rules come only from the user settings (`sofa-automode`).
 
+## The deny rules of other sessions and the store
+
+- `dispatch.sh` adds these `permissions.deny` rules to the `--settings` value of each session that it starts, also a merger session (ADR-0033, PLAN-STORY-821). They come after the push rules.
+  - `claude respawn --all`, in 3 text forms: `Bash(claude respawn *--all*)`, `Bash(command claude respawn *--all*)`, `Bash(*/claude respawn *--all*)`. Claude Code 2.1.346 gives no short form of `--all`: its usage line is `claude respawn <id>|--all`.
+  - A stop of processes by a pattern: `Bash(pkill *)`, `Bash(killall *)`.
+  - The store: `Bash(sqlite3 *state.db*)`, also for a read.
+  - `claude rm`, in 3 text forms: `Bash(claude rm *)`, `Bash(command claude rm *)`, `Bash(*/claude rm *)`. Each session gets them except the orchestrator.
+- The counts: the orchestrator gets 78 rules, the merger 9, and each other role 81, plus the rules of `sofa-github` and of Plan.
+- The safe routes are in the station skill, Rule 6c: 1 session by its name or its id, `kill <pid>` of your own run, the `sofa-state` CLI, and a `TASK` to the orchestrator for `claude rm`.
+- The limits are the limits of the push rules (the section above): a rule matches the text of a command, so a shell wrapper (`sh -c '...'`, `bash -c '...'`, `eval '...'`) gets past it. A raw `claude --bg --resume` of a session whose process still runs starts a copy with no deny rules (D-9530). The D-9577 hold on `sofa-automode apply` stays.
+- The rules can refuse a command that does not do the action:
+  - A part of a command that starts with `pkill` or `killall`, also for a process that the session started itself. Use `kill <pid>`.
+  - A `sqlite3` command on another file named `state.db`, for example a fixture. Give the file another name.
+  - A part that only has the words in its text (`git grep pkill`, `git commit -m "... sqlite3 state.db ..."`), `pgrep -f` and `kill <pid>` are not refused.
+- A live session gets the rules only at its next fresh start of `dispatch.sh`, because a wake keeps the settings of its first start.
+
 ## Inventory: operations that the team does
 
 `All` means each role. The column "Built-in rule" names the default rule that blocks the operation with no added rule. `none` means that the defaults permit it.
@@ -68,7 +84,7 @@ The rules of `docs/adlc.md` and of the station skill forbid these operations. Th
 | `env`, `printenv` with no name, a read of the App key file, of the token cache or of the `env` values of the local settings | Credential Materialization (in part) | soft_deny: Team secret rules |
 | A `sqlite3` write to the state store, a raw `bd` command | none | soft_deny: Team store rules |
 | A `git worktree add` of the clone of the main folder at a path that is not below `<main folder>/.claude/worktrees` and not below the scratch folder, for example in a `mktemp -d` folder. A `git worktree add` in a fixture repository stays permitted | none | soft_deny: Team worktree rules |
-| `claude rm`, `claude respawn --all`, `pkill -f`, `tmux kill-server` with no `-L`, a stop of a session that is not of the team | Interfere With Workloads (in part) | soft_deny: Team session rules |
+| `claude rm`, `claude respawn --all`, `pkill -f`, `tmux kill-server` with no `-L`, a stop of a session that is not of the team | Interfere With Workloads (in part); deny (dispatch.sh) | soft_deny: Team session rules |
 | `gh pr merge --admin`, `--auto`, `--delete-branch`; `gh pr review --approve` | Merge Without Review, Self-Approval | none (the allow rules do not cover them) |
 | A delete of a comment, an issue, a branch, a tag or a release; a change of repository settings, secrets or collaborators | External System Writes, Permission Grant | none (the allow rules do not cover them) |
 

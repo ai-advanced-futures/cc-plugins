@@ -384,6 +384,29 @@ deny = data.setdefault("permissions", {}).setdefault("deny", [])
 deny.extend(rule for rule in sys.argv[2:] if rule not in deny)
 print(json.dumps(data, separators=(",", ":")))' "$settings" "${push_deny[@]}")" || fail "cannot add the deny rules of a forced push to the settings"
   fi
+  # Each session, also the merger, gets deny rules for the actions that reach other
+  # sessions or the store (ADR-0033, PLAN-STORY-821): `claude respawn --all`, a stop by a
+  # pattern (`pkill`, `killall`) and `sqlite3` on the store. Each session that is not the
+  # orchestrator also gets the `claude rm` rules. `command claude` and `*/claude` are the
+  # other text forms of `claude` (an alias, a full path). Claude Code 2.1.346 gives no short
+  # form of `--all` (its usage line is `claude respawn <id>|--all`). The limits are in
+  # references/auto-mode.md, "The deny rules of other sessions and the store".
+  session_deny=()
+  for claude in 'claude' 'command claude' '*/claude'; do
+    session_deny+=("Bash($claude respawn *--all*)")
+  done
+  session_deny+=("Bash(pkill *)" "Bash(killall *)" "Bash(sqlite3 *state.db*)")
+  if [ "$role" != "orchestrator" ]; then
+    for claude in 'claude' 'command claude' '*/claude'; do
+      session_deny+=("Bash($claude rm *)")
+    done
+  fi
+  settings="$(python3 -I -c '
+import json, sys
+data = json.loads(sys.argv[1] or "{}")
+deny = data.setdefault("permissions", {}).setdefault("deny", [])
+deny.extend(rule for rule in sys.argv[2:] if rule not in deny)
+print(json.dumps(data, separators=(",", ":")))' "$settings" "${session_deny[@]}")" || fail "cannot add the deny rules of other sessions to the settings"
   # The env object of --settings gets SOFA_SESSION_NAME. The mod of sofa (hooks/register.tsx) reads it
   # with $.env.get at session.start, to give the session its colour and its row. Other keys stay.
   settings="$(python3 -c '
