@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.9.4
+
+A role subagent of a story station now reads the shared skills of its role. `story-station agents` takes `--main-folder <dir>`, and `dispatch.sh` gives it the main folder. The role prompt of each role whose Skills cell has `skills/<name>` entries gets 1 line that starts with `Shared skills of your role:` and names each `SKILL.md` with its absolute path in the main folder, so a role in the worktree of a PR reads the skill of the main folder. The role prompt and the hook come first, then the role files, then a shared skill. A role with no such entry, and a table with no Skills column, keep the same prompt.
+
 ## 22.9.3
 
 New script `sofa-dispatch-gate`: a dispatch gate that pauses new dispatches of 1 scope (route, host, account) when 2 or more stations stall in the same window, and opens them again in steps after verified progress. It acts only when `kv dispatch.gate` is `on`, so a team that does not set the key sees no change. With the gate on, `dispatch.sh` exits 8 when the gate pauses a start, and `sofa-lifecycle request` exits 4 with `shared-hold`.
