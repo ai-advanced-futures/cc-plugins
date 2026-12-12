@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# NOTES
+# sofa-verdicts <pr> <bot>: print the VERDICT comments of 1 PR, 1 JSON line each
+# ({time, role, verdict, head}), oldest first. It only reads: it runs 1
+# `gh api --paginate` GET of the issue comments of the PR, and it keeps only
+# comments of <bot> whose line 1 is `VERDICT: APPROVE` or `VERDICT: CHANGES`.
+# <pr> is digits only, and <bot> is `<slug>[bot]`, so no argument can add a
+# gh option (PLAN-STORY-1096, D-11987). Exit 2: bad arguments. Another exit
+# code: the exit code of gh. Caller: skills/review/SKILL.md.
+set -euo pipefail
+if [ "$#" -ne 2 ] || ! [[ "$1" =~ ^[1-9][0-9]{0,8}$ ]] || ! [[ "$2" =~ ^[A-Za-z0-9][A-Za-z0-9-]{0,38}\[bot\]$ ]]; then
+  echo "usage: sofa-verdicts <pr number> <slug>[bot]" >&2
+  exit 2
+fi
+# shellcheck disable=SC2016 # $l is jq; $2 passed the bot check above.
+exec gh api --method GET --paginate "repos/{owner}/{repo}/issues/$1/comments" --jq '
+  .[] | select(.user.login == "'"$2"'")
+  | (.body | gsub("\r"; "") | split("\n")) as $l
+  | select($l[0] == "VERDICT: APPROVE" or $l[0] == "VERDICT: CHANGES")
+  | {time: .created_at, verdict: ($l[0] | ltrimstr("VERDICT: ")),
+     role: ([$l[] | select(startswith("Role:")) | ltrimstr("Role:") | ltrimstr(" ")] | first // null),
+     head: ([$l[] | select(startswith("Head:")) | ltrimstr("Head:") | ltrimstr(" ")] | first // null | if . then .[0:8] else . end)}
+  | tojson'

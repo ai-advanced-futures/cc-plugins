@@ -198,6 +198,9 @@
 # `coverage` is `incomplete` for a call with no price (never count it as 0 USD), for a work order that was active and has no call (`orders_without_calls`), and for a subagent start with no log (`missing_child_logs`, PLAN-STORY-823), because a reader then compares 2 sides on a wrong sum.
 # A start with no log (`usage_children` with `found` 0) goes to a work order by the rule of a call; it is not a call, so `calls`, `usd`, the tokens and `orders_without_calls` do not change.
 # `audit_cost` has `missing_child_logs` of the audit work orders.
+#
+# `sofa-state walk --id <id> [--messages] [--config <file>] [--json]` and `walk --summary --id <id> ...` (PLAN-STORY-1096): the read of `/sofa:review`, read-only (`run_read_only`). A step is 1 work order: the `<story>-*` rows and the `PR-<n>-*` and audit rows of their PRs, matched by ID; the roadmap row is the header. A hand-over is a `trips` row. The kind `work` is only for a `<story>-` row that is no build work order. The cost uses the attribution of `--sides` (`call_order`), and an unpriced call is never 0 USD. `--messages` adds the headers of a text match of the subject.
+# `usage scan` writes the key `usage.scanned.<station>` (the `--name`, a session name, not a role) with `--at` in its last transaction; `walk` shows it next to each cost, else `no scan time recorded`.
 # The text form prints `  missing_child_logs: <n>` and, when `<n>` is above 0, `  usd and tokens are a lower bound (missing subagent logs: <n>)`.
 # An advisor row (PLAN-STORY-822) is a call of its side, at the full input price of its model; an advisor model with no price is unpriced, never 0.
 # The end of a side (`ended_at`, PLAN-STORY-771) is the largest close time of its `build` and `review` work orders, and only when each of them is closed: the close time of 1 work order is the `at` of its last `item_history` row that goes to a closed state from an open state (`close_times`); a change from 1 closed state to another is not a close, and a closed work order with no such row keeps its `updated_at`.
@@ -3396,6 +3399,9 @@ def cmd_usage_scan(con, a):
         # A start that a scan wrote before its meta file was there gets the type now (an empty type is no type).
         con.executemany("UPDATE usage_children SET agent_type = ? WHERE agent_id = ? AND COALESCE(agent_type, '') = ''",
                         [(types[agent], agent) for agent in sorted(types)])
+        # PLAN-STORY-1096: the time of this scan, in the last transaction, after the calls; `walk` shows it.
+        con.execute("INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                    (f"usage.scanned.{a.name}", a.at))
         con.commit()
     except BaseException:
         con.rollback()
@@ -4197,6 +4203,290 @@ def cmd_metrics(con, a):
         print(f"  work_orders: {' '.join(cost['work_orders'])}")
         if cost["orders_without_calls"]:
             print(f"  orders_without_calls: {' '.join(cost['orders_without_calls'])}")
+
+
+# --- walk (PLAN-STORY-1096): the path of 1 story, feature or work order through the factory, read-only ---
+# A step is 1 work order at 1 role. The steps of a story are its `<story>-*` rows and the `PR-<n>-*` rows of each PR that
+# such a row names, matched by ID (a review row can have no `pr` value), with the audit rows of those PRs. The roadmap
+# row is the header. A hand-over is a `trips` row. The kind `work` is only for a `<story>-` row that is no build order.
+_WALK_ROADMAP = re.compile(r"(?:PLAN-)?(?:STORY|FEATURE)-[0-9]{1,6}")
+_WALK_ORDER = re.compile(r"(?:(?:PLAN-)?(?:STORY|FEATURE)-[0-9]{1,6}|PR-[0-9]{1,9})-[A-Za-z0-9._:-]{1,70}")
+_WALK_PR = re.compile(r"PR-([0-9]{1,9})-")
+WALK_MESSAGES_NOTE = "text match; the list can be incomplete, and pruned messages are gone"
+NO_SCAN = "no scan time recorded"
+
+
+def walk_rows(con, item):
+    """(story or None, work order rows) of ITEM: the steps of a story or feature, or the 1 row of a work order ID."""
+    one = "SELECT * FROM items WHERE substr(id, 1, length(?)) = ? ORDER BY id"
+    if not _WALK_ROADMAP.fullmatch(item):
+        m = _WALK_ROADMAP.match(item)
+        row = con.execute("SELECT * FROM items WHERE id = ?", (item,)).fetchone()
+        return (m.group(0) if m else None), ([row] if row else [])
+    rows = con.execute(one, (item + "-", item + "-")).fetchall()
+    seen = {row["id"] for row in rows}
+    prs = sorted({str(row["pr"]) for row in rows if row["pr"]})
+    extra = []
+    for pr in prs:
+        extra += con.execute(one, (f"PR-{pr}-", f"PR-{pr}-")).fetchall()
+    extra += audit_orders(con, prs)
+    for row in extra:
+        if row["id"] not in seen:
+            seen.add(row["id"])
+            rows.append(row)
+    return item, rows
+
+
+def walk_kind(story, work_order):
+    """The kind of the step WORK_ORDER: audit, build, work, review or after (the phases of `metrics --sides`)."""
+    if _AUDIT_ORDER.fullmatch(work_order):
+        return "audit"
+    if story and work_order.startswith(story + "-"):
+        return "build" if _SIDE_ORDER.fullmatch(work_order[len(story):]) else "work"
+    m = _WALK_PR.match(work_order)
+    if m:
+        return "review" if work_order[m.end():].startswith(_REVIEW_WORDS) else "after"
+    return "work"
+
+
+def _walk_hours(start, end):
+    lo, hi = parse_iso(start), parse_iso(end)
+    return round((hi - lo).total_seconds() / 3600, 1) if lo and hi else None
+
+
+def _walk_in(at, step, now):
+    return bool(at and step["started_at"] and step["started_at"] <= at <= (step["ended_at"] or now))
+
+
+def _walk_mention(subject, keys):
+    """True when SUBJECT names 1 of KEYS as a whole ID: `#45` is not `#456`, `STORY-1` is not `PLAN-STORY-1`."""
+    for key in keys:
+        lead = "" if key.startswith("#") else r"(?<![A-Za-z0-9-])"
+        if re.search(lead + re.escape(key) + r"(?![0-9])", subject or ""):
+            return True
+    return False
+
+
+def walk_prices(a):
+    """The models and the US factor of the floor configuration, or None with no configuration (each call unpriced)."""
+    try:
+        path, name = floor_config_path(a)
+        prices = read_floor_config(path, name).get("prices") or {}
+    except UsageError:
+        return None
+    return prices.get("models") or {}, prices.get("us_inference_factor") or US_INFERENCE_DEFAULT
+
+
+def walk_item(con, item, a, prices, ctx):
+    """The walk object of ITEM (Design 1 of the spec). CTX holds the spans and the calls, read 1 time for each run."""
+    now = a.at or now_iso()
+    out = {"item": item, "row": None, "pair": None, "steps": [], "scan_times": {}, "history": False, "unplaced": []}
+    if con is None:
+        return out
+    head = con.execute("SELECT * FROM items WHERE id = ?", (item,)).fetchone()
+    if head is not None and _WALK_ROADMAP.fullmatch(item):
+        out["row"] = {k: head[k] for k in ("state", "pr", "picked_up_at", "released_at", "waits_for", "session")}
+    walked = item
+    if _WALK_ROADMAP.fullmatch(item):
+        out["pair"] = pair_of(con, item)
+        if out["pair"] and out["pair"]["state"] == "group" and out["pair"]["lead"]:
+            walked = out["pair"]["lead"]
+            out["note"] = f"steps of {walked}"
+    story, rows = walk_rows(con, walked)
+    has_cause = "cause" in {r[1] for r in con.execute("PRAGMA table_info(item_history)")}
+    ended = close_times(con, [row["id"] for row in rows])
+    steps = []
+    for row in rows:
+        wid = row["id"]
+        history = con.execute("SELECT * FROM item_history WHERE item = ? ORDER BY at, id", (wid,)).fetchall()
+        first = history[0]["at"] if history else None
+        role = None
+        if row["session"]:
+            found = con.execute("SELECT role FROM sessions WHERE name = ?", (row["session"],)).fetchone()
+            role = found["role"] if found else None
+        if role is None and history:
+            role = history[-1]["role"]
+        m = _WALK_PR.match(wid)
+        pr = int(row["pr"]) if row["pr"] and str(row["pr"]).isdigit() else (int(m.group(1)) if m else None)
+        is_open = row["state"] not in CLOSED_STATES
+        start = first or row["picked_up_at"] or row["updated_at"]
+        end = None if is_open else (ended.get(wid) or row["updated_at"])
+        changes = []
+        for h in history:
+            cause = h["cause"] if has_cause else None
+            changes.append({"old": h["old_state"], "new": h["new_state"], "at": h["at"], "role": h["role"],
+                            "cause": cause or (f"set by {h['role']}" if h["role"] else "set by an unknown role")})
+        steps.append({
+            "work_order": wid, "role": role, "session": row["session"], "pr": pr, "kind": walk_kind(story, wid),
+            "started_at": start, "ended_at": end, "hours": _walk_hours(start, end or now), "open": is_open,
+            "state": row["state"], "waits_for": row["waits_for"], "changes": changes,
+            "handovers": [{"from": t["from_role"], "to": t["to_role"], "at": t["at"]} for t in
+                          con.execute("SELECT * FROM trips WHERE item = ? ORDER BY at, id", (wid,))],
+            "decisions": [], "asks": [],
+            "chores": [{"id": c["id"], "state": c["state"], "opened_at": c["opened_at"], "done_at": c["done_at"]}
+                       for c in con.execute("SELECT * FROM chores WHERE item = ? ORDER BY opened_at, id", (wid,))],
+        })
+    steps.sort(key=lambda s: (s["started_at"] or "", s["work_order"]))
+    out["history"] = any(step["changes"] for step in steps)
+    # Each decision and each ask goes to the last step that started before it and holds its time, else to `unplaced`.
+    keys = sorted({story} - {None} | {f"PR-{s['pr']}" for s in steps if s["pr"]})
+    if keys:
+        marks = ", ".join("?" for _ in keys)
+        records = [("decisions", d["at"], {"id": d["id"], "level": d["level"], "decided_by": d["decided_by"],
+                                           "summary": d["summary"], "vetoed": d["vetoed_at"] is not None})
+                   for d in con.execute(f"SELECT * FROM decisions WHERE story IN ({marks}) ORDER BY at, id", keys)]
+        records += [("asks", q["opened_at"], {"id": q["id"], "priority": q["priority"], "opened_at": q["opened_at"],
+                                              "closed_at": q["closed_at"]})
+                    for q in con.execute(f"SELECT * FROM asks WHERE story IN ({marks}) ORDER BY opened_at, id", keys)]
+        for kind, at, record in records:
+            home = [s for s in steps if _walk_in(at, s, now)]
+            if home:
+                home[-1][kind].append(record)
+            else:
+                out["unplaced"].append(dict(record, kind=kind[:-1]))
+    sessions = sorted({s["session"] for s in steps if s["session"]})
+    for name in sessions:
+        found = con.execute("SELECT value FROM kv WHERE key = ?", (f"usage.scanned.{name}",)).fetchone()
+        if found:
+            out["scan_times"][name] = found["value"]
+    by_order = {}
+    # Only the calls that can be of a step: the calls of a station with a span of a step, and the calls whose item is
+    # a step. A store keeps 100 000 calls and more, so a read of each call makes a walk slow.
+    ids = {s["work_order"] for s in steps}
+    held = sorted(name for name, rows_ in ctx["spans"].items() if any(wid in ids for _, _, wid in rows_))
+    # call_order reads each span of the station for each call, so first keep only the calls near a span of a step.
+    slack = timedelta(seconds=SPAN_SLACK_SECONDS)
+    windows = {}
+    for name in held:
+        for start, end, wid in ctx["spans"][name]:
+            lo, hi = parse_iso(start), parse_iso(end) if end else None
+            if wid in ids and lo is not None:
+                windows.setdefault(name, []).append((lo - slack, hi + slack if hi else None))
+    def near_step(call):
+        at = parse_iso(call["at"])
+        return at is not None and any(lo <= at and (hi is None or at <= hi) for lo, hi in windows.get(call["session"], []))
+    for call in walk_calls(con, ctx, held, sorted(ids)):
+        if call["item"] not in ids and not near_step(call):
+            continue
+        order = call_order(call, ctx["spans"])[0] or call["item"]
+        by_order.setdefault(order, []).append(call)
+    missing = {}
+    for child in ctx["children"]:
+        order = call_order(child, ctx["spans"])[0] or child["item"]
+        missing[order] = missing.get(order, 0) + 1
+    spanned = {wid for rows_ in ctx["spans"].values() for _, _, wid in rows_}
+    for step in steps:
+        calls = [c for c in by_order.get(step["work_order"], []) if (c["at"] or "") <= now]
+        if prices is None:
+            count, usd, unpriced = len(calls), 0.0, len(calls)
+        else:
+            count, usd, unpriced = _sum_calls(calls, *prices)
+        lost = missing.get(step["work_order"], 0)
+        scanned = out["scan_times"].get(step["session"])
+        step["cost"] = {"calls": count, "usd": usd, "unpriced_calls": unpriced, "missing_child_logs": lost,
+                        "coverage": "incomplete" if unpriced or lost or (step["work_order"] in spanned and not count)
+                        else "complete", "scanned_at": scanned}
+        if scanned is None:
+            step["cost"]["scan_note"] = NO_SCAN
+        if prices is None:
+            step["cost"]["prices"] = "no prices"
+    if getattr(a, "messages", False):
+        out["messages_note"] = WALK_MESSAGES_NOTE
+        heads = con.execute("SELECT * FROM messages ORDER BY at, id").fetchall()
+        for step in steps:
+            names = [step["work_order"]] + ([story] if story else [])
+            if step["pr"]:
+                names += [f"PR-{step['pr']}", f"#{step['pr']}"]
+            step["messages"] = [{"type": h["type"], "from": h["from_name"], "to": h["to_name"],
+                                 "subject": h["subject"], "at": h["at"]}
+                                for h in heads if _walk_mention(h["subject"], names) and _walk_in(h["at"], step, now)]
+    out["steps"] = steps
+    return out
+
+
+def walk_context(con):
+    """The spans, the calls and the subagent starts with no log of the store, read 1 time for each walk."""
+    if con is None:
+        return {"spans": {}, "children": []}
+    try:
+        children = con.execute("SELECT * FROM usage_children WHERE found = 0 ORDER BY at, agent_id").fetchall()
+    except sqlite3.OperationalError:  # an old store with no usage_children
+        children = []
+    return {"spans": session_spans(con), "children": children}
+
+
+def walk_calls(con, ctx, sessions, items):
+    """The usage_calls rows of SESSIONS and of ITEMS, in time order. No store gives no call."""
+    if con is None or not (sessions or items):
+        return []
+    marks = lambda values: ",".join("?" * len(values)) or "NULL"
+    return con.execute(f"SELECT * FROM usage_calls WHERE session IN ({marks(sessions)}) OR item IN ({marks(items)}) "
+                       "ORDER BY at, message_id", (*sessions, *items)).fetchall()
+
+
+def walk_summary(con, item, walk):
+    """The row of the feature table of ITEM: PRs, hours, cost with the scan times, defects and open asks."""
+    steps = walk["steps"]
+    starts = [s["started_at"] for s in steps if s["started_at"]]
+    ends = [s["ended_at"] for s in steps if s["ended_at"]]
+    open_now = any(s["open"] for s in steps)
+    last = None if open_now or not ends else max(ends)
+    defects = story_metrics(con, item)["review_defects"] if con is not None else 0
+    keys = [item] + [f"PR-{pr}" for pr in sorted({s["pr"] for s in steps if s["pr"]})]
+    open_asks = con.execute(f"SELECT COUNT(*) FROM asks WHERE closed_at IS NULL AND story IN "
+                            f"({', '.join('?' for _ in keys)})", keys).fetchone()[0] if con is not None else 0
+    costs = [s["cost"] for s in steps]
+    return {"item": item, "state": walk["row"]["state"] if walk["row"] else None, "history": walk["history"],
+            "prs": sorted({s["pr"] for s in steps if s["pr"]}),
+            "hours": _walk_hours(min(starts), last or walk["_now"]) if starts else None,
+            "open": open_now,
+            "cost": {"calls": sum(c["calls"] for c in costs), "usd": round(sum(c["usd"] for c in costs), 4),
+                     "unpriced_calls": sum(c["unpriced_calls"] for c in costs),
+                     "missing_child_logs": sum(c["missing_child_logs"] for c in costs),
+                     "coverage": "incomplete" if any(c["coverage"] == "incomplete" for c in costs) else "complete"},
+            "scan_times": walk["scan_times"], "defects": defects, "open_asks": open_asks}
+
+
+def cmd_walk(con, a):
+    """`walk` (PLAN-STORY-1096): the steps of 1 item, or with --summary 1 row for each --id. It writes nothing: the leaf
+    is read_only, so it runs in run_read_only, and a missing store gives an item with no history."""
+    for item in a.id:
+        if not (_WALK_ROADMAP.fullmatch(item) or _WALK_ORDER.fullmatch(item)):
+            raise UsageError("walk: --id has no known form", 2)
+    if not a.summary and len(a.id) != 1:
+        raise UsageError("walk: give 1 --id, or --summary with 1 or more --id", 2)
+    if a.summary and a.messages:
+        raise UsageError("walk: --messages is not for --summary", 2)
+    prices = walk_prices(a)
+    ctx = walk_context(con)
+    if a.summary:
+        rows = []
+        for item in a.id:
+            walk = walk_item(con, item, a, prices, ctx)
+            walk["_now"] = a.at or now_iso()
+            rows.append(walk_summary(con, item, walk))
+        result = {"rows": rows}
+    else:
+        result = walk_item(con, a.id[0], a, prices, ctx)
+    # The bot of the store: the skill keeps only the VERDICT comments of this login (Design 6, item 7).
+    result["bot"] = store_bot(con) if con is not None else None
+    if a.json:
+        print(json.dumps(result))
+        return
+    text = lambda v: "" if v is None else plain(v if isinstance(v, str) else json.dumps(v))
+    if a.summary:
+        for row in result["rows"]:
+            print(" · ".join(f"{k} {text(v)}" for k, v in row.items()))
+        return
+    for key, value in result.items():
+        if key == "steps":
+            continue
+        print(f"{key}: {text(value)}")
+    for n, step in enumerate(result["steps"], 1):
+        print(f"step {n}: {plain(step['work_order'])}")
+        for key, value in step.items():
+            if key != "work_order":
+                print(f"  {key}: {text(value)}")
 
 
 def age(text, now):
@@ -9009,6 +9299,14 @@ def build_parser():
     sp.add_argument("--sides", action="store_true",
                     help="also the time, the findings, the tokens and the cost of each build side of the story")
     sp.add_argument("--config", help=f"with --sides: the floor configuration (default: <main folder>/{FLOOR_CONFIG})")
+    sp.add_argument("--json", action="store_true")
+
+    sp = leaf(top, "walk", cmd_walk, "read the steps of 1 story, feature or work order (PLAN-STORY-1096); writes nothing")
+    sp.set_defaults(read_only=True)
+    sp.add_argument("--id", action="append", required=True, help="a story or feature ID, or a work order ID")
+    sp.add_argument("--summary", action="store_true", help="1 row for each --id: the rows of the feature table")
+    sp.add_argument("--messages", action="store_true", help="also the message headers of each step (a text match)")
+    sp.add_argument("--config", help=f"the floor configuration of the prices (default: <main folder>/{FLOOR_CONFIG})")
     sp.add_argument("--json", action="store_true")
 
     sp = leaf(top, "report", cmd_report, "print the dashboard tables")

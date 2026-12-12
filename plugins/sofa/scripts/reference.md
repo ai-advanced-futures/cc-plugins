@@ -10,6 +10,7 @@ A bullet is the spec of one script or of one area of `sofa-state`.
   A missing, unreadable, or different pin is `wrong` and directs setup to refresh the skill.
   An unmerged working-tree lockfile does not count.
 - `bg-watch`: the scheduler launcher. (notes: the NOTES block at the top of the file)
+- `sofa-verdicts`: the VERDICT comments of the team bot on 1 PR, read with 1 REST GET. (notes: the NOTES block at the top of the file)
 - `sofa-merge-rate`: the merge rate of the orchestrator report, counted by the scheduler. (notes: the NOTES block at the top of the file)
 - `dispatch.sh`: starts one background Claude Code session for one role. (notes: the NOTES block at the top of the file)
 - `sofa_resume.py`: (notes: the NOTES block at the top of the file)
