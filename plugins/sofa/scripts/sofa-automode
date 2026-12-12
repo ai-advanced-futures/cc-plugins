@@ -29,6 +29,10 @@
           automode.resume-probe says `hold: met` for the version that
           `claude --version` prints. sofa-resume-probe writes that key.
   remove  Copy the settings file, then take the rules of this factory out of it.
+  migrate Copy the settings file, then remove each entry with the mark of
+          --from <owner>/<name> (an old Repository row) and write the rendered
+          rules with the current mark. The hold check of apply runs first
+          (exit 3). A person runs it, the same as apply (PLAN-STORY-1124).
 
 The rules are the prose entries of ../references/auto-mode.json, with the values of
 the factory in the place of <repo>, <prefix>, <bot>, <channel>, <main folder>,
@@ -430,8 +434,66 @@ def cmd_check(args):
         bad += 1
         print(f"warning: the team has a support role and no public repository (the store key {PUBLIC_KEY}), "
               "so the rules have no entry for its approved public writes")
+    # PLAN-STORY-1124, section 7: after a rename of the repository, the store key automode.repo-alias holds the old
+    # name. Entries with the mark of that name are entries that `migrate` did not move.
+    alias = store_value(args.repo, ALIAS_KEY)
+    if alias and alias != "none" and REPO_RE.match(alias):
+        stale = old_mark_entries(block, f"[sofa {alias}] ")
+        if stale:
+            bad += 1
+            print(f"warning: {stale} entries have the old mark [sofa {alias}]; run sofa-automode migrate --from {alias}")
     print("result: " + ("the rules are applied" if not bad else "the rules are not applied"))
     return 0 if not bad else 1
+
+
+def old_mark_entries(block, old_mark):
+    """The number of text entries of the autoMode block that start with old_mark."""
+    return sum(1 for key in LISTS for e in (block.get(key) if isinstance(block.get(key), list) else [])
+               if isinstance(e, str) and e.startswith(old_mark))
+
+
+def cmd_migrate(args):
+    """migrate --from <owner>/<name>: move the entries of this factory from the mark of an old Repository row to the
+    current mark (PLAN-STORY-1124, section 7). It removes each entry with the old mark and writes the full current
+    render, in 1 write. It is an apply for the D-9577 hold, so the hold check runs before a read of the settings."""
+    old = args.from_repo
+    if not REPO_RE.match(old):
+        raise Fail("--from is not <owner>/<name>; no change", code=2)
+    mark = factory_mark(args.repo)
+    old_mark = f"[sofa {old}] "
+    if old_mark == mark:
+        raise Fail(f"--from {old} is the current Repository row of docs/adlc.md; no change", code=2)
+    hold_check(args.repo)
+    mark, lists = render(args.repo, args.bot, args.repo_alias, args.public_repo)
+    notes = []
+    target = settings_target(args.settings, notes, writes=True)
+    settings = read_settings(target)
+    block = settings.get("autoMode")
+    moved = 0
+    if isinstance(block, dict):
+        moved = old_mark_entries(block, old_mark)
+        block = dict(block)
+        for key in LISTS:
+            if isinstance(block.get(key), list):
+                block[key] = [e for e in block[key] if not (isinstance(e, str) and e.startswith(old_mark))]
+        without_old = {**settings, "autoMode": block}
+    else:
+        without_old = settings
+    block = merged(without_old, mark, lists, notes)
+    line = (f"moved {moved} entries from the mark {old_mark.strip()} to the mark {mark.strip()}" if moved
+            else f"no entry with the mark {old_mark.strip()}")
+    if settings.get("autoMode") == block:
+        print(line)
+        print("no change: the rules are applied and current")
+        return 0
+    settings["autoMode"] = block
+    copy = write_settings(target, settings, args.at)
+    for note in notes:
+        print(f"note: {note}")
+    if copy:
+        print(f"copy {copy}")
+    print(line)
+    return 0
 
 
 def label_of(entry):
@@ -571,12 +633,16 @@ def main(argv=None):
     ap.add_argument("--at", default=time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()),
                     help="the time in the name of the copy")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for name, fn in (("render", cmd_render), ("check", cmd_check), ("apply", cmd_apply), ("remove", cmd_remove)):
+    for name, fn in (("render", cmd_render), ("check", cmd_check), ("apply", cmd_apply), ("remove", cmd_remove),
+                     ("migrate", cmd_migrate)):
         p = sub.add_parser(name)
         p.set_defaults(fn=fn)
         if name in ("render", "apply"):
             p.add_argument("--classify-all-shell", action="store_true",
                            help="also set autoMode.classifyAllShell to true")
+        if name == "migrate":
+            p.add_argument("--from", dest="from_repo", required=True, metavar="OWNER/NAME",
+                           help="the old Repository row, whose mark the entries have now")
         if name == "apply":
             p.add_argument("--entry", metavar="LABEL",
                            help="write or replace only the entry with this label (the text before the first ': ')")

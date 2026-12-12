@@ -737,7 +737,8 @@ def cmd_session_upsert(con, a):
     an upsert of a name whose stored id and whose new id both have the form of a session id (_UUID) and are not equal.
     At a restart, the work orders of the name that are started and older than --at get the mark left_over_at. A
     roadmap row has no mark: it follows its page. An empty --id keeps the stored id. The upsert maps the known old
-    state words first (D-7221). The 3 steps are 1 write transaction."""
+    state words first (D-7221). The 3 steps are 1 write transaction. A restart with no --state sets the state live,
+    because the new session runs (PLAN-STORY-1124, section 5)."""
     if a.no_id:
         a.id = None
     if a.id and not _UUID.fullmatch(a.id):
@@ -781,7 +782,7 @@ def cmd_session_upsert(con, a):
                 id = COALESCE(NULLIF(excluded.id, ''), sessions.id),
                 role = excluded.role,
                 model = COALESCE(excluded.model, sessions.model),
-                state = COALESCE(:state, sessions.state),
+                state = COALESCE(:state, CASE WHEN :restart THEN 'live' ELSE sessions.state END),
                 item = COALESCE(excluded.item, sessions.item),
                 since = CASE WHEN :restart OR (:state IS NOT NULL AND :state IS NOT sessions.state)
                              THEN excluded.since ELSE sessions.since END,
@@ -814,8 +815,11 @@ def refuse_second_live_row(con, a, probed, sessions_read):
     from the read first, because liveness_of also reads the ids of usage_logs, and an old row can hold that id."""
     if not probed or sessions_read is None:
         return
-    stored = con.execute("SELECT state FROM sessions WHERE name = ?", (a.name,)).fetchone()
-    if not (a.state == "live" or (a.state is None and (stored is None or stored[0] == "live"))):
+    stored = con.execute("SELECT state, id FROM sessions WHERE name = ?", (a.name,)).fetchone()
+    # PLAN-STORY-1124, section 5: a restart (a new id for the name) with no --state writes live, so it is checked too.
+    restart = bool(stored and stored[1] and a.id and _UUID.fullmatch(stored[1]) and _UUID.fullmatch(a.id)
+                   and stored[1] != a.id)
+    if not (a.state == "live" or (a.state is None and (stored is None or stored[0] == "live" or restart))):
         return
     number = name_number(a.name)
     words = liveness_of(con, {k: v for k, v in sessions_read.items() if k != a.id})
@@ -843,22 +847,55 @@ def cmd_session_colour(con, a):
 
 
 def cmd_session_heartbeat(con, a):
-    """Record a heartbeat. A session row is created when it is not there."""
+    """Record a heartbeat. A session row is created when it is not there. The row gets the state live, with a new
+    `since` when the state changes (PLAN-STORY-1124, section 5)."""
     con.execute("BEGIN IMMEDIATE")  # T1: the check and the write under 1 write lock
     refuse_retired(con, a, "sessions", a.name, "--name")
     refuse_private_key(con, "session heartbeat", "sessions", a.name)
     con.execute("INSERT INTO sessions (name, state, since) VALUES (?, 'live', ?) "
                 "ON CONFLICT(name) DO NOTHING", (a.name, a.at))
-    con.execute("UPDATE sessions SET last_heartbeat = ? WHERE name = ?", (a.at, a.name))
+    # PLAN-STORY-1124, section 5: only a running session sends a heartbeat, so its row is live.
+    con.execute("UPDATE sessions SET since = ? WHERE name = ? AND state IS NOT 'live'", (a.at, a.name))
+    con.execute("UPDATE sessions SET last_heartbeat = ?, state = 'live' WHERE name = ?", (a.at, a.name))
     con.execute("INSERT INTO heartbeats (name, at) VALUES (?, ?)", (a.name, a.at))
     con.commit()
 
 
 def cmd_session_list(con, a):
-    """Print all sessions."""
+    """Print all sessions. The store state follows the pid (PLAN-STORY-1124, section 5, D-12011): the command reads
+    the probe of PLAN-STORY-1041 first, outside a transaction, with the limit SESSION_LIST_LIMIT (the variable
+    SOFA_SESSION_LIST_LIMIT sets a shorter limit in tests only). With a good read, 1 write transaction sets `state`
+    of each row to its liveness word when the word is live or stopped and is not the stored state, with `since` at
+    the time of the call. A row with the word unknown keeps its state. A read that fails or reaches the limit is a
+    failed read: the command writes nothing, and each row has the liveness unknown. Each JSON row has the key
+    `liveness`; the text form has no new column. This command is the 1 writer of the probe result.
+    With --read-only it prints the rows as they are: no probe, no write and no `liveness` key. A read-only caller
+    uses it (`sofa_resume.py duplicates`, PLAN-STORY-964: that check writes no store row)."""
+    if a.read_only:
+        emit(con.execute("SELECT * FROM sessions ORDER BY name").fetchall(), a.json,
+             ["name", "id", "role", "model", "state", "item", "since", "last_heartbeat", "free_since", "colour"])
+        return
+    sessions_read = session_liveness()
+    if sessions_read is None:
+        words = {}
+    else:
+        con.execute("BEGIN IMMEDIATE")
+        try:
+            words = liveness_of(con, sessions_read)
+            for r in con.execute("SELECT name, state FROM sessions").fetchall():
+                word = words.get(r["name"])
+                if word in LIVENESS_WORDS[:2] and word != r["state"]:
+                    con.execute("UPDATE sessions SET state = ?, since = ? WHERE name = ?", (word, a.at, r["name"]))
+            con.commit()
+        except BaseException:
+            con.rollback()
+            raise
     rows = con.execute("SELECT * FROM sessions ORDER BY name").fetchall()
-    emit(rows, a.json, ["name", "id", "role", "model", "state", "item", "since",
-                        "last_heartbeat", "free_since", "colour"])
+    if a.json:
+        print(json.dumps([{**dict(r), "liveness": words.get(r["name"], LIVENESS_WORDS[2])} for r in rows]))
+        return
+    emit(rows, False, ["name", "id", "role", "model", "state", "item", "since",
+                       "last_heartbeat", "free_since", "colour"])
 
 
 def cmd_session_ids(con, a):
@@ -9028,8 +9065,11 @@ def build_parser():
     sp.add_argument("--name", required=True)
     sp.add_argument("--to", required=True)
     sp.set_defaults(lock_tries=1, locked="session rename: the store is locked by another writer; no change (try again)")
-    sp = leaf(s, "list", cmd_session_list, "print all sessions")
+    sp = leaf(s, "list", cmd_session_list, "print all sessions; it first sets the state of each row to live or "
+              "stopped from the session list of Claude Code, when that list reads (--json adds the key liveness)")
     sp.add_argument("--json", action="store_true")
+    sp.add_argument("--read-only", action="store_true",
+                    help="print the rows as they are: no read of the session list of Claude Code, and no write")
     sp = leaf(s, "ids", cmd_session_ids, "print each full session id of the name in usage_logs, oldest first; "
               "--json adds the time and the names of the sessions rows that hold the id. --all in place of --name "
               "reads the ids of each name of usage_logs in 1 read (--json: 1 object with a key for each name; "

@@ -412,8 +412,63 @@ def store_json(words, limit):
     return rows
 
 
+AT_COUNT = 9  # the exit code "the role is at its Count" (PLAN-STORY-1124, D-12014); 8 is the dispatch gate
+LIVENESS = ("live", "stopped", "unknown")
+
+
+def counted_sessions(role, sessions, items):
+    """The counted sessions of a role, as a sorted list of store names (PLAN-STORY-1124, section 4).
+
+    `sessions` are the rows of `sofa-state session list --json`, and `items` the rows of
+    `sofa-state item list --open --json`. A row of the role is counted when its `liveness` is live, or when
+    an open item has its name in the `session` field. A row with the liveness unknown is counted only when it
+    holds an open item. The role comes from the store row, not from the name.
+
+    It raises Unread when the store gives no live word: a row with a session id and the liveness unknown (the
+    session list of Claude Code did not read), or a row with no `liveness` key or another word (an older
+    sofa-state). A row with no session id is unknown also in a good read, so it does not raise. A failed read
+    must not let a start pass."""
+    for row in sessions:
+        word = row.get("liveness")
+        if word not in LIVENESS:
+            raise Unread("sofa-state session list gave a row with no liveness")
+        if word == LIVENESS[2] and row.get("id"):
+            raise Unread("the session list of Claude Code did not read")
+    held = {str(item.get("session") or "") for item in items}
+    return sorted(str(row.get("name") or "") for row in sessions
+                  if row.get("role") == role and row.get("name")
+                  and (row.get("liveness") == LIVENESS[0] or row["name"] in held))
+
+
+def at_count(role, cap, counted, tail):
+    """The stderr line of exit 9."""
+    return (f"the role {role} is at its Count: {len(counted)} of {cap} sessions "
+            f"({', '.join(counted)}); {tail}")
+
+
+def start_check(args):
+    """Exit 0 when a start of --name keeps the role at its Count or under it, else exit 9 (PLAN-STORY-1124,
+    section 3). A counted name starts (a fresh restart adds no session). A name that is not counted starts only
+    when the role has fewer counted sessions than its Count. It reads the name, not the number in the name.
+    Exit 5 when a read fails. It starts and stops no session."""
+    try:
+        sessions = store_json(["session", "list"], args.limit)
+        items = store_json(["item", "list", "--open"], args.limit)
+        counted = counted_sessions(args.role, sessions, items)
+    except Unread as why:
+        print(f"cannot count the sessions of {args.role}: {why}", file=sys.stderr)
+        return 5
+    if args.name in counted or len(counted) < args.cap:
+        return 0
+    print(at_count(args.role, args.cap, counted, f"{args.name} is not a counted session"), file=sys.stderr)
+    return AT_COUNT
+
+
 def free_name(args):
     """Print the lowest free session name of the role: BASE, then BASE-2, BASE-3, and so on.
+
+    With --role and --cap (the Count of the role, PLAN-STORY-1124, section 2), it prints no name and exits 9
+    when the counted sessions of the role plus K are more than the Count.
 
     With --count K it prints the K lowest free names, 1 on each line, from 1 read. The command keeps no
     name, so 2 runs before a start print the same name: a caller that starts K sessions asks for K names.
@@ -427,9 +482,13 @@ def free_name(args):
         rows = read_rows(args.limit)
         sessions = store_json(["session", "list"], args.limit)
         items = store_json(["item", "list", "--open"], args.limit)
+        counted = counted_sessions(args.role, sessions, items) if args.cap is not None else None
     except Unread as why:
         print(f"cannot find the free name of {args.base}: {why}", file=sys.stderr)
         return 5
+    if counted is not None and len(counted) + args.count > args.cap:
+        print(at_count(args.role, args.cap, counted, "start no new name"), file=sys.stderr)
+        return AT_COUNT
     live = [row for row in rows if runs(row)]
     used = {str(row.get("name") or "") for row in live}
     live_ids = [str(row.get("sessionId") or "") for row in live]
@@ -457,7 +516,9 @@ def duplicates(args):
         return 5
     live = [row for row in rows if runs(row)]
     try:
-        names = store_json(["session", "list"], args.limit)
+        # --read-only: this check writes no store row (PLAN-STORY-964), and `session list` alone writes the
+        # state of each row (PLAN-STORY-1124).
+        names = store_json(["session", "list", "--read-only"], args.limit)
         every = all_session_ids(args.limit)
         ids = {str(n.get("name") or ""): every.get(str(n.get("name") or ""), [])
                for n in names if n.get("name")}
@@ -536,11 +597,20 @@ def main(argv=None):
     four.add_argument("--base", required=True)
     four.add_argument("--count", type=int, choices=range(1, 100), default=1, metavar="K")
     four.add_argument("--limit", type=seconds, default=30.0)
+    four.add_argument("--role")
+    four.add_argument("--cap", type=int, choices=range(1, 100), metavar="COUNT")
     five = sub.add_parser("duplicates")
     five.add_argument("--limit", type=seconds, default=30.0)
+    six = sub.add_parser("start-check")
+    six.add_argument("--name", required=True)
+    six.add_argument("--role", required=True)
+    six.add_argument("--cap", type=int, choices=range(1, 100), required=True, metavar="COUNT")
+    six.add_argument("--limit", type=seconds, default=30.0)
     args = parser.parse_args(argv)
+    if args.command == "free-name" and (args.role is None) != (args.cap is None):
+        parser.error("free-name: give --role and --cap together")
     return {"check": check, "stop": stop, "stop-older": stop_older, "free-name": free_name,
-            "duplicates": duplicates}[args.command](args)
+            "duplicates": duplicates, "start-check": start_check}[args.command](args)
 
 
 if __name__ == "__main__":

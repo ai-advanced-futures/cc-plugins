@@ -117,6 +117,13 @@
 #
 # Exit 7: the lifecycle executor is on and the start has no executor operation (PLAN-STORY-1001).
 # Exit 8: the dispatch gate paused the start, or the gate is on and cannot read the store (PLAN-STORY-1003).
+# Exit 9: the role is at its Count (PLAN-STORY-1124, D-12014). The Count is the Count cell of the role row
+# (`N`, or the upper bound of `M–N`; `—`, an empty cell or no Count column: no limit). The counted sessions of
+# a role are its store rows that are live by the probe of `sofa-state session list`, and its store rows that
+# hold an open item. `--free-name` prints no name and exits 9 when the counted sessions plus the names that it
+# would print are more than the Count. A start (fresh, --resume, --story, --dry-run) of a name that is not a
+# counted session exits 9 when the role has its Count of counted sessions; a counted name starts. Exit 5 when
+# the count cannot be read. Both stop no session and start no session.
 # Exit 0 when the session started (or on --dry-run), 1 when claude gave no
 # session id, 2 on a bad argument, a bad ADLC file or a broken App setup, 3 when
 # the session of --resume still runs (no session started, or the copy stopped),
@@ -245,25 +252,39 @@ row="$(awk -F'|' -v role="$role" -v SEP=$'\037' '
   function cell(i) { if (i == 0) return ""; s = trim($i); gsub(/`/, "", s); return s }
   in_table && !/^\|/ { in_table = 0 }
   !in_table && /^\| *Role *\|/ {
-    in_table = 1; m = e = c = o = 0
+    in_table = 1; m = e = c = o = k = 0
     for (i = 2; i <= NF; i++) {
       h = trim($i)
       if (h == "Model") m = i
       else if (h == "Effort") e = i
       else if (h == "Compact at") c = i
       else if (h == "Output style") o = i
+      else if (h == "Count") k = i
     }
     # Section 1 has a "Tools per role" table that also starts with "Role".
     # Only the table with a Model column is the roles table.
     if (m == 0) in_table = 0
     next
   }
-  in_table && cell(2) == role { print cell(m) SEP cell(e) SEP cell(c) SEP cell(o); exit }
+  in_table && cell(2) == role { print cell(m) SEP cell(e) SEP cell(c) SEP cell(o) SEP cell(k); exit }
 ' "$adlc" || true)"
 [ -n "$row" ] || fail "role not in the roles table of $adlc: $role"
-IFS=$'\037' read -r model effort compact style <<<"$row"
+IFS=$'\037' read -r model effort compact style count_cell <<<"$row"
 [ -n "$model" ] || fail "no Model value for role $role in $adlc"
 [ -n "$compact" ] || fail "no Compact at value for role $role in $adlc"
+
+# The Count of the role (PLAN-STORY-1124, section 1): the Count cell of the role row. `N` (1 to 99) gives N.
+# `M–N` or `M-N` (M <= N) gives N, the upper bound. `—`, `-`, an empty cell or a table with no Count column give
+# no Count: the role has no limit, and the Count checks do not run. Each other text exits 2.
+role_count=''
+dash_range='^([1-9][0-9]?)(–|-)([1-9][0-9]?)$'
+if [[ "$count_cell" =~ ^[1-9][0-9]?$ ]]; then
+  role_count="$count_cell"
+elif [[ "$count_cell" =~ $dash_range ]] && [ "${BASH_REMATCH[1]}" -le "${BASH_REMATCH[3]}" ]; then
+  role_count="${BASH_REMATCH[3]}"
+elif [ -n "$count_cell" ] && [ "$count_cell" != "—" ] && [ "$count_cell" != "-" ]; then
+  fail "bad Count value for role $role in $adlc: $count_cell"
+fi
 
 # The shared skills of the role (system design: COMPONENT-19, contracts-21). A
 # fresh start reads the Skills cell of the role row. An entry of the form
@@ -359,7 +380,10 @@ if [ "$free_name" -eq 1 ]; then
   free_rc=0
   # The folder of this script, read before the cd: $0 can be a relative path.
   free_helper="$(cd "$(dirname "$0")" && pwd)/sofa_resume.py"
-  (cd "$cwd" && python3 "$free_helper" free-name --base "$name" --count "$count" --limit "${DISPATCH_RESUME_LIMIT:-30}") || free_rc=$?
+  # With a Count, the helper prints no name and exits 9 when the role is at its Count (PLAN-STORY-1124).
+  free_cap=()
+  [ -z "$role_count" ] || free_cap=(--role "$role" --cap "$role_count")
+  (cd "$cwd" && python3 "$free_helper" free-name --base "$name" --count "$count" ${free_cap[@]+"${free_cap[@]}"} --limit "${DISPATCH_RESUME_LIMIT:-30}") || free_rc=$?
   exit "$free_rc"
 fi
 
@@ -404,6 +428,21 @@ if [ -z "$resume" ] && [ "$dry_run" -eq 0 ]; then
   if [ "$lifecycle_rc" -eq 7 ]; then exit 7; fi
   if [ "$lifecycle_rc" -ne 0 ]; then
     echo "dispatch.sh: warning: sofa-lifecycle guard exited $lifecycle_rc; the start goes on" >&2
+  fi
+fi
+
+# PLAN-STORY-1124, section 3: each run that starts a session (a fresh start, a --resume, a --story start, and
+# --dry-run, which starts nothing) first checks the Count of the role. A name that is not a counted session of
+# the role starts only when the role has fewer counted sessions than its Count; else exit 9. A read that fails
+# exits 5. The check runs before each stop and each start, so exit 9 and exit 5 stop no session. With no Count,
+# the check does not run. DISPATCH_SOFA_RESUME is a test variable.
+if [ -n "$role_count" ]; then
+  count_helper="${DISPATCH_SOFA_RESUME:-$(cd "$(dirname "$0")" && pwd)/sofa_resume.py}"
+  count_rc=0
+  (cd "$cwd" && python3 "$count_helper" start-check --name "$name" --role "$role" --cap "$role_count" --limit "${DISPATCH_RESUME_LIMIT:-30}") >&2 || count_rc=$?
+  if [ "$count_rc" -ne 0 ]; then
+    echo "dispatch.sh: no session started" >&2
+    exit "$count_rc"
   fi
 fi
 
