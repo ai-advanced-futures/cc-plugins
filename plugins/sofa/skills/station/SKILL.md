@@ -146,6 +146,16 @@ The state store is `.sofa/state.db` in the main folder (`sofa-state` CLI in `<sk
 
 Write the state in the store, not in a file of the repository, because it changes every few minutes.
 
+## Rule 6b — Attempts and effects
+
+These rules apply only when `sofa-state attempt show --station <your name>` prints `gate on`. With the gate off, work as before. `<skill folder>/references/effects.md` gives the effect kinds, the `OP` form and the check of each kind (PLAN-STORY-1000, ADR-0048).
+
+- After the `item list` of step 3: run `sofa-state attempt open --station <your name>`. When it exits 3, send `BLOCKED · team` with its stderr line, and do no work. Then run `sofa-state effect open --session <your name>`. For each row, run the check of its kind, then `sofa-state effect end` with the result. Name each `uncertain` row in a `BLOCKED · team` with its `OP`, kind and target, and do not do its step, because no read proves that its action did not happen.
+- At the start of each step that has an action of an effect kind: run `sofa-state item round --id <work order>` 1 time, and use the round in each `OP` of the step.
+- Before each action of an effect kind: run `sofa-state effect begin`. Do the action only when it prints `begin`. After the action, run `sofa-state effect end` with the evidence. When it prints `done`, go to the next step. When it prints `check` (exit 4), run the check of the kind first.
+- When a gated write exits 3: run `sofa-state attempt open` 1 time. When it exits 0, do the write again 1 time. When it exits 3, stop the work and send `BLOCKED · team`.
+- At each step change of a work order: run `sofa-state checkpoint write`. Give IDs and closed words only, never free text, because `checkpoint write` refuses a value that can hold a secret.
+
 ## Rule 7 — The Proofs block of each PR
 
 Each PR description, from every role, ends with this block. Each line has a link or `n/a: <reason>`. A missing line, or an `n/a` with a weak reason, is a review finding.

@@ -353,6 +353,7 @@ file would hold a known private value (a session id, a path, a person login or a
 
 import argparse
 import bisect
+import calendar
 import hashlib
 import json
 import math
@@ -455,6 +456,23 @@ CREATE TABLE IF NOT EXISTS merge_lease_holders (
 -- fingerprint is the SHA-256 of the command and its values. No output is kept.
 CREATE TABLE IF NOT EXISTS request_keys (
     key TEXT PRIMARY KEY, command TEXT NOT NULL, fingerprint TEXT NOT NULL, at TEXT NOT NULL);
+-- PLAN-STORY-1000, ADR-0048: 1 attempt row for each start of a station process (the holder is the first claude
+-- process above the call), the append-only checkpoints of a work order, and 1 effect row for each external action.
+-- The rows hold IDs, SHAs, numbers and closed words only.
+CREATE TABLE IF NOT EXISTS attempts (
+    station TEXT NOT NULL, generation INTEGER NOT NULL,
+    holder_pid INTEGER NOT NULL, holder_start TEXT NOT NULL,
+    session_id TEXT, opened_at TEXT NOT NULL, closed_at TEXT, cause TEXT,
+    PRIMARY KEY (station, generation));
+CREATE TABLE IF NOT EXISTS checkpoints (
+    work_order TEXT NOT NULL, seq INTEGER NOT NULL, station TEXT NOT NULL, generation INTEGER NOT NULL,
+    step TEXT NOT NULL, result TEXT, evidence TEXT, next_step TEXT, child_work TEXT,
+    recovery_count INTEGER NOT NULL DEFAULT 0, at TEXT NOT NULL,
+    PRIMARY KEY (work_order, seq));
+CREATE TABLE IF NOT EXISTS effects (
+    op TEXT PRIMARY KEY, work_order TEXT NOT NULL, kind TEXT NOT NULL, target TEXT NOT NULL,
+    station TEXT NOT NULL, generation INTEGER NOT NULL, begun_at TEXT NOT NULL,
+    outcome TEXT, evidence TEXT, ended_at TEXT, checked_at TEXT);
 """
 
 INTERACTION_KINDS = ["ask", "answer", "veto", "request", "defect"]
@@ -1000,9 +1018,11 @@ def cmd_item_set(con, a):
     --waits-for, and --session of a roadmap row. '' for --id, --state, or --session of a work order exits 2. '' for
     --type gives the row the work type of the rules of STORY-461, so no row stays with no work type."""
     check_item_forms(a)
+    caller = gate_caller(con, item_station(con, a.id, a.session))  # PLAN-STORY-1000: before the write lock
     # 1 write transaction: the reads and the write are 1 step. A refusal rolls back and writes nothing.
     con.execute("BEGIN IMMEDIATE")
     try:
+        attempt_gate(con, item_station(con, a.id, a.session), caller)
         kept, changed = apply_item_set(con, a)
         con.commit()
     except BaseException:
@@ -1226,9 +1246,11 @@ def cmd_item_close(con, a):
     check_item_forms(item)
     if a.request is not None:
         check_request_key(a.request)
+    caller = gate_caller(con, a.session)  # PLAN-STORY-1000; `item close --pr` is not gated (it closes rows of others)
     con.execute("BEGIN IMMEDIATE")
     result = {}
     try:
+        attempt_gate(con, a.session, caller)
         key = a.request
         if key is None:
             marks = ", ".join("?" for _ in ROUND_STATES)
@@ -1324,8 +1346,10 @@ def cmd_item_trip(con, a):
     """Record one hand-over of an item between two roles. With --request K, a second call with K writes nothing."""
     if a.request is not None:
         check_request_key(a.request)
+    caller = gate_caller(con, item_station(con, a.id))  # PLAN-STORY-1000: the station is the holder of the row
     con.execute("BEGIN IMMEDIATE")  # T1: the check and the write under 1 write lock
     try:
+        attempt_gate(con, item_station(con, a.id), caller)
         refuse_retired(con, a, "items", a.id, "--id")
         refuse_private_key(con, "item trip", "items", a.id, "--id")
         with_request(con, a, "item trip", a.request, [a.id, a.from_role, a.to_role], lambda: con.execute(
@@ -1373,8 +1397,10 @@ def cmd_message_log(con, a):
     nothing."""
     if a.request is not None:
         check_request_key(a.request)
+    caller = gate_caller(con, a.from_name)  # PLAN-STORY-1000: the station is --from
     con.execute("BEGIN IMMEDIATE")
     try:
+        attempt_gate(con, a.from_name, caller)
         with_request(con, a, "message log", a.request, [a.type, a.from_name, a.to_name, a.subject], lambda: con.execute(
             "INSERT INTO messages (type, from_name, to_name, subject, at) VALUES (?, ?, ?, ?, ?)",
             (a.type, a.from_name, a.to_name, a.subject, a.at)))
@@ -3688,6 +3714,13 @@ def cmd_prune(con, a):
         con.execute("DELETE FROM messages WHERE at < ?", (limit,))
         con.execute("DELETE FROM request_keys WHERE at < ?", (limit,))
         con.execute("DELETE FROM gate_results WHERE started_at < ?", (gate_limit,))
+        # PLAN-STORY-1000: only rows of a closed work order; an open or uncertain effect stays.
+        closed = ",".join("?" * len(CLOSED_STATES))
+        of_closed = f"work_order IN (SELECT id FROM items WHERE state IN ({closed}))"
+        con.execute(f"DELETE FROM checkpoints WHERE at < ? AND {of_closed}", (limit, *CLOSED_STATES))
+        con.execute(f"DELETE FROM effects WHERE ended_at < ? AND outcome IN ('done', 'not-done') AND {of_closed}",
+                    (limit, *CLOSED_STATES))
+        con.execute("DELETE FROM attempts WHERE closed_at IS NOT NULL AND closed_at < ?", (limit,))
 
 
 # --- gate results and the merge lease (PLAN-STORY-896, ADR-0038) ---
@@ -7657,6 +7690,324 @@ def emit(rows, as_json, columns):
 
 # --- argument parsing ---
 
+# --- attempts, checkpoints and effects (PLAN-STORY-1000, ADR-0048) ---
+# The attempt of a station is the first `claude` process above the call (its process ID and its start time), as the
+# holder of the merge lease. `attempt open` is the only writer of attempt rows, and the newest process wins. The gate of
+# a station is off until `kv attempt.gate.<station>` is `on`. When it is on, a gated write from a process that is not
+# the holder of the open attempt of its station writes nothing and exits 3. A call with no claude process above it, a
+# station with no open attempt and a station with the gate off are not gated. The gate is a consistency guard, not a
+# security boundary (ADR-0033).
+
+ATTEMPT_GATE_KEY = "attempt.gate."
+EFFECT_KINDS = ["push", "pr-open", "pr-comment", "pr-review", "merge", "issue-open", "issue-comment", "slack-post"]
+EFFECT_OUTCOMES = ["done", "not-done", "uncertain"]
+CHECKPOINT_RESULTS = ["ok", "fail", "none"]
+_STEP = re.compile(r"[a-z0-9-]{1,40}")
+# A value of --evidence, --child-work and --target: <kind>:<id> (for example pr:4237, sha:<40 hex>, op:<op>).
+_REF = re.compile(r"[a-z][a-z0-9-]{0,19}:[A-Za-z0-9._:-]{1,128}")
+EVIDENCE_MAX = 5
+CHILD_WORK_MAX = 10
+
+
+def start_order(start):
+    """A sort key of a `ps -o lstart=` start time (1-second steps), or None when the text does not parse."""
+    try:
+        return calendar.timegm(time.strptime(" ".join(start.split()), "%a %b %d %H:%M:%S %Y"))
+    except (ValueError, AttributeError):
+        return None
+
+
+def started_after(a_pid, a_start, b_pid, b_start):
+    """True when process A started after process B. 2 starts in the same second: the higher process ID is newer. A
+    start time that does not parse is never newer, so it takes no attempt."""
+    a, b = start_order(a_start), start_order(b_start)
+    if a is None:
+        return False
+    if b is None:
+        return True
+    return a > b or (a == b and a_pid > b_pid)
+
+
+def gate_on(con, station):
+    if not station:
+        return False
+    row = con.execute("SELECT value FROM kv WHERE key = ?", (ATTEMPT_GATE_KEY + station,)).fetchone()
+    return row is not None and row[0] == "on"
+
+
+def gate_caller(con, station):
+    """The caller of a gated write, found before the write lock: None when the gate of STATION is off (so no `ps` call
+    runs) or when no claude process is above the call (a person in a terminal, A4)."""
+    if not gate_on(con, station):
+        return None
+    try:
+        return lease_caller()
+    except UsageError:
+        return None
+
+
+def open_attempt(con, station):
+    return con.execute("SELECT * FROM attempts WHERE station = ? AND closed_at IS NULL ORDER BY generation DESC",
+                       (station,)).fetchone()
+
+
+def attempt_gate(con, station, caller):
+    """The gate of 1 write. The caller holds the write lock. Exit 3 when the gate of STATION is on, the caller is
+    known, the station has an open attempt, and the caller is not its holder."""
+    if not gate_on(con, station) or caller is None:
+        return
+    row = open_attempt(con, station)
+    if row is None or (row["holder_pid"], row["holder_start"]) == tuple(caller):
+        return
+    raise UsageError(f"stale attempt: {station} generation {row['generation']} is open; this process is not its "
+                     "holder; nothing written", 3)
+
+
+def item_station(con, item_id, session=None):
+    """The station of a write of a work order: SESSION when given, else the holder of the row."""
+    if session:
+        return session
+    row = con.execute("SELECT session FROM items WHERE id = ?", (item_id,)).fetchone()
+    return row["session"] if row and row["session"] else None
+
+
+def cmd_attempt_open(con, a):
+    """Open the attempt of a station for this process. The holder of the open attempt writes nothing. A gone holder
+    or a holder that started before the caller: the next generation, and the older row closes as superseded. A live
+    holder that started after the caller: exit 3, nothing written."""
+    if not _NAME.fullmatch(a.station):
+        raise UsageError(f"--station {plain(a.station)} is not a session name; nothing written", 2)
+    try:
+        caller = lease_caller()  # the ps calls run before the write lock
+    except UsageError:
+        raise UsageError("attempt open: no claude process above this call; nothing written", 3) from None
+    sid = os.environ.get("CLAUDE_CODE_SESSION_ID") or ""
+    con.execute("BEGIN IMMEDIATE")
+    try:
+        row = open_attempt(con, a.station)
+        if row is not None and (row["holder_pid"], row["holder_start"]) == tuple(caller):
+            con.rollback()
+            print(f"generation {row['generation']}")
+            return
+        if (row is not None and process_alive(row["holder_pid"], row["holder_start"])
+                and not started_after(caller[0], caller[1], row["holder_pid"], row["holder_start"])):
+            raise UsageError(f"attempt open: {a.station} generation {row['generation']} is held by a newer live "
+                             "process; nothing written", 3)
+        top = con.execute("SELECT MAX(generation) FROM attempts WHERE station = ?", (a.station,)).fetchone()[0]
+        generation = (top or 0) + 1
+        if row is not None:
+            con.execute("UPDATE attempts SET closed_at = ?, cause = 'superseded' WHERE station = ? AND generation = ?",
+                        (a.at, a.station, row["generation"]))
+        con.execute("INSERT INTO attempts (station, generation, holder_pid, holder_start, session_id, opened_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?)", (a.station, generation, caller[0], caller[1],
+                                                  sid if _UUID.fullmatch(sid) else None, a.at))
+        con.commit()
+    except BaseException:
+        if con.in_transaction:
+            con.rollback()
+        raise
+    print(f"generation {generation}")
+
+
+def cmd_attempt_show(con, a):
+    """Print the gate, the open attempt of a station, and whether this process is its holder (a read)."""
+    row = open_attempt(con, a.station)
+    try:
+        caller = lease_caller()
+    except UsageError:
+        caller = None
+    if caller is None:
+        me = "none"
+    elif row is not None and (row["holder_pid"], row["holder_start"]) == tuple(caller):
+        me = "holder"
+    else:
+        me = "not-holder"
+    out = {"station": a.station, "gate": "on" if gate_on(con, a.station) else "off",
+           "generation": row["generation"] if row else None, "caller": me}
+    if a.json:
+        print(json.dumps(out))
+        return
+    print(f"gate {out['gate']}")
+    print(f"open generation {row['generation']}" if row else "no open attempt")
+    print(f"caller {me}")
+
+
+def item_round(con, item_id):
+    """1, plus each change of the work order from a closed state to an open state (each --reopen)."""
+    closed, opened = ",".join("?" * len(CLOSED_STATES)), ",".join("?" * len(OPEN_STATES))
+    return 1 + con.execute(f"SELECT COUNT(*) FROM item_history WHERE item = ? AND old_state IN ({closed}) "
+                           f"AND new_state IN ({opened})", (item_id, *CLOSED_STATES, *OPEN_STATES)).fetchone()[0]
+
+
+def cmd_item_round(con, a):
+    if con.execute("SELECT 1 FROM items WHERE id = ?", (a.id,)).fetchone() is None:
+        raise UsageError(f"item {plain(a.id)} has no row", 2)
+    print(item_round(con, a.id))
+
+
+def check_refs(flag, values, limit):
+    values = values or []
+    if len(values) > limit:
+        raise UsageError(f"{flag}: at most {limit} values; nothing written", 2)
+    for v in values:
+        if not _REF.fullmatch(v):
+            raise UsageError(f"{flag}: a value is not <kind>:<id> ([a-z][a-z0-9-]*:[A-Za-z0-9._:-]+); nothing "
+                             "written", 2)
+    return " ".join(values) or None
+
+
+def refuse_secret(command, values):
+    if any(v and _SECRET.search(str(v)) for v in values):
+        raise UsageError(f"{command}: a value looks like a secret; nothing written", 2)
+
+
+def check_station_name(session):
+    if not _NAME.fullmatch(session or ""):
+        raise UsageError(f"--session {plain(session or '')} is not a session name; nothing written", 2)
+
+
+def cmd_checkpoint_write(con, a):
+    """Add 1 checkpoint row of a work order (append-only; the highest seq is the current step). Gated."""
+    if not _ID.fullmatch(a.work_order):
+        raise UsageError(f"--work-order {plain(a.work_order)} is not an item id; nothing written", 2)
+    check_station_name(a.session)
+    for flag, word in (("--step", a.step), ("--next-step", a.next_step)):
+        if word is not None and not _STEP.fullmatch(word):
+            raise UsageError(f"{flag}: 1 to 40 characters of [a-z0-9-]; nothing written", 2)
+    if a.result is not None and a.result not in CHECKPOINT_RESULTS:
+        raise UsageError(f"--result: 1 of {', '.join(CHECKPOINT_RESULTS)}; nothing written", 2)
+    if a.recovery_count < 0:
+        raise UsageError("--recovery-count: 0 or more; nothing written", 2)
+    evidence = check_refs("--evidence", a.evidence, EVIDENCE_MAX)
+    child = check_refs("--child-work", a.child_work, CHILD_WORK_MAX)
+    refuse_secret("checkpoint write", [a.work_order, a.step, a.next_step, evidence, child])
+    caller = gate_caller(con, a.session)
+    con.execute("BEGIN IMMEDIATE")
+    try:
+        attempt_gate(con, a.session, caller)
+        row = open_attempt(con, a.session)
+        seq = (con.execute("SELECT MAX(seq) FROM checkpoints WHERE work_order = ?", (a.work_order,)).fetchone()[0]
+               or 0) + 1
+        con.execute("INSERT INTO checkpoints (work_order, seq, station, generation, step, result, evidence, next_step, "
+                    "child_work, recovery_count, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (a.work_order, seq, a.session, row["generation"] if row else 0, a.step, a.result, evidence,
+                     a.next_step, child, a.recovery_count, a.at))
+        con.commit()
+    except BaseException:
+        con.rollback()
+        raise
+    print(f"seq {seq}")
+
+
+def cmd_checkpoint_show(con, a):
+    rows = con.execute("SELECT * FROM checkpoints WHERE work_order = ? ORDER BY seq", (a.work_order,)).fetchall()
+    if not a.all:
+        rows = rows[-1:]
+    out = [dict(r) for r in rows]
+    if a.json:
+        print(json.dumps(out))
+        return
+    if not out:
+        print(f"{plain(a.work_order)}: no checkpoint")
+    for r in out:
+        print(" ".join(f"{k}={plain(str(v))}" for k, v in r.items() if v is not None))
+
+
+def effect_row(con, op):
+    return con.execute("SELECT * FROM effects WHERE op = ?", (op,)).fetchone()
+
+
+def cmd_effect_begin(con, a):
+    """Open the effect OP before its action. Print `begin <op>` (act), `done <op> <evidence>` (do not act), or
+    `check <op> <kind> <target>` with exit 4 (run the read-only check of the kind first). Gated."""
+    check_request_key(a.request)
+    if not _ID.fullmatch(a.work_order):
+        raise UsageError(f"--work-order {plain(a.work_order)} is not an item id; nothing written", 2)
+    check_station_name(a.session)
+    if a.kind not in EFFECT_KINDS:
+        raise UsageError(f"--kind: 1 of {', '.join(EFFECT_KINDS)}; nothing written", 2)
+    check_refs("--target", [a.target], 1)
+    refuse_secret("effect begin", [a.request, a.work_order, a.target])
+    caller = gate_caller(con, a.session)
+    con.execute("BEGIN IMMEDIATE")
+    try:
+        attempt_gate(con, a.session, caller)
+        row = effect_row(con, a.request)
+        if row is not None and (row["work_order"], row["kind"], row["target"]) != (a.work_order, a.kind, a.target):
+            raise UsageError("effect begin: the op was used for another effect; nothing written", 2)
+        attempt = open_attempt(con, a.session)
+        generation = attempt["generation"] if attempt else 0
+        if row is None:
+            con.execute("INSERT INTO effects (op, work_order, kind, target, station, generation, begun_at) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                        (a.request, a.work_order, a.kind, a.target, a.session, generation, a.at))
+            line = f"begin {a.request}"
+        elif row["outcome"] == "not-done":
+            con.execute("UPDATE effects SET station = ?, generation = ?, begun_at = ?, outcome = NULL, evidence = NULL, "
+                        "ended_at = NULL WHERE op = ?", (a.session, generation, a.at, a.request))
+            line = f"begin {a.request}"
+        elif row["outcome"] == "done":
+            line = f"done {a.request} {row['evidence'] or ''}".rstrip()
+        else:  # open (any attempt) or uncertain
+            con.rollback()
+            print(f"check {a.request} {row['kind']} {row['target']}")
+            raise Quiet("", 4)
+        con.commit()
+    except BaseException:
+        if con.in_transaction:
+            con.rollback()
+        raise
+    print(line)
+
+
+def cmd_effect_end(con, a):
+    """Record the outcome of the effect OP. Gated. Open: any outcome. uncertain: done or not-done (a later check proved
+    it), or uncertain again (only checked_at changes). done: only the same outcome with the same evidence (nothing
+    written). Each other change: exit 2."""
+    check_request_key(a.request)
+    check_station_name(a.session)
+    if a.outcome not in EFFECT_OUTCOMES:
+        raise UsageError(f"--outcome: 1 of {', '.join(EFFECT_OUTCOMES)}; nothing written", 2)
+    evidence = check_refs("--evidence", a.evidence, EVIDENCE_MAX)
+    refuse_secret("effect end", [a.request, evidence])
+    caller = gate_caller(con, a.session)
+    con.execute("BEGIN IMMEDIATE")
+    try:
+        attempt_gate(con, a.session, caller)
+        row = effect_row(con, a.request)
+        if row is None:
+            raise UsageError("effect end: no effect row of this op; begin it first; nothing written", 2)
+        if row["station"] != a.session:
+            raise UsageError(f"effect end: the op is an effect of {plain(row['station'])}; nothing written", 2)
+        now = row["outcome"]
+        if now is None or (now == "uncertain" and a.outcome != "uncertain"):
+            con.execute("UPDATE effects SET outcome = ?, evidence = ?, ended_at = ?, checked_at = ? WHERE op = ?",
+                        (a.outcome, evidence, a.at, a.at, a.request))
+        elif now == "uncertain":
+            con.execute("UPDATE effects SET checked_at = ? WHERE op = ?", (a.at, a.request))
+        elif not (now == "done" and a.outcome == "done" and evidence == row["evidence"]):
+            raise UsageError(f"effect end: the outcome is {now}; it does not change to {a.outcome}; nothing written", 2)
+        con.commit()
+    except BaseException:
+        con.rollback()
+        raise
+
+
+def cmd_effect_open(con, a):
+    """Print each effect with no outcome or with `uncertain` (a read)."""
+    sql = "SELECT * FROM effects WHERE (outcome IS NULL OR outcome = 'uncertain')"
+    args = ()
+    if a.session:
+        sql, args = sql + " AND station = ?", (a.session,)
+    rows = [dict(r) for r in con.execute(sql + " ORDER BY begun_at, op", args)]
+    if a.json:
+        print(json.dumps(rows))
+        return
+    for r in rows:
+        print(f"{r['outcome'] or 'open'} {r['op']} {r['kind']} {r['target']} {r['station']} generation "
+              f"{r['generation']}")
+
+
 def build_parser():
     """Build the argparse tree. --db and --at are accepted before and after the command words."""
     def add_common(parser, default):
@@ -8000,8 +8351,55 @@ def build_parser():
     sp.add_argument("--after", required=True, help="T3..T4")
     sp.add_argument("--json", action="store_true")
 
-    sp = leaf(top, "prune", cmd_prune, "remove heartbeats, messages and request keys older than N days, and gate results older "
-              "than 14 days")
+    att = group("attempt", "the attempt of a station (PLAN-STORY-1000, ADR-0048); the holder is the first claude process "
+               "above the call")
+    sp = leaf(att, "open", cmd_attempt_open, "open the attempt of a station for this process; the holder writes nothing; "
+              "a gone or older holder gets superseded; exit 3 when a newer live process holds it or no claude process "
+              "is above the call")
+    sp.add_argument("--station", required=True)
+    sp = leaf(att, "show", cmd_attempt_show, "print the gate, the open attempt of a station, and whether this process "
+              "is its holder (a read command)")
+    sp.add_argument("--station", required=True)
+    sp.add_argument("--json", action="store_true")
+    sp = leaf(i, "round", cmd_item_round, "print the round of a work order: 1, plus each reopen (a read command; exit "
+              "2 when the work order has no row)")
+    sp.add_argument("--id", required=True)
+    gated = " Gated: exit 3 when the gate of the station is on and this process is not the holder of its open attempt."
+    cp = group("checkpoint", "the append-only checkpoints of a work order (PLAN-STORY-1000)")
+    sp = leaf(cp, "write", cmd_checkpoint_write, "add 1 checkpoint row; IDs and closed words only." + gated)
+    sp.add_argument("--work-order", dest="work_order", required=True)
+    sp.add_argument("--session", required=True, help="your name (the station)")
+    sp.add_argument("--step", required=True, help="1 to 40 characters of [a-z0-9-]")
+    sp.add_argument("--result", help="ok, fail or none")
+    sp.add_argument("--evidence", action="append", help="<kind>:<id>, at most 5")
+    sp.add_argument("--next-step", dest="next_step")
+    sp.add_argument("--child-work", dest="child_work", action="append", help="<kind>:<id>, at most 10")
+    sp.add_argument("--recovery-count", dest="recovery_count", type=int, default=0)
+    sp = leaf(cp, "show", cmd_checkpoint_show, "print the current checkpoint of a work order, or each with --all")
+    sp.add_argument("--work-order", dest="work_order", required=True)
+    sp.add_argument("--all", action="store_true")
+    sp.add_argument("--json", action="store_true")
+    ef = group("effect", "1 row for each external action of a work order (PLAN-STORY-1000, ADR-0048)")
+    sp = leaf(ef, "begin", cmd_effect_begin, "open the effect before its action: prints begin (act), done (do not "
+              "act), or check with exit 4 (run the read-only check of the kind first)." + gated)
+    sp.add_argument("--request", required=True, help="the op: <work order>.r<round>.<kind>.<anchor>")
+    sp.add_argument("--work-order", dest="work_order", required=True)
+    sp.add_argument("--session", required=True)
+    sp.add_argument("--kind", required=True, help=", ".join(EFFECT_KINDS))
+    sp.add_argument("--target", required=True, help="<kind>:<id>")
+    sp = leaf(ef, "end", cmd_effect_end, "record the outcome of an effect: done, not-done or uncertain; exit 2 for a "
+              "change that the rules refuse." + gated)
+    sp.add_argument("--request", required=True)
+    sp.add_argument("--session", required=True)
+    sp.add_argument("--outcome", required=True)
+    sp.add_argument("--evidence", action="append", help="<kind>:<id>, at most 5")
+    sp = leaf(ef, "open", cmd_effect_open, "print each effect with no outcome or with uncertain (a read command)")
+    sp.add_argument("--session")
+    sp.add_argument("--json", action="store_true")
+
+    sp = leaf(top, "prune", cmd_prune, "remove heartbeats, messages and request keys older than N days, gate results older "
+              "than 14 days, and the checkpoints, the ended effects and the closed attempts of closed work orders "
+              "older than N days")
     sp.add_argument("--days", required=True, type=int)
     return p
 

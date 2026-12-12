@@ -92,6 +92,12 @@ export function upsertArgs(name: string, id: string, member: Member): string[] {
   return member.model === null ? args : [...args, '--model', member.model]
 }
 
+// The sofa-state arguments that open the attempt of the station for this process (PLAN-STORY-1000, ADR-0048).
+// sofa-state finds the holder: the first claude process above the call.
+export function attemptArgs(name: string): string[] {
+  return ['attempt', 'open', '--station', name]
+}
+
 // The sofa-state arguments that record the colour /color set.
 export function colourArgs(name: string, colour: string): string[] {
   return ['session', 'colour', '--name', name, '--colour', colour]
@@ -195,7 +201,11 @@ export const register: Register = on => {
         .run({ command: 'color', args: colour })
         .then(() => state(colourArgs(name, colour)))
         .catch(log)
-    state(upsertArgs(name, id, member)).catch(log)
+    // The attempt opens after the upsert. A failed open only logs: the station rule runs it again at its first
+    // gated write that exits 3.
+    state(upsertArgs(name, id, member))
+      .then(() => state(attemptArgs(name)))
+      .catch(log)
     return result
   })
 
