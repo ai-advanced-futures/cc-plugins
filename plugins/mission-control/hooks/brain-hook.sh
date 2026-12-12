@@ -26,6 +26,13 @@
 #   no note                                        exit 0, no output
 #   notes, and no error on a changed page          exit 0, the notes as additionalContext
 #   an error on a changed page, or a failed step   exit 2, the output on stderr
+#   no uv and no good python3                      exit 0, the setup line as additionalContext
+#
+# The runner of the scripts, in this order (STORY-35): the variable that
+# PYTHON_VAR names, uv on PATH, uv in a folder of BRAIN_UV_PATHS (default: the
+# uv executable folders, ~/.cargo/bin, /opt/homebrew/bin, /usr/local/bin), then
+# a python3 that is 3.11 or newer and has pyyaml and jsonschema. With no
+# runner, the hook runs no step.
 #
 # The same file ships in 9 plugins. Find the copies with
 # `ls plugins/*/hooks/brain-hook.sh`, and change all copies together.
@@ -48,6 +55,35 @@ except Exception:
     print('')
 " 2>/dev/null
   fi
+}
+
+# pick_runner PYTHON: fill the array runner with the command that starts a
+# script. PYTHON is the value of the Python variable of the hook (the tests set
+# it). Then uv on PATH, then uv in the folders of BRAIN_UV_PATHS (default: the
+# uv executable folders, the folder of uv installers before 0.5.0, and the
+# Homebrew folders), then a python3 that is 3.11
+# or newer and has pyyaml and jsonschema. Return 1 when no runner is found.
+pick_runner() {
+  local dir dirs cargo
+  if [ -n "$1" ]; then runner=("$1"); return 0; fi
+  if command -v uv >/dev/null 2>&1; then runner=(uv run --quiet); return 0; fi
+  if [ -n "${BRAIN_UV_PATHS+set}" ]; then
+    dirs="$BRAIN_UV_PATHS"
+  else
+    cargo="${CARGO_HOME:-${HOME:+$HOME/.cargo}}"
+    dirs="${XDG_BIN_HOME:-}:${XDG_DATA_HOME:+$XDG_DATA_HOME/../bin}:${HOME:+$HOME/.local/bin}:${cargo:+$cargo/bin}:/opt/homebrew/bin:/usr/local/bin"
+  fi
+  while [ -n "$dirs" ]; do
+    dir="${dirs%%:*}"
+    case "$dirs" in *:*) dirs="${dirs#*:}" ;; *) dirs="" ;; esac
+    if [ -n "$dir" ] && [ -f "$dir/uv" ] && [ -x "$dir/uv" ]; then
+      runner=("$dir/uv" run --quiet); return 0
+    fi
+  done
+  if python3 -P -c 'import sys; sys.version_info >= (3, 11) or sys.exit(1); import yaml, jsonschema' >/dev/null 2>&1; then
+    runner=(python3); return 0
+  fi
+  return 1
 }
 
 # Print the folder of each bundle of the brain that exists under the root $1.
@@ -88,13 +124,12 @@ case "$tool" in
   *) exit 0 ;;
 esac
 
-python_bin="${!PYTHON_VAR:-}"
-run() {
-  if [ -n "$python_bin" ]; then "$python_bin" "$@"
-  elif command -v uv >/dev/null 2>&1; then uv run --quiet "$@"
-  else python3 "$@"
-  fi
-}
+if ! pick_runner "${!PYTHON_VAR:-}"; then
+  printf '{"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": "%s"}}\n' \
+    "$SAVE_SCRIPT hook: the regen and the checks did not run, because no uv and no python3 3.11 or newer with pyyaml and jsonschema was found. Install uv, or put its folder on PATH (for example /opt/homebrew/bin or ~/.local/bin), then run $SAVE_SCRIPT regen and $SAVE_SCRIPT check."
+  exit 0
+fi
+run() { "${runner[@]}" "$@"; }
 
 # The changed page (standard section 9) is the file of the event.
 git_dir="$(git -C "$root" rev-parse --absolute-git-dir 2>/dev/null)"
