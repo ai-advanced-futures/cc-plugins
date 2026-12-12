@@ -450,9 +450,17 @@ def start_check(args):
     """Exit 0 when a start of --name keeps the role at its Count or under it, else exit 9 (PLAN-STORY-1124,
     section 3). A counted name starts (a fresh restart adds no session). A name that is not counted starts only
     when the role has fewer counted sessions than its Count. It reads the name, not the number in the name.
-    Exit 5 when a read fails. It starts and stops no session."""
+    Exit 5 when a read fails. It starts and stops no session.
+
+    With --after-stop (PLAN-STORY-1149) it counts as if --name is stopped already: a live row of --name is read
+    as stopped, so it is counted only when it holds an open item. An unknown row does not change, so a failed
+    read of the session list still exits 5."""
     try:
         sessions = store_json(["session", "list"], args.limit)
+        if args.after_stop:
+            sessions = [dict(row, liveness=LIVENESS[1])
+                        if row.get("name") == args.name and row.get("liveness") == LIVENESS[0] else row
+                        for row in sessions]
         items = store_json(["item", "list", "--open"], args.limit)
         counted = counted_sessions(args.role, sessions, items)
     except Unread as why:
@@ -606,6 +614,7 @@ def main(argv=None):
     six.add_argument("--role", required=True)
     six.add_argument("--cap", type=int, choices=range(1, 100), required=True, metavar="COUNT")
     six.add_argument("--limit", type=seconds, default=30.0)
+    six.add_argument("--after-stop", action="store_true")
     args = parser.parse_args(argv)
     if args.command == "free-name" and (args.role is None) != (args.cap is None):
         parser.error("free-name: give --role and --cap together")

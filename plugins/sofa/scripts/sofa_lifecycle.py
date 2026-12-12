@@ -3,7 +3,9 @@
 Each request is 1 run of the command. A run is the executor only while it holds the row `lifecycle_lock`. Each
 lifecycle operation is 1 row of `lifecycle_ops`, written before and after each external step (a stop, a launch).
 Each run reconciles the rows that are not final before it acts. A step that a read cannot prove is `held`, never
-done again. The executor is off until `kv lifecycle.executor` is `on`; the build turns it on for no team.
+done again. A restart counts the sessions of the role before the stop (PLAN-STORY-1149): at the Count of the role,
+and when the count cannot be read, the station is not stopped. The executor is off until `kv lifecycle.executor` is
+`on`; the build turns it on for no team.
 
 Commands: request, reconcile, show, release-hold, guard (the check of `dispatch.sh`).
 Exit codes: 0 confirmed, 2 bad argument, 3 refused, 4 held or failed, 5 unavailable, 6 launched, 7 guard refusal.
@@ -58,6 +60,7 @@ OPEN = ("checked", "stopping", "stopped", "launching", "launched")
 RELOAD_ROLES = ("hitl", "requests", "monitoring")
 NO_RESTART = ("auth", "permission", "usage")
 BUDGET = 2
+AT_COUNT = 9  # the exit code of dispatch.sh: the role is at its Count (PLAN-STORY-1124)
 EXIT = {"confirmed": 0, "refused": 3, "held": 4, "failed": 4, "launched": 6}
 _APPROVED = re.compile(r"D-[0-9]{1,9}|PR [0-9]{1,9}|#[0-9]{1,9}")
 _SHORT = re.compile(r"[0-9a-f]{8}")
@@ -343,7 +346,7 @@ def role_and_n(con, station):
     row = session_row(con, station)
     role = row["role"] if row and row["role"] else None
     if not role:
-        raise Stop(3, f"{station}: no role in the store row")
+        return None, None
     m = re.fullmatch(r".*-" + re.escape(role) + r"-([1-9][0-9]*)", station)
     return role, (m.group(1) if m else None)
 
@@ -358,7 +361,23 @@ def do_rescue(con, op, target):
     return wait_confirm(con, op)
 
 
-def do_restart(con, op, target, prompt_file, adlc):
+def dispatch_argv(adlc, role, n):
+    return [dispatch_cmd(), "--adlc", adlc, "--role", role] + (["--n", n] if n else [])
+
+
+def count_restart(adlc, role, n):
+    """The Count check before the stop (PLAN-STORY-1149): return (state, result, evidence) when the Count does not
+    permit a start after the stop, else None. It runs outside a transaction, because the helper of `dispatch.sh`
+    writes the store."""
+    env = {k: v for k, v in os.environ.items() if k != "SOFA_LIFECYCLE_OP"}
+    rc = run_ext(dispatch_argv(adlc, role, n) + ["--check-restart"], env)
+    if rc == 0:
+        return None
+    state, result = ("refused", "at-count") if rc == AT_COUNT else ("held", "count-unknown")
+    return state, result, evidence(f"exit:{rc}")
+
+
+def do_restart(con, op, target, prompt_file, adlc, role, n):
     row = get(con, op)
     put(con, op, state="stopping", acted=1)
     rc = run_ext([claude_cmd(), "stop", target["id"]])
@@ -375,11 +394,7 @@ def do_restart(con, op, target, prompt_file, adlc):
             return get(con, op)
         time.sleep(env_seconds("SOFA_LIFECYCLE_POLL", 2))
     put(con, op, state="stopped")
-    role, n = role_and_n(con, row["station"])
-    argv = [dispatch_cmd(), "--adlc", adlc, "--role", role]
-    if n:
-        argv += ["--n", n]
-    argv += ["--prompt-file", prompt_file]
+    argv = dispatch_argv(adlc, role, n) + ["--prompt-file", prompt_file]
     env = dict(os.environ, SOFA_LIFECYCLE_OP=op)
     for launch in (1, 2):
         put(con, op, state="launching", launches=launch)
@@ -387,6 +402,10 @@ def do_restart(con, op, target, prompt_file, adlc):
         if rc == 0:
             put(con, op, state="launched", evidence=evidence(f"exit:{rc}"))
             return wait_confirm(con, op)
+        if rc == AT_COUNT:
+            # The Count filled between the check and the start. A second start gives the same answer.
+            put(con, op, state="held", result="stopped-at-count", evidence=evidence(f"exit:{rc}"))
+            return get(con, op)
         if rc in (3, 4, 6):
             put(con, op, state="failed", result="dispatch-failed", evidence=evidence(f"exit:{rc}"))
             return get(con, op)
@@ -517,24 +536,39 @@ def request_steps(con, a, caller):
             rows, unread = agents(), False
         except Unread:
             rows, unread = [], True
+        adlc = role = n = None
+        early = None      # (state, result, evidence) of a restart that must not go to the stop
+        if a.kind == "restart":
+            state, result = check_request(con, a, caller, rows, unread)
+            role, n = role_and_n(con, a.station)
+            if state:
+                early = (state, result, None)
+            elif not role:
+                early = ("refused", "no-role", None)
+            else:
+                adlc = a.adlc or default_adlc()
+                early = count_restart(adlc, role, n)
         now = ss.now_iso()
         con.execute("BEGIN IMMEDIATE")
         try:
             state, result = check_request(con, a, caller, rows, unread)
+            proof = None
             if state == "unavailable":
                 con.rollback()
                 raise Stop(5, "unavailable: claude agents cannot be read; nothing written")
+            if state is None and early:
+                state, result, proof = early
             if state is None and k14(con, a):
                 state, result = "held", "shared-hold"                                           # K14
             if state is None and a.cause == "stall":
                 stall_record(con, a)
             opid = new_op_id(con, a.station, a.kind, a.expect_generation)
             con.execute("INSERT INTO lifecycle_ops (op, request, station, kind, cause, requester, expect_session, "
-                        "expect_generation, state, result, created_at, updated_at) "
-                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        "expect_generation, state, result, evidence, created_at, updated_at) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                         (opid, a.request, a.station, a.kind, a.cause, requester_of(con, caller) or "none",
                          a.expect_session, a.expect_generation, state or "checked",
-                         result if state else None, now, now))
+                         result if state else None, proof, now, now))
             con.commit()
         except BaseException:
             if con.in_transaction:
@@ -545,7 +579,7 @@ def request_steps(con, a, caller):
         target = result
         if a.kind == "rescue":
             return do_rescue(con, opid, target)
-        return do_restart(con, opid, target, a.prompt_file, a.adlc or default_adlc())
+        return do_restart(con, opid, target, a.prompt_file, adlc, role, n)
     finally:
         drop_lock(con)
 

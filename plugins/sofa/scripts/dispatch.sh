@@ -34,6 +34,7 @@
 #   dispatch.sh --adlc <main folder>/docs/adlc.md --role story-station [--n <number>] --story <story id>
 #               (--prompt-file <file> | --prompt <text>) [--cwd <main folder>] [--dry-run]
 #   dispatch.sh --adlc <path to docs/adlc.md> --role <role> --free-name [--count <k>] [--cwd <main folder>]
+#   dispatch.sh --adlc <main folder>/docs/adlc.md --role <role> [--n <number>] --check-restart [--cwd <main folder>]
 #
 # The script reads the team prefix and the row of the role from the ADLC file,
 # then runs `claude --bg` with the model, effort, compact value and output style
@@ -116,6 +117,12 @@
 # start print the same name: a caller that starts k sessions asks for k names.
 # Exit 5 when the sessions or the store cannot be read.
 #
+# With --check-restart the script starts and stops no session (PLAN-STORY-1149). It answers 1 question: does the
+# Count of the role permit a start of this name after the stop of its live session? The lifecycle executor asks it
+# before the stop. It counts the name as stopped (`sofa_resume.py start-check --after-stop`). Exit 0: permitted, or
+# the role has no Count. Exit 9: at the Count. Exit 5: the count cannot be read. Exit 2: a bad argument or a bad
+# Count cell. The store name line check, the guard, the App settings and the dispatch gate do not run.
+#
 # Exit 7: the lifecycle executor is on and the start has no executor operation (PLAN-STORY-1001).
 # Exit 8: the dispatch gate paused the start, or the gate is on and cannot read the store (PLAN-STORY-1003).
 # Exit 9: the role is at its Count (PLAN-STORY-1124, D-12014). The Count is the Count cell of the role row
@@ -137,11 +144,12 @@ set -euo pipefail
 
 usage='usage: dispatch.sh --adlc <main folder>/docs/adlc.md --role <role> [--n <number>] (--prompt-file <file> | --prompt <text>) [--resume <session id>] [--cwd <main folder>] [--dry-run]
        dispatch.sh --adlc <main folder>/docs/adlc.md --role story-station [--n <number>] --story <story id> (--prompt-file <file> | --prompt <text>) [--cwd <main folder>] [--dry-run]
-       dispatch.sh --adlc <main folder>/docs/adlc.md --role <role> --free-name [--count <k>] [--cwd <main folder>]'
+       dispatch.sh --adlc <main folder>/docs/adlc.md --role <role> --free-name [--count <k>] [--cwd <main folder>]
+       dispatch.sh --adlc <main folder>/docs/adlc.md --role <role> [--n <number>] --check-restart [--cwd <main folder>]'
 
 fail() { echo "dispatch.sh: $*" >&2; exit 2; }
 
-adlc='' role='' n='' prompt_file='' prompt='' resume='' cwd="$PWD" dry_run=0 free_name=0 count='' story='' story_given=0
+adlc='' role='' n='' prompt_file='' prompt='' resume='' cwd="$PWD" dry_run=0 free_name=0 check_restart=0 count='' story='' story_given=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --story) story="${2:-}"; story_given=1; shift 2 ;;
@@ -154,6 +162,7 @@ while [ $# -gt 0 ]; do
     --cwd) cwd="${2:-}"; shift 2 ;;
     --dry-run) dry_run=1; shift ;;
     --free-name) free_name=1; shift ;;
+    --check-restart) check_restart=1; shift ;;
     --count) count="${2:-}"; shift 2 ;;
     -h|--help) echo "$usage"; exit 0 ;;
     *) fail "unknown argument: $1"$'\n'"$usage" ;;
@@ -172,7 +181,9 @@ if [ -n "$prompt_file" ]; then
   # text as it is in the file, with its newlines in the middle.
   prompt="$(cat "$prompt_file"; printf x)"; prompt="${prompt%x}"
 fi
-if [ "$free_name" -eq 1 ]; then
+if [ "$check_restart" -eq 1 ]; then
+  [ -z "$prompt_file$prompt$resume$count" ] && [ "$dry_run$free_name$story_given" = 000 ] || fail "--check-restart takes only --adlc, --role, --n and --cwd"
+elif [ "$free_name" -eq 1 ]; then
   [ -z "$n$prompt$resume" ] && [ "$dry_run" -eq 0 ] || fail "--free-name takes only --adlc, --role, --count and --cwd"
   count="${count:-1}"
   [[ "$count" =~ ^[1-9][0-9]?$ ]] || fail "--count must be a number from 1 to 99, got: $count"
@@ -310,7 +321,7 @@ fi
 # A resume and --free-name keep the prompt byte for byte. So does a role with
 # no such entry and a table with no Skills column, when the prompt of the
 # caller has no such line.
-if [ -z "$resume" ] && [ "$free_name" -eq 0 ]; then
+if [ -z "$resume" ] && [ -n "$prompt" ]; then
   skills_cell="$(awk -F'|' -v role="$role" '
     function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
     in_table && !/^\|/ { in_table = 0 }
@@ -388,6 +399,21 @@ if [ "$free_name" -eq 1 ]; then
   exit "$free_rc"
 fi
 
+# The Count check of this name, with the exit code of `sofa_resume.py start-check`: 0, 9 or 5. A caller runs it only
+# with a Count. DISPATCH_SOFA_RESUME is a test variable.
+start_check() {
+  # The helper path is read before the cd: $0 can be a relative path.
+  local helper="${DISPATCH_SOFA_RESUME:-$(cd "$(dirname "$0")" && pwd)/sofa_resume.py}"
+  (cd "$cwd" && python3 "$helper" start-check --name "$name" --role "$role" --cap "$role_count" --limit "${DISPATCH_RESUME_LIMIT:-30}" "$@") >&2
+}
+
+# --check-restart (PLAN-STORY-1149): give the result of the Count check after a stop of the name, and do nothing more.
+if [ "$check_restart" -eq 1 ]; then
+  restart_rc=0
+  [ -z "$role_count" ] || start_check --after-stop || restart_rc=$?
+  exit "$restart_rc"
+fi
+
 # A fresh start whose prompt names another store name starts no session, also on
 # --dry-run. Why: the session name comes from --role and --n, and the session
 # writes its store row with the name of the prompt. With no --n, each extra
@@ -436,11 +462,10 @@ fi
 # --dry-run, which starts nothing) first checks the Count of the role. A name that is not a counted session of
 # the role starts only when the role has fewer counted sessions than its Count; else exit 9. A read that fails
 # exits 5. The check runs before each stop and each start, so exit 9 and exit 5 stop no session. With no Count,
-# the check does not run. DISPATCH_SOFA_RESUME is a test variable.
+# the check does not run.
 if [ -n "$role_count" ]; then
-  count_helper="${DISPATCH_SOFA_RESUME:-$(cd "$(dirname "$0")" && pwd)/sofa_resume.py}"
   count_rc=0
-  (cd "$cwd" && python3 "$count_helper" start-check --name "$name" --role "$role" --cap "$role_count" --limit "${DISPATCH_RESUME_LIMIT:-30}") >&2 || count_rc=$?
+  start_check || count_rc=$?
   if [ "$count_rc" -ne 0 ]; then
     echo "dispatch.sh: no session started" >&2
     exit "$count_rc"
