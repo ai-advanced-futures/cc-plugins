@@ -158,7 +158,7 @@ A bullet is the spec of one script or of one area of `sofa-state`.
   In that mode each action is a `req_button` (`data-request`, `data-target`).
   `inbox import --file F` (`inbox_import`, `item_form`) reads 1 JSON object (each key is the id of a document of `requests`, its value is the `items` list; a JSON list exits 1; a document value that is not a list gives 1 `refused` line) and handles only the items whose `state` is `sent`, at most `LIVE_ITEMS_MAX` (50) in all.
   The viewer of an item is its document id; an item with another `viewer` is refused.
-  It reads the person pages (`sofa-people list --json`, `SOFA_PEOPLE` in the tests) and the map (`sofa-state kv list --prefix floor.viewer.`, a value is a slug, an empty value is no map) 1 time, each child in its own process group with a time limit of 60 seconds; when a read fails it prints 1 `sofa-floor:` line, exits 1 and writes nothing (PLAN-STORY-779).
+  It reads the human team (`sofa-people list --json`, `SOFA_PEOPLE` in the tests) and the map (`sofa-state kv list --prefix floor.viewer.`, a value is a slug, an empty value is no map) 1 time, each child in its own process group with a time limit of 60 seconds; when a read fails it prints 1 `sofa-floor:` line, exits 1 and writes nothing (PLAN-STORY-779).
   A data fault of 1 item gives 1 `refused` line, and a fault of the inbox exits 1 (PLAN-STORY-780).
   An option is 1 to 3 ASCII digits (`_OPTION`), and `one_line` checks the answer, the condition and the reply of `inbox reply`: 1 to 500 characters, none in the categories `Cc`, `Cf`, `Cs`, `Zl` or `Zp`.
   An item of a viewer with no person page is refused with its viewer id.
@@ -172,14 +172,20 @@ A bullet is the spec of one script or of one area of `sofa-state`.
   Each refusal exits 2, writes nothing, and names no value or key.
   A new item id or session name that holds a private value of the guard is refused where a writer makes it, also as a reference: `item set --id` and `--session`, `session upsert --name` and `--item`, `session heartbeat` and `session colour --name`, `item trip --id`, `queue set` ITEM, `chore open --item`, and the `--story` of `decision log`, `ask open` and `interaction log` (`refuse_private_key`).
   An existing key passes.
-  - `ask ack`, `recommend decide` and `chore done` with `--by human:<x>` read the person pages of the main folder (`readiness.person_pages`, the source of `sofa-people list --json`) before the write lock, and refuse `x` when it is not the `github` field of a person page (casefold).
-    With no bundle or no person page with a `github` field, they refuse (fail closed).
-    `chore done --by <role>` reads no page.
+  - `ask ack`, `recommend decide` and `chore done` with `--by human:<x>` read the rows of the table `people` (the human team, the source of `sofa-people list --json`) before the write lock, and refuse `x` when it is not the `github` field of a person (casefold).
+    They read no page and start no git, with 1 exception: a store that has no `kv` key `people.synced_at` gets the person pages of the main folder first (`readiness.person_pages`), 1 time.
+    With no person who has a `github` field, they refuse (fail closed).
+    `chore done --by <role>` reads no person.
+  - `people upsert --file FILE [--replace] [--dry-run]` writes the table `people`, 1 row for each object of FILE (a JSON list of the objects of `sofa-people list --json`; `-` is stdin), and sets `people.synced_at`.
+    `--replace` also removes each person that FILE does not hold.
+    Only `sofa-people add` and `sofa-people sync` call it.
+    It prints counts only, and a refusal (exit 2) names the number of the person and the field, never a value.
+    No snapshot section reads the table.
   - `ask ack`, `recommend decide`, `chore done`, `decision log`, `interaction log` (each `--by human:<x>`) and `item set --waits-on human:<x>` refuse `x` (4 characters or more) when it is in a live key of `ROW_TABLES` in any letter case: `<leaf>: the login is in <n> live keys of <table>[, <n> live keys of <table>]; run sofa-state snapshot fix-logins --dry-run, or rename the keys; no change`.
   - `item set` refuses a new `--id`, and `session upsert` a new `--name`, that holds a value of `private_values(keys_only=True)` (no path kind, no git): `item set: the new id holds <kind>; give another id; no change`.
     An existing key passes.
     `item rename --to` keeps its exit 1 (D-10696).
-  - `snapshot fix-logins [--dry-run]` (only the operator, ADR-0016): in `decisions.decided_by`, `interactions.by_whom`, `need_acks.by_whom`, `items.waits_on`, `recommendations.decided_by` and `chores.done_by`, it changes `human:<slug>` to `human:<github>` of the person page, after 1 copy of the store, in 1 transaction.
+  - `snapshot fix-logins [--dry-run]` (only the operator, ADR-0016): in `decisions.decided_by`, `interactions.by_whom`, `need_acks.by_whom`, `items.waits_on`, `recommendations.decided_by` and `chores.done_by`, it changes `human:<slug>` to `human:<github>` of the person (a row of `people`), after 1 copy of the store, in 1 transaction.
     It prints `<table>.<column>: <n> rows changed` (`would change` with `--dry-run`, which writes nothing) and `left: <n> values that are not a slug or a github login`.
 - The check of a retired key (STORY-503, ADR-0016): in the transaction of the change, each of the 4 row leaves writes the `kv` key `rows.retired.<table>.<digest>` with the value `--at`, as an upsert.
   `<table>` is `items` or `sessions`, and `<digest>` is the sha256 hex of the old key in `casefold()`, so the store keeps no old key and 2 keys that differ only in letter case have 1 digest.
@@ -197,7 +203,7 @@ A bullet is the spec of one script or of one area of `sofa-state`.
   `interaction void` has no such check either, although `story_metrics` reads `interaction_voids` (STORY-525): it takes no story key, and a void row names `interactions.id`, so a rename of `interactions.story` keeps each void and `ROW_TABLES` gets no new column.
   `snapshot take`, `report` and `metrics` read no `rows.retired.` key, so a digest is in no output.
   No command deletes a `rows.retired.` key.
-- `sofa-people`: the human team in the `knowledge` brain. (notes: the NOTES block at the top of the file)
+- `sofa-people`: the human team in the `knowledge` brain (the record) and in the state store (the read copy). (notes: the NOTES block at the top of the file)
 - `sofa-pr-body`: `sofa-pr-body line|section --repo <owner/name> --pr <n> ... [--plain-gh]` (PLAN-STORY-678): changes 1 named line or 1 section of a PR body. (notes: the NOTES block at the top of the file)
 - `sofa-github`: the GitHub App identity of the team (STORY-148). (notes: the NOTES block at the top of the file)
 - `slack_web.py`: the Slack Web API calls of `sofa-slack` and `sofa-people` (a module, not a command). (notes: the NOTES block at the top of the file)

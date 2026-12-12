@@ -794,8 +794,8 @@ def person_from(slug, data):
 
 
 def branch_person_pages(root, branch, path):
-    """The person pages of <branch>:<path>/entities. Each session makes its worktree from origin/main and reads the
-    pages there with sofa-people list, so a page that is only in the working tree of this folder reaches no session.
+    """The person pages of <branch>:<path>/entities. The pages are the record of the human team (the state store holds
+    a read copy), and a page that is only in the working tree of this folder is in no other clone of the repository.
     An empty list when git cannot read that folder on the branch (no origin, or no such folder)."""
     folder = f"{branch}:{path.strip('/')}/entities"
     # -z: git quotes a file name with a letter that is not ASCII in its default output, so a page would not be read.
@@ -810,6 +810,51 @@ def branch_person_pages(root, branch, path):
         person = person_from(name[:-3], page_data(text)) if rc == 0 else None
         if person:
             people.append(person)
+    return people
+
+
+# --- the human team in the state store: the table people of sofa_state.py, a read copy of the person pages ---
+
+# The kv key that says that the table people holds the human team. sofa_state.py has the same name and sets the key.
+PEOPLE_SYNCED = "people.synced_at"
+PEOPLE_TEXTS = ("role", "escalates_to", "slack", "slack_id", "github")
+PEOPLE_LISTS = ("owns", "aliases", "sources")
+
+
+def store_path(root):
+    """The state store of ROOT, as sofa-state finds it: $SOFA_STATE_DB, else .sofa/state.db of the main folder. None
+    outside a git repository with no $SOFA_STATE_DB."""
+    if os.environ.get("SOFA_STATE_DB"):
+        return Path(os.environ["SOFA_STATE_DB"])
+    folder = main_folder(root)
+    return Path(folder) / ".sofa" / "state.db" if folder else None
+
+
+def store_people(db):
+    """The human team of the state store DB, in the form and the order of person_pages, from 1 read-only query: no
+    git call and no page read. None when the store does not hold the team: no file, or a store that has no key
+    PEOPLE_SYNCED (a new store, or a store of an earlier version). The caller then reads the person pages. An empty
+    list is a team with no person. Each other sqlite3.Error goes to the caller."""
+    if db is None or not Path(db).is_file():
+        return None
+    con = sqlite3.connect(f"{Path(db).resolve().as_uri()}?mode=ro", uri=True, timeout=5)
+    try:
+        if con.execute("SELECT 1 FROM kv WHERE key = ?", (PEOPLE_SYNCED,)).fetchone() is None:
+            return None
+        columns = ("slug", "name", *PEOPLE_TEXTS, *PEOPLE_LISTS)
+        rows = [dict(zip(columns, row)) for row in con.execute(f"SELECT {', '.join(columns)} FROM people")]
+    except sqlite3.OperationalError as e:
+        if "no such table" in str(e):
+            return None
+        raise
+    finally:
+        con.close()
+    people = []
+    # The order of person_pages is the order of the page files, so `a-b.md` is before `a.md`.
+    for row in sorted(rows, key=lambda r: r["slug"] + ".md"):
+        person = {"slug": row["slug"], "name": row["name"], **{k: json.loads(row[k] or "[]") for k in PEOPLE_LISTS}}
+        person.update({k: row[k] for k in PEOPLE_TEXTS if row[k] is not None})
+        people.append(person)
     return people
 
 

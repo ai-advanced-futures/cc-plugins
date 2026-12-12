@@ -1,6 +1,6 @@
 # The human team
 
-The `knowledge` brain holds 1 person page for each person of the human team. `scripts/sofa-people` writes and reads the pages. The `setup` skill (step 6), `requests`, `scribe`, `hitl` and `decision-judge` use this file.
+The `knowledge` brain holds 1 person page for each person of the human team, and the state store holds 1 row for each person. The pages are the record. The rows are the read copy: `scripts/sofa-people` writes the pages and the rows, and `sofa-people list` reads the rows. The `setup` skill (step 6), `requests`, `scribe`, `hitl` and `decision-judge` use this file.
 
 ## The person page
 
@@ -22,13 +22,25 @@ The GitHub login and the Slack handle are also `aliases`, so `knowledge:ask` fin
 
 ```
 sofa-people draft [--json]                 # gather people from GitHub, CODEOWNERS, git log, Slack
-sofa-people add --batch <file> --by <actor> [--confirmed-by human:<login>] # write a confirmed batch
-sofa-people list [--owns <area>] [--json]   # read the person pages
+sofa-people add --batch <file> --by <actor> [--confirmed-by human:<login>] # write a confirmed batch: the pages, then the state store
+sofa-people list [--owns <area>] [--json]   # read the human team from the state store
+sofa-people sync [--dry-run]                # write the state store again from the person pages of this folder
 ```
 
 `draft` reads the repository and the Slack channel from `docs/adlc.md`, and the Slack token from `SLACK_BOT_TOKEN` or from `.claude/settings.local.json`. It writes nothing. A source that fails shows as `unavailable` with its cause, and the other sources still run. It joins rows only when the GitHub login, the email or the lowercase name is equal, so a person with 2 names shows as 2 rows. The human joins them.
 
 `add` finds the knowledge save code from `--kg`, then `$SOFA_KNOWLEDGE_GRAPH`, then the knowledge plugin in `~/.claude/plugins/installed_plugins.json`. It stops with exit code 1 when it finds none.
+
+## The state store
+
+The table `people` of the state store (`.sofa/state.db` of the main folder) holds the fields of each person page. Each session on the machine reads the same rows, from the main folder and from each worktree. `list` makes 1 read-only query: it reads no page and starts no knowledge code. The login check of `sofa-state ask ack`, `recommend decide` and `chore done` reads the same rows.
+
+- `add` writes the people of its batch into the store after it writes the pages. So `list` and the login check know a new person before the PR of the pages merges. When the store write fails, `add` exits 1 and names `sync`, and the pages are written.
+- A store that never got the team (a new clone, or a store of an earlier sofa version) gets the person pages of the main folder at its first write of the team or at its first login check. Until then, `list` reads the person pages of the current folder. When a write of the team also makes this import, its line of counts ends with `; <n> more from the person pages of the main folder`.
+- The store does not follow a page change that `add` did not make: a page that `knowledge:forget` removed, a page edit by hand, a person PR from another machine, or a person PR that was closed with no merge. After such a change, run `sofa-people sync`. It adds, changes and removes rows until the store holds the person pages of the folder where it runs. Run it in a folder that has the current pages: the worktree of the PR, or the main folder after `git pull`. A `sync` in a folder with old pages removes each newer person from the store, for each session of the machine, so run `sync --dry-run` first and read the count of the rows to remove.
+- A person whose page is gone stays in the store, and can acknowledge a card, until `sync` runs.
+- `sync --dry-run` prints the counts of the rows to add, to change and to remove, and writes nothing.
+- No snapshot of the floor holds a row of `people`.
 
 ## The batch file
 

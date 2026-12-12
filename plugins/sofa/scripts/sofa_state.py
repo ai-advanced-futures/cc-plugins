@@ -462,6 +462,12 @@ CREATE TABLE IF NOT EXISTS merge_lease_holders (
 -- fingerprint is the SHA-256 of the command and its values. No output is kept.
 CREATE TABLE IF NOT EXISTS request_keys (
     key TEXT PRIMARY KEY, command TEXT NOT NULL, fingerprint TEXT NOT NULL, at TEXT NOT NULL);
+-- The human team: 1 row for each person, a read copy of the person pages of the knowledge brain (the pages stay the
+-- record). owns, aliases and sources hold a JSON list. The kv key people.synced_at says that the rows are the team.
+-- No snapshot section reads this table.
+CREATE TABLE IF NOT EXISTS people (
+    slug TEXT PRIMARY KEY, name TEXT, role TEXT, owns TEXT, escalates_to TEXT, slack TEXT, slack_id TEXT,
+    github TEXT, aliases TEXT, sources TEXT, updated_at TEXT);
 -- PLAN-STORY-1000, ADR-0048: 1 attempt row for each start of a station process (the holder is the first claude
 -- process above the call), the append-only checkpoints of a work order, and 1 effect row for each external action.
 -- The rows hold IDs, SHAs, numbers and closed words only.
@@ -2071,28 +2077,162 @@ NEED_CHANNELS = ["slack", "teams", "claude", "page"]
 _PERSON = re.compile(r"human:[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 
 
-def person_logins(lead):
-    """The github field of each person page of the main folder (casefold), the source of `sofa-people list --json`
-    (PLAN-STORY-922, Q1). It runs before the write lock, so the lock never waits for git or a file. It fails closed:
-    no main folder, no bundle, no person page with a github field, or a read error refuses with exit 2."""
-    return {github.casefold() for _, github in people_with_github(lead)}
+# --- the human team: the table people, a read copy of the person pages ---
+# The person pages of the knowledge brain stay the record of the human team. `sofa-people add` writes the pages and
+# then the rows of its batch (`people upsert`), and `sofa-people sync` writes the rows again from the pages
+# (`people upsert --replace`). `sofa-people list` and the login check of the 3 writers below read the rows, so no
+# reader starts git or reads a page. The kv key PEOPLE_SYNCED says that the rows are the team. A store with no such
+# key (a store of an earlier version, or a new store) gets the person pages of the main folder 1 time
+# (page_rows, the base of write_people), so a team that has pages needs no step of a person.
+
+# The same key is in readiness.py (PEOPLE_SYNCED), which holds the reader of the rows (store_people).
+PEOPLE_SYNCED = "people.synced_at"
+# The fields of a person, as `sofa-people list --json` gives them: the texts (a page with no such tag gives no key,
+# and the row holds NULL) and the lists (stored as JSON).
+PEOPLE_TEXTS = ("role", "escalates_to", "slack", "slack_id", "github")
+PEOPLE_LISTS = ("owns", "aliases", "sources")
+PEOPLE_COLUMNS = ("slug", "name", *PEOPLE_TEXTS, *PEOPLE_LISTS)
+# A slug is the file name of a person page with no `.md`: 1 to 200 characters, no /, no control character.
+_PERSON_SLUG = re.compile(r"[^/\x00-\x1f\x7f]{1,200}")
+PEOPLE_UPSERT = (f"INSERT INTO people ({', '.join(PEOPLE_COLUMNS)}, updated_at) "
+                 f"VALUES ({', '.join('?' * (len(PEOPLE_COLUMNS) + 1))}) ON CONFLICT(slug) DO UPDATE SET "
+                 + ", ".join(f"{c} = excluded.{c}" for c in (*PEOPLE_COLUMNS[1:], "updated_at")))
 
 
-def people_with_github(lead):
-    """(slug, github) of each person page of the main folder that has a github field. Fail closed, as person_logins."""
-    none = UsageError(f"{lead}: sofa-people list gave no person with a github field; no change", 2)
+def people_synced(con):
+    """True when the rows of people are the team: a write of the team set the key PEOPLE_SYNCED."""
+    return con.execute("SELECT 1 FROM kv WHERE key = ?", (PEOPLE_SYNCED,)).fetchone() is not None
+
+
+def person_row(person, n, lead):
+    """The row of 1 person (the values of PEOPLE_COLUMNS) from an object of `sofa-people list --json`. A wrong form
+    exits 2, and the message names the number of the person and the field, never a value."""
+    if not isinstance(person, dict):
+        raise UsageError(f"{lead}: person {n} is not an object; no change", 2)
+    slug = person.get("slug")
+    if not isinstance(slug, str) or not _PERSON_SLUG.fullmatch(slug):
+        raise UsageError(f"{lead}: person {n} has no slug in the form of a page name; no change", 2)
+    row = [slug, person.get("name", slug)]
+    for key in PEOPLE_TEXTS:
+        row.append(person.get(key))
+    for key in PEOPLE_LISTS:
+        value = person.get(key, [])
+        if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+            raise UsageError(f"{lead}: person {n}: {key} is not a list of texts; no change", 2)
+        row.append(json.dumps(value))
+    for key, value in zip(PEOPLE_COLUMNS[1:2 + len(PEOPLE_TEXTS)], row[1:]):
+        if value is not None and not isinstance(value, str):
+            raise UsageError(f"{lead}: person {n}: {key} is not a text; no change", 2)
+    return tuple(row)
+
+
+def page_people(limit=None):
+    """The people of the person pages of the main folder, as `readiness.person_pages` gives them. None when there
+    are no pages to read: no git repository, or no knowledge graph in .claude/knowledge.json. A GitTimeout (a
+    UsageError), and a page or a registry that cannot be read, go to the caller."""
     try:
-        limit = git_timeout()
         root = Path(main_folder(limit))
-        import readiness as rd
-        path = rd.knowledge_path(root)
-        people = rd.person_pages(root / path) if path else []
-    except UsageError as e:
-        raise UsageError(f"{lead}: {e}; no change", 2) from None
-    except Exception:
-        raise none from None
-    pairs = [(p["slug"], p["github"].strip()) for p in people
-             if isinstance(p.get("github"), str) and p["github"].strip()]
+    except (subprocess.CalledProcessError, OSError):
+        return None
+    import readiness as rd
+    path = rd.knowledge_path(root)
+    return rd.person_pages(root / path) if path else None
+
+
+def write_people(con, rows, at, replace=False, dry_run=False, base=()):
+    """Write ROWS (person_row) in 1 write transaction, and set PEOPLE_SYNCED. REPLACE removes each person that ROWS
+    do not hold. DRY_RUN writes nothing. BASE is the rows of the person pages for a store that never got the team:
+    the transaction writes each row of BASE that ROWS do not hold, but only while the store has no PEOPLE_SYNCED key,
+    so 2 processes that import at the same time write the pages 1 time. With no row to write and no key to set, it
+    writes nothing. Return (added, changed, removed, imported): the counts of the rows of ROWS that are or would be
+    new and different, of the rows that are or would be gone, and of the rows that came from BASE."""
+    con.execute("BEGIN IMMEDIATE")
+    try:
+        old = {r[0]: tuple(r) for r in con.execute(f"SELECT {', '.join(PEOPLE_COLUMNS)} FROM people")}
+        new = {r[0]: r for r in rows}
+        added = sum(1 for slug in new if slug not in old)
+        changed = sum(1 for slug, row in new.items() if slug in old and old[slug] != row)
+        gone = [slug for slug in old if slug not in new] if replace else []
+        pages = {} if replace or people_synced(con) else {r[0]: r for r in base if r[0] not in new}
+        if dry_run or (not rows and not pages and not replace):
+            con.rollback()
+            return added, changed, len(gone), 0
+        con.executemany("DELETE FROM people WHERE slug = ?", [(slug,) for slug in gone])
+        con.executemany(PEOPLE_UPSERT, [(*row, at) for slug, row in {**pages, **new}.items() if old.get(slug) != row])
+        con.execute("INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                    (PEOPLE_SYNCED, at))
+        con.commit()
+        return added, changed, len(gone), len(pages)
+    except BaseException:
+        con.rollback()
+        raise
+
+
+def page_rows(con, lead, limit=None):
+    """The rows of the person pages of the main folder, for a store that has no PEOPLE_SYNCED key: the base of its
+    first write. An empty list for a store that has the key, with no git call and no page read."""
+    if people_synced(con):
+        return []
+    return [person_row(p, n, lead) for n, p in enumerate(page_people(limit) or [], 1)]
+
+
+def cmd_people_upsert(con, a):
+    """`people upsert --file FILE [--replace] [--dry-run]`: write each person of FILE (a JSON list of the objects of
+    `sofa-people list --json`; `-` is stdin) as 1 row. `--replace` also removes each person that FILE does not hold,
+    so the rows are FILE. A store that never got the team gets the person pages of the main folder first, so a batch
+    of 1 new person does not hide the people who have a page. It prints counts only."""
+    lead = "people upsert"
+    try:
+        text = sys.stdin.read() if a.file == "-" else Path(a.file).read_text("utf-8")
+        people = json.loads(text)
+    except (OSError, ValueError):
+        raise UsageError(f"{lead}: --file is not a JSON file that can be read; no change", 2) from None
+    if not isinstance(people, list):
+        raise UsageError(f"{lead}: --file does not hold a JSON list; no change", 2)
+    rows = [person_row(p, n, lead) for n, p in enumerate(people, 1)]
+    if len({r[0] for r in rows}) != len(rows):
+        raise UsageError(f"{lead}: 2 people of --file have 1 slug; no change", 2)
+    base = []
+    if not a.replace and not a.dry_run:
+        try:
+            base = page_rows(con, lead, git_timeout())
+        except UsageError:
+            raise
+        except Exception:
+            raise UsageError(f"{lead}: the person pages of the main folder cannot be read, and the store never "
+                             "got the team; no change") from None
+    added, changed, removed, imported = write_people(con, rows, a.at, replace=a.replace, dry_run=a.dry_run, base=base)
+    same = len(rows) - added - changed
+    if a.dry_run:
+        print(f"people: {added} to add, {changed} to change, {removed} to remove, {same} the same; no change")
+    else:
+        print(f"people: {added} added, {changed} changed, {removed} removed, {same} the same"
+              + (f"; {imported} more from the person pages of the main folder" if imported else ""))
+
+
+def person_logins(con, a, lead):
+    """The github field of each person of the human team (casefold): the rows of people (PLAN-STORY-922, Q1). It
+    reads no page and starts no git, except for the one-time import of a store that never got the team, and that
+    import ends before the write lock of the caller. It fails closed: no person with a github field, or an import
+    that cannot read the pages, refuses with exit 2."""
+    return {github.casefold() for _, github in people_with_github(con, a, lead)}
+
+
+def people_with_github(con, a, lead):
+    """(slug, github) of each person of the human team who has a github field. Fail closed, as person_logins."""
+    none = UsageError(f"{lead}: sofa-people list gave no person with a github field; no change", 2)
+    if not people_synced(con):
+        try:
+            base = page_rows(con, lead, git_timeout())
+        except UsageError as e:
+            raise UsageError(f"{lead}: {e}; no change", 2) from None
+        except Exception:
+            raise none from None
+        # No person page: no write and no key, so the next call reads the pages again.
+        if base:
+            write_people(con, [], a.at, base=base)
+    pairs = [(slug, github.strip()) for slug, github in con.execute("SELECT slug, github FROM people ORDER BY slug")
+             if isinstance(github, str) and github.strip()]
     if not pairs:
         raise none
     return pairs
@@ -2105,11 +2245,11 @@ LOGIN_COLUMNS = [("decisions", "decided_by"), ("interactions", "by_whom"), ("nee
 
 def cmd_snapshot_fix_logins(con, a):
     """`snapshot fix-logins [--dry-run]` (PLAN-STORY-922, section 5): change human:<slug> to human:<github> in each
-    column of LOGIN_COLUMNS, when slug is the slug of a person page with a github field (casefold). 1 copy of the
-    store, then 1 write transaction. It prints counts only, never a value or a key. Only the operator runs it
+    column of LOGIN_COLUMNS, when slug is the slug of a person of the team with a github field (casefold). 1 copy of
+    the store, then 1 write transaction. It prints counts only, never a value or a key. Only the operator runs it
     (ADR-0016)."""
     lead = "snapshot fix-logins"
-    pairs = people_with_github(lead)
+    pairs = people_with_github(con, a, lead)
     by_slug = {slug.casefold(): github for slug, github in pairs}
     githubs = {github.casefold() for _, github in pairs}
     con.execute("BEGIN IMMEDIATE")
@@ -2142,8 +2282,8 @@ def cmd_snapshot_fix_logins(con, a):
 
 
 def refuse_not_person(lead, value, logins):
-    """Refuse (exit 2) a human:<x> VALUE when x is not the github field of a person page (PLAN-STORY-922, Q1). The
-    message never holds the value."""
+    """Refuse (exit 2) a human:<x> VALUE when x is not the github field of a person of the team (PLAN-STORY-922, Q1).
+    The message never holds the value."""
     if value and value.startswith("human:") and value[len("human:"):].strip().casefold() not in logins:
         raise UsageError(f"{lead}: --by is not human:<github login> of a person of sofa-people list; no change", 2)
 
@@ -2192,7 +2332,7 @@ def cmd_ask_ack(con, a):
     The person stays in the store; the snapshot gives only the time."""
     if not _PERSON.fullmatch(a.by):
         raise UsageError("ask ack: --by is not human:<login> (a person of the human team); no change", 2)
-    refuse_not_person("ask ack", a.by, person_logins("ask ack"))
+    refuse_not_person("ask ack", a.by, person_logins(con, a, "ask ack"))
     con.execute("BEGIN IMMEDIATE")
     refuse_login_in_keys(con, "ask ack", a.by)
     if con.execute("SELECT 1 FROM asks WHERE id = ?", (a.id,)).fetchone() is None:
@@ -2560,7 +2700,7 @@ def cmd_recommend_decide(con, a):
     if a.decision == "changed" and not (a.change and _ASK_TEXT.fullmatch(a.change)):
         raise UsageError("recommend decide: a changed recommendation needs --change with the words of the change; "
                          "no change", 2)
-    refuse_not_person("recommend decide", a.by, person_logins("recommend decide"))
+    refuse_not_person("recommend decide", a.by, person_logins(con, a, "recommend decide"))
     con.execute("BEGIN IMMEDIATE")
     refuse_login_in_keys(con, "recommend decide", a.by)
     row = con.execute("SELECT decision FROM recommendations WHERE id = ?", (a.id,)).fetchone()
@@ -2606,7 +2746,7 @@ def cmd_chore_done(con, a):
     if not _CHORE_BY.fullmatch(a.by):
         raise UsageError("chore done: --by is not human:<login> or a role name; no change", 2)
     if a.by.startswith("human:"):
-        refuse_not_person("chore done", a.by, person_logins("chore done"))
+        refuse_not_person("chore done", a.by, person_logins(con, a, "chore done"))
     con.execute("BEGIN IMMEDIATE")
     refuse_login_in_keys(con, "chore done", a.by)
     cur = con.execute("UPDATE chores SET state = 'done', done_at = ?, done_by = ? WHERE id = ? AND state = 'open'",
@@ -8454,6 +8594,13 @@ def build_parser():
     sp.add_argument("--by", required=True, help="human:<github field of the person in sofa-people list>, or the role that checked the step")
     sp = leaf(c, "list", cmd_chore_list, "print each chore (a read command)")
     sp.add_argument("--json", action="store_true")
+
+    pe = group("people", "the human team: a read copy of the person pages (sofa-people writes and reads it)")
+    sp = leaf(pe, "upsert", cmd_people_upsert, "write each person of a JSON file as 1 row; it prints counts only")
+    sp.add_argument("--file", required=True,
+                    help="a JSON list of the objects of sofa-people list --json; - is stdin")
+    sp.add_argument("--replace", action="store_true", help="also remove each person that the file does not hold")
+    sp.add_argument("--dry-run", dest="dry_run", action="store_true", help="print the counts and write nothing")
 
     q = group("queue", "the item queue")
     sp = leaf(q, "set", cmd_queue_set, "replace the queue")

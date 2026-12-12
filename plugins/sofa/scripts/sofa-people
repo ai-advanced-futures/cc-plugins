@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 # NOTES (moved from reference.md; a new note goes as a comment at its test case or function, not here)
-# `sofa-people`: the human team in the `knowledge` brain.
-# `draft` gathers people from GitHub, CODEOWNERS, git log and Slack, `add` writes a confirmed batch through the knowledge save code, and `list` reads the person pages.
+# `sofa-people`: the human team in the `knowledge` brain and in the state store.
+# `draft` gathers people from GitHub, CODEOWNERS, git log and Slack, `add` writes a confirmed batch through the knowledge save code and then into the state store, `list` reads the state store, and `sync` writes the state store again from the person pages.
 # The git source of `draft` runs `git log --no-show-signature`, so with `log.showSignature=true` the lines of a signature check (an OpenPGP or an SSH signature) do not become people (STORY-584).
 # The Slack source of `draft` reads `conversations.list` and `conversations.members` with `slack_pages` (it stops after 50 pages or a repeated cursor), then calls `users.info` once for each member, and not `users.list`.
 # Its source line is `unavailable` when a call fails, with the cause of `slack_call`.
 # `references/human-team.md` holds the page format.
 # END NOTES
-"""sofa-people: the human team of a sofa repository, in the knowledge brain.
+"""sofa-people: the human team of a sofa repository, in the knowledge brain and in the state store.
 
   draft  Gather the people from GitHub collaborators, CODEOWNERS, git log and the
          Slack channel of docs/adlc.md. Print 1 status line for each source, then
@@ -17,14 +17,26 @@
   add    Write a confirmed batch (a JSON file) into the knowledge brain: 1 new raw
          file, 1 Source page, 1 Entity page for each person (entity_kind person,
          structured tags), and the hub page "The human team" that links each person.
-  list   Print the person pages. --owns AREA prints only the owners of a decision area.
+         Then write the people of the batch into the state store.
+  list   Print the human team from the state store. --owns AREA prints only the
+         owners of a decision area.
+  sync   Write the state store again from the person pages of this folder: add,
+         change and remove rows until the store holds the pages. --dry-run prints
+         the counts and writes nothing.
 
 A person page keeps its data in tags, because the knowledge schema permits no
 other keys on an Entity:
   person, role:<role>, owns:<area>, escalates-to:<slug or none>, slack:<handle>,
   slack-id:<Slack user ID>, github:<login>
 The page format is in references/human-team.md. readiness.py, in this folder,
-holds the functions that read the pages, so both scripts read them the same way.
+holds the functions that read the pages and the state store, so both scripts read
+them the same way.
+
+The pages are the record, and the state store is the read copy: list makes 1
+read-only query, and reads no page. The store is $SOFA_STATE_DB, else
+.sofa/state.db of the main folder. This script writes it only through sofa-state
+(people upsert). list reads the person pages of this folder only while the store
+does not hold the team: no store file, or a store that never got the team.
 
 Exit code: 0 on success, 2 on a usage error, 1 on all other errors.
 """
@@ -35,6 +47,7 @@ import json
 import os
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -47,6 +60,7 @@ import readiness as rd  # noqa: E402
 from slack_web import Fail, slack_call, slack_pages  # noqa: E402
 
 HUB_SLUG = "the-human-team"
+STATE = Path(__file__).resolve().parent / "sofa-state"
 
 
 # ---------------------------------------------------------------- helpers
@@ -499,13 +513,59 @@ def cmd_add(args):
     print(f"source: {source}")
     print(f"people: {', '.join(Path(p).stem for p in people)}")
     print((check.stdout + check.stderr).strip())
-    return 0 if check.returncode == 0 else 1
+    # The store gets the people of the batch as the pages now hold them (an update keeps the handles of the page), also
+    # when the check found an error: a person confirmed the batch, and the check is about the graph.
+    slugs = {Path(p).stem for p in people}
+    stored = store_write(root, [p for p in rd.person_pages(bundle) if p["slug"] in slugs])
+    return 0 if check.returncode == 0 and stored else 1
+
+
+# ---------------------------------------------------------------- the state store
+
+def store_write(root, people, replace=False, dry_run=False):
+    """Write PEOPLE into the state store of ROOT with `sofa-state people upsert`, and print its line of counts after
+    `store: `. True when the store has the people. False, with 1 line on stderr, when the write failed: the pages
+    are written then, and `sync` in this folder writes the store again. A folder with no store (no git repository
+    and no $SOFA_STATE_DB) has no write, and `list` reads the pages there."""
+    if rd.store_path(root) is None:
+        print("store: none (no git repository and no SOFA_STATE_DB); list reads the person pages")
+        return True
+    cmd = [sys.executable, str(STATE), "people", "upsert", "--file", "-",
+           *(["--replace"] if replace else []), *(["--dry-run"] if dry_run else [])]
+    out = subprocess.run(cmd, cwd=root, input=json.dumps(people), capture_output=True, text=True)
+    if out.returncode != 0:
+        lines = (out.stderr or out.stdout).strip().splitlines()
+        print(f"sofa-people: the state store was not written ({lines[-1] if lines else 'sofa-state failed'}). "
+              "The person pages are the record: run sofa-people sync in this folder.", file=sys.stderr)
+        return False
+    print(f"store: {out.stdout.strip().removeprefix('people: ')}")
+    return True
+
+
+def cmd_sync(args):
+    """Make the rows of the store equal to the person pages of this folder."""
+    root = repo_root(args.repo)
+    people = rd.person_pages(brain_path(root))
+    if rd.store_path(root) is None:
+        raise Fail("no state store: this folder is in no git repository, and SOFA_STATE_DB is not set.")
+    return 0 if store_write(root, people, replace=True, dry_run=args.dry_run) else 1
 
 
 # ---------------------------------------------------------------- list
 
+def team(root):
+    """The human team: the rows of the state store. The person pages of ROOT while the store does not hold the team
+    (rd.store_people gives None), so a folder with no store, and a store of an earlier version before its first
+    write of the team, give the people that the pages give."""
+    try:
+        people = rd.store_people(rd.store_path(root))
+    except sqlite3.Error as exc:
+        raise Fail(f"the state store cannot be read: {exc}") from None
+    return rd.person_pages(brain_path(root)) if people is None else people
+
+
 def cmd_list(args):
-    people = rd.person_pages(brain_path(repo_root(args.repo)))
+    people = team(repo_root(args.repo))
     if args.owns:
         people = [p for p in people if args.owns in p["owns"]]
     if args.json:
@@ -534,12 +594,14 @@ def main(argv=None):
                                           "(necessary with --by agent:<id>)")
     p.add_argument("--kg", help="path of knowledge_graph.py (default: $SOFA_KNOWLEDGE_GRAPH, then the installed plugin)")
     p.add_argument("--date", help="YYYY-MM-DD (default: today)")
-    p = sub.add_parser("list", help="print the person pages")
+    p = sub.add_parser("list", help="print the human team from the state store")
     p.add_argument("--owns", help="only the owners of this decision area")
     p.add_argument("--json", action="store_true")
+    p = sub.add_parser("sync", help="write the state store again from the person pages of this folder")
+    p.add_argument("--dry-run", action="store_true", help="print the counts and write nothing")
     args = parser.parse_args(argv)
     try:
-        return {"draft": cmd_draft, "add": cmd_add, "list": cmd_list}[args.command](args)
+        return {"draft": cmd_draft, "add": cmd_add, "list": cmd_list, "sync": cmd_sync}[args.command](args)
     except Fail as exc:
         print(f"sofa-people: {exc}", file=sys.stderr)
         return exc.code

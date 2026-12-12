@@ -68,7 +68,7 @@ What you do with the output:
 
 ## The human team
 
-The `knowledge` brain holds the human team (`<skill folder>/references/human-team.md`). `sofa-people list` shows who is on it. When a person who is not on it talks to you:
+The `knowledge` brain holds the human team, and the state store holds a read copy (`<skill folder>/references/human-team.md`). `sofa-people list` shows who is on it. When a person who is not on it talks to you:
 
 1. Ask them, in 1 message: their role, which decision areas of `<skill folder>/references/decision-areas.md` they own, and who decides the rest. In Slack, take the Slack handle and the Slack user ID from the message. In Teams, take the name (`author_name`) and the Entra ID (`author_entra_id`) from the event. Ask a person in Teams for their GitHub login too.
 2. Send the answers to the orchestrator as a `TASK` for scribe: `learn: human team`, with 1 batch item in the format of `human-team.md`. Do not put the Entra ID in the batch, because a person page must not hold it.
