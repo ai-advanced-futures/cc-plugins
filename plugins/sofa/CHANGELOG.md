@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.9.7
+
+The auto mode rules let the orchestrator run `claude rm <job id>` of 1 stopped team session. Each other session, and a session that is not of the team, stays blocked. The rules also let a team session delete 1 remote branch with `git push origin --delete <branch>`: the head branch of a merged or closed pull request, or its own branch with no open pull request. The default branch and the head branch of an open pull request stay blocked. Run `/sofa:setup`, step 4.5, to apply the new rules after the hold of issue 3217 ends.
+
 ## 22.9.6
 
 `/sofa:start` waits only for the steps that the start needs (PLAN-STORY-1099).
