@@ -6,7 +6,7 @@
 # It says when it drops a value that is not a list or an object (`note:`), and when it adds `"$defaults"` to a list of the person that had none (`note: autoMode.<key> had no "$defaults": it is added, and remove keeps it`).
 # `check`, `apply` and `remove` resolve the settings file first: a link to a file that is not there gives a `note:` line (`apply` makes the file), and a link loop or a link that cannot be read exits 1 with no change (PLAN-STORY-702).
 # `--classify-all-shell` sets `autoMode.classifyAllShell`.
-# `check` exits 0 only when each entry is there and current, and prints a `warning:` line for the `permissions.allow` rules that answer before the classifier.
+# `check` exits 0 only when each entry is there and current, and exits 1 with a `warning:` line when the roster of `docs/adlc.md` has a support row and the render has no entry Approved public issue writes (no public repository, PLAN-STORY-1109). It prints a `warning:` line for the `permissions.allow` rules that answer before the classifier.
 # It leaves the `permissions` key as it is.
 # `remove` takes out the entries of the factory and the lists that hold only `"$defaults"`, and says that it keeps `classifyAllShell`.
 # Exit 1 for a bad `docs/adlc.md` value or a settings file that cannot be read, 2 for a bad argument.
@@ -194,6 +194,19 @@ def factory_values(repo, bot, alias=None, public=None):
             "<main folder>": str(repo), "<public repo>": public, "<scratch folder>": scratch}, name
 
 
+def has_support_role(repo):
+    """True when the roster of docs/adlc.md has a support row (a row with a tier value)."""
+    return re.search(r"^\| *support *\| *`(always|on demand|cron)`", adlc_text(repo), re.M) is not None
+
+
+def public_entry_missing(mark, lists):
+    """True when the template has an entry with <public repo> that the render dropped."""
+    template = json.loads(TEMPLATE.read_text(encoding="utf-8"))
+    labels = [e.split(": ", 1)[0] for key in LISTS for e in template.get(key, []) if "<public repo>" in e]
+    have = [e for key in LISTS for e in lists[key]]
+    return any(not any(e.startswith(f"{mark}{label}: ") for e in have) for label in labels)
+
+
 def render(repo, bot, alias=None, public=None):
     """Return (mark, {list name: [entry, ...]}) for this factory."""
     try:
@@ -370,6 +383,10 @@ def cmd_check(args):
     perms = settings.get("permissions")
     mode = perms.get("defaultMode") if isinstance(perms, dict) else None
     print(f"defaultMode: {mode if isinstance(mode, str) else 'not set'}")
+    if has_support_role(args.repo) and public_entry_missing(mark, lists):
+        bad += 1
+        print(f"warning: the team has a support role and no public repository (the store key {PUBLIC_KEY}), "
+              "so the rules have no entry for its approved public writes")
     print("result: " + ("the rules are applied" if not bad else "the rules are not applied"))
     return 0 if not bad else 1
 

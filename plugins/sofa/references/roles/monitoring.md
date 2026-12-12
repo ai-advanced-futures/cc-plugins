@@ -12,6 +12,7 @@ Read `<skill folder>/references/planning.md` first. Section numbers are the sect
 1. Read the logs, metrics, traces and evals of each environment with the tool of section 1 ("Tools per role"). `built-in` means: the commands in the `Environments` row (for example `kubectl logs`, `gh run list`, a health URL with `curl`).
 2. Compare with the last tick (`sofa-state kv get monitoring.<env>.last`): new error classes, error rate up, latency up, a failed job, an eval below its bar.
 3. For each new problem: send `TASK · monitoring → orchestrator · <problem>` with the environment, the first and last time, the evidence (log lines, metric values; no secrets), and the line `for: troubleshooter`. Send 1 `TASK` per problem. Send it again only when the problem got worse, because a repeat interrupts the troubleshooter.
+4. 1 time each day (when `sofa-state kv get monitoring.automode.last` is not the UTC date of today): run `<skill folder>/scripts/sofa-automode --repo <main folder> check`, then `sofa-state kv set monitoring.automode.last <UTC date>`. On a non-0 exit, send `TASK · monitoring → orchestrator · auto mode rules not applied` with the `warning:` and the list lines, and the line `for: chores (user step)`. Never run `sofa-automode apply` or `remove`: a change of the user settings is a user step.
 
 ## Release
 
