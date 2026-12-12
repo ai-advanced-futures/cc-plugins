@@ -18,9 +18,13 @@ sofa-chat adapter start
 - `adapter set` keeps the start command in the state store. The command holds no secret.
 - Give `--can-read` only when the script has the read operation.
 - Give `--env NAME` for each environment value that the script needs. The script gets no other value of the session.
+  The value comes from the environment, else from the `env` block of `.claude/settings.local.json` of the main folder (git ignores it).
+  `adapter status` names each value that is missing in `env_missing`, and it never prints a value.
 - `adapter check` is the conformance test. It runs the script in a temporary folder with `SOFA_CHAT_CHECK=1`.
   The script sends 1 test post and 1 test reaction to its chat tool, so point it at a test place when that value is set.
+- `adapter check` stores its result (`check` of `adapter status`). The readiness item `chat-adapter` reads it, and `adapter set` drops it.
 - The chat-connector role starts the script with `adapter start`, and starts it again when its heartbeat is stale.
+- `/sofa:setup` (step 5c) does these steps with a person. It starts a background session that writes the script in `.sofa/chat-adapter/` from the brief of `sofa-chat adapter brief`.
 
 ## What the script gets
 

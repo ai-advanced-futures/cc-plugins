@@ -2,6 +2,7 @@
 # NOTES (moved from reference.md; a new note goes as a comment at its test case or function, not here)
 # `readiness.py`: checks if a repository is ready for a sofa team.
 # The item `teams` (area human, `check_teams`) runs `sofa-chat show` and `sofa-chat check` (timeout 60 s) only when the state store of the main folder exists; exit 3 of `check` is `missing`, exit 1 is `wrong`, and it blocks the start only when the target is `teams`.
+# The item `chat-adapter` (area human, `check_chat_adapter`) runs only `sofa-chat show` and `sofa-chat adapter status`, never `adapter check`; it blocks the start only when the target is `generic`.
 # A repository has 1 factory on 1 machine.
 # The item `factory-machine` (area team, `check_factory_machine`) reads the row `Factory` of `docs/adlc.md` section 1 and the key `machine.github-app.slug` of the state store of the main folder (a read with no write, no git call and no network call; the letter case does not count).
 # It is `ok` with no row (`docs/adlc.md has no Factory row`), with `none` (`the Factory row is none (a team with no App)`), and with the slug of this machine (`this machine is the factory <slug>`).
@@ -77,7 +78,7 @@ BRAIN_FIX = {
 # The items that the start strictly needs (spec PLAN-STORY-1097, section 2.1). Only these can block the start.
 # "brains" is the guard item of run_checks when check_roadmap_backend fails.
 NEEDED_IDS = frozenset({"claude-cli", "adlc", "adlc-version", "factory-machine", "gh-auth", "roadmap-backend",
-                        "brains", "teams", "github-app"})
+                        "brains", "teams", "chat-adapter", "github-app"})
 # The kind of a pending task. A team role writes the fix of these as a PR with no person. Each other id is a user step.
 PENDING_KIND = {i: "repository change" for i in (
     "root-claude-md", "folder-routers", "router-length", "gitignore", "verify-skill", "factory-skills",
@@ -1016,6 +1017,7 @@ def check_human(repo):
                           "add SLACK_BOT_TOKEN to the env block of .claude/settings.local.json"))
     items.append(check_slack_socket(repo))
     items.append(check_teams(repo))
+    items.append(check_chat_adapter(repo))
     items.append(check_floor_config(repo))
     items.append(check_board_config(repo))
     items.append(check_definition_of_done(repo))
@@ -1262,6 +1264,50 @@ def check_teams(repo):
     if status is None:
         return item("teams", "human", "unknown", detail, fix)
     return item("teams", "human", status, detail, fix, blocks)
+
+
+ADAPTER_FIX = "/sofa:setup (step 5c)"
+
+
+def check_chat_adapter(repo):
+    """The generic chat adapter of sofa-chat (ADR-0055). It blocks the start only when the target is generic.
+
+    It runs only `sofa-chat show` and `sofa-chat adapter status`, which write nothing. It never runs
+    `sofa-chat adapter check`, because that test sends a real post: it reads the result that the last check stored.
+    ok with no call when the state store does not exist. unknown, and it does not block, when a call fails."""
+    name = "chat-adapter"
+    db = Path(main_folder(repo.root) or repo.root) / ".sofa" / "state.db"
+    if not db.exists():
+        return item(name, "human", "ok", "the generic chat adapter is not set up")
+    script = Path(__file__).resolve().parent / "sofa-chat"
+    if not script.is_file():
+        return item(name, "human", "unknown", "sofa-chat is not beside readiness.py", "update the sofa plugin")
+    try:
+        shown = chat_call(script, repo.root, db, "show")
+        show = json.loads(shown[1]) if shown and shown[0] == 0 else None
+        if not isinstance(show, dict):
+            raise ValueError
+        if not show.get("generic"):
+            return item(name, "human", "ok", "the generic chat adapter is not set up")
+        got = chat_call(script, repo.root, db, "adapter", "status")
+        status = json.loads(got[1]) if got and got[0] == 0 else None
+        if not isinstance(status, dict):
+            raise ValueError
+    except (ValueError, IndexError):
+        return item(name, "human", "unknown", "sofa-chat show or sofa-chat adapter status failed", ADAPTER_FIX)
+    blocks = show.get("target") == "generic"
+    missing = [n for n in status.get("env_missing") or [] if isinstance(n, str)]
+    if missing:
+        return item(name, "human", "missing", f"the adapter script has no value for {', '.join(missing)}",
+                    "add each value to the env block of .claude/settings.local.json of the main folder", blocks)
+    check = status.get("check")
+    if not isinstance(check, dict):
+        return item(name, "human", "wrong", "the conformance test did not run for the start command that is set",
+                    ADAPTER_FIX + ": sofa-chat adapter check", blocks)
+    if check.get("passed") is not True:
+        return item(name, "human", "wrong", f"the conformance test failed at {check.get('at')}",
+                    ADAPTER_FIX + ": sofa-chat adapter check", blocks)
+    return item(name, "human", "ok", f"the conformance test of the adapter script passed at {check.get('at')}")
 
 
 def check_roadmap_backend(repo):

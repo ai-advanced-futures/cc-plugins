@@ -32,7 +32,7 @@
            bot token; Teams needs the 4 kv values chat.teams.channel, chat.teams.requests_repo,
            chat.teams.answers_repo and chat.teams.service_login (sofa-chat setup-teams); generic needs
            the start command of the adapter script (sofa-chat adapter set).
-  post, react, unreact, read, link, adapter set|start|stop|status|check, user set|find|list
+  post, react, unreact, read, link, adapter set|start|stop|status|check|brief, user set|find|list
            The commands of the chat contract (ADR-0055) for the adapters slack and generic. Their text
            is in chat_door.py, and the rules of an adapter script are in references/chat-adapter.md.
            The commands below (send to listen, and the others of Teams) are the Teams mailbox path,
