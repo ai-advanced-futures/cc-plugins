@@ -77,7 +77,7 @@ It changes no text outside its markers.
     ## Product requirements and roadmap
 
     The PRD bundle is `docs/product/prd/`. Read `docs/product/prd/index.md` first, then `docs/product/prd/product.md` for the summary. The roadmap bundle is `docs/product/roadmap/`. Read `docs/product/roadmap/index.md` first. One page holds one requirement or one work item; do not write an ID or a table by hand.
-    To find or deepen requirements, run `/product:explore`. To plan work from them, run `/product:plan`. To take one work item, run `/product:work`.
+    To find or deepen requirements, run `/product:explore`. To plan work from them, run `/plan:generate` of the plan plugin.
     EOF
 
 The script prints `CLAUDE.md router: written <path>` or

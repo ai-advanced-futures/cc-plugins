@@ -195,4 +195,4 @@ Tell the user:
 - Each finding of `prd.py check` that is still open.
 
 **Recommend**: "Run `/product:setup` to add the router block to `CLAUDE.md`, then
-`/product:plan` to promote the next slice of work."
+`/plan:migrate` of the plan plugin to copy the roadmap into a Plan workspace."

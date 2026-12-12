@@ -1,8 +1,7 @@
 """`github plan`: the pages plus one snapshot give one change set.
 
 The function is pure: it reads the tree and the snapshot and writes nothing.
-`github apply` executes the change set, and `/product:roadmap-sync` shows it to a
-person first. A change names a page, never a GitHub number that the run has
+`github apply` executes the change set, and a person reads it first. A change names a page, never a GitHub number that the run has
 not created yet, so the set stays readable when nothing is pushed.
 """
 import json

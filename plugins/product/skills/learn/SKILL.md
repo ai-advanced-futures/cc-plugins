@@ -219,7 +219,7 @@ Tell the user:
 - If a spine lens is not complete → "Run `/product:explore` to continue with
   [next lens]."
 - If each spine lens is complete and no roadmap bundle exists → "Run
-  `/product:simulate` to stress-test the PRD, or `/product:plan` to build the
-  roadmap."
-- If step 8 flagged an item → "Run `/product:roadmap-sync` to review the flagged
+  `/product:simulate` to stress-test the PRD, or `/plan:generate` of the plan
+  plugin to build the plan."
+- If step 8 flagged an item → "Run `/product:review` to review the flagged
   items."

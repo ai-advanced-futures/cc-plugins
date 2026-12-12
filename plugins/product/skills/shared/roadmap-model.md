@@ -98,7 +98,7 @@ derives it again and a stored copy goes out of date.
 - `size`: `S`, `M`, or `L`. Stories only. It replaces the v3 estimate.
 - `spec`: the spec file that builds the item, as a path from the repository root,
   or `none` when the item needs no build. Stories only. `/product:specifying-stories`
-  writes it, and `/product:work` refuses a Story that has no value.
+  writes it, and `prd.py ready` does not list a Story that has no value.
 - `aliases`, which holds each old ID.
 
 `status` is the page lifecycle. `state` is the work status. The two fields are
@@ -116,8 +116,7 @@ different.
   script gives the computed value. `prd.py regen` applies this rule to each item,
   and it writes one Event with the actor `process:regen` for each change that it
   makes.
-- **Promotion.** A new item starts in `backlog`. `/product:plan` promotes the items of
-  the chosen slice.
+- **Promotion.** A new item starts in `backlog`. `prd.py state` promotes an item.
 - **Agent transitions.** An `agent:` actor can make each change of an Epic, a
   Feature, a Story or a Task when the call gives `--approved-by`: a PR URL or
   `'#<n>'`, a D-id, an `ANSWER:<id>`, a hitl card link (a Slack message link), or
@@ -131,8 +130,6 @@ different.
   `human:` actor (DECISION-03).
 - **Parents.** The state of a parent is stored, not computed. The checker gives a
   warning when a parent is `done` or `released` and a child is open.
-  `/product:roadmap-sync` proposes `done` for a parent whose children are all `done`,
-  `released`, or `cancelled`.
 - **Actual dates.** The script sets `actual_start_date` at the first change to
   `in_progress`, and `actual_end_date` at the change from an open state to `done`
   or `released`. A change between `done` and `released` keeps the date. A change
@@ -200,4 +197,3 @@ This table is for a reader of a migrated roadmap.
 | A T-shirt estimate | `size` on the story |
 
 A migrated roadmap holds no Epic page, and a migrated Feature has no `parent`.
-`/product:themes-identify` writes the first Epic pages after the migration.

@@ -82,7 +82,7 @@ Rules for each page:
    the description in the words of the task, and make it specific.
 10. A Story holds `spec`: the path of the spec file that builds it, from the repository root, or
     `none` when the Story needs no build. `/product:specifying-stories` writes the field, and
-    `/product:work` refuses a Story that has no value. The field is a path and not a closed list.
+    `prd.py ready` does not list a Story that has no value. The field is a path and not a closed list.
 
 This is a page:
 

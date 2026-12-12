@@ -2,11 +2,11 @@
 # product: the relay presence and version check.
 #
 # /product:specifying-stories Step 1 item 5 dispatches the relay `scout` agent,
-# and /product:work calls `/relay:implement --spec`, which needs relay 5.0.0 or
+# and `/relay:implement --spec` builds the spec, which needs relay 5.0.0 or
 # later. The script prints the root of the first candidate that holds the
 # probe file, a readable manifest, and a version at the floor or later, then
 # exits 0. It exits 1 when every candidate fails. The caller reads the exit
-# code; the printed root is for the operator and for the /product:work message.
+# code; the printed root is for the operator.
 #
 # scripts/check-plugin.sh holds the candidate search. This script holds the
 # probe path, the version floor, and the install message.

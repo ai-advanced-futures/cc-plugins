@@ -13,7 +13,6 @@ the item is still correct.
 
 This skill needs no GitHub Project and no network. It reads and writes only the
 two bundles below `docs/product/`, and it reads the local Git history.
-`/product:roadmap-sync` runs this same review as its Part 2.
 
 Read these first:
 

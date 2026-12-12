@@ -60,6 +60,15 @@ reply at the end. You answer only the gaps that need you.
 
 **Use when**: The spine is explored and you want to test the PRD.
 
+### `/product:validate [lens | --all] [--since <YYYY-MM-DD>]`
+Check the PRD bundle against the knowledge graphs with a workflow of Opus
+subagents, 1 for each PRD page. The report names the confirmed pages, the pages
+to revisit and why, what recent sources add, and the `/product:explore` command
+and prompt for each area. It reads only.
+
+**Use when**: New sources arrived, and you want to know which requirements to
+explore again.
+
 ### `/product:migrate [map-file]`
 Turn a v3 `docs/product/prd.md` and `roadmap.md` into the two bundles. It scans
 the v3 files, takes a type map from you, builds the tree in a temporary
@@ -70,33 +79,10 @@ trace is lost. Run it one time, before any other skill.
 
 ### Roadmap planning
 
-### `/product:plan [scope]`
-Make the roadmap from the PRD. It asks how to slice the scope (MVP, one phase,
-the full product), writes one Milestone page for each phase, drives the three
-identify skills, and promotes the items of the chosen slice from `backlog`.
-
-**Use when**: The PRD is ready and you want a roadmap.
-
-### `/product:themes-identify [milestone]`
-Group the features of a milestone into epics.
-
-### `/product:features-identify [epic-or-milestone]`
-Divide an epic or a milestone into features. Each feature traces its PRD pages.
-
-### `/product:stories-identify [feature]`
-Divide a feature into stories, each with its acceptance criteria.
-
-### `/product:tasks-identify [story]`
-Divide one story into engineering tasks, with an engineer persona.
-
-### `/product:stories-estimate [feature]`
-T-shirt sizing (S, M, L), one story at a time, with the team.
-
-### `/product:roadmap-sync`
-Three parts in one run: the GitHub round trip (`github pull`, `github plan`,
-`github apply`), the requirement drift check, and the evidence scan for each
-item that GitHub does not hold. It asks you before each apply. Its drift part
-is `/product:review`.
+The plan plugin holds the planning commands: `/plan:generate`,
+`/plan:themes-identify`, `/plan:features-identify`, `/plan:stories-identify`,
+`/plan:claim`, `/plan:release`, and `/plan:publish`. README.md gives the command
+that replaces each removed command.
 
 ### `/product:review [ID...]`
 Review each roadmap item whose traced requirement changed. It shows the text of
@@ -127,13 +113,6 @@ list that `prd.py run-checks` runs. Only a person declares one, because a check
 runs code on the machine of the user.
 
 **Use when**: A story has criteria and you want a machine to test them.
-
-### `/product:work [ID]`
-The protocol for one agent and one roadmap item: claim it, read the item and
-its links only, do the work, run the checks, and give the item back for review.
-A person, or an agent with a recorded approval (`--approved-by`), sets `done`.
-
-**Use when**: An agent takes one ready item off the roadmap.
 
 ## Conventions and specifications
 

@@ -392,8 +392,8 @@ If the skill fails, or prints no path, keep the Source as `human:<login>,
    link or the D-id that approved the spec. The spec PR does not exist yet at this
    step. The spec file is in the tree, because Step 4 writes it.
 
-   A `spike` spec sets its Story to `ready` as well. `product:work` reads `kind`
-   and calls no relay for it.
+   A `spike` spec sets its Story to `ready` as well. A spike needs no relay
+   build.
 
    Read the exit code of each `prd.py state` call of items 1 and 2. On a
    code that is not 0, stop and show the output. Do not commit, and open no

@@ -326,10 +326,10 @@ def check_warnings(root: Path, pages: dict) -> list[Issue]:
             issues.append(Issue(rel, 1, WARN, "W6",
                                 "the description is empty or longer than "
                                 f"{MAX_DESCRIPTION} characters"))
-        # `ready` alone does not mean specified. `product:work` reads the `spec`
+        # `ready` alone does not mean specified. A build reads the `spec`
         # field, so a ready Story with no field is work that no agent can
-        # take. `/product:plan` promotes a Story before any spec exists, so this
-        # warning is expected noise until `/product:specifying-stories` runs.
+        # take. A Story promoted before any spec exists gives this warning
+        # until `/product:specifying-stories` runs.
         if type_name == "Story" and frontmatter.get("state") == "ready" \
                 and not frontmatter.get("spec"):
             issues.append(Issue(rel, 1, WARN, "W7",

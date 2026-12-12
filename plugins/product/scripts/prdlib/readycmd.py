@@ -1,9 +1,8 @@
 """`prd.py ready`: the work an agent may take.
 
 An item is ready when its state is `ready` and no claim holds it. A Story
-also needs a `spec` field whose value is not `none`: `product:work` refuses a
-Story that no spec covers, and this command must not offer work that the
-skill then refuses. The order is the target_date of the milestone, then the
+also needs a `spec` field whose value is not `none`: a build needs the spec of
+its Story, and this command must not offer work that no agent can build. The order is the target_date of the milestone, then the
 ID. An item with no milestone, or with a milestone that has no date, comes
 last.
 """
@@ -41,9 +40,8 @@ def rows(root: Path, milestone: str | None = None,
             continue
         if is_live(frontmatter.get("claim"), now):
             continue
-        # `product:work` refuses a Story that no spec covers, and a `spec: none`
-        # Story needs no build. An item that the skill must refuse is not
-        # offered. Only a Story holds the slot, so no other type is filtered.
+        # A Story that no spec covers cannot be built, and a `spec: none`
+        # Story needs no build. Such an item is not offered. Only a Story holds the slot, so no other type is filtered.
         if frontmatter.get("type") == "Story" \
                 and str(frontmatter.get("spec") or "") in ("", "none"):
             continue

@@ -53,9 +53,12 @@ Three principles run through each skill:
 # Test the PRD from the view of a developer
 /product:simulate
 
-# Make the roadmap for the scope you choose
-/product:plan
+# Check the PRD against the knowledge graphs
+/product:validate
 ```
+
+To plan work from the PRD, use the plan plugin: `/plan:generate` makes the plan,
+and "Roadmap planning moved to the plan plugin" below gives each command.
 
 For a new repository, start with `/product:setup`, then `/product:explore`. For a repository that holds
 the v3 file `docs/product/prd.md`, run `/product:migrate` first. Each other skill
@@ -110,7 +113,7 @@ not from the output:
 | `1` | A finding or a data error. A finding is, for example, a drifted trace, a stale file, or a rule error of `check`. A data error prints one `ERROR:` line on stderr. |
 | `2` | A usage error or an internal error, for example a wrong argument, a bundle that does not exist, or a write lock that another `prd.py` process holds. |
 
-`/product:review` and `/product:roadmap-sync` do not stop on the code 1 of
+`/product:review` does not stop on the code 1 of
 `drift --all --write`, because that code is the drift that the skill resolves.
 `drift --show` is text for a person, not a verdict, so it exits 0.
 
@@ -215,6 +218,28 @@ the end, you accept the set-aside picks with `all`, or with `all except 3, 7`.
 `--decide interactively` asks you about each gap that counts. `--all` walks each
 capability and does not ask whether to go on.
 
+### `/product:validate [lens | --all] [--since <YYYY-MM-DD>]`
+
+Checks the PRD bundle against the knowledge graphs of `.claude/knowledge.json`.
+A workflow starts 1 Opus subagent for each PRD page, 1 for each 4 recent
+sources, 1 verifier for each 10 pages to revisit, and 1 for each lens to
+revisit. Before it starts, the skill prints the count of pages, sources, and
+agents. The report gives:
+
+- A count line: confirmed, revisit, unverified, not run, and refuted.
+- **Revisit**: each page that a graph page contradicts, makes outdated, or
+  completes, or that no graph page supports, and each fact of a recent source
+  that the PRD lacks. Each entry has a reason and its citations.
+- **Confirmed**: the IDs, with 1 citation each.
+- **Explore next**: 1 `/product:explore <lens>` command and its prompt for each
+  lens to revisit.
+
+With no argument or with `--all`, it reads each page type. With a lens, it reads
+the page types of that lens. `--since` sets the first date of a recent source,
+and the default is 30 days before today. The skill reads only, and it uses the
+Workflow tool of Claude Code. The workflow script is
+`skills/validate/reference/validate-workflow.js`.
+
 ### `/product:migrate [map-file]`
 
 Turns the v3 files into the two bundles. It scans the v3 files and reports the
@@ -223,58 +248,10 @@ directory, tests five properties on it, and only then moves it. No ID and no
 trace is lost. `prd.py migrate --dry-run` builds the tree and deletes it. The
 v3 files go to `docs/product/archive/`.
 
-### `/product:plan [scope]`
-
-The roadmap generator. It asks three things:
-
-1. **What do we plan?** The MVP, the next phase, the full product in phases, or
-   one phase.
-2. **How do we slice?** It proposes strategies from the PRD content: a walking
-   skeleton, persona first, journey first, or risk first, each with the phases
-   it gives.
-3. **How deep?** Milestones, epics, features, or stories. The default is
-   stories.
-
-Each phase becomes a Milestone page, so the full shape is visible. Only the
-chosen slice is broken down, and only its items leave `backlog`. Run
-`/product:plan` again for the next phase.
-
-`/product:plan` drives the identify skills below. Each one also runs alone.
-
-### `/product:themes-identify [milestone]` · `/product:features-identify [epic]` · `/product:stories-identify [feature]` · `/product:tasks-identify [story]`
-
-The four steps of the tree: group the capabilities of a milestone into epics,
-divide an epic into features, divide a feature into stories with their
-acceptance criteria, and divide a story into engineering tasks. An epic and a
-feature each hold one trace or more.
-
-### `/product:stories-estimate [feature]`
-
-T-shirt sizing (S, M, L), one story at a time, with the team present. The size
-goes in the `size` field of the story.
-
-### `/product:roadmap-sync`
-
-Three parts in one run:
-
-- **The GitHub round trip**: `prd.py github pull` reads GitHub back,
-  `prd.py github plan` prints the change set, and `prd.py github apply` pushes
-  it. The skill shows the change set and asks you before each apply.
-- **Drift**: `prd.py drift --all --write` recomputes each trace hash. An item
-  whose requirement changed gets that target in `drifted`, and the issue gets
-  the label `needs-review` on the next apply. You accept the new text, or you
-  change the item. This part is `/product:review`.
-- **The evidence scan**: for each work item that GitHub does not hold, the
-  skill looks for the ID and each alias in the last 50 commit subjects and in
-  the branch names. An Explore agent looks in the code and in GitHub. A match
-  is evidence, not a verdict: you confirm the state of each item. With no git
-  repository, the skill tells you that the scan did not run.
-
 ### `/product:review [ID...]`
 
-The drift part of `/product:roadmap-sync`, as a command of its own. Use it when the
-repository has no GitHub Project, or when you want to review drift and nothing
-else. It reads and writes only the bundles.
+The drift review. It needs no GitHub Project, and it reads and writes only the
+bundles.
 
 - `prd.py drift --all --write` flags each drifted trace. With IDs of PRD pages,
   it checks only the traces to those pages.
@@ -319,11 +296,23 @@ Records the check argv of each acceptance criterion of one story, with the
 login of the person who declares it. Rule E8 refuses a check that no person
 declared, because a check runs code on the machine of the user.
 
-### `/product:work [ID]`
+## Roadmap planning moved to the plan plugin
 
-The agent protocol for one roadmap item: claim it under a lease, read the item
-and its links only, do the work, run the checks, and give the item back for
-review. A person, or an agent with a recorded approval (`--approved-by`), sets `done`.
+The plan plugin holds the planning commands. This plugin keeps the roadmap
+bundle `docs/product/roadmap/`, its script commands, and the drift review.
+
+| Removed command | Use |
+|---|---|
+| `/product:plan` | `/plan:generate` |
+| `/product:themes-identify` | `/plan:themes-identify` |
+| `/product:features-identify` | `/plan:features-identify` |
+| `/product:stories-identify` | `/plan:stories-identify` |
+| `/product:tasks-identify` | No command. `/plan:develop` divides the work down to stories |
+| `/product:stories-estimate` | No command. The Plan command line sets a size with `--size` |
+| `/product:work` | `/plan:claim`, `/plan:heartbeat`, and `/plan:release` |
+| `/product:roadmap-sync` | `/plan:publish` for the GitHub Project, and `/product:review` for the drift |
+
+`/plan:migrate` copies a roadmap bundle into a Plan workspace.
 
 ## Connect a GitHub Project
 
@@ -343,9 +332,9 @@ review. A person, or an agent with a recorded approval (`--approved-by`), sets `
 3. A classic token needs the `project` and `repo` scopes
    (`gh auth refresh -s project`). A GitHub App needs the permissions
    Issues: write and Projects: write.
-4. Run `/product:roadmap-sync`. It shows the change set and asks before it pushes.
+4. Run the three commands below. Read the change set of `github plan` before you run `github apply`.
 
-The three commands behind it:
+The three commands:
 
 | Command | What it does |
 |---|---|
@@ -365,7 +354,7 @@ text of each issue, so put it outside the repository.
 Each plan line names its subject: `create_issue_type Epic`,
 `create_field Planned start`, `create_issue STORY-12`. A `create_issue_type`
 line adds that name to every repository of the organization, not to this one,
-so the skill names it in the question before the apply.
+so read each such line before the apply.
 
 The `type_mode` of the Project page sets the type form. `labels` gives each
 issue the label `type:epic`, `type:feature`, `type:story` or `type:task`.
@@ -428,13 +417,11 @@ and `prd.py log` lists both.
    └─→ /product:learn         → Keep each session
 3. /product:simulate         → Developer-view stress test
    └─→ /product:learn         → Keep the decisions
-4. /product:plan             → Slice the scope, write the roadmap with traces
-5. /product:stories-estimate → Size the stories with the team
-6. /product:checks-declare   → Declare the check of each criterion
-7. /product:specifying-stories → One Feature becomes relay-ready spec files
-8. /product:work             → One agent takes one ready item
-9. /product:roadmap-sync     → GitHub, drift, and evidence
-    └─→ /product:review        → Drift only, with no GitHub Project
+   /product:validate         → The PRD against the knowledge graphs (any time)
+4. /plan:generate            → Slice the scope and make the plan (plan plugin)
+5. /product:checks-declare   → Declare the check of each criterion
+6. /product:specifying-stories → One Feature becomes relay-ready spec files
+7. /product:review           → Review each item whose requirement changed
 ```
 
 ## File structure
@@ -443,8 +430,7 @@ and `prd.py log` lists both.
 plugins/product/
 ├── agents/
 │   ├── prd-analyst.md             # Product-hat Socratic agent (Opus)
-│   ├── prd-simulator.md           # Developer-view gap analysis
-│   └── roadmap-analyst.md         # Roadmap planning agent (trace-aware)
+│   └── prd-simulator.md           # Developer-view gap analysis
 ├── schema/
 │   ├── product.yaml               # The LinkML schema of both bundles
 │   └── product.schema.json        # Generated from it by linkml 1.11.1
@@ -464,19 +450,12 @@ plugins/product/
 │   ├── simulate/SKILL.md          # Implementation simulation
 │   ├── simulate/assessor.md       # The assessor role of simulate
 │   ├── migrate/SKILL.md           # v3 files to the two bundles
-│   ├── plan/SKILL.md              # Roadmap generator
-│   ├── themes-identify/SKILL.md   # Capabilities into epics
-│   ├── features-identify/SKILL.md # Epic into features
-│   ├── stories-identify/SKILL.md  # Feature into stories
-│   ├── tasks-identify/SKILL.md    # Story into tasks
-│   ├── stories-estimate/SKILL.md  # T-shirt sizing
 │   ├── checks-declare/SKILL.md    # The check of each criterion
-│   ├── work/SKILL.md              # The agent protocol for one item
 │   ├── review/SKILL.md            # A person reviews each drifted trace
 │   ├── specifying-stories/SKILL.md # One Feature into relay-ready specs
-│   └── roadmap-sync/
-│       ├── SKILL.md               # GitHub, drift, evidence
-│       └── references/sync-sources.md
+│   └── validate/
+│       ├── SKILL.md               # The PRD against the knowledge graphs
+│       └── reference/validate-workflow.js
 ├── tests/                         # The pytest suite, run by the job product in CI
 ├── .claude-plugin/plugin.json     # Plugin metadata
 ├── SKILL.md                       # Plugin manifest
@@ -518,26 +497,24 @@ compare both files by hand.
 - **`prd.py` does each write.** A skill calls `new`, `state`, `regen`, and
   `check`. It does not choose an ID, and it does not write an index or a status
   table.
-- **New skills**: `/product:migrate`, `/product:tasks-identify`, `/product:checks-declare`,
-  and `/product:work`.
-- **`/product:roadmap-sync` is the GitHub round trip.** It drives
-  `prd.py github pull`, `plan`, and `apply` against a GitHub Project, and it
-  asks you before each apply. The v3 skill read issues and PRs only.
+- **New skills**: `/product:migrate` and `/product:checks-declare`.
+- **`prd.py github` is the GitHub round trip.** `prd.py github pull`, `plan`,
+  and `apply` work against a GitHub Project.
 - **The arc plugin reads the v3 paths.** It stops reading the PRD of a
   repository that migrates, until its own change lands. arc is in another
   repository.
 
 ## Plugin dependencies
 
-Two skills of this plugin call another plugin:
+One skill of this plugin calls another plugin:
 
 - `/product:specifying-stories` needs the **superpowers** plugin. It copies the
   design-doc shape and the self-review list of the `brainstorming` skill.
   `scripts/check-superpowers.sh` is the probe, and the skill stops when the
   plugin is absent.
-- `/product:work` needs the **relay** plugin at version 5.0.0 or later for a spec
-  with `kind: build`. It calls `/relay:implement --spec`.
-  `scripts/check-relay.sh` is the probe, and it holds the version floor.
+- `scripts/check-relay.sh` is the probe of the **relay** plugin at version 5.0.0
+  or later, which `/relay:implement --spec` needs for a spec with `kind: build`.
+  It holds the version floor.
 
 Both probes call `scripts/check-plugin.sh`, which holds the candidate search:
 the home root, then the plugin cache. A candidate passes only when its

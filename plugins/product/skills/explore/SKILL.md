@@ -155,7 +155,7 @@ Ask one question: "Learn these results?" On yes, run `/product:learn` with the
 findings of this session.
 
 If each of the six spine lenses is complete, also say: "The PRD is ready for
-planning — run `/product:plan` to build the roadmap."
+planning — run `/plan:generate` of the plan plugin to build the plan."
 
 ## Lens guides
 
