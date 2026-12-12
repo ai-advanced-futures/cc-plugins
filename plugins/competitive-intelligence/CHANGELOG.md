@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.12.23
+
+- Fix the first ingest of an `analyze` run with no earlier `discover` run. It stopped with `unknown competitor id` or `no competitor of the run has the name`. `ingest` now also finds the competitor of a lens item by the name in `analysis-<competitor>.json`.
+- `ingest` prints a `NO PAGE:` line for each item of a lens file that gives no lens page: an item that names no competitor, or the earlier of 2 items for the same competitor. The exit code stays 0, and the raw record of the file keeps the item.
+- `analyze` gives the form of a lens item in step 3. In step 9, it shows each `NO PAGE:` line and says that the run is not complete in the graph.
+
 ## 1.12.22
 
 Security: only a person confirms a run (STORY-309).
