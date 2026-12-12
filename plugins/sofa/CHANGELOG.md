@@ -1,5 +1,14 @@
 # Changelog
 
+## 22.9.16
+
+- The table `people` of the state store has a new column `teams_id`, the ID of the person in Microsoft Teams (the Entra object ID). `sofa-people list` shows it as its last column, and `list --json` gives the key `teams_id`.
+  
+  - `sofa-chat person set` writes the column in place of the key `chat.entra.<slug>`. The IDs that a store has already stay valid.
+  - Restart a session that started before this version. Until then, it does not find a Teams ID that a session of this version adds, and an ID that it changes itself can have no effect.
+  - The ID stays on this machine: it goes on no person page and in no batch file of `sofa-people add`. `sofa-people sync` keeps it, and removes it only with its person.
+  - The generic chat adapter keeps its own list of user IDs (`sofa-chat user list`), with no change.
+
 ## 22.9.15
 
 - When the lifecycle executor is on, a restart checks the Count of the role before it stops the station. A restart that the Count does not permit leaves the station as it is. Before this change, the executor stopped the station and then could not start it.
