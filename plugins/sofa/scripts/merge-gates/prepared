@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# The check of a prepared head (building-blocks-43, PLAN-STORY-1077). Gate name: prepared.
+# Usage: prepared <work folder> <V> <H> <B_c>. V = the head of the APPROVEs (the prepared head, or a later head of a
+# fix round). H = the final head, which the merger made with `git merge -s ours <B_c>` on V. B_c = the main commit
+# that the merger fetched. It prints SAME (exit 0), DIFF (<cause>) (exit 1) or `uncertain: <cause>` (exit 3).
+# SAME means: H has the tree of V, and the tree of its second parent (the main commit that H merged) is exactly the
+# tree of the main commit that V merged (B_p) plus the head of the PR ahead that V merged (A_h). So the PR ahead
+# merged with no change and no other commit landed on main between B_p and the second parent of H, and the verdicts
+# of V stay valid for H.
+# The script does not compare the tree of B_c: it checks only that the second parent of H is a commit of B_c
+# (check 2). B_c can be newer than that parent. Then H is a head that is behind main, and step 2 of the merger role
+# file checks the merge with the newer main, as for each pull request.
+# The script reads B_p and A_h only from the parents of the commits in git, never from the store, a message or an
+# argument. It makes git objects only: no ref, no worktree and no file. It needs git 2.43 or later.
+# Run the copy of the skill folder, not the copy of the pull request, because a pull request can change this script.
+# Each step that fails gives DIFF. Only the last line of this file prints SAME.
+# Limit: a tree check cannot find a wrong conflict resolution in V. The review of the prepared head reads the range
+# from the tree of B_p plus A_h to V.
+# shellcheck disable=SC2034,SC1091  # lib/common.sh reads GATE_ARGS, and shellcheck does not follow the file
+# The script starts no Python and no other program of the work folder: the work folder holds the files of the pull
+# request. GIT_NO_REPLACE_OBJECTS: a `git replace` ref of the repository changes no commit and no tree that it reads.
+export GIT_NO_REPLACE_OBJECTS=1
+GATE_ARGS=4
+. "$(dirname "$0")/lib/common.sh"
+. "$(dirname "$0")/lib/prep.sh"
+commit "$1" "V"; V=$R
+commit "$2" "H"; H=$R
+commit "$3" "B_c"; B=$R
+commit HEAD "HEAD"
+[ "$R" = "$H" ] || { echo "uncertain: H is not the HEAD of the work folder"; exit 3; }
+# B_c is a commit of main, so it does not hold H or V.
+if holds "$B" "$H"; then d "H is a commit of B_c, so B_c is not the main commit"; fi
+if holds "$B" "$V"; then d "V is a commit of B_c"; fi
+# 1. H has exactly 2 parents, and the first is V.
+parents "$H"
+# shellcheck disable=SC2086
+set -- $R
+[ "$#" -eq 2 ] || d "check 1: H has $# parents, need 2"
+[ "$1" = "$V" ] || d "check 1: the first parent of H is not V"
+N=$2
+# 2. The second parent of H is a commit of B_c.
+holds "$B" "$N" || d "check 2: the second parent of H is not a commit of B_c"
+# 3. The tree of H is the tree of V.
+tree "$H"; th=$R
+tree "$V"; tv=$R
+[ "$th" = "$tv" ] || d "check 3: the tree of H is not the tree of V"
+# 4. B_p: the 1 merge base of V and the second parent of H. It is the newest main commit that V holds.
+one_base "$V" "$N" "check 4"; BP=$R
+# 5. A_h: the 1 second parent of a merge of V, after B_p, that is not a commit of the new main.
+oct=$(git rev-list --first-parent --min-parents=3 "$BP..$V") || d "check 5: git rev-list --min-parents=3"
+[ -z "$oct" ] || d "check 5: a merge with 3 or more parents"
+ms=$(git rev-list --first-parent --min-parents=2 "$BP..$V") || d "check 5: git rev-list --min-parents=2"
+AH=""; count=0
+for m in $ms; do
+  parents "$m"
+  # shellcheck disable=SC2086
+  set -- $R
+  [ "$#" -eq 2 ] || d "check 5: the merge $m has $# parents"
+  if holds "$N" "$2"; then continue; fi
+  AH=$2; count=$((count + 1))
+done
+[ "$count" -eq 1 ] || d "check 5: $count merges of a head that is not on main, need 1"
+# 6. The tree of the new main is the tree of B_p plus A_h.
+one_base "$BP" "$AH" "check 6"
+rebuild "$BP" "$AH" || d "check 6: the rebuild of main plus the head of the PR ahead has a conflict"
+E=$R
+tree "$N"
+[ "$E" = "$R" ] || d "main is not the main of the prep plus the head of the PR ahead"
+echo SAME

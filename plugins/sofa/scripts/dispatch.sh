@@ -71,7 +71,8 @@
 # exit of sofa-github stops the script, so a team never starts as the person when
 # the App setup is broken. DISPATCH_SOFA_GITHUB names another command in tests.
 # Each session that is not the merger also gets permissions.deny rules for a
-# forced push (PLAN-STORY-713), so it gets a --settings value also with no App
+# forced push (PLAN-STORY-713) and for the merge and the approval of a pull
+# request (PLAN-STORY-1076), so it gets a --settings value also with no App
 # values and no output style. A resume gets no new value.
 # The support session also gets the deny rule `Bash(*sofa-state* ask approve*)`
 # (PLAN-STORY-1113), because only hitl writes the Approve record.
@@ -553,12 +554,26 @@ else
     done
     push_deny+=("Bash(git -* remote.*.push=+*)" "Bash(git -* remote.*.mirror*)")
     push_deny+=("Bash(git send-pack *)" "Bash(git -* send-pack *)" "Bash(git http-push *)" "Bash(git -* http-push *)")
+    # Each session that is not the merger also gets deny rules for the merge and the
+    # approval of a pull request (ADR-0033, ADR-0036, PLAN-STORY-1076): only the merger
+    # merges, and no session approves with `gh pr review`. `gh pr merge` and
+    # `gh pr review` are denied as the first words, after other words (a wrapper such
+    # as `sofa-github gh`, `command gh`, an env value) and as a full path (`*/gh`). No
+    # rule has a `*` between `gh` and `pr`: such a rule also matches the words
+    # `pr merge` in the text of a comment or an issue. The
+    # REST merge is the path `pulls/<n>/merge` at the end of the command, or before a
+    # space or a quote mark. The limits are in references/auto-mode.md, "The deny
+    # rules of a merge and of an approval".
+    for verb in merge review; do
+      push_deny+=("Bash(gh pr $verb*)" "Bash(* gh pr $verb*)" "Bash(*/gh pr $verb*)")
+    done
+    push_deny+=("Bash(*pulls/*/merge)" "Bash(*pulls/*/merge *)" "Bash(*pulls/*/merge\"*)" "Bash(*pulls/*/merge'*)")
     settings="$(python3 -I -c '
 import json, sys
 data = json.loads(sys.argv[1] or "{}")
 deny = data.setdefault("permissions", {}).setdefault("deny", [])
 deny.extend(rule for rule in sys.argv[2:] if rule not in deny)
-print(json.dumps(data, separators=(",", ":")))' "$settings" "${push_deny[@]}")" || fail "cannot add the deny rules of a forced push to the settings"
+print(json.dumps(data, separators=(",", ":")))' "$settings" "${push_deny[@]}")" || fail "cannot add the deny rules of a forced push and of a merge to the settings"
   fi
   # Each session, also the merger, gets deny rules for the actions that reach other
   # sessions or the store (ADR-0033, PLAN-STORY-821): `claude respawn --all`, a stop by a

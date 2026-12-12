@@ -500,6 +500,9 @@ CREATE TABLE IF NOT EXISTS effects (
     op TEXT PRIMARY KEY, work_order TEXT NOT NULL, kind TEXT NOT NULL, target TEXT NOT NULL,
     station TEXT NOT NULL, generation INTEGER NOT NULL, begun_at TEXT NOT NULL,
     outcome TEXT, evidence TEXT, ended_at TEXT, checked_at TEXT);
+-- PLAN-STORY-1078, conventions-26: 1 row for each PR that waits for a review role, with the session that has its TASK.
+CREATE TABLE IF NOT EXISTS review_waits (
+    pr INTEGER, role TEXT, session TEXT, since TEXT, PRIMARY KEY (pr, role));
 """
 
 INTERACTION_KINDS = ["ask", "answer", "veto", "request", "defect"]
@@ -1305,20 +1308,49 @@ def landed_by(landed, at):
 
 
 def sweep_landed(con, landed, at):
-    """The sweep of snapshot_dict (D-10481): close the rows of each PR that landed by AT. When the write lock is refused,
-    close no row, print SWEEP_LOCKED on stderr, and go on."""
+    """The sweep of snapshot_dict (D-10481): close the rows of each PR that landed by AT, and delete its review_waits
+    rows as `item sweep` does (PLAN-STORY-1078), so a PR that lands with no merger keeps no row. It prints nothing on
+    stdout. When the write lock is refused, print SWEEP_LOCKED on stderr and go on with the rows that are closed."""
+    prs = landed_by(landed, at)
+    rows = []
     try:
-        return close_landed(con, landed_by(landed, at), at, "pr-sweep")
+        rows = close_landed(con, prs, at, "pr-sweep")
+        close_review_waits(con, [int(pr) for pr in prs if pr.isascii() and pr.isdigit()])
     except sqlite3.OperationalError as error:
         if "locked" not in str(error) and "busy" not in str(error):
             raise
         print(SWEEP_LOCKED, file=sys.stderr)
-        return []
+    return rows
 
 
 def print_closed(rows):
     for item, old, new in rows:
         print(f"{plain(item)}: {plain(old if old is not None else 'none')} -> {new}")
+
+
+def close_review_waits(con, prs):
+    """Delete the review_waits rows of the landed PRs PRS (PLAN-STORY-1078), and return their count. A PR on main waits
+    for no review role, also when it has no open work order: a TASK that waits in the queue of a session has no work
+    order, so this delete does not depend on the rows of close_landed. A plain read comes first: with no row, it takes
+    no write lock and writes nothing."""
+    prs = sorted(set(prs))
+    marks = ", ".join("?" for _ in prs)
+    if not prs or con.execute(f"SELECT 1 FROM review_waits WHERE pr IN ({marks}) LIMIT 1", prs).fetchone() is None:
+        return 0
+    con.execute("BEGIN IMMEDIATE")
+    try:
+        count = con.execute(f"DELETE FROM review_waits WHERE pr IN ({marks})", prs).rowcount
+        con.commit()
+    except BaseException:
+        con.rollback()
+        raise
+    return count
+
+
+def print_review_waits(leaf, count):
+    """The line of `item close --pr` and `item sweep` for the review_waits rows; no line when no row went."""
+    if count:
+        print(f"{leaf}: {count} review waits closed")
 
 
 CLOSE_STATES = ("done", "cancelled", "waiting")
@@ -1385,15 +1417,20 @@ def close_pr(con, a):
     if entry is None or not entry[3]:
         raise UsageError(f"item close: PR {a.pr} is not on origin/main; run git fetch origin main, then try again", 2)
     rows = close_landed(con, {str(a.pr): entry[3]}, a.at, "pr-close")
+    waits = close_review_waits(con, [a.pr])
     print_closed(rows)
     print(f"item close: PR {a.pr}: {len(rows)} rows closed")
+    print_review_waits("item close", waits)
 
 
 def cmd_item_sweep(con, a):
     """`item sweep` (STORY-510): the sweep of the snapshot, with no snapshot."""
-    rows = close_landed(con, landed_by(read_landed(a.db_path), a.at), a.at, "pr-sweep")
+    landed = landed_by(read_landed(a.db_path), a.at)
+    rows = close_landed(con, landed, a.at, "pr-sweep")
+    waits = close_review_waits(con, [int(pr) for pr in landed if pr.isascii() and pr.isdigit()])
     print_closed(rows)
     print(f"item sweep: {len(rows)} rows closed")
+    print_review_waits("item sweep", waits)
 
 
 def cmd_item_migrate(con, a):
@@ -3540,6 +3577,10 @@ def cmd_kv_set(con, a):
     if a.key.startswith("decision."):
         raise UsageError("a key that starts with decision. is written only by sofa-state "
                          "(the store id, and the floor: use decision floor --set); do not set it by hand", code=2)
+    if a.key in (PREP_KEY, PREP_LAST_KEY):
+        # building-blocks-43: the record of the next PR is written only under the merge lease, by `prep name`.
+        raise UsageError(f"the key {a.key} is written only by sofa-state prep name, under the merge lease; do not "
+                         "set it by hand", code=2)
     if a.key.startswith("rows.retired."):
         raise UsageError("a key that starts with rows.retired. is written only by sofa-state item remove, item "
                          "rename, session remove and session rename (the keys that the operator took out); do not "
@@ -3642,6 +3683,99 @@ def cmd_kv_get(con, a):
     if row is None:
         raise UsageError(f"no key {a.key}")
     print(row["value"])
+
+
+# --- the PRs that wait for a review role (PLAN-STORY-1078, PLAN-STORY-1079, conventions-26) ---
+# 1 row of review_waits: PR `pr` waits for the role `role`, and the session `session` has its TASK. A PR waits from the
+# TASK of the orchestrator to the REVIEW of the role, so the PR that a session checks now waits too. The primary key
+# (pr, role) gives 1 session for each PR and role at 1 time. The guard of `review open` is a consistency check of the
+# store, not a permission boundary (ADR-0033).
+REVIEW_WAIT_ROLES = ("code-quality", "verifier")
+
+
+def review_pr(a):
+    """The PR number of --pr: 1 to 9 ASCII digits, and not 0 (exit 2 else)."""
+    if not _PR.fullmatch(a.pr or "") or int(a.pr) == 0:
+        raise UsageError(f"review {a.sub}: --pr is not a PR number; no change", 2)
+    return int(a.pr)
+
+
+def review_role(a):
+    if a.role not in REVIEW_WAIT_ROLES:
+        raise UsageError(f"review {a.sub}: --role is not 1 of: {', '.join(REVIEW_WAIT_ROLES)}; no change", 2)
+    return a.role
+
+
+def cmd_review_open(con, a):
+    """`review open --pr N --role R --session S`: PR N waits for the role R, and the session S has its TASK. No row:
+    write it and print `opened`. A row of S: change nothing and print `open` (a second round of the PR). A row of
+    another session: change nothing and exit 3 with the name of that session, so 2 sessions never have 1 PR."""
+    pr, role = review_pr(a), review_role(a)
+    if not _NAME.fullmatch(a.session or ""):
+        raise UsageError("review open: --session does not have the form of a session name; no change", 2)
+    con.execute("BEGIN IMMEDIATE")  # the check and the write under 1 write lock
+    try:
+        row = con.execute("SELECT session FROM review_waits WHERE pr = ? AND role = ?", (pr, role)).fetchone()
+        if row is None:
+            con.execute("INSERT INTO review_waits (pr, role, session, since) VALUES (?, ?, ?, ?)",
+                        (pr, role, a.session, a.at))
+        con.commit()
+    except BaseException:
+        con.rollback()
+        raise
+    if row is not None and row["session"] != a.session:
+        raise UsageError(f"review open: PR {pr} is with {plain(row['session'] or 'no session')}; no change", 3)
+    print("opened" if row is None else "open")
+
+
+def cmd_review_close(con, a):
+    """`review close --pr N [--role R] [--session S]`: delete the row of the PR and the role, or each row of the PR
+    with no --role. With --session, delete only a row that names the session S: a late REVIEW of a session that lost
+    the PR then deletes no row of the session that has it now. It prints the count of the deleted rows. No row is not
+    an error."""
+    pr = review_pr(a)
+    where, args = "pr = ?", [pr]
+    if a.role is not None:
+        where, args = where + " AND role = ?", args + [review_role(a)]
+    if a.session is not None:
+        if not _NAME.fullmatch(a.session):
+            raise UsageError("review close: --session does not have the form of a session name; no change", 2)
+        where, args = where + " AND session = ?", args + [a.session]
+    con.execute("BEGIN IMMEDIATE")
+    try:
+        count = con.execute(f"DELETE FROM review_waits WHERE {where}", args).rowcount
+        con.commit()
+    except BaseException:
+        con.rollback()
+        raise
+    print(count)
+
+
+def review_verdict(count, limit):
+    """The verdict on session 2 of a role (conventions-26): `start` when more PRs wait than the limit, `stop` when no
+    PR waits, else `keep`. A count that is equal to the limit is `keep`. This is the only place that compares the
+    limit (conventions-14)."""
+    if count > limit:
+        return "start"
+    return "stop" if count == 0 else "keep"
+
+
+def cmd_review_status(con, a):
+    """`review status [--config FILE] [--json]`: for each role of REVIEW_WAIT_ROLES, the count of the PRs that wait
+    and the verdict on its session 2. The floor configuration is read first: when it cannot be read, the command exits
+    1 with the message of the reader and prints no verdict."""
+    path, name = floor_config_path(a)
+    limit = read_floor_config(path, name)["health"].get("review_wait_limit", REVIEW_WAIT_LIMIT_DEFAULT)
+    roles = {}
+    for role in REVIEW_WAIT_ROLES:
+        prs = [dict(r) for r in con.execute("SELECT pr, session, since FROM review_waits WHERE role = ? "
+                                            "ORDER BY since, pr", (role,))]
+        roles[role] = {"waiting": len(prs), "second": review_verdict(len(prs), limit), "prs": prs}
+    if a.json:
+        print(dump({"limit": limit, "roles": roles}))
+        return
+    for role, r in roles.items():
+        print(f"{role} waiting {r['waiting']} limit {limit} second {r['second']}")
 
 
 # --- open work (STORY-490) ---
@@ -5528,6 +5662,8 @@ def cmd_lease_take(con, a):
                              f"{row['generation']}) until {row['expires_at']}; no change", code=3)
         generation = row["generation"] if (mine and row is not None) else (row["generation"] + 1 if row else 1)
         expires = iso_after(a.at, ttl)
+        if not (mine and lease_live(row, a.at)):
+            end_prep(con)  # a new hold starts with no next PR, also when the generation stays
         con.execute("INSERT INTO merge_lease (id, holder_pid, holder_start, station, generation, expires_at) "
                     "VALUES (1, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET holder_pid = excluded.holder_pid, "
                     "holder_start = excluded.holder_start, station = excluded.station, "
@@ -5567,6 +5703,8 @@ def cmd_lease_renew(con, a):
     try:
         row, _ = held_lease(con, caller, "renew")
         expires = iso_after(a.at, ttl)
+        if not lease_live(row, a.at):
+            end_prep(con)  # the hold had a gap, so the record of the next PR goes
         con.execute("UPDATE merge_lease SET expires_at = ? WHERE id = 1", (expires,))
         con.commit()
     except BaseException:
@@ -5605,6 +5743,7 @@ def cmd_lease_release(con, a):
         row, _ = held_lease(con, caller, "release")
         # The holder and its row of merge_lease_holders stay, so the hook still guards the helpers of the process.
         con.execute("UPDATE merge_lease SET expires_at = ? WHERE id = 1", (a.at,))
+        end_prep(con)  # a merger that released the merge lease leaves no next PR
         con.commit()
     except BaseException:
         if con.in_transaction:
@@ -5629,6 +5768,245 @@ def cmd_lease_show(con, a):
         h["alive"] = process_alive(h["holder_pid"], h["holder_start"])
     out["holders"] = holders
     print(json.dumps(out, indent=2 if not a.json else None, sort_keys=True))
+
+
+# --- the next PR in merge order (PLAN-STORY-1075, building-blocks-43) ---
+# The merger names the 1 PR that comes after the PR that it merges now, so the author station of that PR can prepare
+# it. The record is the kv row PREP_KEY, a JSON object with the keys of PREP_FIELDS, `generation` (the generation of
+# the merge lease at the write) and `at`. Only the holder of the live merge lease writes it (`prep name`) and deletes
+# it (`prep clear`); `kv set` refuses the key. A record is valid only while the same hold of the merge lease lasts:
+# the merge lease is live, its generation is the generation of the record, and its holder process runs. `lease take`
+# (a new hold), `lease renew` after an expiry and `lease release` delete the record, because a later take by the same
+# process keeps the generation. They keep the 3 values `pr`, `ahead` and `ahead_head` in the kv row PREP_LAST_KEY, so
+# the next `prep name` or `prep clear` can still print the record that it replaces (the line `was`). That row is no
+# record: no reader shows it. The merge lease is a guard of the factory, not a security boundary: the gates
+# `prepared` and `foreign-merge` read no value of this record.
+# A changed record does not say that a prep is dead: in the normal case the record changes because the PR ahead
+# merged. `prep life` holds the 1 rule that says if a prep is live or dead (the spec amendment of 2026-12-12).
+PREP_KEY = "merge.next"
+PREP_LAST_KEY = "merge.last"
+PREP_FIELDS = ("pr", "ahead", "ahead_head", "main")
+PREP_WAS = ("pr", "ahead", "ahead_head")
+_PREP_PR = re.compile(r"[1-9][0-9]{0,8}")
+
+
+def keep_prep(con, old, shown=False):
+    """Delete the record of the next PR, and keep the 3 values OLD in `merge.last` for the next `was` line. SHOWN:
+    `prep clear` printed them already. The caller commits."""
+    value = {k: old[k] for k in PREP_WAS}
+    if shown:
+        value["shown"] = True
+    con.execute("INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (PREP_LAST_KEY, dump(value)))
+    con.execute("DELETE FROM kv WHERE key = ?", (PREP_KEY,))
+
+
+def end_prep(con):
+    """A change of the merge lease ends the record: delete it, and keep its 3 values for the next `was` line. With
+    no record, the kept values of an older hold stay. The caller commits."""
+    old = prep_stored(con)
+    if old is not None:
+        keep_prep(con, old)
+    con.execute("DELETE FROM kv WHERE key = ?", (PREP_KEY,))
+
+
+def prep_before(con):
+    """(the 3 values that the next write replaces, shown). The values: of the stored record, else the kept values of
+    a record that a change of the merge lease or a `prep clear` ended, else None. SHOWN is true when a `prep clear`
+    printed the kept values already. Kept values of another form are no values."""
+    old = prep_stored(con)
+    if old is not None:
+        return {k: old[k] for k in PREP_WAS}, False
+    row = con.execute("SELECT value FROM kv WHERE key = ?", (PREP_LAST_KEY,)).fetchone()
+    try:
+        rec = json.loads(row["value"]) if row is not None else None
+    except (TypeError, ValueError):
+        return None, False
+    if not isinstance(rec, dict) or set(rec) - {"shown"} != set(PREP_WAS) or rec.get("shown", True) is not True:
+        return None, False
+    numbers = all(type(rec[k]) is int and rec[k] > 0 for k in ("pr", "ahead"))
+    if not (numbers and isinstance(rec["ahead_head"], str) and _HEAD.fullmatch(rec["ahead_head"])):
+        return None, False
+    return {k: rec[k] for k in PREP_WAS}, "shown" in rec
+
+
+def prep_was(old):
+    return f"was {old['pr']} {old['ahead']} {old['ahead_head']}"
+
+
+def prep_number(a, flag, text, tail="no change"):
+    """A PR number: 1 to 9 ASCII digits with no zero at the start (exit 2 else). `02` is not the text of a PR number,
+    and a reader compares the text."""
+    if not _PREP_PR.fullmatch(text or ""):
+        raise UsageError(f"prep {a.sub}: {flag} is not a PR number; {tail}", 2)
+    return int(text)
+
+
+def prep_commit(a, flag, text):
+    """A full commit id: 40 lower case hex characters (exit 2 else). A short id or a ref name is refused, because a
+    reader compares the text."""
+    if not _HEAD.fullmatch(text or ""):
+        raise UsageError(f"prep {a.sub}: {flag} is not a commit of 40 hex characters; no change", 2)
+    return text
+
+
+def prep_stored(con):
+    """The stored record as a dict, or None when there is no row or the row does not have the form of a record. A
+    row of another form is no record: a reader never shows it."""
+    row = con.execute("SELECT value FROM kv WHERE key = ?", (PREP_KEY,)).fetchone()
+    if row is None:
+        return None
+    try:
+        rec = json.loads(row["value"])
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(rec, dict) or set(rec) != {*PREP_FIELDS, "generation", "at"}:
+        return None
+    numbers = all(type(rec[k]) is int and rec[k] > 0 for k in ("pr", "ahead", "generation"))
+    commits = all(isinstance(rec[k], str) and _HEAD.fullmatch(rec[k]) for k in ("ahead_head", "main"))
+    return rec if numbers and commits and isinstance(rec["at"], str) and rec["pr"] != rec["ahead"] else None
+
+
+def prep_valid(con, at):
+    """The record when it is valid, else None. Valid: the merge lease is live at AT, its generation is the generation
+    of the record, and the holder process of the merge lease runs. A reader does not need a claude process above
+    it, so each session and each script can read."""
+    rec = prep_stored(con)
+    row = lease_row(con)
+    if rec is None or row is None or not lease_live(row, at) or row["generation"] != rec["generation"]:
+        return None
+    return rec if process_alive(row["holder_pid"], row["holder_start"]) else None
+
+
+def prep_text(rec):
+    return f"next {rec['pr']} ahead {rec['ahead']} ahead_head {rec['ahead_head']} main {rec['main']}"
+
+
+def cmd_prep_name(con, a):
+    """`prep name --pr N --ahead M --ahead-head C --main C`: write the record of the next PR. Only the process that
+    holds the live merge lease of its generation (the check of `lease check`), else exit 3 and no write. The check
+    and the write run under 1 write lock. The same 4 values under the same generation: no write, also not of `at`,
+    and it prints `unchanged`. Else it writes the record. It prints `updated` when only the main commit changed in
+    the same hold (the next PR, the PR ahead and its head are the same, so the author needs no new TASK), else
+    `named`. When the record before it named another next PR, another PR ahead or another head ahead, a second line
+    `was <n> <m> <old head>` gives its 3 values, also for a record that a change of the merge lease ended. The line
+    does not say that the old prep is dead: the caller asks `prep life`."""
+    new = {"pr": prep_number(a, "--pr", a.pr), "ahead": prep_number(a, "--ahead", a.ahead),
+           "ahead_head": prep_commit(a, "--ahead-head", a.ahead_head), "main": prep_commit(a, "--main", a.main)}
+    if new["pr"] == new["ahead"]:
+        raise UsageError("prep name: --pr and --ahead are the same PR; no change", 2)
+    try:
+        caller = lease_caller()  # the ps calls run before the write lock
+    except UsageError as e:
+        raise UsageError(f"prep name: {e}", 3) from None
+    con.execute("BEGIN IMMEDIATE")
+    try:
+        reason = lease_check_reason(con, a.at, caller)
+        if reason is not None:
+            raise UsageError(f"prep name: {reason}; no change", 3)
+        generation = lease_row(con)["generation"]
+        old = prep_stored(con)
+        before = prep_before(con)[0]
+        hold = old is not None and old["generation"] == generation
+        same = hold and all(old[k] == new[k] for k in PREP_FIELDS)
+        moved = hold and not same and all(old[k] == new[k] for k in PREP_WAS)
+        if not same:
+            con.execute("INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = "
+                        "excluded.value", (PREP_KEY, dump({**new, "generation": generation, "at": a.at})))
+            con.execute("DELETE FROM kv WHERE key = ?", (PREP_LAST_KEY,))
+        con.commit()
+    except BaseException:
+        if con.in_transaction:
+            con.rollback()
+        raise
+    print("unchanged" if same else "updated" if moved else "named")
+    if not same and before is not None and any(before[k] != new[k] for k in PREP_WAS):
+        print(prep_was(before))
+
+
+def cmd_prep_clear(con, a):
+    """`prep clear`: delete the record. Only the holder of the live merge lease (exit 3 else, no change). It prints
+    `cleared`, and a second line `was <n> <m> <old head>` when a record was there, also a record that a change of
+    the merge lease ended. It prints that line 1 time, and it keeps the 3 values: a later `prep name` with another
+    next PR, another PR ahead or another head ahead prints the line again, because the old prep can be dead only
+    then."""
+    try:
+        caller = lease_caller()
+    except UsageError as e:
+        raise UsageError(f"prep clear: {e}", 3) from None
+    con.execute("BEGIN IMMEDIATE")
+    try:
+        reason = lease_check_reason(con, a.at, caller)
+        if reason is not None:
+            raise UsageError(f"prep clear: {reason}; no change", 3)
+        old, shown = prep_before(con)
+        if old is None:
+            con.execute("DELETE FROM kv WHERE key IN (?, ?)", (PREP_KEY, PREP_LAST_KEY))
+        else:
+            keep_prep(con, old, shown=True)
+        con.commit()
+    except BaseException:
+        if con.in_transaction:
+            con.rollback()
+        raise
+    print("cleared")
+    if old is not None and not shown:
+        print(prep_was(old))
+
+
+def cmd_prep_show(con, a):
+    """`prep show [--json]`: print the valid record and exit 0, else print `none` and exit 1 (a read command)."""
+    rec = prep_valid(con, a.at)
+    if rec is None:
+        print("none")
+        raise Quiet("", code=1)
+    print(dump(rec) if a.json else prep_text(rec))
+
+
+def cmd_prep_check(con, a):
+    """`prep check --pr N --ahead-head C`: exit 0 and `ok` only when the valid record names PR N with the head C of
+    the PR ahead. A `--pr` that is not a PR number exits 2. Each other state, also a bad head, exits 3: the caller
+    pushes only on exit 0."""
+    pr = prep_number(a, "--pr", a.pr, "do not push")
+    rec = prep_valid(con, a.at)
+    if rec is None or rec["pr"] != pr or rec["ahead_head"] != a.ahead_head:
+        raise UsageError(f"prep check: PR {pr} is not the next PR with this head ahead; do not push", 3)
+    print("ok")
+
+
+def cmd_prep_life(con, a):
+    """`prep life --pr N --ahead-head C --state S --merged M --head C2`: the 1 rule that says if the prep of PR N on
+    the head C of the PR ahead is live or dead (a read command). S, M and C2 are the state, the merged value and the
+    head of the PR ahead now, from 1 REST read of the caller. Live in 2 cases only, exit 0: `live merged` (the PR
+    ahead is merged, and its head is C), and `live open` (the PR ahead is open with the head C, and no valid record
+    names another next PR or another head ahead). Each other case prints `dead: <cause>` and exits 1. A bad value
+    exits 2 and prints no answer. With no valid record (the merge lease changed, or the merger stopped) an open PR
+    ahead with the head C is `live open`: a gap of the merge lease changes no PR, and the next `prep name` prints the
+    `was` line when the order changed in that time. A live prep is a candidate only: the gate `prepared` decides the
+    merge from the parents in git."""
+    pr = prep_number(a, "--pr", a.pr, "no answer")
+    for flag, text in (("--ahead-head", a.ahead_head), ("--head", a.head)):
+        if not _HEAD.fullmatch(text or ""):
+            raise UsageError(f"prep life: {flag} is not a commit of 40 hex characters; no answer", 2)
+    if (a.state, a.merged) not in (("open", "false"), ("closed", "false"), ("closed", "true")):
+        raise UsageError("prep life: --state and --merged are not open false, closed false or closed true; no answer",
+                         2)
+    if a.merged == "true":
+        cause = None if a.head == a.ahead_head else "the PR ahead merged at another head"
+        word = "merged"
+    elif a.state == "closed":
+        cause = "the PR ahead is closed and not merged"
+    elif a.head != a.ahead_head:
+        cause = "the PR ahead has another head"
+    else:
+        rec = prep_valid(con, a.at)
+        other = rec is not None and (rec["pr"] != pr or rec["ahead_head"] != a.ahead_head)
+        cause = f"the record names another next PR or another head, not PR {pr} with this head" if other else None
+        word = "open"
+    if cause is not None:
+        print(f"dead: {cause}")
+        raise Quiet("", code=1)
+    print(f"live {word}")
 
 
 def gate_key(a):
@@ -6281,11 +6659,17 @@ def policies_of(sets):
             "fix_rate_floor": red}
 
 
+# PLAN-STORY-1078, conventions-26: session 2 of a review role starts when more PRs wait for the role than this limit.
+# The key is not in RULE_FIELDS, so the snapshot does not hold it. It is a key of `health` because a reader of an
+# older plugin ignores an unknown key of `health`, so the key needs no new revision (ADR-0040, decision 1).
+REVIEW_WAIT_LIMIT = range(1, 51)
+REVIEW_WAIT_LIMIT_DEFAULT = 3
 STRICT_FIELDS = {("health", "stream_stall_h"): (STREAM_STALL, "a whole number of hours from 1 to 720"),
                  ("health", "fix_rate_red"): (FIX_RATE_RED, "a number from 0 to 1"),
                  ("health", "supply_red_d"): (SUPPLY_DAYS, "a number of days from 0 to 90"),
                  ("health", "supply_watch_d"): (SUPPLY_DAYS, "a number of days from 0 to 90"),
                  ("health", "normal_days"): (NORMAL_DAYS, "a whole number of days from 7 to 90"),
+                 ("health", "review_wait_limit"): (REVIEW_WAIT_LIMIT, "a whole number from 1 to 50"),
                  ("prices", "prices_max_age_d"): (PRICES_MAX_AGE, "a whole number of days from 1 to 365")}
 RULE_FIELDS["streams"]["milestones"] = MapForm(re.compile(r"(?:PLAN-)?MILESTONE-[0-9]+"), STREAMS)
 RULE_FIELDS["streams"]["features"] = MapForm(re.compile(r"(?:PLAN-)?FEATURE-[0-9]+"), STREAMS)
@@ -9314,6 +9698,23 @@ def build_parser():
     sp.add_argument("items", nargs="*", metavar="ITEM")
     leaf(q, "list", cmd_queue_list, "print the queue in order")
 
+    rv = group("review", "the PRs that wait for code-quality or for the verifier, and the verdict on session 2 of "
+               "each role (conventions-26)")
+    sp = leaf(rv, "open", cmd_review_open, "PR --pr waits for --role, with --session; exit 3 and no change when "
+              "another session has the PR")
+    sp.add_argument("--pr", required=True)
+    sp.add_argument("--role", required=True, help=" or ".join(REVIEW_WAIT_ROLES))
+    sp.add_argument("--session", required=True, help="the store name of the session that gets the TASK")
+    sp = leaf(rv, "close", cmd_review_close, "delete the row of --pr and --role, or each row of --pr; with --session "
+              "only a row of that session; print the count")
+    sp.add_argument("--pr", required=True)
+    sp.add_argument("--role", help=" or ".join(REVIEW_WAIT_ROLES))
+    sp.add_argument("--session", help="delete only a row that names this session")
+    sp = leaf(rv, "status", cmd_review_status, "for each role: the count of the PRs that wait, the limit "
+              "(health.review_wait_limit of the floor configuration, default 3) and start, stop or keep for session 2")
+    sp.add_argument("--config", help=f"the floor configuration (default: <main folder>/{FLOOR_CONFIG})")
+    sp.add_argument("--json", action="store_true")
+
     v = group("kv", "key-value pairs")
     sp = leaf(v, "set", cmd_kv_set, "set a key; a team session cannot set a floor.viewer. key; "
                 "a line.label value must be in the label form [a-z0-9][a-z0-9-]{0,31}")
@@ -9376,6 +9777,31 @@ def build_parser():
     leaf(ls, "release", cmd_lease_release, "end the merge lease now; the holder and its holders row stay")
     sp = leaf(ls, "show", cmd_lease_show, "print the merge lease and each process that took it (a read command)")
     sp.add_argument("--json", action="store_true")
+
+    pp = group("prep", "the next PR in merge order, which its author prepares while the PR ahead merges "
+               "(building-blocks-43)")
+    sp = leaf(pp, "name", cmd_prep_name, "write the record of the next PR; only the holder of the live merge lease "
+              "(exit 3 else); prints named, updated (only the main commit changed) or unchanged, and was <n> <m> "
+              "<head> for a record that it replaced")
+    sp.add_argument("--pr", required=True, help="the next PR")
+    sp.add_argument("--ahead", required=True, help="the PR that merges now")
+    sp.add_argument("--ahead-head", required=True, help="the head commit of the PR ahead, 40 hex characters")
+    sp.add_argument("--main", required=True, help="the main commit that the merger fetched, 40 hex characters")
+    leaf(pp, "clear", cmd_prep_clear, "delete the record; only the holder of the live merge lease (exit 3 else)")
+    sp = leaf(pp, "show", cmd_prep_show, "print the record; none and exit 1 when the merge lease is not live or has "
+              "another generation (a read command)")
+    sp.add_argument("--json", action="store_true")
+    sp = leaf(pp, "check", cmd_prep_check, "exit 0 and ok only when the record names --pr with --ahead-head; exit 3 "
+              "else")
+    sp.add_argument("--pr", required=True)
+    sp.add_argument("--ahead-head", required=True)
+    sp = leaf(pp, "life", cmd_prep_life, "the rule of a live prep: exit 0 and live merged or live open, exit 1 and "
+              "dead: <cause>; --state, --merged and --head are the REST values of the PR ahead (a read command)")
+    sp.add_argument("--pr", required=True, help="the prepared PR")
+    sp.add_argument("--ahead-head", required=True, help="the head of the PR ahead that the prep merged")
+    sp.add_argument("--state", required=True, help="open or closed: .state of the PR ahead")
+    sp.add_argument("--merged", required=True, help="true or false: .merged of the PR ahead")
+    sp.add_argument("--head", required=True, help="the head of the PR ahead now: .head.sha")
 
     gt = group("gate", "the gate results of the merger (ADR-0038)")
     for name, func, text in (

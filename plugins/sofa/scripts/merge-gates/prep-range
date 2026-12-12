@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# The base of the review range of a prepared head (building-blocks-43, PLAN-FEATURE-101). Gate name: prep-range.
+# Usage: prep-range <work folder> <P> <B_p> <A_h> <M>. P = the prepared head of the next PR. B_p = the main commit
+# that the author says P merged. A_h = the head of the PR ahead, from a REST read of the caller. M = the main commit
+# that the caller fetched (`git rev-parse origin/<default branch>`). Each of the 4 is a full commit id.
+# It prints the id of the tree of B_p plus A_h and exits 0. Then the review range of P is `git diff <tree> P`.
+# Else it prints DIFF (<cause>) and exits 1, or `uncertain: <cause>` and exits 3: then no role reviews P.
+# Why: B_p comes from a message of the author. With a B_p that is not a commit of main (for example the first parent
+# of P), the range hides each line that the author put into that commit. With a B_p of main, the tree holds only
+# content of main and of the PR ahead, which has its own review, so the range shows each other line of P.
+# B_p must be the newest main commit that P holds (check 3): an older one hides what P changed in a newer one.
+# The script reads P, B_p, A_h and M as commit ids only: a ref name, a short id and a word that starts with `-` are
+# refused. It makes git objects only: no ref, no worktree and no file. It needs git 2.43 or later.
+# Run the copy of the skill folder, not the copy of a pull request. Only the last line of this file prints the tree.
+# shellcheck disable=SC2034,SC1091  # lib/common.sh reads GATE_ARGS, and shellcheck does not follow the file
+export GIT_NO_REPLACE_OBJECTS=1
+GATE_ARGS=5
+. "$(dirname "$0")/lib/common.sh"
+. "$(dirname "$0")/lib/prep.sh"
+for id in "$1" "$2" "$3" "$4"; do
+  is_id "$id" || d "an argument is not a full commit id"
+done
+commit "$1" "P"; P=$R
+commit "$2" "B_p"; BP=$R
+commit "$3" "A_h"; AH=$R
+commit "$4" "M"; M=$R
+[ "$P" = "$1" ] && [ "$BP" = "$2" ] && [ "$AH" = "$3" ] && [ "$M" = "$4" ] || d "an argument is not the id of a commit"
+# 1. P is a merge of 2 parents, and its second parent is A_h.
+parents "$P"
+# shellcheck disable=SC2086
+set -- $R
+[ "$#" -eq 2 ] || d "check 1: P has $# parents, need 2"
+P1=$1
+[ "$2" = "$AH" ] || d "check 1: the second parent of P is not A_h"
+# 2. B_p is a commit of main.
+holds "$M" "$BP" || d "check 2: B_p is not a commit of main"
+# 3. B_p is the 1 merge base of the first parent of P and main: the newest main commit that P holds before the
+#    merge of A_h. With an older main commit as B_p, the range hides a line of a newer main commit that the author
+#    took back in a merge of main. No merge base, or 2 or more, is a DIFF. Check 2 gives the clear cause for a B_p
+#    that is not on main; check 3 alone also refuses it.
+one_base "$P1" "$M" "check 3"
+[ "$R" = "$BP" ] || d "check 3: B_p is not the merge base of the first parent of P and main"
+# 4. The tree of B_p plus A_h.
+rebuild "$BP" "$AH" || d "check 4: the merge of B_p and A_h has a conflict"
+echo "$R"

@@ -68,6 +68,27 @@ Use this section only when the `docs/adlc/roles/merger.md` of the repository nam
 
 `sofa-state gate end` does not check the merge lease. It refuses only a row of another holder, so it accepts a result after an expiry, a `lease release` or a take by another process. The guards are the hook `merge-gate-guard` and the `sofa-state lease check` just before the merge command (step 6 of the final validation).
 
+## The next PR in merge order
+
+This section is used only when the `docs/adlc/roles/merger.md` of the repository names it, and only together with "Parallel gates", because each write of `sofa-state prep` needs the merge lease (building-blocks-43). You name the 1 PR that comes after the PR that you merge now. The author of that PR prepares it while the PR ahead merges.
+
+- **Which PR.** The current PR is the first PR of the ready-first order of the loop. The next PR is the PR after it in that order. These PRs are never the next PR, so take the PR after them: a PR that changes a file under `.github/workflows/`, a PR from a fork (the head repository is not the base repository), and a PR whose `PR-<n>-merge` row has a `waits_for` that starts with `refused`.
+- **When.** At the start of each loop pass, and again before the final validation of the current PR:
+  1. Read the head of the current PR (the REST call of step 1). Run `git fetch origin main`, then `git rev-parse origin/main`, and write down the result as B_c.
+  2. Check if the current PR holds a prep. Run `git fetch origin pull/<current>/head`, then `git rev-list --first-parent --min-parents=2 <B_c>..<head of the current PR>`. For each commit `<X>` that it prints, run `git merge-base --is-ancestor <X>^2 <B_c>`. When 1 of them exits 1, the current PR holds a prep: run no `sofa-state prep name` in this pass. Why: the head of that PR changes when you push its final head H, and the head ahead of a record must be the head that merges. You name the next PR after that push ("A prepared head", item 5). Then run `sofa-state prep show --json`. When it prints a record whose `pr` is the current PR, that record is the record of this prep: run `sofa-state prep clear`, and read its output as "A change" says. Its `was` line makes you ask the rule, so a prep that is dead while its PR is the current PR gets the void sentence. When `prep show` exits 1 or names another PR, run no `sofa-state prep clear`. Then go on with the loop. An exit that is not 0 or 1: send `BLOCKED · team` with the output.
+  3. With a next PR, run `sofa-state prep name --pr <next> --ahead <current> --ahead-head <head of the current PR> --main <B_c>`. Each commit is the full commit of 40 hex characters.
+  4. With no next PR, or with no current PR, run `sofa-state prep clear`.
+- **A change.** Read the output of the command of item 3 or item 4.
+  - `unchanged` or `updated`: the next PR, the PR ahead and its head are the same. Send nothing. `updated` means that only `main` moved.
+  - `named`: the record is new. Send `STATUS · merger → orchestrator · next PR <next>` with these 4 values: the next PR, the PR ahead, the head of the PR ahead, and B_c.
+  - A second line `was <old n> <old m> <old head>`: the record before it named PR `<old n>` behind the head `<old head>` of PR `<old m>`. This line does not say that the prep of PR `<old n>` is void: in the normal case the record changes because PR `<old m>` merged. Ask the rule. Run `gh api repos/{owner}/{repo}/pulls/<old m> --jq '[.state, .merged, .head.sha] | @tsv'`, and write down the 3 words as `<state>`, `<merged>` and `<head>`. Then run `sofa-state prep life --pr <old n> --ahead-head <old head> --state <state> --merged <merged> --head <head>`.
+    - `live merged` or `live open`, and exit 0: the prep of PR `<old n>` is good. Add nothing about it to a message.
+    - Only when it prints `dead` and exits 1: add this sentence to the `STATUS` of `named`: "the prep of PR <old n> for head <old head> of PR <old m> is void". After `cleared`, send `STATUS · merger → orchestrator · no next PR` with that sentence.
+    - Each other exit: send `BLOCKED · team` with the output, and add no sentence.
+  - `cleared` with no `dead` result: send nothing. `prep clear` prints the `was` line 1 time and keeps the 3 values. When a later `prep name` names another next PR, another PR ahead or another head ahead, it prints the `was` line again: ask the rule again, because the old prep can be dead only now.
+  - Exit 3 of `prep name` or `prep clear`: you do not hold the live merge lease. Run `sofa-state lease take` as "Parallel gates" says, then run the command again 1 time.
+- **Limit.** You name 1 PR. You send no `TASK` to an author, and you do not change the branch of the next PR. `sofa-state lease release` ends the record, so a merger that stops leaves no next PR. Your next `prep name` or `prep clear` still prints the `was` line of that record.
+
 ## A merge-only head of a document PR
 
 - **Scope.** Use this section for a `TASK` with the tag `merge-only head`, when each file of `git diff --name-only --no-renames <B_c>...H` is under `docs/`, no file is under `docs/product/`, and no file is under `.github/workflows/`. For the new head H, it replaces the gate "The `REVIEW` results ... all say `VERDICT: APPROVE`" of step 1. The other gates of step 1 stay. A code PR or a test PR (1 file outside `docs/`) gets a new `VERDICT` at each new head. A PR that changes `.github/workflows/` keeps its own rule.
@@ -100,6 +121,40 @@ Use this section only when the `docs/adlc/roles/merger.md` of the repository nam
 - **Fail.** When 1 item fails or gives an error, do not merge. Send `BLOCKED · team` to the orchestrator: "PR <n>, head H needs a review", with the item and its output. When the post of the `REUSE` comment fails, do not merge again and do not post again. Run `sofa-state item set --id <work order> --state waiting --waits-for "reuse comment not posted" --session <your name>`, and send `BLOCKED · team` with the text of the comment.
 - **The product line.** Do not edit the `product` line of the Proofs block. The `REUSE` comment gives the approved head and the merged head; a reuse is never a retest.
 - **Limit.** The gate checks the paths of the fix, not the words. A fix with other words in a named file passes. The `REUSE` comment names the fix commits, so a reader can check the words.
+
+## A prepared head
+
+This section is used only when the `docs/adlc/roles/merger.md` of the repository names it (building-blocks-43). A prepared head is a head of the next PR that holds a merge of `main` and a merge of the head of the PR ahead (station skill, "A prep `TASK`"). The review roles checked it while the PR ahead merged. This section has 2 rules: the first is for each PR, and the second is for a `TASK` with the tag `prepared head`.
+
+**Each PR, also a PR with no `prepared head` tag.** Before the merge command of each head H, run the gate `foreign-merge` yourself (class `coordinator`). With "Parallel gates", run it in the final validation, after item 4 and before item 6. Else run it after step 3.
+
+1. Run `git fetch origin main`, then `git fetch origin pull/<n>/head`, then `git rev-parse origin/main`, and write down the result as B_c.
+2. Make a worktree of H: `git worktree add --detach <main folder>/.claude/worktrees/<your name>-foreign-<n> H`. Call its path `<work folder>`.
+3. Run `<skill folder>/scripts/merge-gates/foreign-merge <work folder> H <B_c>`. Run the copy of the skill folder, never a copy in a worktree, because a PR can change that copy.
+4. Remove the worktree when you made one: `git worktree remove --force <work folder>`.
+5. Read the result of item 3:
+   - `none` and exit 0: go on to the merge command.
+   - `DIFF` and exit 1: do not merge H, and send `BLOCKED · team` "PR <n> holds a prep that is not finished", with the output line.
+   - Each other result, also a command of item 1 or item 2 that fails, and `uncertain`: the gate did not run. Do not merge H, and send `BLOCKED · team` "PR <n>: the gate `foreign-merge` did not run", with the output. This is an error of the run, and it says nothing about the branch.
+
+Why: a head that holds a merge of the head of an open PR has no conflict with `main`, has its `APPROVE`s, and passes `ci-required`. So each other gate passes it, and its merge puts the lines of the PR ahead on `main` through this PR. This is a stop for each PR whose branch merged the branch of another open PR: it does not merge until that PR is on `main` with the same content, or until the author drops that merge (station skill, "A prep drop `TASK`").
+
+**A `TASK` with the tag `prepared head`.** The `TASK` gives the head V that the roles approved (the prepared head, or a later head of a fix round), the PR ahead `<m>`, and the head A_h of the PR ahead that the prep merged. `<commit>` of step 1 must be V. When it is not V, do no item of this list, and send `BLOCKED · team` "PR <n>: the head is not the prepared head V", with the 2 commits: the new head needs its own round. Do the gates of step 1 with this change: the `APPROVE` of each role is valid for V when its `Head:` line is V, or when a section that the repository role file names passes V for that head. Then:
+
+1. Read the state of the PR ahead: `gh api repos/{owner}/{repo}/pulls/<m> --jq '[.state, .merged, .head.sha] | @tsv'`, and write down the third word as `<head>`.
+   - `open`: the PR ahead did not merge yet. Ask the rule, because no `was` line comes while this PR is the current PR: run `sofa-state prep life --pr <n> --ahead-head <A_h> --state open --merged false --head <head>`. `live open` and exit 0: run no item of this list now, and take this PR again in a later loop pass. `dead` and exit 1: the PR ahead has another head, so go to item 6. Each other exit: send `BLOCKED · team` with the output, and run no item of this list.
+   - `closed` and `false`: the PR ahead did not merge. Go to item 6.
+   - `closed` and `true`: go to item 2.
+2. Check the last 4 conditions of "Update the branch of a PR": the repository of the PR, the name of `<branch>`, the default branch, and the form of `<commit>`. Do not check its first condition (the `git grep`). When 1 condition is not true, go to item 6.
+3. Run `git fetch origin main`, then `git fetch origin pull/<n>/head`, then `git rev-parse origin/main`, and write down the result as B_c. Make a worktree of V: `git worktree add --detach <main folder>/.claude/worktrees/<your name>-prepared-<n> V`. Call its path `<path>`. Run `git -C <path> merge -s ours --no-edit <B_c>`, then `git -C <path> rev-parse HEAD`, and write down the result as H. H is a local commit: do not push it before item 4 passes. When a command of this item fails, go to item 7.
+4. Run `<skill folder>/scripts/merge-gates/prepared <path> V H <B_c>` yourself (class `coordinator`). Run the copy of the skill folder.
+5. `SAME` and exit 0: push H with `git -C <path> push origin HEAD:refs/heads/<branch>` (a plain push), then remove the worktree (`git worktree remove --force <path>`). When the push is refused, go to item 7. Then name the next PR, as "The next PR in merge order" says, with H as the head of the current PR: `sofa-state prep name --pr <next> --ahead <n> --ahead-head H --main <B_c>`, or `sofa-state prep clear` with no next PR. Read its output as "A change" says. Each `APPROVE` that is valid for V is valid for H. `ci-required` must pass at H, as for each head: wait for it as step 1 says. Then run the gates of step 1, the rule for each PR above, and the merge command of step 4, all for H. When `main` moves after the push, H is a PR that is behind `main`, and step 2 applies as for each PR.
+6. `DIFF` and exit 1 of the gate, or item 1 or item 2 sent you here: push nothing. Remove the worktree when you made one. Send `BLOCKED · team` "PR <n>: the prep is not exact", with the output line of the gate (when it ran) and the state of the PR ahead.
+7. Each other result of the gate (also `uncertain`), or item 3 or item 5 sent you here: the gate did not run, or the push failed. Push nothing more. Remove the worktree when you made one. Send `BLOCKED · team` "PR <n>: the gate `prepared` did not run", with the output. This is an error of the run, and it says nothing about the prep.
+
+What `SAME` means: the tree of H is the tree of V, and the tree of the second parent of H (the `main` commit B_c that you merged in item 3) is exactly the tree of the `main` commit that V merged plus the head of the PR ahead that V merged. So the PR ahead merged with no change, no other commit landed on `main` up to that B_c, and the merge of H lands only what the roles read. A later `main` commit does not change the result: then H is behind `main`, as item 5 says. The gate reads these 2 commits from the parents in git, not from the `TASK` and not from `sofa-state prep show`.
+
+What this section replaces, only for a head H that `prepared` passes: the sentence "Push to the branch of the author only with the steps of "Update the branch of a PR"" of step 2, and the sentence "Do not merge on the old verdicts" and the words "only with the steps of this section" of "Update the branch of a PR". The push of item 5 is the only other push of the merger to the branch of an author. Use the strategy `ours` (`merge -s ours`) only in item 3 of this list, and in no other place: it keeps no line of `main`, so it is correct only when `prepared` passes the result.
 
 ## Update the branch of a PR
 

@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# The check that a head holds no merge of a commit that is not on main (building-blocks-43, PLAN-STORY-1077).
+# Gate name: foreign-merge.
+# Usage: foreign-merge <work folder> <H> <B_c>. H = the head that the merger merges next. B_c = the main commit that
+# the merger fetched. It prints `none` (exit 0), DIFF (<cause>) (exit 1) or `uncertain: <cause>` (exit 3).
+# It reads each merge M on the first-parent line of H after the merge base of H and B_c. A merge whose second parent
+# is a commit of B_c passes. Each other merge passes only in 1 of these 2 cases:
+# (a) an exact drop: the commit after M on the first-parent line of H has the tree of the first parent of M;
+# (b) the content of the second parent is on main: a merge of it into B_c has no conflict and gives the tree of B_c.
+# So a prepared head does not merge while the pull request ahead is open, closed, or merged with another content.
+# The script makes git objects only: no ref, no worktree and no file. It needs git 2.43 or later.
+# Run the copy of the skill folder, not the copy of the pull request, because a pull request can change this script.
+# Each step that fails gives DIFF. Only the last line of this file prints `none`.
+# Limit: the script reads merges. Commits of another branch that came in with a fast-forward, a rebase or a
+# cherry-pick are commits of the pull request, and the review of the pull request reads them.
+# shellcheck disable=SC2034,SC1091  # lib/common.sh reads GATE_ARGS, and shellcheck does not follow the file
+# The script starts no Python and no other program of the work folder: the work folder holds the files of the pull
+# request. GIT_NO_REPLACE_OBJECTS: a `git replace` ref of the repository changes no commit and no tree that it reads.
+export GIT_NO_REPLACE_OBJECTS=1
+GATE_ARGS=3
+. "$(dirname "$0")/lib/common.sh"
+. "$(dirname "$0")/lib/prep.sh"
+commit "$1" "H"; H=$R
+commit "$2" "B_c"; B=$R
+commit HEAD "HEAD"
+[ "$R" = "$H" ] || { echo "uncertain: H is not the HEAD of the work folder"; exit 3; }
+# B_c is a commit of main, so it does not hold H. Else the range below is empty and each head passes.
+if holds "$B" "$H"; then d "H is a commit of B_c, so B_c is not the main commit"; fi
+one_base "$H" "$B" "the merge base of H and B_c"; MB=$R
+oct=$(git rev-list --first-parent --min-parents=3 "$MB..$H") || d "git rev-list --min-parents=3"
+[ -z "$oct" ] || d "a merge with 3 or more parents"
+line=$(git rev-list --first-parent "$MB..$H") || d "git rev-list --first-parent"
+[ -n "$line" ] || d "no commit after the merge base of H and B_c"
+tree "$B"; tb=$R
+# The first-parent line from H back to the merge base: `child` is the commit after `m` on that line.
+next=""
+for m in $line; do
+  child=$next; next=$m
+  parents "$m"
+  # shellcheck disable=SC2086
+  set -- $R
+  [ "$#" -ge 1 ] || d "the commit $m has no parent"
+  [ "$#" -le 2 ] || d "the merge $m has $# parents"
+  [ "$#" -eq 2 ] || continue
+  if holds "$B" "$2"; then continue; fi
+  # (a) an exact drop
+  if [ -n "$child" ]; then
+    tree "$child"; tc=$R
+    tree "$1"
+    [ "$tc" = "$R" ] && continue
+  fi
+  # (b) the content of the second parent is on main
+  if rebuild "$B" "$2" && [ "$R" = "$tb" ]; then continue; fi
+  d "the head holds a merge of $2, which is not on main"
+done
+echo none

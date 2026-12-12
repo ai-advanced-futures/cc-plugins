@@ -66,6 +66,8 @@ A bullet is the spec of one script or of one area of `sofa-state`.
 - The stall of each stream (STORY-603, spec `docs/superpowers/specs/2026-11-26-STORY-603-the-snapshot-marks-a-stream-stalled-when-no-line-landed-a-change-in-it-for-stream-stall-h-hours-design.md`): `read_landed` also reads the commit time of each landed change, and `landed_stream` gives its stream (a fix type is quality, else the stream of a STORY or FEATURE id of its subject, else its area).
   The snapshot key `stalls` gives `limit_hours` (`health.stream_stall_h`, default 6) and, for each stream, `last_landed_at`, `age_minutes`, `state` (`moving`, `stalled` at the limit or with no landed change, `not measured` with no landed changes at all) and `words`.
   `read_floor_config` checks the fields of `STRICT_FIELDS`: a `stream_stall_h` that is not a whole number from 1 to 720 stops the read with exit 1.
+- The next PR in merge order (PLAN-STORY-1075, building-blocks-43): `sofa-state prep name|clear|show|check|life` and the kv keys `merge.next` and `merge.last`, with the notes as comments at `PREP_KEY` and at the `cmd_prep_*` functions of `sofa_state.py`.
+- The PRs that wait for a review role (PLAN-STORY-1078, PLAN-STORY-1079, conventions-26): `sofa-state review open|close|status` (`review close --session <name>` deletes only a row of that session), the table `review_waits` and the floor key `health.review_wait_limit`, with the notes as comments at `cmd_review_open`, `cmd_review_close`, `cmd_review_status` and `close_review_waits` of `sofa_state.py`.
 - The needs-you list (STORY-449, spec `docs/superpowers/specs/2026-11-28-STORY-449-the-view-shows-a-needs-you-list-ordered-by-urgency-with-each-new-need-marked-design.md`): `ask_needs` gives the station, the level and the work order of each open ask (decision 8 and the rules A1 to A3 of STORY-448), and both `verdict_section` and `needs_section` use it.
   The snapshot key `needs` lists the open hitl cards, the most urgent first, then the oldest: `id`, `level`, `line`, `station`, `work_order`, `waited_seconds` and `new` (no acknowledgement).
   `sofa-floor` shows them under the verdict with the words of each card from `open_asks`, the recommended option first with its reason.
@@ -373,6 +375,7 @@ A bad value in a strict field stops the read with exit 1.
 | `supply_red_d` | number, 0 to 90 | 1 |
 | `supply_watch_d` | number, 0 to 90 | 2 |
 | `normal_days` | whole number, 7 to 90 | 30 |
+| `review_wait_limit` | whole number, 1 to 50 | 3 (not a field of the snapshot; `sofa-state review status` reads it) |
 | `snapshot_max_age_seconds` | whole number, 60 to 86400 | 1800 (the age at which the view marks the snapshot as old; the page of the live artifact marks it 30 minutes later) |
 | `heartbeat_stale_seconds` | whole number, 60 to 86400 | 900 |
 | `need_critical_seconds` | whole number, 60 to 604800 | 7200 |

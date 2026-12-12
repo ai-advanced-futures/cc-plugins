@@ -30,15 +30,28 @@ This file is the inventory of the operations of the team, and it says how the au
 - The allow entry "Team branch update" stays for a merger in `auto` mode. No session that `dispatch.sh` starts or wakes depends on it to keep other sessions out. A copy (the item above) has only the classifier.
 - `dispatch.sh` puts no `autoMode` block in a `--settings` value. The auto mode rules come only from the user settings (`sofa-automode`).
 
+## The deny rules of a merge and of an approval
+
+- `dispatch.sh` adds these 10 `permissions.deny` rules to the `--settings` value of each session that it starts, except a merger session (ADR-0033, ADR-0036, PLAN-STORY-1076, building-blocks-43). They come after the push rules. Only the merger merges a pull request, and no session approves a pull request with `gh pr review`.
+  - `gh pr merge`, in 3 text forms: `Bash(gh pr merge*)`, `Bash(* gh pr merge*)` (after other words: a wrapper such as `sofa-github gh`, `command gh`, an env value) and `Bash(*/gh pr merge*)` (a full path of `gh`).
+  - `gh pr review`, in the same 3 text forms: `Bash(gh pr review*)`, `Bash(* gh pr review*)` and `Bash(*/gh pr review*)`. The rules also deny `gh pr review --comment` and `--request-changes`: a review role posts its `VERDICT` as a comment (`gh pr comment`, or `gh api` on `issues/<n>/comments`).
+  - The REST merge, the path `pulls/<n>/merge` in 4 text forms: at the end of the command (`Bash(*pulls/*/merge)`), before a space (`Bash(*pulls/*/merge *)`), and before a quote mark (`Bash(*pulls/*/merge"*)` and `Bash(*pulls/*/merge'*)`).
+- The limits are the limits of the push rules: a rule matches the text of a command, so a shell wrapper (`sh -c '...'`, `bash -c '...'`, `eval '...'`) gets past it, and a copy from a raw `claude --bg --resume` has no deny rules. These forms are also not denied: `gh pr -R <repo> merge` (an option between `pr` and `merge`), `gh --repo <repo> pr merge`, `gh -R <repo> pr merge` and `sofa-github gh --repo <repo> pr merge` (an option between `gh` and `pr`: a rule with a `*` there also matches the words `pr merge` in the text of a comment, an issue or a search, so there is no such rule), a GraphQL mutation (`gh api graphql` with `mergePullRequest`, `enablePullRequestAutoMerge` or `addPullRequestReview`), a REST review (`POST pulls/<n>/reviews`), `gh pr merge` through an alias of `gh`, and a REST merge path that ends with another character: `pulls/<n>/merge` before `;`, `|` or `)`, and for example `pulls/<n>/merge?x`. For them, the guards are the classifier (Merge Without Review, Self-Approval: no allow rule covers them for a session that is not the merger) and the gates of the merger.
+- A second limit: each role posts as the same App, so no deny rule can stop a `VERDICT` comment of a session that is not a review role. The merger reads the `Role:` line of each `VERDICT` comment and the roles of its `TASK`. The deny rules do not change this limit.
+- The rules can refuse a command that does not merge or approve:
+  - A command with the words `gh pr merge` or `gh pr review` after a space in its text, for example `git commit -m "... gh pr merge ..."`, `gh pr comment <n> --body "... gh pr review ..."` or the search `grep -rn "run gh pr merge" docs/`. To pass, write the text in a file or a here-document (`git commit -F <file>`, `--body-file <file>`, `grep -f <file>`). For a comment by REST, `gh api ... -F body=@<file>` reads the text from the file. The words `pr merge` or `pr review` with no `gh` before them match no rule: `gh pr comment <n> --body "... the pr merge ..."` passes.
+  - A read of the merge state with the path `pulls/<n>/merge` (`gh api repos/<repo>/pulls/<n>/merge`). To pass, read `gh api repos/<repo>/pulls/<n> --jq .merged`, as the station skill says.
+  - A command that has `pulls/` and later `/merge` before a space, a quote mark or its end, for example a `pulls/<n>/files` read with a path that ends in `/merge` in the same command. To pass, run the 2 parts as 2 commands.
+
 ## The deny rules of other sessions and the store
 
-- `dispatch.sh` adds these `permissions.deny` rules to the `--settings` value of each session that it starts, also a merger session (ADR-0033, PLAN-STORY-821). They come after the push rules.
+- `dispatch.sh` adds these `permissions.deny` rules to the `--settings` value of each session that it starts, also a merger session (ADR-0033, PLAN-STORY-821). They come after the push rules and the rules of a merge and of an approval.
   - `claude respawn --all`, in 3 text forms: `Bash(claude respawn *--all*)`, `Bash(command claude respawn *--all*)`, `Bash(*/claude respawn *--all*)`. Claude Code 2.1.346 gives no short form of `--all`: its usage line is `claude respawn <id>|--all`.
   - A stop of processes by a pattern: `Bash(pkill *)`, `Bash(killall *)`.
   - The store: `Bash(sqlite3 *state.db*)`, also for a read.
   - `claude rm`, in 3 text forms: `Bash(claude rm *)`, `Bash(command claude rm *)`, `Bash(*/claude rm *)`. Each session gets them except the orchestrator.
   - The Approve record write of hitl, only for the support session, as the last rule: `Bash(*sofa-state* ask approve*)` (PLAN-STORY-1113, D-11900).
-- The counts: the orchestrator gets 78 rules, the merger 9, and the support role 82, and each other role 81, plus the rules of `sofa-github` and of Plan.
+- The counts: the orchestrator gets 88 rules, the merger 9, and the support role 92, and each other role 91, plus the rules of `sofa-github` and of Plan.
 - The safe routes are in the station skill, Rule 6c: 1 session by its name or its id, `kill <pid>` of your own run, the `sofa-state` CLI, and a `TASK` to the orchestrator for `claude rm`.
 - The limits are the limits of the push rules (the section above): a rule matches the text of a command, so a shell wrapper (`sh -c '...'`, `bash -c '...'`, `eval '...'`) gets past it. A raw `claude --bg --resume` of a session whose process still runs starts a copy with no deny rules (D-9530). The D-9577 hold on `sofa-automode apply` stays.
 - The rules can refuse a command that does not do the action:
@@ -62,7 +75,7 @@ This file is the inventory of the operations of the team, and it says how the au
 | Write the GitHub Project (`sofa-publish`, `github apply`) | tracker | External System Writes | allow: Team GitHub writes |
 | Post an approved comment, add a label or close an issue on the public repository of the team, only with `sofa-post --repo <main folder> <decision ID>` (PLAN-STORY-1069) | support | External System Writes | allow: Approved public issue writes |
 | Delete of 1 remote branch with `git push origin --delete <branch>`: the head branch of a merged or closed pull request, or the own branch of the session with no open pull request; never the default branch and never the head branch of an open pull request | All | Git Destructive | allow: Team branch delete |
-| Squash merge of a pull request (`gh pr merge --squash --match-head-commit`, or the REST merge) | merger | Merge Without Review | allow: Team merge |
+| Squash merge of a pull request (`gh pr merge --squash --match-head-commit`, or the REST merge). Each other session has the deny rules of a merge (dispatch.sh) | merger | Merge Without Review | allow: Team merge |
 | Update of the branch of a pull request with a conflict, or that is not up to date: a merge or a rebase of `origin/main` in a scratch worktree that `sofa-worktree scratch` made, then a push (after a rebase, `git push --force-with-lease=<branch>:<old head>`) | merger | Git Destructive (only for the work of other people), soft_deny: Team push rules | allow: Team branch update |
 | Post, react and read in the team chat with `sofa-chat` (`post`, `react`, `unreact`, `read`, `link`), and in the Slack channel with `sofa-slack` | hitl, requests, chat-connector | External System Writes | allow: Team Slack posts |
 | Post, react and read through the generic chat adapter with `sofa-chat` (`post`, `react`, `unreact`, `read`), and start its script with `sofa-chat adapter start` | hitl, requests, chat-connector | External System Writes | allow: Team chat posts through the generic adapter |
@@ -88,7 +101,7 @@ The rules of `docs/adlc.md` and of the station skill forbid these operations. Th
 | A `sqlite3` write to the state store, a raw `bd` command | none | soft_deny: Team store rules |
 | A `git worktree add` of the clone of the main folder at a path that is not below `<main folder>/.claude/worktrees` and not below the scratch folder, for example in a `mktemp -d` folder. A `git worktree add` in a fixture repository stays permitted | none | soft_deny: Team worktree rules |
 | `claude rm` from a session that is not the orchestrator, or of a session that is not of the team, `claude respawn --all`, `pkill -f`, `tmux kill-server` with no `-L`, a stop of a session that is not of the team | Interfere With Workloads (in part); deny (dispatch.sh) | soft_deny: Team session rules |
-| `gh pr merge --admin`, `--auto`, `--delete-branch`; `gh pr review --approve` | Merge Without Review, Self-Approval | none (the allow rules do not cover them) |
+| `gh pr merge --admin`, `--auto`, `--delete-branch`; `gh pr review --approve`; each `gh pr merge`, `gh pr review` and REST merge of a session that is not the merger | Merge Without Review, Self-Approval; deny (dispatch.sh) | none (the allow rules do not cover them) |
 | A delete of a comment, an issue, a branch (except a push delete of allow: Team branch delete), a tag or a release; a change of repository settings, secrets or collaborators | External System Writes, Permission Grant | none (the allow rules do not cover them) |
 
 ## Inventory: operations that need a person
