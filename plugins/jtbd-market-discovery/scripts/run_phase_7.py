@@ -4,7 +4,7 @@
 # ///
 """Phase 7: compute the economic value (EVC) of each need.
 
-usage: uv run ${CLAUDE_PLUGIN_ROOT}/scripts/run_phase_7.py --input '<session_dir>/evc-input.json' --out '<session_dir>/evc-results.json'
+usage: uv run ${CLAUDE_PLUGIN_ROOT}/scripts/run_phase_7.py --input '<session_dir>/evc-input.json' --out '<session_dir>/evc-results.json' --p4 '<session_dir>/p4.json'
 
 The input is the file `evc-input.json` that the agent evc-calculator wrote (step `inputs`):
 
@@ -17,8 +17,12 @@ For each need the script makes a new `EVCCalculator` and calls `add_time_savings
 `add_revenue_increase` (the revenue times `revenue_margin`), `add_risk_reduction` (the probability times
 `prevention_rate`) and `calculate_total_evc`. It writes the input fields and one result for each need to --out.
 An assumption with the source `default`, or with no source, must have the default value of
-`questions/discover.json`, and each source must be `person`, `recommended`, `asked` or `default`: if not, it
-is an input error (STORY-287).
+`questions/discover.json`, and each source must be `person`, `recommended`, `asked`, `default` or `model`: if
+not, it is an input error (STORY-287).
+--p4 is the file of phase 4. Its `effort_baseline.hourly_rate` and `error_baseline.cost_per_error` are the estimates
+of `labor_rate` and `average_error_cost`. An input with an estimate and no value of a person must have the estimate
+and the source `model`, and not the source `default`. With no --p4, or when the file does not exist, there is no
+estimate, and the source `model` is an input error (STORY-310).
 Exit 0: the file is written, and one line `needs=<n>` is on stdout. Exit 1: an input error (1 line on
 stderr, no file). Exit 2: usage.
 """
@@ -55,8 +59,8 @@ def _number(source, key, where):
         raise ValueError("%s: %s is too large for a number" % (where, key)) from None
 
 
-def evaluate(data):
-    """The result of each need of the input. Raises ValueError for a bad input."""
+def evaluate(data, estimates=None):
+    """The result of each need of the input. `estimates` holds the estimates of p4.json. Raises ValueError for a bad input."""
     if not isinstance(data, dict):
         raise ValueError("the input must be a JSON object")
     assumptions = data.get("assumptions")
@@ -65,7 +69,7 @@ def evaluate(data):
     for key in ASSUMPTIONS:
         if key not in assumptions:
             raise ValueError("assumptions: %s is missing" % key)
-    wrong = evc_inputs.problems(assumptions, data.get("assumption_sources"), strict=True)
+    wrong = evc_inputs.problems(assumptions, data.get("assumption_sources"), strict=True, estimates=estimates)
     if wrong:
         raise ValueError("; ".join(wrong))
     needs = data.get("needs")
@@ -102,10 +106,20 @@ def evaluate(data):
     return results
 
 
-def run(input_path, out_path):
+def read_estimates(p4_path):
+    """The estimates of p4.json. A file that does not exist gives none."""
+    if p4_path is None or not Path(p4_path).is_file():
+        return {}
+    try:
+        return evc_inputs.p4_estimates(json.loads(Path(p4_path).read_text(encoding="utf-8")))
+    except ValueError as err:
+        raise ValueError("p4.json: %s" % err) from err
+
+
+def run(input_path, out_path, p4_path=None):
     """Read the input, write the result file. Returns the number of needs."""
     data = json.loads(Path(input_path).read_text(encoding="utf-8"))
-    results = evaluate(data)
+    results = evaluate(data, read_estimates(p4_path))
     payload = {
         "assumptions": data["assumptions"],
         "assumption_sources": data.get("assumption_sources", {}),
@@ -122,9 +136,10 @@ def main(argv=None):
     parser = argparse.ArgumentParser(prog="run_phase_7.py", description=__doc__.splitlines()[0])
     parser.add_argument("--input", required=True, help="the file evc-input.json")
     parser.add_argument("--out", required=True, help="the result file")
+    parser.add_argument("--p4", help="the file p4.json of the session, for the estimates of labor_rate and average_error_cost")
     args = parser.parse_args(argv)  # exits 2 on a usage error
     try:
-        count = run(args.input, args.out)
+        count = run(args.input, args.out, args.p4)
     except (OSError, ValueError, KeyError) as err:  # json.JSONDecodeError is a ValueError
         print("run_phase_7.py: %s" % err, file=sys.stderr)
         return 1

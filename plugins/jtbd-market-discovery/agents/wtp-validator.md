@@ -493,7 +493,7 @@ A failed read never ends the run without the draft: write it with what the run h
 
 **Sources.** A value from the answers file is `{"type": "person", "ref": "answers:<input>", "date": null}` when `settled_by` is `person`, and `{"type": "default", "ref": "answers:<input>", "date": null}` when it is `recommended`. A survey file is a `customer_data` source with the file as `ref`. What the six layers inferred is a `model` source.
 A value built on the upstream run carries the defaults of the upstream result of the same kind. Copy that result's `defaults` strings, such as `labor_rate = 75`, into this result's `defaults`. Copy each of its sources whose type is `default` into this result's `sources`.
-When the upstream result file has no result of that kind, take the markers from the upstream `p7.json` `assumption_sources`: each input set to `default` gives its marker exactly as written here: `labor_rate = 75`, `average_error_cost = 50`, `average_revenue = 5000`, `revenue_margin = 0.20` or `risk_tolerance = moderate`.
+When the upstream result file has no result of that kind, take the markers from the upstream `p7.json` `assumption_sources`: each input set to `default` gives its marker exactly as written here: `labor_rate = 75`, `average_error_cost = 50`, `average_revenue = 5000`, `revenue_margin = 0.20` or `risk_tolerance = moderate`. An input set to `model` gives no marker, because it is an estimate of the upstream `p4.json` and not a default.
 When `p7.json` records no `assumption_sources` for an input, that input counts as `default`.
 In a person's run, a value the run takes from another plugin's file, or from an earlier run's file, is a `default` source with `ref` `<file>: <key>`, and its marker is `<input> = <value> (<file>)`.
 In a person's run, an answer the person picked from an option labelled as the default or as recommended is a `default` source with `ref` `asked in this run: <input>`, and that default's marker goes in `defaults`.
@@ -548,8 +548,7 @@ A run built on the upstream session, with one answer:
       ],
       "method": "Total annual EVC of the top opportunity, read from the upstream session.",
       "rests_on_default": true,
-      "defaults": ["labor_rate = 75", "average_error_cost = 50", "average_revenue = 5000",
-                   "revenue_margin = 0.20", "risk_tolerance = moderate"],
+      "defaults": ["average_revenue = 5000", "revenue_margin = 0.20", "risk_tolerance = moderate"],
       "detail": ".jtbd-market-discovery/acme-0006/p7.json",
       "cites": [
         {"file": "/abs/business-cases/acme/team/upstream/20261031T091500Z-discover-invoice-automation-for-mid-size-finance-acme-0006.json", "result_id": "value-1"}

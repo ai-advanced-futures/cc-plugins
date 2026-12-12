@@ -19,10 +19,10 @@ When the arguments of the skill hold a fenced block with the info string `plugin
 - `automated: true` in the invocation block wins over any config file's automation setting. Ask the person nothing.
 - In a plugin run, skip steps 1, 2 and 6 of `## Steps`, and give no `checkpoints` to any agent. The run goes to the end, and a checkpoint stops nothing.
 - Read the answers file at `answers_path` and use its `jtbd-market-discovery:discover` section. A value it gives replaces the default for that input. Each answer has `settled_by`. A value with `settled_by: person` is a source of type `person`; a value with `settled_by: recommended` is a source of type `default`.
-  An input that neither the answers file nor the run supplies keeps its default, and the result file marks it as a default.
+  An input that neither the answers file nor the run supplies keeps its default, or, for `labor_rate` and `average_error_cost`, takes the estimate of phase 4 (see the evc-calculator rule). The result file marks a default as a default, and an estimate with the source `model`.
 - Take `market_area` from the answers file. It has no default (see PREFLIGHT).
 - Give each phase agent the answers for its own inputs in its dispatch context, each as `{"value": ..., "settled_by": ...}`: `labor_rate`, `average_error_cost`, `average_revenue`, `revenue_margin` and `risk_tolerance` to evc-calculator, `segment_count` to segmentation-analyst. Use `ratings_source` and `survey_data_path` yourself in Phase 5.
-  Pass nothing for an input the answers file does not give, because the phase agent applies its own default and a value chosen here would hide that. Pass the `plugin-run` block itself to no phase agent, because each phase agent gets its inputs as dispatch fields.
+  Pass nothing for an input the answers file does not give, because the phase agent applies its own default or the estimate of phase 4, and a value chosen here would hide that. Pass the `plugin-run` block itself to no phase agent, because each phase agent gets its inputs as dispatch fields.
 - Pass `run_id` and `case` to `jtbd_state.py select` (see ORIENT). The result file puts `case` in `run.case`, and `run_id` in `run.run_id` and in the file name.
 - This command builds on no earlier run, so `inputs_from` is `[]`. Read an earlier run's files only through `inputs_from`.
 - End the run with the result file `result.json`, written to the session folder by `jtbd_state.py place-result` from the draft that `agents/output-assembler.md` writes. A run that stops before Phase 10 ends that way too: start output-assembler with `partial: true`.
@@ -137,8 +137,8 @@ Find the first phase that is not complete, and run its branch.
 - On confirm: mark Phase 6 complete.
 
 **Phase 7 — EVC calculation (2 dispatches and 1 script).**
-1. Start `evc-calculator` with `session_dir`, `checkpoints`, the EVC answers and `step: inputs`. For an input with no answer, give no value and no instruction, because the agent has the default of each input. It writes `{session_dir}/evc-input.json` and returns 1 line.
-2. `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/run_phase_7.py --input '<session_dir>/evc-input.json' --out '<session_dir>/evc-results.json'`. When it exits 1, write its message to `execution-log.md`, do step 1 one more time with the message as `input_error`, and run the script again. When it exits 1 again, that is the second failure of ERROR HANDLING.
+1. Start `evc-calculator` with `session_dir`, `checkpoints`, the EVC answers and `step: inputs`. For an input with no answer, give no value and no instruction, because the agent has the default of each input and the rule for the estimates of phase 4. It writes `{session_dir}/evc-input.json` and returns 1 line.
+2. `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/run_phase_7.py --input '<session_dir>/evc-input.json' --out '<session_dir>/evc-results.json' --p4 '<session_dir>/p4.json'`. When it exits 1, write its message to `execution-log.md`, do step 1 one more time with the message as `input_error`, and run the script again. When it exits 1 again, that is the second failure of ERROR HANDLING.
 3. Start `evc-calculator` with `session_dir`, `checkpoints` and `step: report`. It reads `evc-results.json` and writes `p7.json`.
 4. When the reply of step 3 ends with `RERUN: evc-input.json`, the agent changed an input and wrote a new `evc-input.json`. Run step 2 and step 3 one more time. Do not run them a third time, because a loop that is not bounded does not end.
 - Mark Phase 7 complete.

@@ -90,8 +90,8 @@ The markers, and the results that carry them:
 | Input | File | Marker | Results |
 |---|---|---|---|
 | `ratings_source` | `p5.json` | `importance_satisfaction = expert estimates` | `opportunity_score` |
-| `labor_rate` | `p7.json` | `labor_rate = 75` | `customer_value` |
-| `average_error_cost` | `p7.json` | `average_error_cost = 50` | `customer_value` |
+| `labor_rate` | `p7.json` | `labor_rate = 75`, or none, when `p7.json` gives the source `model` | `customer_value` |
+| `average_error_cost` | `p7.json` | `average_error_cost = 50`, or none, when `p7.json` gives the source `model` | `customer_value` |
 | `average_revenue` | `p7.json` | `average_revenue = 5000` | `customer_value` |
 | `revenue_margin` | `p7.json` | `revenue_margin = 0.20` | `customer_value` |
 | `risk_tolerance` | `p7.json` | `risk_tolerance = moderate` | `customer_value` |
@@ -105,7 +105,7 @@ The expert-estimates marker applies only when `p5.json` has `"method": "expert"`
 
 **Gaps.** `gaps` holds one gap for each phase above whose file is missing: `{"kind": "<its kind>", "label": "<plain words>", "why": "phase N did not run: <reason from execution-log.md>"}`. When the dispatch has `composite_gap`, add the gap `{"kind": "opportunity_score", "label": "Ranking", "why": "<composite_gap>"}`.
 
-A finished run that rests on every default:
+A finished run with no answer of a person. `p4.json` gave the labor rate and the error cost, and each other input is the default:
 
 ```json
 {
@@ -145,12 +145,12 @@ A finished run that rests on every default:
       "period": "year",
       "sources": [
         {"type": "model", "ref": "evc-calculator: time and error value", "date": null},
+        {"type": "model", "ref": "evc-calculator: labor_rate, average_error_cost from p4.json", "date": null},
         {"type": "default", "ref": "agents/evc-calculator.md", "date": null}
       ],
-      "method": "Time, error, revenue and risk value of the top opportunity, at the default rates.",
+      "method": "Time, error, revenue and risk value of the top opportunity, at the labor rate and error cost that phase 4 estimated and the default other inputs.",
       "rests_on_default": true,
-      "defaults": ["labor_rate = 75", "average_error_cost = 50", "average_revenue = 5000",
-                   "revenue_margin = 0.20", "risk_tolerance = moderate"],
+      "defaults": ["average_revenue = 5000", "revenue_margin = 0.20", "risk_tolerance = moderate"],
       "detail": ".jtbd-market-discovery/acme-0006/p7.json"
     },
     {
@@ -172,7 +172,7 @@ A finished run that rests on every default:
 }
 ```
 
-A run whose answers file gave the labor rate (`settled_by: person`), so `labor_rate = 75` is not in `defaults` (only that result shown):
+A run whose answers file gave the labor rate (`settled_by: person`), so `labor_rate = 75` is not in `defaults`. Its `p4.json` has no `error_baseline.cost_per_error` more than 0 (only that result shown):
 
 ```json
 {
@@ -206,6 +206,46 @@ A run whose answers file gave the labor rate (`settled_by: person`), so `labor_r
       "rests_on_default": true,
       "defaults": ["average_error_cost = 50", "average_revenue = 5000", "revenue_margin = 0.20", "risk_tolerance = moderate"],
       "detail": ".jtbd-market-discovery/acme-0008/p7.json"
+    }
+  ],
+  "gaps": []
+}
+```
+
+A run with no answer of a person, whose `p4.json` has no estimate of the two inputs, so each of the five is the default (only that result shown):
+
+```json
+{
+  "schema": "plugin-result/1",
+  "plugin": "jtbd-market-discovery",
+  "plugin_version": "1.12.14",
+  "command": "jtbd-market-discovery:discover",
+  "run": {
+    "started_at": "2026-10-31T09:00:00Z",
+    "finished_at": "2026-10-31T09:15:00Z",
+    "mode": "automated",
+    "subject": "Invoice automation for mid-size finance teams",
+    "case": "business-cases/acme",
+    "run_id": "acme-0009",
+    "answers": "/abs/business-cases/acme/team/answers-003.json"
+  },
+  "results": [
+    {
+      "id": "value-1",
+      "kind": "customer_value",
+      "label": "Customer value of the top opportunity",
+      "value": 6180,
+      "unit": "USD",
+      "period": "year",
+      "sources": [
+        {"type": "model", "ref": "evc-calculator: time and error value", "date": null},
+        {"type": "default", "ref": "agents/evc-calculator.md", "date": null}
+      ],
+      "method": "Time, error, revenue and risk value of the top opportunity, at the default rates.",
+      "rests_on_default": true,
+      "defaults": ["labor_rate = 75", "average_error_cost = 50", "average_revenue = 5000",
+                   "revenue_margin = 0.20", "risk_tolerance = moderate"],
+      "detail": ".jtbd-market-discovery/acme-0009/p7.json"
     }
   ],
   "gaps": []

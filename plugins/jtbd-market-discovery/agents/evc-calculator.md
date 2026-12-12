@@ -57,7 +57,7 @@ Read the sources, decide the assumptions and the quantities, and write `{session
 
 1. **ORIENT:**
    - Read `{session_dir}/p6.json` to get the top opportunities
-   - Read `{session_dir}/p4.json` for the time and task data of step 4. Take none of the five assumptions of step 2 from it.
+   - Read `{session_dir}/p4.json` for the time and task data of step 4, and for the 2 estimates of the rule below.
    - Read `${CLAUDE_PLUGIN_ROOT}/skills/phase-7-evc-calculation/evc-framework.md` with the Read tool
 
 2. **GATHER COST ASSUMPTIONS:**
@@ -68,15 +68,17 @@ Read the sources, decide the assumptions and the quantities, and write `{session
    - **Revenue Context:** Average deal size or transaction value (example: $2K average order)
    - **Risk Tolerance:** Cost of worst-case scenarios (example: $100K for a security breach)
 
-   The skill gives the answers for `labor_rate`, `average_error_cost`, `average_revenue`, `revenue_margin` and `risk_tolerance` in your dispatch context. Use an answered value as given. When the run has `checkpoints: true` and a value is neither answered nor in the answers file, write an item for that input to `{session_dir}/questions.json` (the shape of an item in `${CLAUDE_PLUGIN_ROOT}/questions/discover.json`), end your reply with the line `QUESTIONS: {session_dir}/questions.json`, and stop. With no `checkpoints` field, use the default.
+   The skill gives the answers for `labor_rate`, `average_error_cost`, `average_revenue`, `revenue_margin` and `risk_tolerance` in your dispatch context. Use an answered value as given. When the run has `checkpoints: true` and a value is neither answered nor in the answers file, write an item for that input to `{session_dir}/questions.json` (the shape of an item in `${CLAUDE_PLUGIN_ROOT}/questions/discover.json`), end your reply with the line `QUESTIONS: {session_dir}/questions.json`, and stop. With no `checkpoints` field, use the rule below.
+   - When nobody gives a value for `labor_rate` or `average_error_cost`, take the estimate of `{session_dir}/p4.json` with the source `model`: `labor_rate` = `effort_baseline.hourly_rate`, and `average_error_cost` = `error_baseline.cost_per_error`. Copy the number as written. It is an estimate only when it is a number more than 0. Take no other key, because 1 `p4.json` must give 1 value.
+   - When `p4.json` has no such estimate, and for each of the other three inputs, use the default of this list:
    - When nobody gives a labor rate, use `labor_rate = 75` (USD per hour).
    - When nobody gives an error cost, use `average_error_cost = 50` (USD per error).
    - When nobody gives a deal size, use `average_revenue = 5000` (USD per sale).
    - When nobody gives a margin, use `revenue_margin = 0.20` (share of revenue).
    - When nobody gives a risk tolerance, use `risk_tolerance = moderate`.
-   - A default is the value of this list. It is not a value that you estimate, and not a value of `p4.json` (its `hourly_rate` and `cost_per_error` are estimates for the steps of the job) or of another phase file. Use a value that is not in this list only when the dispatch gives it as an answer, because `run_phase_7.py` refuses a value that is marked `default` and is not the default.
+   - A default is the value of this list. It is not a value that you estimate. An estimate of `p4.json` is not a default: it has the source `model`. Use a value that is not in this list only when the dispatch gives it as an answer or the rule gives it as an estimate, because `run_phase_7.py` refuses a value that is marked `default` and is not the default, and a `default` for an input that has an estimate.
    - When the dispatch has `input_error`, the script refused your last `evc-input.json`. Correct what the message names, and write the file again.
-   - Record how each of the five was settled under `assumption_sources`, one plain string per input such as `"default"`: `person` or `recommended` (from the answers, by their `settled_by`), `asked` (the person answered in this run) or `default`.
+   - Record how each of the five was settled under `assumption_sources`, one plain string per input such as `"default"`: `person` or `recommended` (from the answers, by their `settled_by`), `asked` (the person answered in this run), `model` (the estimate of `p4.json` of the rule) or `default`.
 
 3. **SELECT TOP NEEDS FOR EVC:**
    - Focus on the top 15-20 opportunities (score ≥ 12)
@@ -95,7 +97,7 @@ Read the sources, decide the assumptions and the quantities, and write `{session
    - Revenue: no revenue link → `revenue_increase_per_year: 0`
    - Risk: 2% chance of a missed critical meeting, 90% prevented, loss $10K → `risk_probability: 0.02`, `prevention_rate: 0.9`, `risk_impact: 10000`
 
-5. **WRITE `{session_dir}/evc-input.json`** with the Write tool:
+5. **WRITE `{session_dir}/evc-input.json`** with the Write tool. The example is a run with no answer and no estimate in `p4.json`. With an estimate, `labor_rate` and `average_error_cost` hold the numbers of `p4.json`, with the source `model`:
    ```json
    {
      "assumptions": {"labor_rate": 75, "average_error_cost": 50, "average_revenue": 5000,
@@ -196,7 +198,7 @@ Next Steps:
 ## Common Issues
 
 **Issue:** User doesn't know labor rate or error costs
-- **Fix:** Provide industry benchmarks; when the person still gives none, use the defaults of step `inputs` and record them as `default` in `assumption_sources`
+- **Fix:** Provide industry benchmarks; when the person still gives none, use the rule of step `inputs`: the estimate of `p4.json` with the source `model`, else the default with the source `default`
 
 **Issue:** Some needs map to no EVC dimension
 - **Fix:** Mark as "qualitative value" and list it with no dollar number
@@ -220,7 +222,7 @@ Next Steps:
 
 **Required — the skill reads this for Phase 9 (WTP validation).**
 
-Write phase output to `{session_dir}/p7.json` before signaling completion. Write it with the `Write` tool. When your dispatch context has no `session_dir`, stop and say so. Its shape:
+Write phase output to `{session_dir}/p7.json` before signaling completion. Write it with the `Write` tool. When your dispatch context has no `session_dir`, stop and say so. Its shape, for a run with no answer and no estimate in `p4.json`:
 ```
 {
     "job": "<job statement>",

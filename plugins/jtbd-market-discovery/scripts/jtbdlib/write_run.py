@@ -246,16 +246,20 @@ class Build:
 
     # ---- the assumptions of Phase 7 ---------------------------------------------------------------
 
-    def check_evc_inputs(self):
-        """Stop when p7.json, or a customer_value result, names a value as a default that is not the default (STORY-287).
+    def check_evc_inputs(self, is_input=False):
+        """Stop when p7.json, or a customer_value result, names a value as a default that is not the default (STORY-287),
+        or when p7.json does not agree with the estimates of p4.json (STORY-310).
 
-        It reads the p7.json of this session only, not the one of an input run.
+        It reads the p4.json and the p7.json of the session of this Build. With `is_input`, that session is the input
+        session of a wtp-check. The message names the session folder, because the user did not start that session in
+        this run. Its action is a new discover run, because a discover run never opens a finished session again.
         """
         p7 = self.p[7] or {}
         assumptions, sources = p7.get("assumptions"), p7.get("assumption_sources")
         if not isinstance(assumptions, dict):
             return
-        wrong = ["p7.json " + line for line in evc_inputs.problems(assumptions, sources)]
+        estimates = evc_inputs.p4_estimates(self.p[4])
+        wrong = ["p7.json " + line for line in evc_inputs.problems(assumptions, sources, estimates=estimates)]
         markers = evc_inputs.markers()
         for entry in self.result.get("results") or []:
             if not isinstance(entry, dict) or entry.get("kind") != "customer_value":
@@ -268,7 +272,9 @@ class Build:
                 if evc_inputs.source_of(sources, name) == evc_inputs.DEFAULT and marker not in listed:
                     wrong.append(f"the result {entry.get('id')!r} has no marker {marker!r}, but p7.json has {name} as a default")
         if wrong:
-            raise DataError("; ".join(wrong) + ". No page was written.")
+            kind, then = ("input session", ", then run /jtbd-market-discovery:wtp-check again") if is_input else ("session", "")
+            raise DataError(f"{kind} {self.session.name}: {'; '.join(wrong)}. Run /jtbd-market-discovery:discover again "
+                            f"to make a new session{then}. No page was written.")
 
     # ---- the run ---------------------------------------------------------------------------------
 
@@ -664,7 +670,7 @@ def write_one(root, session_dir, result, actor, lines, command=None):
     w = Writer(root, actor)
     bundle = read(root) if has_entry(root) else Bundle(Path(root), w.dir, {})
     build = Build(w, session_dir, result, state, bundle)
-    build.check_evc_inputs()
+    build.check_evc_inputs(is_input=command is not None)
     if session_dir and str(result.get("command", "")).endswith(":wtp-check"):
         build.input_run, build.input_p7 = ensure_input(root, session_dir, state, result, actor, lines)
         if build.input_run:

@@ -91,7 +91,7 @@ The skills `discover` and `wtp-check` run these scripts. No agent has `Bash`, so
 | Script | Phase | Input | Result file |
 |---|---|---|---|
 | `run_phase_6.py` | 6 | the ODI-mapped survey CSV | `p6-scores.json` |
-| `run_phase_7.py` | 7 | `evc-input.json` | `evc-results.json` |
+| `run_phase_7.py` | 7 | `evc-input.json` and `p4.json` | `evc-results.json` |
 | `run_phase_8.py` | 8 | the survey CSV and the segment count | `p8-clusters.json` |
 | `run_phase_9.py` | 9 | the WTP survey CSV and `p7.json` | `wtp-results.json` |
 | `jtbd_state.py merge-needs` | 3 | the four batch files | `p3.json` |

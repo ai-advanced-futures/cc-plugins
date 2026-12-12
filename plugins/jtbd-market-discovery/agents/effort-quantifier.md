@@ -149,6 +149,7 @@ Risk metrics:
     - This sets the economic ceiling for solutions
 
 11. **FINALIZE BASELINE DATA:**
+    - `effort_baseline.hourly_rate` is 1 number: the blended hourly rate of all people of 1 execution (labor cost of 1 execution / hours of 1 execution). `error_baseline.cost_per_error` is 1 number: the cost of 1 error. Phase 7 uses both.
     - Write output to `{session_dir}/p4.json`:
       ```json
       {
