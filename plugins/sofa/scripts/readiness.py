@@ -19,15 +19,21 @@
 #
 # `readiness.py`, item `definition-of-done` (slice H of the sofa Board): the file that `gates.file` or the row `Done checklist file` names passes the strict reader of `sofa_board.py` (`missing`, `wrong` or `unknown`; the fix is `/sofa:setup`, step 5.9; it never blocks, makes no Plan or GitHub call and writes no file).
 # `skills/setup/SKILL.md` asks for it in step 3 (the rows `Definition of done` and `Exemptions`) and in step 5.9, in plain words.
+#
+# `readiness.py`, needed items and pending tasks (PLAN-STORY-1097): an item blocks the start (`blocks_start` true) only when its id is in `NEEDED_IDS` and its status is a stop of that item; `item()` sets `blocks_start` false for each other id.
+# A pending task is an item that is not `ok`, does not block, and has a fix; `PENDING_KIND` gives its kind (`repository change`), and an id that is not in it is a `user step`.
+# `--pending` prints only the pending tasks, 1 line each: `- <id> · <kind> · <detail> · fix: <fix>`, and exits 0.
 # END NOTES
 """Check if a repository is ready for a sofa team. It changes no file that git tracks.
 
 The 1 write is the token cache of the GitHub App check (.sofa/github-app-token.json).
 
-    readiness.py [--repo PATH] [--json]
+    readiness.py [--repo PATH] [--json | --pending]
 
 Prints one item per check. With --json, one JSON object per line:
 {id, area, status, blocks_start, detail, fix}. Without it, an aligned table.
+With --pending, only the pending tasks, 1 line each:
+- <id> · <kind> · <detail> · fix: <fix>
 status is ok, missing, wrong or unknown. A check that fails with an error
 gives unknown, with the error in detail.
 
@@ -68,7 +74,14 @@ BRAIN_FIX = {
     "prd": "/product:setup",
     "roadmap": "/product:setup",
 }
-BRAINS_THAT_BLOCK = {"prd", "roadmap"}
+# The items that the start strictly needs (spec PLAN-STORY-1097, section 2.1). Only these can block the start.
+# "brains" is the guard item of run_checks when check_roadmap_backend fails.
+NEEDED_IDS = frozenset({"claude-cli", "adlc", "adlc-version", "factory-machine", "gh-auth", "roadmap-backend",
+                        "brains", "teams", "github-app"})
+# The kind of a pending task. A team role writes the fix of these as a PR with no person. Each other id is a user step.
+PENDING_KIND = {i: "repository change" for i in (
+    "root-claude-md", "folder-routers", "router-length", "gitignore", "verify-skill", "factory-skills",
+    "floor-config", "board-config", "definition-of-done")}
 # Skills that Claude Code has built in, so no plugin or skill folder is necessary.
 BUILT_IN_SKILLS = {"verify", "simplify", "security-review", "loop"}
 # Skills of the sofa plugin (each folder of skills/ with a SKILL.md, for example station
@@ -110,7 +123,7 @@ def run(args, timeout=30):
 
 
 def item(id_, area, status, detail="", fix="", blocks_start=False):
-    return {"id": id_, "area": area, "status": status, "blocks_start": blocks_start,
+    return {"id": id_, "area": area, "status": status, "blocks_start": bool(blocks_start) and id_ in NEEDED_IDS,
             "detail": detail, "fix": fix}
 
 
@@ -434,13 +447,12 @@ def check_brains(repo):
     for name, fix in BRAIN_FIX.items():
         if name == "roadmap" and backend != "product":
             continue
-        blocks = name in BRAINS_THAT_BLOCK
         entry = graphs.get(name)
         if entry is None:
             where = "" if registry.exists() else " (no .claude/knowledge.json)"
-            items.append(item(f"brain-{name}", "brains", "missing", f"graph {name} not in the registry{where}", fix, blocks))
+            items.append(item(f"brain-{name}", "brains", "missing", f"graph {name} not in the registry{where}", fix))
         elif "path" in entry and not (repo.root / entry["path"]).is_dir():
-            items.append(item(f"brain-{name}", "brains", "wrong", f"graph {name}: {entry['path']} is not a folder", fix, blocks))
+            items.append(item(f"brain-{name}", "brains", "wrong", f"graph {name}: {entry['path']} is not a folder", fix))
         else:
             items.append(item(f"brain-{name}", "brains", "ok", f"graph {name} is in the registry"))
     return items
@@ -533,7 +545,8 @@ def check_factory_machine(repo):
 
 
 def check_github_app(repo):
-    """The GitHub App of the team (STORY-148). Not blocking: with no App the team acts as the person.
+    """The GitHub App of the team (STORY-148). Missing does not block: with no App the team acts as the person.
+    Wrong blocks the start, because dispatch.sh and start stop on a broken App (PLAN-STORY-1097).
 
     Missing when the state store has no App values. Else it runs `sofa-github check --no-cache`, which calls
     GitHub for a new token and writes it to the token cache in .sofa/. This is the 1 write of readiness.py, in
@@ -548,7 +561,7 @@ def check_github_app(repo):
     if rc == 3:
         return item("github-app", "tools", "missing", "no GitHub App values in the state store", fix)
     if rc != 0:
-        return item("github-app", "tools", "wrong", lines[-1] if lines else f"sofa-github check exit {rc}", fix)
+        return item("github-app", "tools", "wrong", lines[-1] if lines else f"sofa-github check exit {rc}", fix, True)
     who = next((l.split(":", 1)[1].strip() for l in lines if l.startswith("login:")), "the App")
     perms = next((l for l in lines if l.startswith("permissions:")), "")
     detail = f"the team App {who} gets a token"
@@ -893,8 +906,8 @@ def operator_page(repo, path, pages):
     github:<login>, where the login is the active account of gh auth status. `pages` are the person pages of the
     working tree.
 
-    It blocks the start, because the team mentions a person of the human team in each post for a human. A team
-    session has no account of a person (ADR-0007), so the item is unknown there and does not block. The case of the
+    It does not block the start: the team gets it as a pending task, and hitl posts with no mention until the page
+    is on main. A team session has no account of a person (ADR-0007), so the item is unknown there. The case of the
     letters does not count, because GitHub does not use it in a login."""
     who, source = gh_person(repo.gh_status()[1]), "the active account of gh auth status"
     if who is None:
@@ -914,10 +927,10 @@ def operator_page(repo, path, pages):
     if local:
         return item("operator-page", "human", "missing",
                     f"{path}/entities/{local['slug']}.md has the tag github:{who} only in the working tree, not on {branch}",
-                    "merge the PR of /sofa:setup step 6, then git fetch origin", True)
+                    "merge the PR of /sofa:setup step 6, then git fetch origin")
     return item("operator-page", "human", "missing",
                 f"no person page of {path} on {branch} has the tag github:{who}, {source}",
-                "/sofa:setup (step 6, scripts/sofa-people); when its PR is open, merge it, then git fetch origin", True)
+                "/sofa:setup (step 6, scripts/sofa-people); when its PR is open, merge it, then git fetch origin")
 
 
 def local_env_value(root, name):
@@ -1313,19 +1326,37 @@ def print_table(items):
     blocking = [r["id"] for r in rows if r["blocks_start"] and r["status"] != "ok"]
     print()
     print("blocks start: " + (", ".join(blocking) if blocking else "nothing"))
+    pending = [r["id"] for r in rows if is_pending(r)]
+    print("pending tasks: " + (", ".join(pending) if pending else "nothing"))
+
+
+def is_pending(it):
+    """A pending task: not ok, does not block the start, and has a fix. An item with no fix is in the table only."""
+    return it["status"] != "ok" and not it["blocks_start"] and bool(it["fix"])
+
+
+def pending_lines(items):
+    """1 line for each pending task, in the form of the request of /sofa:start (spec PLAN-STORY-1097, section 5.1)."""
+    return [f"- {it['id']} · {PENDING_KIND.get(it['id'], 'user step')} · {' '.join(it['detail'].split())} · fix: {it['fix']}"
+            for it in items if is_pending(it)]
 
 
 def main():
     ap = argparse.ArgumentParser(description="Check if a repository is ready for a sofa team.")
     ap.add_argument("--repo", default=".", help="repository path (default: the git top level of the current folder)")
-    ap.add_argument("--json", action="store_true", help="one JSON object per line")
+    out = ap.add_mutually_exclusive_group()
+    out.add_argument("--json", action="store_true", help="one JSON object per line")
+    out.add_argument("--pending", action="store_true", help="only the pending tasks, 1 line each")
     args = ap.parse_args()
     root = git_root(args.repo)
     if root is None:
         print(f"readiness.py: not a git repository: {args.repo}", file=sys.stderr)
         return 2
     items = run_checks(Repo(root))
-    if args.json:
+    if args.pending:
+        for line in pending_lines(items):
+            print(line)
+    elif args.json:
         for it in items:
             print(json.dumps(it, ensure_ascii=False))
     else:
