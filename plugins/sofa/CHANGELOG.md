@@ -1,5 +1,14 @@
 # Changelog
 
+## 22.9.8
+
+`dispatch.sh` and the store keep each role at the Count of the roles table of `docs/adlc.md` (PLAN-STORY-1124, D-12014).
+
+- New stop: `dispatch.sh` exits 9 and starts no session when the role of the start has its Count of sessions and the name is not one of them; `--free-name` exits 9 and prints no name. The counted sessions of a role are its store rows with a pid and its stopped store rows that hold an open item. Start no extra session: send the item to a free session of the role, or do a fresh restart of a stopped session that holds an open item. A Count cell of `—`, an empty cell or a table with no Count column gives no limit. Exit 8 stays the dispatch gate.
+- `sofa-state session list` now reads the session list of Claude Code first and writes the state of each session that it can read: `live` for a row with a pid, `stopped` for a row with no pid. Each JSON row has the new key `liveness`. A read that fails, or that takes more than 10 seconds, writes nothing. `session list --read-only` prints the rows with no read and no write. `session upsert` with a new session id and `session heartbeat` set the state `live`.
+- New command `sofa-automode --repo <main folder> migrate --from <owner>/<name>`: after a change of the Repository row of `docs/adlc.md`, it removes each entry with the old mark and writes the rules with the current mark. A person runs it, as `apply`. `sofa-automode check` exits 1 with a `warning:` line when the store key `automode.repo-alias` names a mark that the settings file still has.
+- The orchestrator role file and `/sofa:resume` say the same rule: at most the Count of sessions at a resume, and the open items of an extra session go to a kept session.
+
 ## 22.9.7
 
 The auto mode rules let the orchestrator run `claude rm <job id>` of 1 stopped team session. Each other session, and a session that is not of the team, stays blocked. The rules also let a team session delete 1 remote branch with `git push origin --delete <branch>`: the head branch of a merged or closed pull request, or its own branch with no open pull request. The default branch and the head branch of an open pull request stay blocked. Run `/sofa:setup`, step 4.5, to apply the new rules after the hold of issue 3217 ends.
