@@ -41,7 +41,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS dispatch_holds_open
   ON dispatch_holds(scope) WHERE state NOT IN ('closed', 'released');
 CREATE TABLE IF NOT EXISTS dispatch_probes (
   hold TEXT NOT NULL, station TEXT NOT NULL, generation INTEGER,
-  request TEXT, admitted_at TEXT NOT NULL, result TEXT,
+  request TEXT, admitted_at TEXT NOT NULL, result TEXT, failed_at TEXT,
   PRIMARY KEY (hold, station, admitted_at));
 """
 
@@ -84,6 +84,7 @@ def iso(s):
 
 def ensure(con):
     con.executescript(TABLES)
+    ss.add_column(con, "dispatch_probes", "failed_at", "TEXT")      # a store from before PLAN-STORY-1155
 
 
 def kv(con, key):
@@ -217,7 +218,7 @@ def group_start(hold, p):
 
 def same_episode(con, hold, rec, p):
     """A second record of 1 stall episode that the hold already holds, or the first record of a probe station after
-    the time limit that already failed its probe (PLAN-STORY-1128 D3, D4)."""
+    the time limit or the manual failure of its probe (PLAN-STORY-1128 D3, D4)."""
     if hold["scope"] == EXECUTOR:
         return False
     probe = con.execute("SELECT * FROM dispatch_probes WHERE hold = ? AND station = ? AND admitted_at <= ? "
@@ -242,13 +243,17 @@ def same_episode(con, hold, rec, p):
 
 
 def after_time_limit(con, probe, rec, p):
-    """D4: REC is the stall that stopped a probe that its time limit failed. An attempt or a launch inside the
-    window does not make REC new, because the probe dispatch itself can make it (PLAN-STORY-1147). The check of
-    verified progress starts at the admission. With no T_probe there is no time limit."""
+    """D4: REC is the stall that stopped a probe that its time limit or `probe-result` failed. The checks for an
+    attempt and for a launch start at the failure: the time limit, or `failed_at` when that is earlier
+    (PLAN-STORY-1155). An attempt or a launch at or before the failure does not make REC new, because the probe
+    dispatch itself can make it (PLAN-STORY-1147). The check of verified progress starts at the admission. With no
+    T_probe there is no time limit."""
     if probe["result"] != "fail" or "T_probe" not in p:
         return False
     station, admitted, t = probe["station"], probe["admitted_at"], rec["observed_at"]
     end = iso(secs(admitted) + p["T_probe"])
+    if probe["failed_at"]:
+        end = min(end, probe["failed_at"])
     return not (con.execute("SELECT 1 FROM attempts WHERE station = ? AND opened_at > ? AND opened_at <= ?",
                             (station, end, t)).fetchone()
                 or launch_between(con, station, end, t) or progress(con, station, admitted, t))
@@ -441,8 +446,8 @@ def probe_result(con, hold, station, result):
                       "ORDER BY admitted_at DESC", (hold, station)).fetchone()
     if row is None:
         return False
-    con.execute("UPDATE dispatch_probes SET result = ? WHERE hold = ? AND station = ? AND admitted_at = ?",
-                (result, hold, station, row[0]))
+    con.execute("UPDATE dispatch_probes SET result = ?, failed_at = ? WHERE hold = ? AND station = ? "
+                "AND admitted_at = ?", (result, iso(now_s()) if result == "fail" else None, hold, station, row[0]))
     if result == "fail":
         h = con.execute("SELECT * FROM dispatch_holds WHERE hold = ?", (hold,)).fetchone()
         p, missing = params(con)
