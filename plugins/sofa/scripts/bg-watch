@@ -5,12 +5,16 @@
 # It offers only Bash, SendMessage, and ToolSearch.
 # It changes no user settings and preserves the Claude exit code.
 # It does not change the permissions of the sessions that the watcher restarts.
+# Before the check, when the folder holds `.sofa/state.db`, it runs `sofa-merge-rate refresh` 1 time (90 s at most).
+# A failure of that step changes nothing: its words go to stderr (the scheduler log), and the check starts.
 # END NOTES
 """Start one bg-watch check with Sonnet and per-run auto mode settings."""
 
 import json
 import os
+import subprocess
 import sys
+from pathlib import Path
 
 
 SETTINGS = {
@@ -38,10 +42,24 @@ SETTINGS = {
 }
 
 
+def refresh_merge_rate():
+    """The merge rate of the orchestrator report: the scheduler counts it, so no session spends a turn on it."""
+    db = Path.cwd() / ".sofa" / "state.db"
+    if not db.is_file():
+        return
+    script = Path(__file__).resolve().parent / "sofa-merge-rate"
+    try:
+        subprocess.run([sys.executable, str(script), "refresh", "--db", str(db)],
+                       stdout=subprocess.DEVNULL, timeout=90)
+    except (subprocess.TimeoutExpired, OSError):
+        print("bg-watch: the merge rate refresh did not end; the check starts", file=sys.stderr)
+
+
 def main():
     if sys.argv[1:] != ["check"]:
         print("usage: python3 bg-watch check", file=sys.stderr)
         return 2
+    refresh_merge_rate()
     # Inline settings are an automation scope. Project autoMode settings are ignored.
     args = [
         "claude", "-p", "--model", "claude-sonnet-5-5",

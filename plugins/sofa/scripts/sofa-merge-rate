@@ -1,0 +1,125 @@
+#!/usr/bin/env python3
+# NOTES (a new note goes as a comment at its function, not here)
+# `sofa-merge-rate refresh|line [--db PATH] [--hours N]`: the merge rate of the team, in PRs merged per hour.
+# `refresh` reads the closed PRs with REST (`repos/{owner}/{repo}/pulls?state=closed&sort=updated`), newest update first,
+# 100 for each page, up to the first PR updated before the start of the window, and counts each PR with `merged_at` in
+# the window. It writes the key `merge.rate` with `sofa-state kv set`: a JSON object `{"at", "hours", "count", "rate"}`.
+# It uses no GraphQL. The scheduler runs it from `bg-watch` before each check, so no session spends a turn on it.
+# `line` reads the key and prints 1 line for the status check report of the orchestrator. It makes no network call.
+# A key that is missing, that cannot be read, or that is older than STALE_MIN minutes prints `unknown (stale)`.
+# Each gh call runs `<own folder>/sofa-github gh api`; `SOFA_MERGE_RATE_GH` names a program that replaces it (tests).
+# Exit 0: done. Exit 2: usage. Exit 5: `gh failed` or `store failed`, nothing written.
+# END NOTES
+"""Count the PRs merged in the last hours, and print the merge rate line of the orchestrator report.
+
+refresh [--db PATH] [--hours N]   count with REST and write the key merge.rate
+line    [--db PATH]               print the line from the key, with no network call
+"""
+
+import argparse
+import datetime as dt
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+KEY = "merge.rate"
+STALE_MIN = 20
+PAGE = "repos/{owner}/{repo}/pulls?state=closed&sort=updated&direction=desc&per_page=100&page=%d"
+MAX_PAGES = 10
+# Cron has a short PATH. sofa-github and gh need these folders.
+EXTRA_PATH = ("/opt/homebrew/bin", "/usr/local/bin")
+
+
+def ts(text):
+    return dt.datetime.fromisoformat(text.replace("Z", "+00:00"))
+
+
+def now():
+    return dt.datetime.now(dt.timezone.utc)
+
+
+def env():
+    e = dict(os.environ)
+    parts = e.get("PATH", "").split(os.pathsep)
+    e["PATH"] = os.pathsep.join(parts + [p for p in EXTRA_PATH if p not in parts])
+    return e
+
+
+def gh_api(path):
+    fake = os.environ.get("SOFA_MERGE_RATE_GH")
+    cmd = [fake, "api", path] if fake else [str(HERE / "sofa-github"), "gh", "api", path]
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=60, env=env())
+    if r.returncode != 0:
+        raise RuntimeError("gh failed")
+    return json.loads(r.stdout)
+
+
+def count_merged(start):
+    """The number of PRs merged at or after START. A PR merged in the window has an update time in the window too."""
+    count = 0
+    for page in range(1, MAX_PAGES + 1):
+        rows = gh_api(PAGE % page)
+        for p in rows:
+            if p.get("merged_at") and ts(p["merged_at"]) >= start:
+                count += 1
+        if len(rows) < 100 or ts(rows[-1]["updated_at"]) < start:
+            break
+    return count
+
+
+def state(db, *args):
+    cmd = [str(HERE / "sofa-state")] + (["--db", db] if db else []) + list(args)
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=60, env=env())
+
+
+def refresh(a):
+    at = now()
+    try:
+        count = count_merged(at - dt.timedelta(hours=a.hours))
+    except (RuntimeError, ValueError, KeyError, subprocess.TimeoutExpired, OSError):
+        print("sofa-merge-rate: gh failed", file=sys.stderr)
+        return 5
+    value = {"at": at.strftime("%Y-%m-%dT%H:%M:%SZ"), "hours": a.hours, "count": count,
+             "rate": round(count / a.hours, 1)}
+    try:
+        r = state(a.db, "kv", "set", KEY, json.dumps(value))
+    except (subprocess.TimeoutExpired, OSError):
+        r = None
+    if r is None or r.returncode != 0:
+        print("sofa-merge-rate: store failed", file=sys.stderr)
+        return 5
+    print(json.dumps(value))
+    return 0
+
+
+def line(a):
+    try:
+        r = state(a.db, "kv", "get", KEY)
+        v = json.loads(r.stdout) if r.returncode == 0 and r.stdout.strip() else None
+        fresh = v and now() - ts(v["at"]) <= dt.timedelta(minutes=STALE_MIN)
+    except (ValueError, KeyError, TypeError, subprocess.TimeoutExpired, OSError):
+        fresh = False
+    if not fresh:
+        print("Merge rate: unknown (stale)")
+        return 0
+    print(f"Merge rate: {v['rate']:.1f} PRs/hour in the last {v['hours']} hours ({v['count']} merged).")
+    return 0
+
+
+def main(argv):
+    p = argparse.ArgumentParser(prog="sofa-merge-rate", description=__doc__,
+                                formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("command", choices=["refresh", "line"])
+    p.add_argument("--db")
+    p.add_argument("--hours", type=int, default=2)
+    a = p.parse_args(argv)
+    if a.hours < 1:
+        p.error("--hours must be 1 or more")
+    return refresh(a) if a.command == "refresh" else line(a)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

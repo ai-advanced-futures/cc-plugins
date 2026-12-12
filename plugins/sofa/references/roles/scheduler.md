@@ -19,7 +19,7 @@ The machine values:
 - `<plugin root>`: the folder of the installed sofa plugin. A plugin update can change it. Thus the updater replaces the path in the crontab line after each update of sofa.
 - `bg-watch` is a factory skill (`references/factory-skills.txt`): `/sofa:setup` installs it at project level. The cron line runs in the main folder, so the project skill works.
 
-`sofa:setup` installs the line (it shows it first, and the user agrees). `bg-watch check` finds each session that stopped on an API error, restarts it, and sends it `retry`. The heartbeat shows on the dashboard; a heartbeat older than 15 minutes means the scheduler has not recorded a recent run. A heartbeat is not proof that the check succeeded: the cron records it even after a failed check. Read `.sofa/scheduler.log` for the result and any denied actions.
+`sofa:setup` installs the line (it shows it first, and the user agrees). `bg-watch check` finds each session that stopped on an API error, restarts it, and sends it `retry`. Before that, it runs `sofa-merge-rate refresh`, which counts the PRs merged in the last 2 hours with REST and writes the key `merge.rate` for the status check report of the orchestrator. A failed count does not stop the check. The heartbeat shows on the dashboard; a heartbeat older than 15 minutes means the scheduler has not recorded a recent run. A heartbeat is not proof that the check succeeded: the cron records it even after a failed check. Read `.sofa/scheduler.log` for the result and any denied actions.
 
 The orchestrator does not restart a session that stopped on an API error. It gives a session that Claude Code stopped a fresh restart only in the cases of the orchestrator role file ("Status check", "A fresh restart").
 

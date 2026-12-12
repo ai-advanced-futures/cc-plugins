@@ -76,7 +76,7 @@ Do this only when section 2 of `docs/adlc.md` has the rule `PR post to Slack` an
 
 ## Status check
 
-Every 10 minutes (`/loop 10m`). The result: the store matches the live sessions, each stuck session gets 1 `STATUS` message, each timer role whose time is due is started (see "Timer roles"), the chats have a live watch (see "Chat check"), the board has a live publisher (see "Publisher check"), and each live session has the colour of its role (see "Colour check"). A session is stuck if 1 of these is true:
+Every 10 minutes (`/loop 10m`). The result: the store matches the live sessions, each stuck session gets 1 `STATUS` message, each timer role whose time is due is started (see "Timer roles"), the chats have a live watch (see "Chat check"), the board has a live publisher (see "Publisher check"), each live session has the colour of its role (see "Colour check"), and the report names the merge rate (see "Merge rate"). A session is stuck if 1 of these is true:
 
 - It is idle, it has an open item in the store, and it sent no message for that item.
 - Its last status says that it waits for the user, an input or an answer, and no `ASK` or `BLOCKED` of it is open.
@@ -100,6 +100,12 @@ If `sofa-state kv get reload.pending` prints names, do a fresh restart of each f
   - The value is a UTC time that is 10 or more minutes old: read the id of the store row of the name (`sofa-state session list --json`), and the row of that id in `claude agents --json`. If `claude agents --json` fails or prints no JSON, do nothing now, and try again at the next status check. If the row has a `pid`, send 1 `TASK · orchestrator → <role> · station-start` with these 2 lines: `Your station did not send its ready message. Load the sofa:station skill, do its steps "At start", and send DONE · <role> → orchestrator · ready.` and `Do the first message of your start prompt only if you did not start it.` Then run `sofa-state kv set ready.restart.<name> "station-start <UTC time>"`. If the id has no row or the row has no `pid`, do not restart the session: send 1 `TASK` to the troubleshooter with the name, the id, the role and the time, then run `sofa-state kv set ready.restart.<name> reported`.
   - The value is `station-start <UTC time>`, and the time is 10 or more minutes old: send 1 `TASK` to the troubleshooter with the name, the id, the role and the 2 times. Then run `sofa-state kv set ready.restart.<name> reported`. Never send a second `station-start` `TASK` for the same restart.
   - The value is `reported`, the empty value, or a time that is less than 10 minutes old: do nothing. The next fresh restart of the name writes a new time over `reported`.
+
+### Merge rate
+
+The merge rate is the number of PRs merged in the last 2 hours, divided by 2. The scheduler counts it in the background before each check (`bg-watch`, every 5 minutes) and writes it to the store. Do not count it yourself, and make no `gh` call for it.
+
+Run `<skill folder>/scripts/sofa-merge-rate line` in the same Bash call as another store read of the status check. Copy the 1 line that it prints into each status check report, also into a report that says that nothing changed. When it prints `Merge rate: unknown (stale)`, copy that line. Do not restart a session, and send no message for it.
 
 ### Backup check
 
