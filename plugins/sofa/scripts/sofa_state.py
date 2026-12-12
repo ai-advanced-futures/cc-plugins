@@ -437,6 +437,12 @@ CREATE TABLE IF NOT EXISTS need_acks (need TEXT PRIMARY KEY, by_whom TEXT, chann
 -- STORY-458: each option of a question (an ask), in the order of the card, and the option that hitl recommends.
 CREATE TABLE IF NOT EXISTS ask_options (
     ask TEXT, position INTEGER, words TEXT, recommended INTEGER, UNIQUE(ask, position));
+-- PLAN-STORY-1111 (spec PLAN-STORY-1068, section 2): the Approve record of 1 hitl card, keyed by the question id.
+-- hitl writes it 1 time with `ask approve`; no command replaces or changes it.
+CREATE TABLE IF NOT EXISTS approvals (
+    question TEXT PRIMARY KEY, issue INTEGER NOT NULL, card TEXT NOT NULL, answer TEXT NOT NULL, text TEXT NOT NULL,
+    text_sha256 TEXT NOT NULL, labels TEXT NOT NULL, close TEXT NOT NULL, recorded_by TEXT NOT NULL,
+    recorded_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS heartbeats (name TEXT, at TEXT);
 CREATE TABLE IF NOT EXISTS queue (position INTEGER PRIMARY KEY, item TEXT);
 CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT);
@@ -677,6 +683,8 @@ def open_db(path):
     # The words of a question, the reason of the recommendation and the channel of the card (STORY-458).
     for column in ("question", "reason", "channel"):
         add_column(con, "asks", column, "TEXT")
+    # The question id of the hitl card of a decision (PLAN-STORY-1111, spec PLAN-STORY-1068 section 3.2).
+    add_column(con, "decisions", "ask", "TEXT")
     return con
 
 
@@ -1689,6 +1697,8 @@ def cmd_decision_log(con, a):
     sql = INSERT_DECISION + (ON_ID_CONFLICT_UPDATE if a.replace else "")
     con.execute(sql, (decision_id, a.story, a.level, a.confidence, a.reversibility,
                       a.visibility, a.by, a.summary, a.at, basis))
+    # --ask needs no Approve record: a `do not post` decision also gets the link (spec PLAN-STORY-1068 3.2).
+    con.execute("UPDATE decisions SET ask = ? WHERE id = ?", (a.ask, decision_id))
     con.commit()
     print(decision_id)
     subjects = risky_subjects(a.by, a.summary)
@@ -2015,6 +2025,46 @@ def cmd_ask_close(con, a):
     con.commit()
     if cur.rowcount == 0:
         raise UsageError(f"no open ask with id {a.id}")
+
+
+APPROVE_CARDS = ("first", "reply")
+APPROVE_ANSWERS = ("approve", "change", "accept", "accept and prioritize", "reject")
+
+
+def cmd_ask_approve(con, a):
+    """Write the Approve record of 1 hitl card (PLAN-STORY-1111, spec PLAN-STORY-1068 sections 2 and 3.3). The text
+    comes from --text-file as bytes, and the record keeps their SHA-256. The command refuses, and writes nothing, a
+    second record of 1 question, an ask that is closed or not there, and a --session whose stored role is not hitl.
+    The session check is a consistency guard, not a security boundary: no store write binds to its caller."""
+    try:
+        data = Path(a.text_file).read_bytes()
+        text = data.decode("utf-8")
+    except (OSError, UnicodeDecodeError) as error:
+        raise UsageError(f"ask approve: --text-file cannot be read as UTF-8 text ({type(error).__name__}); "
+                         "no record written", 2) from None
+    if not text.strip():
+        raise UsageError("ask approve: --text-file is empty; no record written", 2)
+    labels = a.label or []
+    if any(not lab.strip() or "\n" in lab for lab in labels):
+        raise UsageError("ask approve: a --label is empty or holds a new line; no record written", 2)
+    con.execute("BEGIN IMMEDIATE")
+    role = con.execute("SELECT role FROM sessions WHERE name = ?", (a.session,)).fetchone()
+    if role is None or role[0] != "hitl":
+        raise UsageError(f"ask approve: the session {a.session} is not a stored session with the role hitl; "
+                         "no record written", 2)
+    ask = con.execute("SELECT closed_at FROM asks WHERE id = ?", (a.id,)).fetchone()
+    if ask is None:
+        raise UsageError(f"ask approve: no ask with id {a.id}; no record written", 2)
+    if ask[0] is not None:
+        raise UsageError(f"ask approve: the ask {a.id} is closed; no record written", 2)
+    if con.execute("SELECT 1 FROM approvals WHERE question = ?", (a.id,)).fetchone():
+        raise UsageError(f"ask approve: the ask {a.id} has an Approve record; a record is never replaced; "
+                         "no record written", 2)
+    con.execute("INSERT INTO approvals (question, issue, card, answer, text, text_sha256, labels, close, recorded_by, "
+                "recorded_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (a.id, a.issue, a.card, a.answer, text, hashlib.sha256(data).hexdigest(), json.dumps(labels),
+                 a.close, a.session, a.at))
+    con.commit()
 
 
 NEED_CHANNELS = ["slack", "teams", "claude", "page"]
@@ -8295,6 +8345,7 @@ def build_parser():
     sp.add_argument("--summary", required=True)
     sp.add_argument("--basis", action="append", metavar="SOURCE",
                     help="a decision source of the decision; repeat it. The forms: " + BASIS_FORMS)
+    sp.add_argument("--ask", help="the question id of the hitl card of this decision (PLAN-STORY-1111)")
     sp = leaf(d, "check", cmd_decision_check,
               "check that each decision of the block ## Autonomous decisions of a PR body has a decision source")
     sp.add_argument("--body-file", required=True, help="the file with the PR body; - reads stdin")
@@ -8321,6 +8372,15 @@ def build_parser():
     sp.add_argument("--recommend", type=int, help="the number of the option that hitl recommends (1 for the first)")
     sp.add_argument("--reason", help="1 sentence: why hitl recommends that option")
     sp.add_argument("--channel", choices=ASK_CHANNELS, help="where hitl asked the question")
+    sp = leaf(k, "approve", cmd_ask_approve, "write the Approve record of 1 hitl card (PLAN-STORY-1111); only hitl")
+    sp.add_argument("--id", required=True, help="the question id of the card")
+    sp.add_argument("--issue", required=True, type=int, help="the number of the public issue")
+    sp.add_argument("--card", required=True, choices=APPROVE_CARDS)
+    sp.add_argument("--answer", required=True, choices=APPROVE_ANSWERS)
+    sp.add_argument("--text-file", required=True, help="the file with the final comment text; stored as it is")
+    sp.add_argument("--label", action="append", help="1 label to add; repeat it")
+    sp.add_argument("--close", required=True, choices=("yes", "no"))
+    sp.add_argument("--session", required=True, help="the name of the hitl session")
     sp = leaf(k, "close", cmd_ask_close, "close an ask")
     sp.add_argument("--id", required=True)
     sp = leaf(k, "ack", cmd_ask_ack, "record the first acknowledgement of an ask by a person (STORY-447)")
