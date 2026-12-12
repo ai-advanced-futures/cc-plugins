@@ -1,0 +1,222 @@
+#!/usr/bin/env python3
+# NOTES (a new note goes as a comment at its function, not here)
+# `sofa-post --repo <main folder> <decision ID>`: the public issue poster (COMPONENT-16, INTERFACE-08, PLAN-STORY-1069).
+# It makes each approved write on 1 issue of the public repository (the store key `automode.public-repo`) from the
+# Approve record of 1 decision, 1 time: the comment, the labels, the close, and the store key `support.issue.<n>`.
+# The 6 checks of spec section 3 run before each write. The table `posts` (sofa_state.py) records each done step, so a
+# second run makes no write, and a run after a failure makes only the steps that are not done.
+# Each GitHub write goes through `sofa-github gh` (the team App). `SOFA_POST_GITHUB` names another program in its place,
+# only for the tests. The text of the comment goes to GitHub from a file, never from the command line.
+# Exit 0: done (2 lines: the link of the comment, and `open` or `closed`). Exit 1: a check failed (`no Approve record` or
+# `the text is not in the store`). Exit 2: usage, or `no public repository`. Exit 3: `GitHub refused the write: <step>
+# <HTTP status>`.
+# Tests: `../tests/test_post.py`.
+# END NOTES
+"""sofa-post: make the approved writes of 1 decision on 1 public issue.
+
+Usage: sofa-post --repo <main folder> <decision ID>
+"""
+import argparse
+import contextlib
+import fcntl
+import hashlib
+import importlib.util
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from datetime import datetime, timezone
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+NO_RECORD = "no Approve record"
+NO_TEXT = "the text is not in the store"
+NO_PUBLIC = "no public repository"
+PUBLIC_KEY = "automode.public-repo"
+SLUG_KEY = "machine.github-app.slug"
+_REPO = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9_.-]+")
+
+
+class Stop(Exception):
+    def __init__(self, line, code):
+        super().__init__(line)
+        self.line, self.code = line, code
+
+
+def load_store():
+    """The store code of sofa-state, so the schema (also the table posts) has 1 home."""
+    spec = importlib.util.spec_from_file_location("sofa_state", HERE / "sofa_state.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def now():
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def kv(con, key):
+    row = con.execute("SELECT value FROM kv WHERE key = ?", (key,)).fetchone()
+    return (row[0] or "").strip() if row else ""
+
+
+def check(con, decision):
+    """The 6 checks of spec section 3. Return the Approve record, or raise Stop with exit 1."""
+    d = con.execute("SELECT story, decided_by, vetoed_at, ask FROM decisions WHERE id = ?", (decision,)).fetchone()
+    # Check 1: a decision of hitl with no veto and a question link.
+    if d is None or d["decided_by"] != "hitl" or d["vetoed_at"] or not d["ask"]:
+        raise Stop(NO_RECORD, 1)
+    # Check 2: an Approve record of that question.
+    rec = con.execute("SELECT * FROM approvals WHERE question = ?", (d["ask"],)).fetchone()
+    if rec is None:
+        raise Stop(NO_RECORD, 1)
+    # Check 3: the writer is a session with the role hitl (a consistency check, issue 4551).
+    role = con.execute("SELECT role FROM sessions WHERE name = ?", (rec["recorded_by"],)).fetchone()
+    if role is None or role[0] != "hitl":
+        raise Stop(NO_RECORD, 1)
+    story = f"public-issue-{rec['issue']}"
+    # Check 4: the story of the decision names the issue of the record.
+    if d["story"] != story:
+        raise Stop(NO_RECORD, 1)
+    # Check 6: the card (the asks row of the question) names the same issue (spec section 3.1).
+    ask = con.execute("SELECT story FROM asks WHERE id = ?", (rec["question"],)).fetchone()
+    if ask is None or ask[0] != story:
+        raise Stop(NO_RECORD, 1)
+    # Check 5: the stored text gives its hash.
+    if hashlib.sha256(rec["text"].encode("utf-8")).hexdigest() != rec["text_sha256"]:
+        raise Stop(NO_TEXT, 1)
+    # 1 post for 1 question: a row of another decision for the same question refuses this decision (section 5.1).
+    other = con.execute("SELECT decision FROM posts WHERE question = ? AND decision != ?",
+                        (rec["question"], decision)).fetchone()
+    if other is not None:
+        raise Stop(NO_RECORD, 1)
+    return rec
+
+
+def github_program():
+    return os.environ.get("SOFA_POST_GITHUB") or str(HERE / "sofa-github")
+
+
+def gh_api(step, args, body=None):
+    """Run 1 `gh api` call as the team App. A body goes in a file (--input). Return the parsed JSON output, or raise
+    Stop with exit 3 and the HTTP status of the refusal."""
+    with tempfile.TemporaryDirectory(prefix="sofa-post-") as folder:
+        cmd = [github_program(), "gh", "api", *args]
+        if body is not None:
+            path = Path(folder) / "body.json"
+            path.write_text(json.dumps(body), encoding="utf-8")
+            cmd += ["--input", str(path)]
+        try:
+            done = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+        except (OSError, subprocess.TimeoutExpired):
+            raise Stop(f"GitHub refused the write: {step} no answer", 3) from None
+    if done.returncode != 0:
+        found = re.search(r"HTTP (\d{3})", done.stderr + done.stdout)
+        raise Stop(f"GitHub refused the write: {step} {found.group(1) if found else 'error'}", 3)
+    return done.stdout
+
+
+def find_comment(con, public, issue, text, slug):
+    """Section 5.4: a comment of the team App on the issue whose body is the text, and that no posts row holds."""
+    out = gh_api("comment", ["--paginate", f"repos/{public}/issues/{issue}/comments?per_page=100",
+                             "--jq", ".[] | {id, html_url, body, login: .user.login, type: .user.type}"])
+    want = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    held = {row[0] for row in con.execute("SELECT comment_id FROM posts WHERE comment_id IS NOT NULL")}
+    for line in out.splitlines():
+        if not line.strip():
+            continue
+        c = json.loads(line)
+        mine = c.get("login") == f"{slug}[bot]" if slug else c.get("type") == "Bot"
+        if mine and c.get("id") not in held and hashlib.sha256((c.get("body") or "").encode("utf-8")).hexdigest() == want:
+            return c["id"], c["html_url"]
+    return None
+
+
+def key_value(rec):
+    """The value of support.issue.<n> (spec section 4), or None for no change."""
+    if rec["card"] == "first":
+        if rec["answer"] in ("accept", "accept and prioritize"):
+            return "accepted"
+        if rec["answer"] == "reject":
+            return "rejected"
+        return None
+    return "closed" if rec["close"] == "yes" else None
+
+
+def post(con, decision, public, slug):
+    rec = check(con, decision)
+    issue, labels = rec["issue"], json.loads(rec["labels"])
+    row = con.execute("SELECT * FROM posts WHERE decision = ?", (decision,)).fetchone()
+    if row is None or row["comment_id"] is None:
+        found = find_comment(con, public, issue, rec["text"], slug)
+        if found is None:
+            out = gh_api("comment", ["-X", "POST", f"repos/{public}/issues/{issue}/comments"], {"body": rec["text"]})
+            made = json.loads(out)
+            found = (made["id"], made["html_url"])
+        con.execute("INSERT INTO posts (decision, question, issue, comment_id, comment_url, at) VALUES (?, ?, ?, ?, ?, ?) "
+                    "ON CONFLICT(decision) DO UPDATE SET comment_id = excluded.comment_id, "
+                    "comment_url = excluded.comment_url", (decision, rec["question"], issue, found[0], found[1], now()))
+        con.commit()
+        row = con.execute("SELECT * FROM posts WHERE decision = ?", (decision,)).fetchone()
+    if labels and not row["labels_at"]:
+        gh_api("labels", ["-X", "POST", f"repos/{public}/issues/{issue}/labels"], {"labels": labels})
+        con.execute("UPDATE posts SET labels_at = ? WHERE decision = ?", (now(), decision))
+        con.commit()
+    closed = rec["close"] == "yes"
+    if closed and not row["closed_at"]:
+        reason = "not_planned" if (rec["card"], rec["answer"]) == ("first", "reject") else "completed"
+        out = gh_api("close", ["-X", "PATCH", f"repos/{public}/issues/{issue}"],
+                     {"state": "closed", "state_reason": reason})
+        if json.loads(out).get("state") != "closed":
+            raise Stop("GitHub refused the write: close no closed state", 3)
+        con.execute("UPDATE posts SET closed_at = ? WHERE decision = ?", (now(), decision))
+        con.commit()
+    value = key_value(rec)
+    if value is not None and not row["key_at"]:
+        con.execute("BEGIN IMMEDIATE")
+        con.execute("INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                    (f"support.issue.{issue}", value))
+        con.execute("UPDATE posts SET key_at = ? WHERE decision = ?", (now(), decision))
+        con.commit()
+    url = con.execute("SELECT comment_url FROM posts WHERE decision = ?", (decision,)).fetchone()[0]
+    return url, "closed" if closed else "open"
+
+
+@contextlib.contextmanager
+def lock(folder):
+    """1 run at a time on 1 store, so 2 runs of 1 decision never post 2 comments."""
+    with open(folder / "sofa-post.lock", "a") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        yield
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="sofa-post", description=__doc__.splitlines()[0])
+    ap.add_argument("--repo", required=True, help="the main folder (it holds .sofa/state.db)")
+    ap.add_argument("decision", help="the decision ID")
+    a = ap.parse_args(argv)
+    db = Path(a.repo) / ".sofa" / "state.db"
+    if not db.is_file():
+        print(f"sofa-post: no store at {db}", file=sys.stderr)
+        return 2
+    con = load_store().open_db(str(db))
+    try:
+        public = kv(con, PUBLIC_KEY)
+        if not _REPO.fullmatch(public) or public == "none":
+            raise Stop(NO_PUBLIC, 2)
+        with lock(db.parent):
+            url, state = post(con, a.decision, public, kv(con, SLUG_KEY))
+    except Stop as stop:
+        print(stop.line, file=sys.stderr)
+        return stop.code
+    finally:
+        con.close()
+    print(url)
+    print(state)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

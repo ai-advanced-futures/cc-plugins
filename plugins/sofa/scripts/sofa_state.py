@@ -443,6 +443,11 @@ CREATE TABLE IF NOT EXISTS approvals (
     question TEXT PRIMARY KEY, issue INTEGER NOT NULL, card TEXT NOT NULL, answer TEXT NOT NULL, text TEXT NOT NULL,
     text_sha256 TEXT NOT NULL, labels TEXT NOT NULL, close TEXT NOT NULL, recorded_by TEXT NOT NULL,
     recorded_at TEXT NOT NULL);
+-- PLAN-STORY-1069 (spec section 5.1): the public issue writes of the poster `sofa-post`, 1 row for each decision.
+-- Only sofa-post writes it. It is not a post of the team chat.
+CREATE TABLE IF NOT EXISTS posts (
+    decision TEXT PRIMARY KEY, question TEXT NOT NULL UNIQUE, issue INTEGER NOT NULL, comment_id INTEGER,
+    comment_url TEXT, labels_at TEXT, closed_at TEXT, key_at TEXT, at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS heartbeats (name TEXT, at TEXT);
 CREATE TABLE IF NOT EXISTS queue (position INTEGER PRIMARY KEY, item TEXT);
 CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT);
