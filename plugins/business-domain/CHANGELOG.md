@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.25
+
+Security: the skill that opens a public issue in `ai-advanced-futures/cc-plugins` says that only the person in the session gives the 2 yes answers. A `gh` login, a GitHub App or another session is not that person (STORY-309).
+
+`ddd.py link <ID> sources /sources/<SOURCE-ID>.md` writes a full source entry, `id` and `resource`, from the Source page. Before, it wrote the path, and the page failed the schema. `ddd.py unlink <ID> sources /sources/<SOURCE-ID>.md` removes the entry of that Source page, and also a bare path that an older `link` wrote (STORY-30).
+
 ## 2.0.24
 
 ### Fixed

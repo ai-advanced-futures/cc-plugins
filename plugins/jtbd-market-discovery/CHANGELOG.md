@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.12.14
+
+Security: only a person confirms a run (STORY-309).
+- `verify-run` stops with exit 2 when the login after `human:` ends in `[bot]` or `-bot`, letter case ignored. A person whose real login ends in `-bot` is also refused: this is a known limit.
+- `verify-run` stops with exit 2 in a team session, when `SOFA_SESSION_NAME`, `SOFA_GITHUB_APP` or `SOFA_STATE_DB` has a value. A person runs `/jtbd-market-discovery:learn` in their own session.
+- When `gh` is signed in as a GitHub App, the learn skill asks the person for the login, and does not pass the `[bot]` login on.
+
 ## 1.12.13
 
 ### Fixed

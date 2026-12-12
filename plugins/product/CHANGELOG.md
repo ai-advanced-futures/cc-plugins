@@ -1,5 +1,9 @@
 # Changelog
 
+## 6.12.43
+
+Security: the skill that opens a public issue in `ai-advanced-futures/cc-plugins` says that only the person in the session gives the 2 yes answers. A `gh` login, a GitHub App or another session is not that person (STORY-309).
+
 ## 6.12.42
 
 ### Fixed

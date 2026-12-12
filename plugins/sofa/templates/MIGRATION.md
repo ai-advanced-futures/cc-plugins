@@ -4,6 +4,30 @@ The `sofa:start` skill reads this file when `docs/adlc.md` has a lower `sofa-tem
 
 The floor configuration `.claude/sofa-floor.json` has its own revision, not a step of this file. To move it from revision 1 to revision 2 (sofa 22.6.131, PLAN-STORY-667): first update the sofa plugin on each station of the factory, because an older plugin stops on a revision 2 file. Then run `sofa-state floor migrate --write` in a worktree, and merge the file in a PR.
 
+## 40 → 41
+<!-- step: story-station -->
+
+A team can give each story to 1 story station: 1 session that runs the implementer and the 4 judges of the story as subagents behind a hook (ADR-0039). The feature is off by default. This step changes only section 1, section 3 and section 9, and starts no session.
+
+1. Section 1: add the row `Story stations` of the template right after the row `Re-ping time`, with the value `off`, so the repository keeps its current behavior. Skip this item when the row is there.
+2. Section 3, the table of roles: add the template row that starts with `| story-station |` right before the row that starts with `| operator |`. Skip this item when the row is there.
+3. Items 1 and 2 are optional for a team that keeps the feature off: a missing `Story stations` row is `off`, and the orchestrator then starts no story station. To turn the feature on, a team needs both rows and the value `on`.
+4. Section 9: add the row `Migrated to sofa template version 41; the Story stations row and the story-station role`.
+5. Set `<!-- sofa-template-version: 41 -->`.
+
+## 39 → 40
+<!-- step: chat-route-key -->
+
+Each role reaches Slack and the chat of the generic adapter only through `sofa-chat`, and a route key has the form `chat.route.<adapter>.<id>` (ADR-0055). This step changes section 2, section 3, section 7, section 9, and the chat role overlays when present. It starts no session.
+
+1. Section 2, the rule `Posts in the team chat`: replace the words from `` `slack.route.<ts>` in Slack `` to `in Teams.` with the words of the template rule: `` `chat.route.<adapter>.<id>` in Slack or the generic chat, with the `id` of the thread, and the card key of the role in Teams. `` Keep each other sentence of the rule. Delete no `slack.route.<ts>` key of the state store, because the chat watch still reads a key of an older version.
+2. Section 2, the rule `Mention the human team`: after the words about the `slack-id:` tag, add the words of the template rule about the chat of the generic adapter (`sofa-chat user find --slug <slug>`).
+3. Section 7: in each line that names the section `"With Slack"` of `hitl.md`, write the name `"With Slack or the generic adapter"`. In the line that starts with `In Slack, hitl posts the card as a thread`, take the start of the template line.
+4. Section 3: in the row that starts with `| chat-connector |`, replace the cell that starts with `Slack is set up` and the cell that starts with `Slack events of the spool` with the cells of the template row. In the `Tiers:` paragraph, replace the sentence about the chat-connector, from `chat-connector is` to `does not start it.`, with the sentence of the template, so the orchestrator also starts the role for a team with only the generic adapter.
+5. Check `docs/adlc/roles/hitl.md`, `requests.md`, `chat-connector.md` and `chores.md`, when present, because a repository role wins over the plugin role. Replace `sofa-slack post` with `sofa-chat post`, `sofa-slack react` and `unreact --ts <ts>` with `sofa-chat react` and `unreact --id <id>`, `sofa-slack replies` and `reactions` with `sofa-chat read --id <id>`, `sofa-slack link --ts <ts>` with `sofa-chat link --id <id>`, and `slack.route.<ts>` with `chat.route.<adapter>.<id>`. Replace the field names `ts`, `thread_ts` and `item_ts` of a watch line with `id`, `thread` and `target`. Give `--adapter <adapter>` on each reply in a thread, each mark, each read and each link of a message that exists ("The adapter of a message" of `references/chat-messages.md`). Keep `sofa-slack history`, because the poll before the handover is only for Slack.
+6. Section 9: add the row `Migrated to sofa template version 40; the roles post through sofa-chat, and a route key is chat.route.<adapter>.<id>`.
+7. Set `<!-- sofa-template-version: 40 -->`.
+
 ## 38 → 39
 
 A team turns the agreement rule of decision-judge on or off, and sets the number of roles that must agree (PLAN-STORY-637). This step changes only section 1 and section 9, and starts no session.

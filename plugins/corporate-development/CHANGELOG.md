@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.20.6
+
+`/corporate-development:pipeline` gets its dispatch list and its summary from the new script `scripts/pipeline_state.py`, which reads only the handoff files. A phase with no handoff file is now in `missing_phases` and no longer has a `CONDITIONAL` gate. New stop: after a questions round in a `claude -p` run, an answer in a later turn of the same session does not continue the run. Write the answers into the inputs file and run the command again.
+
 ## 0.20.5
 
 ### Fixed

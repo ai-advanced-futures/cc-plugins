@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.12.16
+
+A case keeps the evidence that comes later. `bc.py expect --add-file` records a source that the person expects, with the items it supports, in `expected-sources.json`, and `bc.py expect --drop XS-NNN` removes one. `status`, `status --json` and the handoff list each expected source that no evidence page names, under `expected_sources`; the list never changes `done` or the exit code. An evidence page names its expected source with `expected_id`, or with `evidence --from-result --expected XS-NNN`. The job evidence card has the option "It comes later". New stop: `evidence` now refuses a page whose `summary` has more than 3000 characters. To write such a page, put only the parts of the source that support the items in the summary. `evidence --from-result` keeps its summary under the limit (STORY-341).
+
+Security: only a person confirms a run (STORY-309).
+- `verify` and `verify-case` stop with exit 2 when the login after `human:` ends in `[bot]` or `-bot`, letter case ignored. A person whose real login ends in `-bot` is also refused: this is a known limit.
+- `verify` and `verify-case` stop with exit 2 in a team session, when `SOFA_SESSION_NAME`, `SOFA_GITHUB_APP` or `SOFA_STATE_DB` has a value. A person runs `/business-case:learn` in their own session.
+- When `gh` is signed in as a GitHub App, the learn skill asks the person for the login, and does not pass the `[bot]` login on.
+
 ## 0.12.15
 
 ### Fixed

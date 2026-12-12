@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.2.48
+
+Security: the skill that opens a public issue in `ai-advanced-futures/cc-plugins` says that only the person in the session gives the 2 yes answers. A `gh` login, a GitHub App or another session is not that person (STORY-309).
+
+`knowledge:learn` links each page of a source run from the Source page, in a new section `## Pages from this source`. After a learn run, `knowledge_graph.py check` gives no G4 warning for these pages (STORY-352).
+
+`SourceKind` has the new value `note`, for a short note that a person wrote (a meeting note, a chat note, or a memo). Learn sets `source_kind` on each Source page that it makes, when a value fits the raw file. When a learned answer answers an OpenQuestion page, learn sets the page `status: stable` (answered) and links it to the Synthesis page.
+
 ## 2.2.47
 
 `knowledge_graph.py set` and `new --set` keep the value of a single-text key (`title`, `description`, `resource`, `source_published`, `stale_after` and the other text slots) as typed, with the end spaces removed. A date, a text with `: ` or `#`, and a text that starts with `[`, `-`, `*`, `!`, `@` or `{` no longer stop the command or lose a part. A quoted value now keeps its quote marks: `description='quoted'` writes `'quoted'`. To write a text with no quote marks, give it with no quote marks. A list or a map reads as before, and a date or a time in it stays the text given (STORY-50).

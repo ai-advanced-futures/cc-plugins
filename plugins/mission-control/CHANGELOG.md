@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.35.1
+
+- A save of a mission no longer reports `[MC-stale]` when another save writes the graph at the same time.
+
 ## 3.35.0
 
 - The session starts every agent of a mission (ADR-072). A named agent of another plugin now runs on layer 1, so its own subagents have layers 2 and 3. Before, it ran on layer 3 and could start nothing.
