@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.17.57
+
+Plan can publish the roadmap to a Jira project, next to the GitHub Project publication. The new command group `jira` has `credentials`, `discover`, `check`, `preview`, `candidates`, `apply` and `find`. A mapping file `.claude/plan-jira.json` in the source root says how a Milestone, an Epic, a Feature, a Story and a Task show in Jira: as an issue type, a release, a label, a checklist, or not at all. A Milestone can be an issue type that is the parent of the top issues below it, and `discover` lists each valid Milestone target in `milestone_options`. The credential is a 0600 JSON file outside the repository with `site`, `email` and `token`; Plan sends it only to that site and follows no redirect. Each issue holds the line `Plan item: <ID>` and the issue property `plan`, and each Plan record keeps its reference in `fields.jira`. A mapping file that changed after an approval stops a command that has `--mapping-hash`. Protected work is not published. An item that only a person can correct is listed in `held` and is no work for the next preview. The publication goes one way: a value that a person changes in Jira is a board change, and Plan writes it only with `--overwrite`. `describe` lists `jira` in `operations`. The GitHub publication does not change, and no run that works today has a new stop. See `references/cli.md`, "Jira publication".
+
 ## 0.17.56
 
 The push log of the server form rotates `pushes.jsonl` only while a lock is held, marks the push that ends a `github apply` round as `round`, and logs a failed try before the upload. `cli.md` gives the part-push condition of `single-factory.md`.
