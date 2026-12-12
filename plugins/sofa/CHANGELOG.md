@@ -1,5 +1,12 @@
 # Changelog
 
+## 22.9.5
+
+### Changed
+
+- `/sofa:setup` with no named item now asks only about the items that the start needs. It lists each other missing item, the PR flow and the auto mode rules as pending tasks, with no question and no fix command. On a running team it sends the list as 1 request (PLAN-STORY-1098).
+- To set up 1 item, name it: for example `/sofa:setup scheduler`, `/sofa:setup people` or `/sofa:setup pr-flow`. The fix of the readiness item `scheduler` names that command.
+
 ## 22.9.4
 
 A role subagent of a story station now reads the shared skills of its role. `story-station agents` takes `--main-folder <dir>`, and `dispatch.sh` gives it the main folder. The role prompt of each role whose Skills cell has `skills/<name>` entries gets 1 line that starts with `Shared skills of your role:` and names each `SKILL.md` with its absolute path in the main folder, so a role in the worktree of a PR reads the skill of the main folder. The role prompt and the hook come first, then the role files, then a shared skill. A role with no such entry, and a table with no Skills column, keep the same prompt.
