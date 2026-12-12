@@ -1,12 +1,13 @@
 """story-station: the start values of a story station session (ADR-0039, build contract section 6).
 
-Usage: story-station agents --adlc <docs/adlc.md> [--plugin-root <dir>]
+Usage: story-station agents --adlc <docs/adlc.md> [--main-folder <dir>] [--plugin-root <dir>]
        story-station settings --settings '<json>' --story <id> [--plugin-root <dir>]
        story-station check --settings '<json>' --agents '<json>' [--rules <file>]
 
 `agents`: prints the `--agents` JSON on 1 line, 1 entry for each of the 9 role types. A builder entry has no
 `tools` key, so the role gets each tool and the hook limits it. A judge entry has the tools of the judge rule set.
 `model` is the Model cell of the row of the role in the roles table of the ADLC file; with no row, no `model`.
+With `--main-folder`, the prompt of a role also names the shared skills of the role: see `shared_skills`.
 `settings`: prints the settings JSON with the hook entry in `hooks.PreToolUse` and the env values
 `SOFA_STORY_STATION=1` and `SOFA_STORY=<id>`. Each other key stays.
 `check`: exit 0 only when the settings hold the hook entry and both env values, and the agents JSON has each of the
@@ -64,15 +65,16 @@ def hook_command(plugin_root):
 
 
 def roles_table(text):
-    """Return {role: model} from the roles table, as the awk block of dispatch.sh reads it.
+    """Return {role: (model, skills cell)} from the roles table, as the awk blocks of dispatch.sh read it.
+    The skills cell is "" for a table with no `Skills` column.
 
     The roles table is the first table whose header row starts with `| Role |` and has a `Model` column.
     Section 1 has a "Tools per role" table that also starts with "Role", and it has no Model column.
     The table ends at the first line that does not start with `|`. Backticks and outer spaces are removed.
     """
-    models = {}
+    rows = {}
     in_table = False
-    m = 0
+    m = k = 0
     for line in text.splitlines():
         if in_table and not line.startswith("|"):
             in_table = False
@@ -80,15 +82,60 @@ def roles_table(text):
             if re.match(r"^\| *Role *\|", line):
                 heads = [h.strip() for h in line.split("|")]
                 m = heads.index("Model") if "Model" in heads else 0
+                k = heads.index("Skills") if "Skills" in heads else 0
                 in_table = m > 0
             continue
         cells = [c.strip().replace("`", "") for c in line.split("|")]
         if len(cells) < 2:
             continue
         role = cells[1]
-        if role and role not in models:
-            models[role] = cells[m] if m < len(cells) else ""
-    return models
+        if role and role not in rows:
+            rows[role] = (cells[m] if m < len(cells) else "", cells[k] if 0 < k < len(cells) else "")
+    return rows
+
+
+SHARED_SKILL = re.compile(r"skills/([a-z0-9][a-z0-9-]*)")
+
+
+def shared_skills(cell, main_folder, role):
+    """The shared skills line of 1 role prompt, or "" (system design: COMPONENT-19, contracts-21, contracts-25).
+
+    The Skills cell is read as dispatch.sh reads it for a session station: only an entry of the form
+    `skills/<name>` (a-z, 0-9 and `-`) is a shared skill, also when skills/ has a folder with the name of another
+    entry. A note in parentheses after an entry is removed, and a name that is 2 times in the cell counts 1 time.
+    An entry whose SKILL.md is not a file of the main folder, or whose name has another character, gets 1 stderr
+    line and is not in the prompt.
+    The line names each file with its absolute path in the main folder. A role subagent works in the worktree of
+    the story or in a scratch worktree at the head of the PR, and a relative path gives it the copy of the branch:
+    a PR that changes a shared skill is then judged by its own text.
+    The line gives its own order, because a role subagent does not get step 2b of the station skill: the role
+    prompt and the hook, then the role files, then the shared skill.
+    """
+    paths = []
+    for part in cell.split(","):
+        part = re.sub(r"\s*\(.*\)\s*$", "", part.strip())
+        found = SHARED_SKILL.fullmatch(part)
+        if not found:
+            if part.startswith("skills/"):
+                print("story-station: agents: the Skills cell of the role %s names %s, which is not skills/<name> "
+                      "with a-z, 0-9 and -; the role prompt does not name it" % (role, part), file=sys.stderr)
+            continue
+        rel = os.path.join("skills", found.group(1), "SKILL.md")
+        path = os.path.join(main_folder, rel)
+        if path in paths:
+            continue
+        if os.path.isfile(path):
+            paths.append(path)
+        else:
+            print("story-station: agents: the Skills cell of the role %s names %s, but %s is not a file of the "
+                  "main folder; the role prompt does not name it" % (role, part, rel), file=sys.stderr)
+    if not paths:
+        return ""
+    one = len(paths) == 1
+    return ("3. Shared skills of your role: read %s and follow %s in the work of your role. This prompt and the "
+            "hook come first, then your role files, then a shared skill. Do not do a step of a shared skill that "
+            "this prompt, the hook or a role file does not permit. Put each difference in your report to the "
+            "station." % (", ".join(paths), "its procedure" if one else "their procedures"))
 
 
 def read_prompt(plugin_root):
@@ -100,30 +147,34 @@ def read_prompt(plugin_root):
         raise Stop("cannot read the role prompt %s: %s" % (path, e.strerror or e))
 
 
-def fill(template, role_type, plugin_root):
+def fill(template, role_type, plugin_root, skills_line=""):
     # str.replace, not str.format: role texts hold braces such as {owner}.
-    out = template
+    # {shared_skills} is 1 line of the template. With no line for the role, the template line goes away.
+    out = template.replace("{shared_skills}\n", skills_line + "\n" if skills_line else "")
     for key, value in (("{role_type}", role_type), ("{role_class}", class_of(role_type)),
                        ("{role}", role_of(role_type)), ("{plugin_root}", os.path.abspath(plugin_root))):
         out = out.replace(key, value)
     return out
 
 
-def agents(adlc, plugin_root):
+def agents(adlc, plugin_root, main_folder=None):
     try:
         with open(adlc, encoding="utf-8") as f:
             text = f.read()
     except (OSError, UnicodeDecodeError) as e:
         raise Stop("cannot read the ADLC file %s: %s" % (adlc, getattr(e, "strerror", None) or e))
-    models = roles_table(text)
+    rows = roles_table(text)
+    if main_folder is not None:
+        main_folder = os.path.realpath(main_folder)
     template = read_prompt(plugin_root)
     out = {}
     for role_type in ROLE_TYPES:
         role = role_of(role_type)
-        entry = {"description": DESCRIPTIONS[role], "prompt": fill(template, role_type, plugin_root)}
+        model, cell = rows.get(role, ("", ""))
+        line = shared_skills(cell, main_folder, role) if main_folder is not None else ""
+        entry = {"description": DESCRIPTIONS[role], "prompt": fill(template, role_type, plugin_root, line)}
         if role_type in JUDGES:
             entry["tools"] = list(JUDGE_TOOLS)
-        model = models.get(role, "")
         if model and model not in ("—", "-"):
             entry["model"] = model
         out[role_type] = entry
@@ -235,6 +286,7 @@ def main(argv=None):
     sub = p.add_subparsers(dest="cmd", required=True)
     a = sub.add_parser("agents")
     a.add_argument("--adlc", required=True)
+    a.add_argument("--main-folder")
     a.add_argument("--plugin-root", default=PLUGIN_ROOT)
     s = sub.add_parser("settings")
     s.add_argument("--settings", required=True)
@@ -247,7 +299,7 @@ def main(argv=None):
     ns = p.parse_args(sys.argv[1:] if argv is None else argv)
     try:
         if ns.cmd == "agents":
-            print(json.dumps(agents(ns.adlc, ns.plugin_root)))
+            print(json.dumps(agents(ns.adlc, ns.plugin_root, ns.main_folder)))
         elif ns.cmd == "settings":
             print(json.dumps(settings(ns.settings, ns.story, ns.plugin_root)))
         else:

@@ -6,6 +6,7 @@ You are the {role} of 1 story inside a story station (ADR-0039). The story id is
 
 1. Read `{plugin_root}/references/roles/{role}.md` first. Then read `docs/adlc/roles/{role}.md` when it is there.
 2. Obey these rules of `{plugin_root}/skills/station/SKILL.md`: Rule 2 (ask the brains first), Rule 3 (files and git), Rule 3b (scratch worktrees), Rule 3c (the GraphQL budget) and Rule 7 (the Proofs block).
+{shared_skills}
 
 ## What is different in a story station
 

@@ -88,7 +88,9 @@
 # --role story-station needs --story. On that start, after the settings steps
 # above, the script runs `story-station settings` (it adds the PreToolUse hook
 # entry and env.SOFA_STORY_STATION and env.SOFA_STORY to the --settings value),
-# then `story-station agents` (the --agents JSON of the 9 role subagents), then
+# then `story-station agents` (the --agents JSON of the 9 role subagents; with
+# --main-folder <main folder>, so a role prompt names the shared skills of its
+# role in the main folder), then
 # `story-station check`, and adds `--agents <json>` to the claude command. A
 # failure of one of the 3 starts no session (exit 2). Each other role gets no
 # --agents value and no hook entry. DISPATCH_STORY_STATION names another
@@ -561,7 +563,7 @@ print(json.dumps(s, separators=(",", ":")))' "$settings" "$name")" || fail "coul
   if [ -n "$story" ]; then
     story_cmd="${DISPATCH_STORY_STATION:-$(cd "$(dirname "$0")" && pwd)/story-station}"
     settings="$("$story_cmd" settings --settings "$settings" --story="$story")" || fail "story-station settings failed for story $story; no session started"
-    agents_json="$("$story_cmd" agents --adlc "$adlc")" || fail "story-station agents failed for $adlc; no session started"
+    agents_json="$("$story_cmd" agents --adlc "$adlc" --main-folder "$top")" || fail "story-station agents failed for $adlc; no session started"
     "$story_cmd" check --settings "$settings" --agents "$agents_json" >&2 || fail "story-station check found a fault in the settings or the agents of story $story; no session started"
   fi
   cmd+=(--settings "$settings")
