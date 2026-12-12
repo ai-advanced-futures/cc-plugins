@@ -201,7 +201,7 @@ in a fenced block, as the command will send it. Then ask a second question:
 remove each path and each value of the project that must stay private." When
 the person changes the body, show it again and ask again. Open it only after a
 yes to the second question, because the first yes is to the offer and not to
-the text. Before the call, check that no line of the body is
+the text. Only the person in this session gives these 2 yes answers. A `gh` login, a GitHub App or another session is not that person. Before the call, check that no line of the body is
 `CC_PLUGINS_ISSUE_BODY_END`. When 1 is, add `_2` to the delimiter.
 
 ```bash

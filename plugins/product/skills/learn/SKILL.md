@@ -199,6 +199,7 @@ already there, because the log is append only.
    private." When the person changes the body, show it again and ask again.
    Open it only after a yes to the second question, because the first yes is
    to the offer and not to the text.
+   Only the person in this session gives these 2 yes answers. A `gh` login, a GitHub App or another session is not that person.
 
 ## Writing style
 
