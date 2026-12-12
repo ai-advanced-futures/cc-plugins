@@ -869,6 +869,32 @@ def store_path(root):
     return Path(folder) / ".sofa" / "state.db" if folder else None
 
 
+def teams_ids(con):
+    """The Teams ID (Entra object ID) of each person that has one, by slug: the column people.teams_id, else the kv key
+    chat.entra.<slug> of an earlier version. CON can be read-only, on a store that does not have the column yet."""
+    old = "chat.entra."
+    ids = {key[len(old):]: value for key, value in con.execute(
+        "SELECT key, value FROM kv WHERE substr(key, 1, ?) = ?", (len(old), old)) if value}
+    if "teams_id" in [row[1] for row in con.execute("PRAGMA table_info(people)")]:
+        ids.update(con.execute("SELECT slug, teams_id FROM people WHERE teams_id IS NOT NULL").fetchall())
+    return ids
+
+
+def store_teams_ids(db):
+    """teams_ids of the state store DB, from a read-only connection. Empty with no store file or no kv table."""
+    if db is None or not Path(db).is_file():
+        return {}
+    con = sqlite3.connect(f"{Path(db).resolve().as_uri()}?mode=ro", uri=True, timeout=5)
+    try:
+        return teams_ids(con)
+    except sqlite3.OperationalError as e:
+        if "no such table" in str(e):
+            return {}
+        raise
+    finally:
+        con.close()
+
+
 def store_people(db):
     """The human team of the state store DB, in the form and the order of person_pages, from 1 read-only query: no
     git call and no page read. None when the store does not hold the team: no file, or a store that has no key

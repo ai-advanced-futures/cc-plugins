@@ -188,6 +188,10 @@ A bullet is the spec of one script or of one area of `sofa-state`.
     Only `sofa-people add` and `sofa-people sync` call it.
     It prints counts only, and a refusal (exit 2) names the number of the person and the field, never a value.
     No snapshot section reads the table.
+  - `people teams-id` prints 1 JSON object: the Teams ID (the Entra object ID) of each person that has one, by slug.
+    `--slug S --id GUID` keeps the ID of 1 person in the column `teams_id`.
+    The ID is on no person page, and `people upsert` keeps it.
+    A store of an earlier version has the ID in the `kv` key `chat.entra.<slug>`: a read takes the column first, then that key.
   - `ask ack`, `recommend decide`, `chore done`, `decision log`, `interaction log` (each `--by human:<x>`) and `item set --waits-on human:<x>` refuse `x` (4 characters or more) when it is in a live key of `ROW_TABLES` in any letter case: `<leaf>: the login is in <n> live keys of <table>[, <n> live keys of <table>]; run sofa-state snapshot fix-logins --dry-run, or rename the keys; no change`.
   - `item set` refuses a new `--id`, and `session upsert` a new `--name`, that holds a value of `private_values(keys_only=True)` (no path kind, no git): `item set: the new id holds <kind>; give another id; no change`.
     An existing key passes.

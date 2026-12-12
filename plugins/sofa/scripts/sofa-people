@@ -32,6 +32,9 @@ The page format is in references/human-team.md. readiness.py, in this folder,
 holds the functions that read the pages and the state store, so both scripts read
 them the same way.
 
+The Teams ID of a person (teams_id in list) is personal data: it is only in the state
+store, and on no page. sofa-chat person set writes it.
+
 The pages are the record, and the state store is the read copy: list makes 1
 read-only query, and reads no page. The store is $SOFA_STATE_DB, else
 .sofa/state.db of the main folder. This script writes it only through sofa-state
@@ -558,10 +561,13 @@ def team(root):
     (rd.store_people gives None), so a folder with no store, and a store of an earlier version before its first
     write of the team, give the people that the pages give."""
     try:
-        people = rd.store_people(rd.store_path(root))
+        store = rd.store_path(root)
+        people, ids = rd.store_people(store), rd.store_teams_ids(store)
     except sqlite3.Error as exc:
         raise Fail(f"the state store cannot be read: {exc}") from None
-    return rd.person_pages(brain_path(root)) if people is None else people
+    people = rd.person_pages(brain_path(root)) if people is None else people
+    # The Teams ID is only in the store: `add` and `sync` write it on no page and in no raw file.
+    return [{**p, "teams_id": ids[p["slug"]]} if p["slug"] in ids else p for p in people]
 
 
 def cmd_list(args):
@@ -573,7 +579,7 @@ def cmd_list(args):
         return 0
     for p in people:
         print(f"{p['slug']}\t{p.get('role', '-')}\towns {','.join(p['owns']) or '-'}\t"
-              f"escalates to {p.get('escalates_to', '-')}\t{p.get('slack', '-')}\t{p.get('slack_id', '-')}")
+              f"escalates to {p.get('escalates_to', '-')}\t{p.get('slack', '-')}\t{p.get('slack_id', '-')}\t{p.get('teams_id', '-')}")
     return 0
 
 

@@ -5,7 +5,7 @@
 # `show` prints `{"target", "slack", "teams"}`; `use slack|teams` writes the kv value `chat.target` only when that target is set up (Slack: the Slack row of section 1 and the bot token; Teams: the 4 kv values `chat.teams.*`), else exit 1.
 # `send --cards F --role hitl|requests` sends with the job `sofa`, the Team prefix as the subject and the correlation `sofa-<role>`; `say`, `close`, `clear-pending` and `listen` (`--correlation sofa-requests`) pass through.
 # `paths` prints the configuration folder of product-messenger and the chat folder (`<store folder>/chat`, mode 0700).
-# `person set|find|list` keeps the Entra object id of a person page only in the state store (kv `chat.entra.<slug>`), because a person page is a repository file and an Entra id is personal data; the pages come from `sofa-people list --json` (`$SOFA_PEOPLE` in tests).
+# `person set|find|list` keeps the Entra object id of a person page only in the state store (the column `teams_id` of the table `people`, through `sofa-state people teams-id`), because a person page is a repository file and an Entra id is personal data; the pages come from `sofa-people list --json` (`$SOFA_PEOPLE` in tests).
 # `setup-teams` writes `channels.json`, `roster.json`, `waker.json` and the waker in the chat folder, runs messenger `setup --local --mailbox`, and keeps the 4 values `chat.teams.*` only after that `setup` exits 0; `roster sync` runs the same `setup` again.
 # Before each `setup`, it stops with exit 1 when `config.json` of product-messenger is not sofa's own (`LocalConfig`, `LocalCardStore`, the channels of the job `sofa` only).
 # The waker is self-contained: it copies an event file of `sofa-hitl` or `sofa-requests` into `<chat>/inbox/<correlation>/`.
@@ -46,7 +46,7 @@
            The messenger calls of the same names.
   listen   messenger listen --channel <chat.teams.channel> --correlation sofa-requests.
   person set --slug S --entra-id ID
-           Keep the Entra object id of the person page S in the state store (kv chat.entra.<S>), never
+           Keep the Entra object id of the person page S in the state store (people.teams_id), never
            on the page. S must be a slug of sofa-people list --json; ID must be a GUID that no other
            person has. Then roster sync, when Teams is set up.
   person find (--id VALUE | --entra-id ID)
@@ -150,7 +150,6 @@ KV_CHAT = "chat."
 TARGET_KEY = KV_CHAT + "target"
 TEAMS_KEY = KV_CHAT + "teams."
 TEAMS_FIELDS = ("channel", "requests_repo", "answers_repo", "service_login")
-ENTRA_KEY = KV_CHAT + "entra."
 
 PEOPLE = HERE / "sofa-people"
 GUID = re.compile(r"^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$")
@@ -420,12 +419,11 @@ def people():
 
 def entra_ids(found):
     """The Entra object id of each person of FOUND that has one, by slug."""
-    ids = {}
-    for person in found:
-        value = kv_get(ENTRA_KEY + person["slug"])
-        if value:
-            ids[person["slug"]] = value
-    return ids
+    done = state(["people", "teams-id"])
+    if done.returncode != 0:
+        raise Fail(f"sofa-state people teams-id failed: {done.stderr.strip()}", 1)
+    ids = json.loads(done.stdout)
+    return {person["slug"]: ids[person["slug"]] for person in found if person["slug"] in ids}
 
 
 def roster(found):
@@ -900,7 +898,9 @@ def cmd_person_set(args):
     for slug, value in entra_ids(found).items():
         if slug != args.slug and value.lower() == entra_id:
             raise Fail(f"the person page {slug!r} has this Entra id already", 1)
-    kv_set(ENTRA_KEY + args.slug, entra_id)
+    done = state(["people", "teams-id", "--slug", args.slug, "--id", entra_id])
+    if done.returncode != 0:
+        raise Fail(f"sofa-state people teams-id failed: {done.stderr.strip()}", 1)
     if teams_values() is not None:
         try:
             code = cmd_roster_sync(args)
@@ -956,7 +956,7 @@ def cmd_person_list(args):
     found = people()
     ids = entra_ids(found)
     for person in found:
-        row = dict(person)
+        row = {k: v for k, v in person.items() if k != "teams_id"}  # the same value, as entra_id
         if person["slug"] in ids:
             row["entra_id"] = ids[person["slug"]]
         print(json.dumps(row))

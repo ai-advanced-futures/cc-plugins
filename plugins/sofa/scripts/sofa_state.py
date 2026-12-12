@@ -479,10 +479,11 @@ CREATE TABLE IF NOT EXISTS story_steps (
 CREATE INDEX IF NOT EXISTS story_steps_story ON story_steps (story, id);
 -- The human team: 1 row for each person, a read copy of the person pages of the knowledge brain (the pages stay the
 -- record). owns, aliases and sources hold a JSON list. The kv key people.synced_at says that the rows are the team.
--- No snapshot section reads this table.
+-- teams_id is the Entra object ID of the person in Microsoft Teams. It is personal data, so it is only in this table
+-- and on no person page, and a write of the team from the pages keeps it. No snapshot section reads this table.
 CREATE TABLE IF NOT EXISTS people (
     slug TEXT PRIMARY KEY, name TEXT, role TEXT, owns TEXT, escalates_to TEXT, slack TEXT, slack_id TEXT,
-    github TEXT, aliases TEXT, sources TEXT, updated_at TEXT);
+    github TEXT, aliases TEXT, sources TEXT, updated_at TEXT, teams_id TEXT);
 -- PLAN-STORY-1000, ADR-0048: 1 attempt row for each start of a station process (the holder is the first claude
 -- process above the call), the append-only checkpoints of a work order, and 1 effect row for each external action.
 -- The rows hold IDs, SHAs, numbers and closed words only.
@@ -713,6 +714,8 @@ def open_db(path):
         add_column(con, "asks", column, "TEXT")
     # The question id of the hitl card of a decision (PLAN-STORY-1111, spec PLAN-STORY-1068 section 3.2).
     add_column(con, "decisions", "ask", "TEXT")
+    # The Teams ID of a person (the Entra object ID). An earlier version kept it in the kv key chat.entra.<slug>.
+    add_column(con, "people", "teams_id", "TEXT")
     return con
 
 
@@ -2473,8 +2476,14 @@ PEOPLE_SYNCED = "people.synced_at"
 PEOPLE_TEXTS = ("role", "escalates_to", "slack", "slack_id", "github")
 PEOPLE_LISTS = ("owns", "aliases", "sources")
 PEOPLE_COLUMNS = ("slug", "name", *PEOPLE_TEXTS, *PEOPLE_LISTS)
+# teams_id is not in PEOPLE_COLUMNS, because no page holds it: a write from the pages must not clear it. A store of an
+# earlier version has the ID in the kv key TEAMS_ID_OLD + slug. `teams_ids` reads the column first, then that key;
+# write_people copies the key into the column. Only a sync (REPLACE) removes the key of a slug that is not on the team,
+# because another write can come from a folder that does not have each page yet. The key of a person stays, and `people teams-id --slug` changes it too, because a session of an earlier version reads only the key.
+TEAMS_ID_OLD = "chat.entra."
 # A slug is the file name of a person page with no `.md`: 1 to 200 characters, no /, no control character.
 _PERSON_SLUG = re.compile(r"[^/\x00-\x1f\x7f]{1,200}")
+_TEAMS_ID = re.compile(r"[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}")
 PEOPLE_UPSERT = (f"INSERT INTO people ({', '.join(PEOPLE_COLUMNS)}, updated_at) "
                  f"VALUES ({', '.join('?' * (len(PEOPLE_COLUMNS) + 1))}) ON CONFLICT(slug) DO UPDATE SET "
                  + ", ".join(f"{c} = excluded.{c}" for c in (*PEOPLE_COLUMNS[1:], "updated_at")))
@@ -2542,6 +2551,11 @@ def write_people(con, rows, at, replace=False, dry_run=False, base=()):
         con.executemany(PEOPLE_UPSERT, [(*row, at) for slug, row in {**pages, **new}.items() if old.get(slug) != row])
         con.execute("INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
                     (PEOPLE_SYNCED, at))
+        con.execute("UPDATE people SET teams_id = (SELECT value FROM kv WHERE key = ? || slug) WHERE teams_id IS NULL",
+                    (TEAMS_ID_OLD,))
+        if replace:
+            con.execute("DELETE FROM kv WHERE substr(key, 1, ?) = ? AND substr(key, ?) NOT IN (SELECT slug FROM people)",
+                        (len(TEAMS_ID_OLD), TEAMS_ID_OLD, len(TEAMS_ID_OLD) + 1))
         con.commit()
         return added, changed, len(gone), len(pages)
     except BaseException:
@@ -2589,6 +2603,43 @@ def cmd_people_upsert(con, a):
     else:
         print(f"people: {added} added, {changed} changed, {removed} removed, {same} the same"
               + (f"; {imported} more from the person pages of the main folder" if imported else ""))
+
+
+def cmd_people_teams_id(con, a):
+    """`people teams-id`: print 1 JSON object, the Teams ID of each person that has one, by slug. With `--slug S --id ID`:
+    keep ID as the Teams ID of S. A store that does not hold the team yet gets a row with only the slug and the ID, and
+    the first write of the team fills it. A refusal names no value."""
+    lead = "people teams-id"
+    if a.slug is None and a.id is None:
+        import readiness as rd
+        print(json.dumps(rd.teams_ids(con), sort_keys=True))
+        return
+    if a.slug is None or a.id is None:
+        raise UsageError(f"{lead}: --slug and --id go together; no change", 2)
+    if not _PERSON_SLUG.fullmatch(a.slug):
+        raise UsageError(f"{lead}: --slug is not in the form of a page name; no change", 2)
+    if not _TEAMS_ID.fullmatch(a.id):
+        raise UsageError(f"{lead}: --id is not a GUID (8-4-4-4-12 hex digits); no change", 2)
+    import readiness as rd
+    con.execute("BEGIN IMMEDIATE")
+    try:
+        rows = {slug for slug, in con.execute("SELECT slug FROM people")}
+        holders = [s for s, value in rd.teams_ids(con).items() if s != a.slug and value.lower() == a.id.lower()]
+        if rows.intersection(holders):
+            raise UsageError(f"{lead}: another person has this ID already; no change")
+        # An old key with no row is of a person who left, or the store does not hold the team yet. sofa-chat person set
+        # has compared the ID with each person of sofa-people list before this call.
+        con.executemany("DELETE FROM kv WHERE key = ?", [(TEAMS_ID_OLD + s,) for s in holders])
+        if people_synced(con) and not con.execute("SELECT 1 FROM people WHERE slug = ?", (a.slug,)).fetchone():
+            raise UsageError(f"{lead}: no person of sofa-people list has this slug; no change")
+        con.execute("INSERT INTO people (slug, name, teams_id, updated_at) VALUES (?, ?, ?, ?) "
+                    "ON CONFLICT(slug) DO UPDATE SET teams_id = excluded.teams_id, updated_at = excluded.updated_at",
+                    (a.slug, a.slug, a.id.lower(), a.at))
+        con.execute("UPDATE kv SET value = ? WHERE key = ?", (a.id.lower(), TEAMS_ID_OLD + a.slug))
+        con.commit()
+    except BaseException:
+        con.rollback()
+        raise
 
 
 def person_logins(con, a, lead):
@@ -9692,6 +9743,9 @@ def build_parser():
                     help="a JSON list of the objects of sofa-people list --json; - is stdin")
     sp.add_argument("--replace", action="store_true", help="also remove each person that the file does not hold")
     sp.add_argument("--dry-run", dest="dry_run", action="store_true", help="print the counts and write nothing")
+    sp = leaf(pe, "teams-id", cmd_people_teams_id, "print the Teams ID of each person by slug, or keep the ID of 1 person")
+    sp.add_argument("--slug", help="the person whose ID to keep (with --id)")
+    sp.add_argument("--id", help="the Entra object ID of the person (a GUID)")
 
     q = group("queue", "the item queue")
     sp = leaf(q, "set", cmd_queue_set, "replace the queue")
