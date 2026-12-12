@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.12.15
+
+- Phase 7 uses the estimates of Phase 4 when nobody gave a value: `labor_rate` is `effort_baseline.hourly_rate` of `p4.json`, and `average_error_cost` is `error_baseline.cost_per_error`. The source of each is `model`, and the result file gives no default marker for it. A value of a person still wins. When `p4.json` has no number more than 0, the default (75 or 50) stays, with the source `default`. So the customer value of a run with no answer can be different from the value of an earlier run (STORY-310).
+- `run_phase_7.py` has the option `--p4`. It refuses a `model` value that is not the estimate, and a `default` for an input that has an estimate.
+- New stop: `write-run` stops on a session whose `p7.json` has `labor_rate` or `average_error_cost` as a default (or with no source) while its `p4.json` has an estimate. This can occur for a session of an earlier version whose pages are not written yet. A `wtp-check` whose input session is in this state, with no pages yet, stops too. It writes no page, and its message names the session folder, the input and the estimate. Run `/jtbd-market-discovery:discover` again to make a new session. For a `wtp-check`, run `/jtbd-market-discovery:wtp-check` again after that.
+
 ## 1.12.14
 
 Security: only a person confirms a run (STORY-309).

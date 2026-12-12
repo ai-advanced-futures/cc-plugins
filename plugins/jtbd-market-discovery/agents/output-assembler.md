@@ -111,7 +111,7 @@ A finished run with no answer of a person. `p4.json` gave the labor rate and the
 {
   "schema": "plugin-result/1",
   "plugin": "jtbd-market-discovery",
-  "plugin_version": "1.12.14",
+  "plugin_version": "1.12.15",
   "command": "jtbd-market-discovery:discover",
   "run": {
     "started_at": "2026-10-31T09:00:00Z",
@@ -178,7 +178,7 @@ A run whose answers file gave the labor rate (`settled_by: person`), so `labor_r
 {
   "schema": "plugin-result/1",
   "plugin": "jtbd-market-discovery",
-  "plugin_version": "1.12.14",
+  "plugin_version": "1.12.15",
   "command": "jtbd-market-discovery:discover",
   "run": {
     "started_at": "2026-10-31T09:00:00Z",
@@ -218,7 +218,7 @@ A run with no answer of a person, whose `p4.json` has no estimate of the two inp
 {
   "schema": "plugin-result/1",
   "plugin": "jtbd-market-discovery",
-  "plugin_version": "1.12.14",
+  "plugin_version": "1.12.15",
   "command": "jtbd-market-discovery:discover",
   "run": {
     "started_at": "2026-10-31T09:00:00Z",
@@ -286,7 +286,7 @@ A run with no answer of a person, whose `p4.json` has no estimate of the two inp
        "date": "YYYY-MM-DD",
        "job_statement": "...",
        "respondents": 87,
-       "analyst": "jtbd-market-discovery v1.12.14",
+       "analyst": "jtbd-market-discovery v1.12.15",
        "session_dir": "..."
      },
      "job_steps": [...],
