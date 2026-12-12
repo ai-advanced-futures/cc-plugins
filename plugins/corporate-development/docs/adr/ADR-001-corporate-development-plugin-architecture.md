@@ -162,7 +162,7 @@ The agent layer dispatches both phases in one message with 2 `Agent` calls.
 - **Small context:** The handoffs in the main conversation stay near 10 KB for any deal.
 - **Parallel due diligence:** Phase 3 and Phase 4 run at the same time in both layers.
 - **One result:** The command shows one `PipelineResult.to_summary()`.
-- **Safe failure:** A missing handoff file gives CONDITIONAL, and not NO_GO. A crash of an agent is logged and the pipeline continues. A missing optional plugin is skipped.
+- **Safe failure:** A missing handoff file gives no gate, and the phase goes into `missing_phases` of the summary (STORY-161). A crash of an agent is logged and the pipeline continues. A missing optional plugin is skipped.
 - **One entry point:** `main.py` has only `run_pipeline()`. The 2 scripts `scripts/run_pipeline.py` and `scripts/run_investigation.py` and `python -m corporate_development` call it.
 - **Questions without a stop:** A phase agent writes its questions to a file. The command asks, and the run continues from the saved handoffs.
 
