@@ -20,6 +20,9 @@
           result. It writes nothing.
   apply   Copy the settings file, then write the rendered rules into its autoMode
           block. Each other key of the file stays as it is.
+          With --entry <label>, it writes or replaces only the entry with that
+          label, and each other entry stays as it is (exit 2 when the template or
+          the render has no entry with that label).
   remove  Copy the settings file, then take the rules of this factory out of it.
 
 The rules are the prose entries of ../references/auto-mode.json, with the values of
@@ -371,7 +374,80 @@ def cmd_check(args):
     return 0 if not bad else 1
 
 
+def label_of(entry):
+    """The label of an entry: the text before the first `: `."""
+    return entry.split(": ", 1)[0]
+
+
+def entry_block(settings, mark, label, picked, notes):
+    """Return the autoMode block with only the marked entries of `label` replaced by `picked` (PLAN-STORY-1107).
+
+    Each other entry stays as it is, also a marked entry of another label that is not current (D-11860). The new
+    entry takes the place of the old one, or goes at the end of its list."""
+    block = settings.get("autoMode")
+    if block is not None and not isinstance(block, dict):
+        notes.append("autoMode is not an object: it is replaced")
+    block = dict(block) if isinstance(block, dict) else {}
+    head = f"{mark}{label}: "
+    for key in LISTS:
+        old = block.get(key)
+        if old is not None and not isinstance(old, list):
+            notes.append(f"autoMode.{key} is not a list: it is replaced")
+            old = None
+        old = list(old or [])
+        new = picked.get(key, [])
+        place = next((i for i, e in enumerate(old) if isinstance(e, str) and e.startswith(head)), None)
+        if place is None and not new:
+            continue  # this list has no entry of the label, and gets none
+        kept = [e for e in old if not (isinstance(e, str) and e.startswith(head))]
+        if place is None:
+            place = len(kept)
+        else:
+            place = sum(1 for e in old[:place] if not (isinstance(e, str) and e.startswith(head)))
+        kept[place:place] = new
+        if DEFAULTS not in kept:
+            if any(isinstance(e, str) and not e.startswith(head) for e in old):
+                notes.append(f'autoMode.{key} had no "$defaults": it is added, and remove keeps it')
+            kept.insert(0, DEFAULTS)
+        block[key] = kept
+    return block
+
+
+def cmd_apply_entry(args):
+    """apply --entry <label>: write or replace 1 named entry of the template, and keep each other entry."""
+    if args.classify_all_shell:
+        raise Fail("--entry does not take --classify-all-shell; no change", code=2)
+    label = args.entry
+    try:
+        template = json.loads(TEMPLATE.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        raise Fail(f"cannot read {TEMPLATE.name}: {type(e).__name__}")
+    if label not in {label_of(e) for key in LISTS for e in template.get(key, []) if isinstance(e, str)}:
+        raise Fail(f"--entry {label!r} is not an entry of {TEMPLATE.name}; no change", code=2)
+    mark, lists = render(args.repo, args.bot, args.repo_alias, args.public_repo)
+    picked = {key: [e for e in lists[key] if label_of(e[len(mark):]) == label] for key in LISTS}
+    if not any(picked.values()):
+        raise Fail(f"the render of this factory has no entry {label!r}; no change", code=2)
+    notes = []
+    target = settings_target(args.settings, notes, writes=True)
+    settings = read_settings(target)
+    block = entry_block(settings, mark, label, picked, notes)
+    if settings.get("autoMode") == block:
+        print(f"no change: the entry {label} is applied and current")
+        return 0
+    settings["autoMode"] = block
+    copy = write_settings(target, settings, args.at)
+    for note in notes:
+        print(f"note: {note}")
+    if copy:
+        print(f"copy {copy}")
+    print(f"applied the entry {label} with the mark {mark.strip()}")
+    return 0
+
+
 def cmd_apply(args):
+    if args.entry is not None:
+        return cmd_apply_entry(args)
     mark, lists = render(args.repo, args.bot, args.repo_alias, args.public_repo)
     notes = []
     target = settings_target(args.settings, notes, writes=True)
@@ -438,6 +514,9 @@ def main(argv=None):
         if name in ("render", "apply"):
             p.add_argument("--classify-all-shell", action="store_true",
                            help="also set autoMode.classifyAllShell to true")
+        if name == "apply":
+            p.add_argument("--entry", metavar="LABEL",
+                           help="write or replace only the entry with this label (the text before the first ': ')")
     args = ap.parse_args(argv)
     if not re.fullmatch(r"[0-9A-Za-z]{1,32}", args.at):
         print("sofa-automode: --at takes only letters and digits", file=sys.stderr)
