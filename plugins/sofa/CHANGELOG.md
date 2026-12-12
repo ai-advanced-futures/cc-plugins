@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.9.2
+
+`/sofa:setup` now asks where the team talks with people (Slack, the Teams mailbox, a generic chat adapter, or none), and the new step 5c sets up a generic chat adapter with the user: it takes the paths of a prototype, a document or existing code, has the user put each credential in the `env` block of `.claude/settings.local.json`, starts a background session that writes the adapter script in `.sofa/chat-adapter/` from the brief of the new command `sofa-chat adapter brief`, runs the conformance test, tests a message, a thread, a reaction and the incoming events with the user, and then sets the chat target. The adapter script gets each `--env` value from the environment or from that settings file, `sofa-chat adapter check` stores its result, and `sofa-chat adapter status` shows `check` and `env_missing`. `/sofa:chat` takes `generic` and `none`. New readiness item `chat-adapter`. New stop: when the chat target is `generic`, `/sofa:start` waits until the last `sofa-chat adapter check` of the start command passed and each `--env` name has a value; the fix is `/sofa:setup` (step 5c), or `sofa-chat adapter check`.
+
 ## 22.9.1
 
 A team can publish its Plan roadmap to Jira (PLAN-FEATURE-99). `/sofa:setup` has the new step 5.6.1: it asks first if the team wants the roadmap in Jira, and a no ends the step. A yes follows `references/jira-publication.md`: the site and the project, the discovery, the mapping of each kind (with "do not project"), the required field values, the status map, the checked-in mapping file `.claude/plan-jira.json`, a trial with 1 parent item and 1 child item that a person checks in Jira, and the approval. The Jira token is never typed in the chat: the person saves the credential file outside the repository with mode 600, and sofa saves only its location.
