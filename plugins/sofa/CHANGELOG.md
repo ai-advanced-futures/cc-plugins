@@ -1,5 +1,13 @@
 # Changelog
 
+## 22.9.6
+
+`/sofa:start` waits only for the steps that the start needs (PLAN-STORY-1099).
+
+- It stops only for a readiness item that blocks the start, before it changes anything. The update of an old `docs/adlc.md` is its first change, and it still asks for your agreement.
+- It no longer waits for `done` or `skip` on a missing review contract, and it no longer asks which process wins when `CLAUDE.md` names a different one.
+- It lists each other missing step as a pending task in the final report, also the PR flow, the auto mode rules and a different process in `CLAUDE.md`.
+
 ## 22.9.5
 
 ### Changed
