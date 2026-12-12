@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.9.14
+
+The dispatch gate counts a new stall after `sofa-dispatch-gate probe-result --result fail`. Before, when the command failed a probe before its time limit and the station then started again and stalled again, `failed_probes` stayed 1. The gate stays off by default.
+
 ## 22.9.13
 
 `sofa-automode migrate --from` exits 2 for a name that is not a known name of this repository, and it changes no file. Before, a wrong name removed the rules of another factory from the user settings. Before you run it after a rename, save the old name in the store key `automode.repo-alias`.
