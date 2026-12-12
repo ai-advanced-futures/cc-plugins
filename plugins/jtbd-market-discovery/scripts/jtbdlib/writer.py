@@ -1,6 +1,7 @@
 """The save operations of the jtbd graph (standard section 8)."""
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import yaml
@@ -245,14 +246,30 @@ def remove(root, key, actor=None) -> list[Path]:
     return [other for other, _item in doomed]
 
 
+TEAM_KEYS = ("SOFA_SESSION_NAME", "SOFA_GITHUB_APP", "SOFA_STATE_DB")  # STORY-309, decision 1
+
+
+def _need_person(by) -> None:
+    """Refuse a confirmer that is not a person. A guard against an honest mistake, not a security boundary."""
+    if not by or not str(by).startswith("human:") or str(by) == "human:":
+        raise UsageError("verify-run needs --by human:<login>, because only a person confirms a run")
+    login = str(by)[len("human:"):].lower()
+    if login.endswith("[bot]") or login.endswith("-bot"):
+        raise UsageError("verify-run needs --by human:<login> of a person, and a login that ends in `[bot]` or "
+                         "`-bot` is a GitHub App or a bot account. Ask a person to confirm the run.")
+    for key in TEAM_KEYS:
+        if os.environ.get(key):
+            raise UsageError(f"verify-run does not run in a team session ({key} is set), because a person confirms "
+                             "a run in their own session. Ask a person to run /jtbd-market-discovery:learn.")
+
+
 def verify_run(root, key, by) -> list[Path]:
     """A person confirms a run: the Run page and each page of the run get `status: stable` and a `verified` entry.
 
     Return the changed paths, the Run page first. The code writes nothing when one page is not valid after the change.
     A page of another run does not change.
     """
-    if not by or not str(by).startswith("human:") or str(by) == "human:":
-        raise UsageError("verify-run needs --by human:<login>, because only a person confirms a run")
+    _need_person(by)
     bundle, path, page = _load(root, key)
     if page.type != "Run":
         raise UsageError(f"verify-run takes a Run page, and {key} is a {page.type} page")

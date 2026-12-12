@@ -1,7 +1,7 @@
 ---
 description: Saves knowledge into the competitive-intelligence graph - it confirms the pages of a run after the person accepts them, or it saves a fact that the person gives - through ci_graph.py, then runs both checks and reports. Use for "/competitive-intelligence:learn" and the "Learn these results?" offer of a competitive-intelligence skill.
 argument-hint: "[RUN ID or session id | a fact]"
-allowed-tools: Read, Skill, AskUserQuestion, Bash(uv run *), Bash(git rev-parse *), Bash(gh api user *)
+allowed-tools: Read, Skill, AskUserQuestion, Bash(uv run *), Bash(git rev-parse *), Bash(gh api user --jq .login)
 ---
 
 # Learn into the competitive-intelligence graph
@@ -21,7 +21,7 @@ competitive-intelligence graph. Run `/competitive-intelligence:setup` first."
 ## Step 1: the person and the time
 
 Run `gh api user --jq .login`. The output is `<login>`. When the command fails,
-ask the person for the login. The save code writes the time.
+ask the person for the login. When `<login>` ends in `[bot]` (letter case ignored), it is the login of a GitHub App: say "The GitHub login of this session is a GitHub App, so it cannot confirm a run." and ask the person for the login, as when the command fails. The save code writes the time.
 
 ## Step 2: a run
 
