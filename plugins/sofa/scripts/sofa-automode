@@ -9,7 +9,7 @@
 # `check` exits 0 only when each entry is there and current, and exits 1 with a `warning:` line when the roster of `docs/adlc.md` has a support row and the render has no entry Approved public issue writes (no public repository, PLAN-STORY-1109). It prints a `warning:` line for the `permissions.allow` rules that answer before the classifier.
 # It leaves the `permissions` key as it is.
 # `remove` takes out the entries of the factory and the lists that hold only `"$defaults"`, and says that it keeps `classifyAllShell`.
-# Exit 1 for a bad `docs/adlc.md` value or a settings file that cannot be read, 2 for a bad argument.
+# Exit 1 for a bad `docs/adlc.md` value or a settings file that cannot be read, 2 for a bad argument, 3 for the hold check of apply (PLAN-STORY-1114).
 # `../references/auto-mode.md` holds the inventory.
 # Tests: `../tests/test_automode.py`.
 # END NOTES
@@ -23,6 +23,11 @@
           With --entry <label>, it writes or replaces only the entry with that
           label, and each other entry stays as it is (exit 2 when the template or
           the render has no entry with that label).
+          The hold check of apply (D-9577, PLAN-STORY-1114) runs first: apply,
+          and apply --entry for each label except "Approved public issue
+          writes", exits 3 and writes nothing until the store key
+          automode.resume-probe says `hold: met` for the version that
+          `claude --version` prints. sofa-resume-probe writes that key.
   remove  Copy the settings file, then take the rules of this factory out of it.
 
 The rules are the prose entries of ../references/auto-mode.json, with the values of
@@ -122,6 +127,44 @@ def store_value(repo, key):
         return ""
     rc, out = run_quiet([str(HERE / "sofa-state"), "--db", str(db), "kv", "get", key])
     return out.strip() if rc == 0 else ""
+
+
+PROBE_KEY = "automode.resume-probe"
+POSTER = "Approved public issue writes"
+
+
+def hold_check(repo):
+    """The hold check of apply (PLAN-STORY-1114, D-9577): pass only when the store key automode.resume-probe
+    says `hold: met` for the Claude Code version of this machine. Else raise Fail with exit 3; write nothing."""
+    def refuse(cause, hint=True):
+        try:
+            prefix = adlc_value(adlc_text(repo), "Team prefix") or "<prefix>"
+        except Fail:
+            prefix = "<prefix>"
+        tail = (f"run sofa-resume-probe --repo {repo} --name {prefix}-resume-probe --if-new" if hint else "no change")
+        raise Fail(f"the D-9577 hold applies: its end condition is not met ({cause}); {tail}", code=3)
+
+    db = repo / ".sofa" / "state.db"
+    if not db.is_file():
+        refuse("no store")
+    rc, out = run_quiet([str(HERE / "sofa-state"), "--db", str(db), "kv", "get", PROBE_KEY])
+    if rc != 0 or not out.strip():
+        refuse(f"no {PROBE_KEY}")
+    try:
+        saved = json.loads(out)
+    except ValueError:
+        saved = None
+    if not (isinstance(saved, dict) and {"version", "result", "at"} <= saved.keys()
+            and isinstance(saved["result"], str) and isinstance(saved["version"], str)):
+        refuse(f"{PROBE_KEY} is not a probe result")
+    if saved["result"] != "hold: met":
+        refuse(" ".join(saved["result"].split())[:200], hint=False)
+    rc, out = run_quiet(["claude", "--version"])
+    found = re.search(r"\d+\.\d+\.\d+", out) if rc == 0 else None
+    if not found:
+        refuse("no claude version", hint=False)
+    if saved["version"] != found.group(0):
+        refuse(f"the probe is of Claude Code {saved['version']}, this is {found.group(0)}")
 
 
 def adlc_text(repo):
@@ -441,6 +484,8 @@ def cmd_apply_entry(args):
         raise Fail(f"cannot read {TEMPLATE.name}: {type(e).__name__}")
     if label not in {label_of(e) for key in LISTS for e in template.get(key, []) if isinstance(e, str)}:
         raise Fail(f"--entry {label!r} is not an entry of {TEMPLATE.name}; no change", code=2)
+    if label != POSTER:
+        hold_check(args.repo)
     mark, lists = render(args.repo, args.bot, args.repo_alias, args.public_repo)
     picked = {key: [e for e in lists[key] if label_of(e[len(mark):]) == label] for key in LISTS}
     if not any(picked.values()):
@@ -465,6 +510,7 @@ def cmd_apply_entry(args):
 def cmd_apply(args):
     if args.entry is not None:
         return cmd_apply_entry(args)
+    hold_check(args.repo)
     mark, lists = render(args.repo, args.bot, args.repo_alias, args.public_repo)
     notes = []
     target = settings_target(args.settings, notes, writes=True)
