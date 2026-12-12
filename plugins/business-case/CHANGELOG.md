@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12.17
+
+- Fix the PostToolUse hook on a machine where `uv` is not on the `PATH` of the session. The hook now also finds `uv` in its usual install folders, and uses `python3` only when it is 3.11 or newer and has `pyyaml` and `jsonschema`. Before, a system `python3` with no `pyyaml` gave a Python error after each edit of a page.
+- When the hook finds no `uv` and no such `python3`, it runs no step, gives 1 line that tells you to install `uv`, and exits 0. `BRAIN_UV_PATHS` (folders with `:` between them) replaces the default folders.
+- On a `python3` older than 3.11 that has `pyyaml` and `jsonschema`, and with no `uv`, the hook ran before and now stops with 1 setup line. Install `uv`, or a `python3` 3.11 or later with the 2 packages.
+
 ## 0.12.16
 
 A case keeps the evidence that comes later. `bc.py expect --add-file` records a source that the person expects, with the items it supports, in `expected-sources.json`, and `bc.py expect --drop XS-NNN` removes one. `status`, `status --json` and the handoff list each expected source that no evidence page names, under `expected_sources`; the list never changes `done` or the exit code. An evidence page names its expected source with `expected_id`, or with `evidence --from-result --expected XS-NNN`. The job evidence card has the option "It comes later". New stop: `evidence` now refuses a page whose `summary` has more than 3000 characters. To write such a page, put only the parts of the source that support the items in the summary. `evidence --from-result` keeps its summary under the limit (STORY-341).

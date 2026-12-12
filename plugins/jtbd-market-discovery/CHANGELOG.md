@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.12.16
+
+- Fix the PostToolUse hook on a machine where `uv` is not on the `PATH` of the session. The hook now also finds `uv` in its usual install folders, and uses `python3` only when it is 3.11 or newer and has `pyyaml` and `jsonschema`. Before, a system `python3` with no `pyyaml` gave a Python error after each edit of a page.
+- When the hook finds no `uv` and no such `python3`, it runs no step, gives 1 line that tells you to install `uv`, and exits 0. `BRAIN_UV_PATHS` (folders with `:` between them) replaces the default folders.
+- On a `python3` older than 3.11 that has `pyyaml` and `jsonschema`, and with no `uv`, the hook ran before and now stops with 1 setup line. Install `uv`, or a `python3` 3.11 or later with the 2 packages.
+
 ## 1.12.15
 
 - Phase 7 uses the estimates of Phase 4 when nobody gave a value: `labor_rate` is `effort_baseline.hourly_rate` of `p4.json`, and `average_error_cost` is `error_baseline.cost_per_error`. The source of each is `model`, and the result file gives no default marker for it. A value of a person still wins. When `p4.json` has no number more than 0, the default (75 or 50) stays, with the source `default`. So the customer value of a run with no answer can be different from the value of an earlier run (STORY-310).
