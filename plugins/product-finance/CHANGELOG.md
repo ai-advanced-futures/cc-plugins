@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.16.11
+
+- `/product-finance:setup` can now run `result_name.py`, the script of the plugin that gives the time. Before, the command had no permission for it, so Claude Code refused the call, or asked the person to approve it. `assumptions.json` then had no `created_at` and no `updated_at`. The command now writes both times from the output of the script.
+
 ## 0.16.10
 
 ### Fixed
