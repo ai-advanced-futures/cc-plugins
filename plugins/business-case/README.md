@@ -111,6 +111,7 @@ One case per folder, `business-cases/<slug>/`. Code writes every file in it: `bc
 | `judge/report-NNN.json` | the validated report, `"written_by": "judge"` or `"coach-copy"` |
 | `figures.jsonl` | the financial figures file: each figure and your confirmation of it; append-only, and an edit to an earlier line is refused; written only by `bc.py figure` and `bc.py mark` |
 | `figure-refusals.json` | the proposals the latest `bc.py figure` run refused, or the refusal of the whole run, with the reasons, and the amounts it left uncovered; replaced on each run |
+| `expected-sources.json` | each source that you say comes later, with the items it supports; written only by `bc.py expect`; a reminder for you, never a review input |
 | `finance.json` | the numbers and the highest verdict they allow; written only by `bc.py brief`, for the independent review |
 | `finance-view.md` | the numbers in plain words, for you and the funder; written only by `bc.py compute`, never by hand |
 | `funding/finance-report-NNN.json` | a copy of the numbers a funding decision rests on; never rewritten |

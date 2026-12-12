@@ -50,6 +50,7 @@ from lib import (
     decision_record,
     digest,
     evidence,
+    expected,
     figures,
     finance,
     judge_receipt,
@@ -92,7 +93,9 @@ class LoopStatus:
     absent_categories and orphaned_conditions are None, unknown, while a strategy file cannot be read.
     funding_changes names each file the latest recorded funding decision cites that changed since it;
     it is never a reason or a repair and never changes `done`. It has no default, so a status built
-    without it is refused rather than read as "nothing changed"."""
+    without it is refused rather than read as "nothing changed". expected_sources names each source the
+    person expects later that no evidence page names yet (STORY-341); None while expected-sources.json
+    cannot be read. Like funding_changes it is never a reason and never changes `done`."""
     done: bool
     stopped_by_budget: bool
     reasons: tuple[str, ...]
@@ -102,6 +105,7 @@ class LoopStatus:
     absent_categories: tuple[str, ...] | None
     orphaned_conditions: tuple[str, ...] | None
     funding_changes: tuple[str, ...]
+    expected_sources: tuple[str, ...] | None
 
 
 @dataclass(frozen=True)
@@ -698,4 +702,13 @@ def _status(case_dir: Path, view: _View) -> LoopStatus:
     return LoopStatus(done=done, stopped_by_budget=stopped, reasons=tuple(reasons), open_items=tuple(open_items),
                       undecided_findings=tuple(undecided), stale_files=tuple(stale),
                       absent_categories=gaps.absent, orphaned_conditions=gaps.orphaned,
-                      funding_changes=funding_lines(_funding_changes(case_dir)))
+                      funding_changes=funding_lines(_funding_changes(case_dir)),
+                      expected_sources=_expected_lines(case_dir))
+
+
+def _expected_lines(case_dir):
+    """expected.still_expected, or None when expected-sources.json cannot be read."""
+    try:
+        return expected.still_expected(case_dir)
+    except (expected.ExpectedRefused, OSError):
+        return None

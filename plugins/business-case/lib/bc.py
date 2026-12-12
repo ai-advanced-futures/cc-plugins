@@ -33,6 +33,7 @@ from lib import (
     conditions,  # noqa: E402
     decision_record,  # noqa: E402
     evidence,  # noqa: E402
+    expected,  # noqa: E402
     evidence_from_result,  # noqa: E402
     figures,  # noqa: E402
     finance,  # noqa: E402
@@ -82,6 +83,7 @@ REFUSALS = (
     conditions.ConditionRefused,
     decision_record.DecisionRefused,
     evidence.EvidenceRefused,
+    expected.ExpectedRefused,
     figures.FigureRefused,
     finance.FinanceRefused,
     install_check.GitFailed,  # caught inside install_check.check; here for the total check of lib refusals
@@ -259,14 +261,15 @@ def cmd_evidence(a) -> int:
     """`--page-json FILE` writes a page built by hand; `--from-result FILE --result-id ID --grade G --items IDS`
     builds one from a result, every field but the grade and the items filled by code. Prints its EV-NNN."""
     _need_person(a.case)
-    with_result = (("--result-id", a.result_id), ("--grade", a.grade), ("--items", a.items))
+    with_result = (("--result-id", a.result_id), ("--grade", a.grade), ("--items", a.items),
+                   ("--expected", a.expected))
     if a.from_result is not None:
-        missing = [name for name, value in with_result if value is None]
+        missing = [name for name, value in with_result[:3] if value is None]
         if missing:
             raise Refused(f"--from-result needs {', '.join(missing)}")
         items = [i.strip() for i in a.items.split(",") if i.strip()]
         print(evidence_from_result.write_page_from_result(a.case, plugin_map.load(), a.from_result, a.result_id,
-                                                          a.grade, items))
+                                                          a.grade, items, a.expected))
         return 0
     given = [name for name, value in with_result if value is not None]
     if given:
@@ -278,6 +281,21 @@ def cmd_evidence(a) -> int:
     if isinstance(page, dict) and "result_ref" in page:
         raise Refused("a hand page holds no result_ref; a page built from a result is written by --from-result")
     print(evidence.write_page(a.case, page))
+    return 0
+
+
+def cmd_expect(a) -> int:
+    """`--add-file FILE` records a source that the person expects later and prints its XS-NNN; `--drop XS-NNN`
+    removes one that the person no longer expects (STORY-341)."""
+    _need_person(a.case)
+    if a.drop is not None:
+        print(expected.drop(a.case, a.drop))
+        return 0
+    try:
+        proposal = json.loads(_read_text(a.add_file, "the expected source file"))
+    except json.JSONDecodeError as exc:
+        raise Refused(f"the expected source file {a.add_file} is not JSON: {exc}") from None
+    print(expected.add(a.case, proposal))
     return 0
 
 
@@ -343,6 +361,13 @@ def cmd_status(a) -> int:
         print("funding_changes:" if status.funding_changes else "funding_changes: -")
         for line in status.funding_changes:
             print(f"- {line}")
+        # STORY-341: information for the person; never a reason, never the exit code.
+        if status.expected_sources is None:
+            print("expected_sources: unknown")
+        else:
+            print("expected_sources:" if status.expected_sources else "expected_sources: -")
+            for line in status.expected_sources:
+                print(f"- {line}")
     return 0 if status.done else 1
 
 
@@ -773,7 +798,7 @@ def cmd_temp_dir(a) -> int:
 # its case. test_every_temp_name_of_build_is_an_option_of_the_tuple holds this tuple to the text of build.md.
 TEMP_FILE_OPTIONS = ("question_file", "file", "text_file", "body_file", "page_json", "reason_file", "coach_copy",
                      "entry_json", "condition_json", "note_json", "answer_file", "proposals_file", "tier2_file",
-                     "answers_file")
+                     "answers_file", "add_file")
 
 
 def _delete_temp_files(a) -> None:
@@ -850,6 +875,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--result-id", metavar="ID", help="with --from-result: the result to page")
     p.add_argument("--grade", choices=evidence.GRADES, help="with --from-result: the grade the person confirmed")
     p.add_argument("--items", metavar="IDS", help="with --from-result: the rubric item IDs, comma separated")
+    p.add_argument("--expected", metavar="XS-NNN", help="with --from-result: the expected source this page brings")
+
+    p = sub("expect", cmd_expect, "Record a source that comes later (prints its XS-NNN), or drop one.")
+    what = p.add_mutually_exclusive_group(required=True)
+    what.add_argument("--add-file", type=Path, metavar="FILE", help='{"source": ..., "item_ids": [...]}')
+    what.add_argument("--drop", metavar="XS-NNN")
 
     p = sub("decide", cmd_decide, "Record one decision, in the current session person's name.")
     # Ruling P3-44: only `move-rubric` writes a move_rubric decision, after it moved the files.

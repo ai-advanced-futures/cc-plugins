@@ -241,11 +241,24 @@ def _page_date(doc: dict, results: list) -> str:
 
 
 def _summary(result: dict, results: list) -> str:
+    """The label, then each ref while the text stays under evidence.SUMMARY_LIMIT; then the count of the
+    refs left out (STORY-341)."""
     refs = list(dict.fromkeys(s["ref"] for r in results for s in r.get("sources") or []))
-    return f"{result.get('label', '')}. Sources: " + "; ".join(refs)
+    label = str(result.get("label", ""))
+    cap = evidence.SUMMARY_LIMIT - 200  # room for the sources line, so a long label never breaks the limit
+    if len(label) > cap:
+        label = label[:cap] + " (cut; the full label is in the result file)"
+    text = f"{label}. Sources: "
+    for n, ref in enumerate(refs):
+        more = f"; and {len(refs) - n} more in the result file" if n else f"{len(refs)} sources in the result file"
+        joined = ("; " if n else "") + ref
+        if len(text) + len(joined) + len(more) + 2 > evidence.SUMMARY_LIMIT:
+            return text + more
+        text += joined
+    return text
 
 
-def _build(case_dir, m, path, result_id, grade, items):
+def _build(case_dir, m, path, result_id, grade, items, expected_id=None):
     """(page, {rel: sha256} of every file read)."""
     case = Path(case_dir).resolve()
     root = team_files.repo_root(case)
@@ -283,20 +296,22 @@ def _build(case_dir, m, path, result_id, grade, items):
             "method": result["method"], "grade": grade, "grade_confirmed_by": person, "supplied_by": person,
             "produced_by_plugin": plugin, "off_map": off_map, "item_ids": list(items),
             "summary": _summary(result, every), "result_ref": {"path": file.rel, "sha256": file.sha256}}
+    if expected_id is not None:
+        page["expected_id"] = expected_id
     hashes = {file.rel: file.sha256}
     hashes.update({f.rel: f.sha256 for f, _ in cited})
     return page, hashes
 
 
-def page_from_result(case_dir, m, path, result_id, grade, items) -> dict:
+def page_from_result(case_dir, m, path, result_id, grade, items, expected_id=None) -> dict:
     """The page for `result_id` in the file at `path`, every check passed; writes nothing."""
-    return _build(case_dir, m, path, result_id, grade, items)[0]
+    return _build(case_dir, m, path, result_id, grade, items, expected_id)[0]
 
 
-def write_page_from_result(case_dir, m, path, result_id, grade, items) -> str:
+def write_page_from_result(case_dir, m, path, result_id, grade, items, expected_id=None) -> str:
     """Build the page, hash every file it read again, and write it through evidence.write_page.
     Returns its EV-NNN."""
-    page, hashes = _build(case_dir, m, path, result_id, grade, items)
+    page, hashes = _build(case_dir, m, path, result_id, grade, items, expected_id)
     root = team_files.repo_root(Path(case_dir).resolve())
     for rel, sha in hashes.items():
         try:

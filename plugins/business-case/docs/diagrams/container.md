@@ -55,6 +55,7 @@ graph TB
         casedoc["case_doc.py<br/>sections and paragraphs"]
         ledger["ledger.py<br/>item ledger"]
         evidence["evidence.py<br/>evidence pages"]
+        expectedpy["expected.py<br/>sources that come later (expected-sources.json); never a judge input"]
         evfromresultpy["evidence_from_result.py<br/>a page from a result file or a checked reply; the grade ceiling from its sources; imported by bc.py only"]
         brief["judge_brief.py<br/>fixed-template brief; counts the run"]
         receipt["judge_receipt.py<br/>guard decisions; receipts"]
@@ -136,6 +137,8 @@ graph TB
     bc --> teambriefpy
     teambriefpy --> teamrunspy & teamrecordpy & teamreplypy & teamfilespy & installcheckpy & pluginmappy
     bc --> evfromresultpy
+    bc --> expectedpy
+    evidence --> expectedpy
     evfromresultpy --> evidence & teamreplypy & teamguardpy & pluginmappy
 
     bc --> casefiles & ledger & evidence & brief & report & decisions & loopend & handoff

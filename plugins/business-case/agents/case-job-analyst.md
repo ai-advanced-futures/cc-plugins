@@ -42,6 +42,10 @@ Each prompt names the items it covers on its `items:` line.
 - `BC-NEED-EVIDENCE`: proof that customers have the need, from a source the
   funder can check: interviews, survey results, usage data or lost-deal
   records. The proposer's opinion alone does not count.
+  Its evidence card has the option "It comes later" after "None yet".
+  "None yet" stays the recommended option, and the card keeps at most 2
+  other options. When the person picks "It comes later", the coach records
+  the source with `expect`.
 - `BC-CUSTOMER-TYPES`: each type of customer, with who buys and who uses the
   offering. For a business market, the target segments by company size,
   the size band of each, and the segments the case rules out.

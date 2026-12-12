@@ -115,6 +115,9 @@ def write_handoff(case_dir, *, mode: str) -> Path:
         "problems": problems,
         # null, like open_items, while the loop's status cannot be read
         "evidence_needed": None if status is None else evidence_needed(status.open_items),
+        # each source the person expects later (STORY-341); null while it cannot be read; never a problem
+        "expected_sources": None if status is None or status.expected_sources is None
+        else list(status.expected_sources),
     }
     path = case_dir / paths.HANDOFF
     case_files._write_json(path, data)

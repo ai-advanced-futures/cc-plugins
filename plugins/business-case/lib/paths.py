@@ -36,6 +36,8 @@ FIGURE_REFUSALS = "figure-refusals.json"
 FUNDING_DIR = "funding"
 # The coach's analyst team works through files here (briefs, replies, cards, answers, runs); never a judge input.
 TEAM_DIR = "team"
+# The sources the person expects later (STORY-341); `bc.py expect` writes it; never a judge input.
+EXPECTED_SOURCES = "expected-sources.json"
 TEMPLATE = PLUGIN_ROOT / "templates" / "business-case.md"
 
 # The files the judge reads. Nothing the coach keeps for itself is on this list.

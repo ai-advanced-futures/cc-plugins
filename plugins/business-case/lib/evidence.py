@@ -11,13 +11,15 @@ import tempfile
 from datetime import date
 from pathlib import Path
 
-from lib import case_doc, case_files, paths, rubric
+from lib import case_doc, case_files, expected, paths, rubric
 
 GRADES = ("primary", "secondary", "estimated")
+# The most characters of a page summary: only the parts of the source that support the items (STORY-341).
+SUMMARY_LIMIT = 3000
 
 _ID_PATTERN = re.compile(r"^EV-[0-9]{3,}$")
 _STRING_FIELDS = ("source", "date", "method", "grade", "grade_confirmed_by", "supplied_by")
-_ALLOWED = frozenset(_STRING_FIELDS) | {"produced_by_plugin", "off_map", "item_ids", "summary", "result_ref"}
+_ALLOWED = frozenset(_STRING_FIELDS) | {"produced_by_plugin", "off_map", "item_ids", "summary", "result_ref", "expected_id"}
 
 # The one form in which a page names the case's own text as its source.
 STATEMENT_SOURCE = re.compile(r"^business-case\.md §(?P<key>[a-z-]+)$")
@@ -94,6 +96,17 @@ def _validate(case_dir: Path, page: dict, person: str) -> dict:
     summary = page.get("summary", "")
     if not isinstance(summary, str):
         raise EvidenceRefused("the evidence field summary is a string")
+    if len(summary) > SUMMARY_LIMIT:
+        raise EvidenceRefused(f"the evidence field summary has {len(summary)} characters, more than {SUMMARY_LIMIT}; "
+                              "keep only the parts of the source that support the items")
+    xs = page.get("expected_id")
+    if xs is not None:
+        try:
+            known_xs = expected.ids(case_dir)
+        except expected.ExpectedRefused as exc:
+            raise EvidenceRefused(str(exc)) from None
+        if not isinstance(xs, str) or xs not in known_xs:
+            raise EvidenceRefused(f"the evidence field expected_id {xs!r} names no expected source of this case")
     ids = page.get("item_ids")
     # An empty list is a page cited only as support of an entry or a condition (ruling M-11).
     if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids):

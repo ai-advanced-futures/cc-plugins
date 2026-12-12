@@ -265,6 +265,8 @@ If `ingest` of the strategy is refused because its original is already stored, c
 If `ingest` of the proposal is refused because it is already stored, compare each section of `business-case.md` in the case folder with the same section of the template, `${CLAUDE_PLUGIN_ROOT}/templates/business-case.md`, before you transcribe any section.
 The sections that still match are the matching sections; on a new case every section is one. A `financials` section made from the template before 0.3.0 also matches, in the automated mode too: it differs from the template only because it lacks the `Start month:` line and its guidance comment says `four lines` where the template says `five lines`. Never write a section that differed before you began, because it holds an earlier session's work.
 When any section differed before you began, this is a resumed case: after the transcription below, ask the user whether any of those sections changed since the last session, put each change in with `change` on the user's yes, and then go to step 2.
+At a resumed case, run `status` and name each line under `expected_sources:` to the user in 1 line: the source and the items it supports. Ask whether that source has come. On "not yet", keep the source and ask nothing more about it. A source that has come goes to step 5, and its page gets the field `expected_id`.
+The user can give only the parts of a proposal that the case needs.
 
 ```bash
 # substitute every value below — these are shapes, not answers
@@ -594,6 +596,16 @@ uv run "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" ledger --case '/srv/acme/business-cases
   --item 'BC-MARKET-SIZE' --class present_weak --evidence EV-001 --evidence EV-003 --note 'SOM source on EV-003'
 ```
 
+**A long source.** A call transcript, a slide deck, or a document of more than 3000 characters is a long source. Ask the user which parts of it support the items, and put only those parts in the `summary`. `evidence` refuses a `summary` of more than 3000 characters.
+
+**Evidence that comes later.** When the user says that a source comes later, ask what the source is and which items it supports. Write `{"source": ..., "item_ids": [...]}` with the Write tool to `<the temporary directory>/bc-expected.json` and run `expect`. It prints the source's ID, such as `XS-001`. When the user no longer expects a source, run `expect --drop XS-001`. When the source comes, give its page the field `expected_id` with that ID, or add `--expected XS-001` to `evidence --from-result`.
+
+```bash
+# substitute every value below — these are shapes, not answers
+uv run "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" expect --case '/srv/acme/business-cases/acme-notes' \
+  --add-file "<the temporary directory>/bc-expected.json"
+```
+
 **A page from a result.** A checked `results` reply, or a plugin's own result file, becomes pages with `evidence --from-result`; a plan reply never does.
 Build each page from one result: give the file, the result's `id` with `--result-id`, the grade with `--grade`, and the items with `--items`, comma separated.
 The result's `id` is in the `results` list of the reply or the file.
@@ -894,6 +906,8 @@ uv run "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" view --case '/srv/acme/business-cases/a
 ```
 
 #### 7. Judge
+
+Before the brief, run `status` and name each line under `expected_sources:` in 1 line, and ask whether that source has come. On "not yet", keep the source and ask nothing more.
 
 Run `brief`. It counts one judge run and prints the brief's path. Read
 the file at that path with the Read tool. Then dispatch
