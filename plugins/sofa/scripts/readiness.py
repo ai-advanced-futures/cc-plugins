@@ -484,11 +484,11 @@ def check_team(repo):
 
     rc, out = run([cmd_name("READINESS_CRONTAB", "crontab"), "-l"])
     if rc == 127:
-        items.append(item("scheduler", "team", "unknown", out, "/sofa:setup"))
+        items.append(item("scheduler", "team", "unknown", out, "/sofa:setup scheduler"))
     elif "bg-watch check" in out:
         items.append(item("scheduler", "team", "ok", "crontab has the bg-watch check line"))
     else:
-        items.append(item("scheduler", "team", "missing", "crontab -l has no bg-watch check line", "/sofa:setup"))
+        items.append(item("scheduler", "team", "missing", "crontab -l has no bg-watch check line", "/sofa:setup scheduler"))
 
     db = Path(main_folder(repo.root) or repo.root) / ".sofa" / "state.db"
     if not db.exists():

@@ -1,6 +1,7 @@
 ---
 name: setup
-description: 'Configure a repository for a sofa team, 1 item at a time: runs sofa:readiness, then fixes each missing item with the user. Idempotent: run it any time, for example to add Slack, Microsoft Teams, a generic chat adapter or a scanner later. Use when the user says "sofa setup", "set up sofa", "configure sofa", "add slack to sofa", "add teams to sofa", "add a chat adapter to sofa".'
+description: 'Configure a repository for a sofa team: runs sofa:readiness, fixes with the user only the items that the start needs, and lists each other missing item as a pending task of the team. Name an item to set it up now, at any time, for example Slack, Microsoft Teams, a generic chat adapter or a scanner. Use when the user says "sofa setup", "set up sofa", "configure sofa", "add slack to sofa", "add teams to sofa", "add a chat adapter to sofa".'
+argument-hint: "[item or step]"
 disable-model-invocation: true
 metadata:
   internal: true
@@ -8,26 +9,60 @@ metadata:
 
 # setup — make the repository ready for sofa
 
-Do step 3.5 (the PR flow) and step 4.5 (the auto mode rules) in each run, because no readiness item reports them.
+A person must get a running team after few questions, so the run depends on what the user named:
+
+- **The default run** (the user named no item and no step): do only the section "The default run".
+- **A named run** (for example "add Slack to sofa", `/sofa:setup people`, `/sofa:setup review-contract`, `/sofa:setup pr-flow`): do only the named step, with its questions and fixes, then step 7 for that step. A name is a step, a subject or a readiness item id. The `fix` of a readiness item names its step or its command. `scheduler` is step 4, `people` is step 6, `pr-flow` is step 3.5, and `auto-mode` is step 4.5.
 
 Use `AskUserQuestion` for every interactive setup question and confirmation,
 including the human-team interview. Keep secrets in the local credential
 setup steps, not in question answers. This does not change the team's
 separate asynchronous question channels.
 
+## The default run
+
+Do these items in this order:
+
+1. Do step 1.
+2. When `docs/adlc.md` is missing or holds a `<...>` placeholder (the readiness item `adlc-placeholders` or a `tool-<role>` item), do step 3. When its `sofa-template-version` is lower than the version of `<skill folder>/templates/ADLC.md`, update it with `<skill folder>/templates/MIGRATION.md`: tell the user what changes, ask only for the values marked `ask`, and after the user agrees, land it on `main` with a worktree, a PR and a squash merge. After a change of this item, do step 1 again, because the change can change other items.
+3. Do step 2 for each item with `blocks_start` true, and for no other item.
+4. Collect the pending tasks (the next section).
+5. Do step 7.
+
+### The pending tasks
+
+A pending task is a step that the start does not need. Ask no question about it, do not offer to do it now, and run no fix command for it, because the team gets it after the start. Keep the list in this session only: write it to no file, no store row and no chore row. The list has these lines:
+
+- Each line that `python3 <skill folder>/scripts/readiness.py --pending` prints in the main folder, with no change.
+- The PR flow. Run `<skill folder>/scripts/sofa-pr-flow show --root <main folder> --ref origin/<default branch>` and read its `source` field, because only that field shows a missing PR flow. When `source` is `no-contract` or `default`, add: `- pr-flow · user step · the PR flow is not set (<source>) · fix: /sofa:setup pr-flow`. When the command exits with a code that is not 0, add the same line with its error in place of `not set (<source>)`.
+- The auto mode rules. Run `<skill folder>/scripts/sofa-automode --repo <main folder> check`, and do not run `apply`. When it exits with a code that is not 0, add: `- auto-mode · user step · the auto mode rules are not applied · fix: /sofa:setup auto-mode`. When the hold of issue 3217 is on, add `; the hold of issue 3217 (D-9577) stops apply now` after `not applied`. The hold is off only when the main folder has `.sofa/state.db` and `<skill folder>/scripts/sofa-state --db <main folder>/.sofa/state.db kv get automode.resume-probe` prints a `result` of `hold: met`.
+
+### On a running team
+
+The team runs when `ListAgents` shows a live session with the orchestrator name of `docs/adlc.md`. Then the default run sends no `TASK` for the designer or scribe. When the list of pending tasks is not empty, it sends 1 request after step 7 item 3, with `SendMessage` to `<prefix>-requests`:
+
+```
+REQUEST · <your session name> → <prefix>-requests · terminal
+From: <git config user.name>
+Pending setup tasks of the team start: <n>. Route each task by its kind. Ask no question about the list.
+<the lines of the list>
+```
+
+Put no secret, no token and no path outside the main folder in it. When `<prefix>-requests` is not live, or the send fails 2 times, show the full request text to the user and the line `$ /sofa:request <text>`, and say that the next `/sofa:setup` finds each task again.
+
 ## Step 1 — Check
 
-Run the `sofa:readiness` skill. Keep its table. If all items are `ok`, tell the user, offer the Plan store form of step 2.4, then go to step 5.6. For a publication-only request, limit the work to its prerequisites, step 5.6, and the report.
+Run the `sofa:readiness` skill. Keep its table. If all items are `ok`, tell the user. In a named run for the publication, limit the work to its prerequisites, step 5.6 or step 5.6.1, and the report.
 
 ## Step 2 — Fix 1 item at a time
 
-Use the `osaat` way: for each item that is not `ok`, in the order of the table (blocking items first), show the item, the fix, and what the fix changes. Do the fix only after the user agrees. After each fix, run the check of that item again, and show the new status. The user can skip an item.
+The default run does this step only for the items with `blocks_start` true. Use the `osaat` way: for each of these items, in the order of the table, show the item, the fix, and what the fix changes. Do the fix only after the user agrees. After each fix, run the check of that item again, and show the new status. The user can skip an item.
 
 There are 3 kinds of fix:
 
 - **The skill does it** (a script or a file change): add `.sofa/` to `.git/info/exclude`; `scripts/sofa-state init`; `knowledge.py registry add <name> --path <path>` for a brain folder that exists but is not registered; install the scheduler cron line (step 4); write `docs/adlc.md` (step 3); set `crossSessionInbound` with `sofa_inbound.py set` (step 5.10).
 - **The user runs a command** (built-in commands and `disable-model-invocation` skills that you cannot run): show the command with the `$ ` prefix on its own line, wait for the user to say it is done, then check again. Examples: `/init`, `/config` (autocompact, project instructions), `/advisor`, `/code-review:setup` (the review contract; it writes files in the working tree, so land them on `main` as the next kind of fix says), `/auto-mode-setup`, `/knowledge:setup`, `/architecture:setup`, `/system-design:setup`, `/business-domain:setup`, `/product:setup`, `gh auth login`, `claude plugin install <plugin>@<marketplace>`.
-- **A change in the repository** (a router `CLAUDE.md`, a `.gitignore` line, a project `verify` skill): make it in a worktree, open a PR, and tell the user. On a repository with a running team, send it to the orchestrator as a `TASK` for the designer instead.
+- **A change in the repository** (a router `CLAUDE.md`, a `.gitignore` line, a project `verify` skill): make it in a worktree, open a PR, and tell the user. In a named run on a repository with a running team, send it to the orchestrator as a `TASK` for the designer instead.
 
 Factory skills (the `skill-<name>` items of the names in `references/factory-skills.txt`): fix all of them together with step 2.5. Other missing skills: show `npx skills add '<owner>/<repo>#<commit>' --skill <name> -a claude-code -a codex -y`, with a full commit ID, so a later install gives the same skills. Missing plugins: show `claude plugin install` commands.
 
@@ -41,7 +76,7 @@ An existing factory with no backend row stays legacy Product. A `product` row al
 
 ### Plan store form (any time)
 
-For selected Plan, follow "Plan server setup" in `<skill folder>/references/planning.md`, even when readiness is all `ok`. Offer the server form after the selected profile is available through `sofa-plan`. For a first setup, return here after step 3 lands the backend and profile rows. Keep legacy Product unchanged. Keep 1 result line for step 7: the form that the checks prove, a declined change, or a blocked change with its cause.
+For selected Plan, follow "Plan server setup" in `<skill folder>/references/planning.md`, only in a named run, even when readiness is all `ok`. The default run does not offer it, because the start does not need it. Offer the server form after the selected profile is available through `sofa-plan`. Keep legacy Product unchanged. Keep 1 result line for step 7: the form that the checks prove, a declined change, or a blocked change with its cause.
 
 ### A Plan profile that is still shared
 
@@ -93,7 +128,7 @@ Ask with `AskUserQuestion`, at most 4 questions at a time. Skip a question that 
 6. Healthy window (default `24h`).
 7. Definition of done, in these words: "How do you decide that a piece of work is finished? Point me to your checklist (a page, a document, an ADR), or say that you do not have one." Before you ask, run the search of step 5.9, point 1, and offer the files it lists. Write the answer in the row `Definition of done` (1 or more paths, ADRs or URLs separated by commas, or `none`). Leave it there: the row `Done checklist file` stays `none` until step 5.9, which turns the answer into the file that the Board reads.
 8. Exemptions, in these words: "Where do you keep the list of rules you are skipping for now, if you have one?" Write the answer in the row `Exemptions` (or `none`).
-9. Slack: a channel, or `none` (step 5a).
+9. Slack: a channel, or `none`. Write only the value: the app of step 5a is a pending task.
 10. Changes to the roles, models, efforts, output styles or counts in the template.
 11. Repository rules: secrets, private data, who approves destructive actions.
 12. Permission mode of the team sessions: `auto` (recommended: the auto mode classifier checks each action; after the hold of issue 3217 ends, the rules of step 4.5 let the normal operations of the team run, and until then only the built-in rules apply, so the classifier can deny some team operations) or `bypassPermissions` (no check; only the `permissions.deny` rules of `dispatch.sh` apply). Write the answer into the `Permission mode` row of section 1. `dispatch.sh` starts each session with this mode, and with `auto` when the row is missing.
@@ -103,13 +138,11 @@ For a repository with no factory, copy `<skill folder>/templates/ADLC.md` to `do
 
 ## Step 3.5 — The PR flow (any time)
 
-Do this step after the readiness item `review-contract`.
+In the default run, this step is the pending task `pr-flow`. Do it only in a named run, after the readiness item `review-contract`. Run the `sofa:maturity` skill with the argument `pr-flow`. When the contract is not yet on the default branch, pass the worktree of the contract PR. With no contract, maturity reports `not set (no review contract ...)`.
 
-- First setup (step 3 copies `templates/ADLC.md` to `docs/adlc.md`, in a repository with no factory): always run the `sofa:maturity` skill with the argument `pr-flow`. When the contract is not yet on the default branch, pass the worktree of the contract PR. When the user skipped `/code-review:setup`, run it too: maturity reports `not set (no review contract ...)`.
-- Each other run is a later setup, also a run in which step 3 only fills a `<...>` placeholder. Ask with `AskUserQuestion`: "Set the PR flow now?", with `not now` as the default. With yes, run the same skill with the same argument.
-- When the `AskUserQuestion` tool is not available, do not run maturity. Step 7 reports `PR flow: not asked (no question tool: run /sofa:maturity pr-flow)`.
+When the `AskUserQuestion` tool is not available, do not run maturity. Step 7 reports `PR flow: not asked (no question tool: run /sofa:maturity pr-flow)`.
 
-Keep 1 line for step 7: the report line of maturity, or `PR flow: not asked (not now)`, or the line of the no-tool case.
+Keep 1 line for step 7: the report line of maturity, or the line of the no-tool case.
 
 ## Step 4 — The scheduler
 
@@ -121,7 +154,7 @@ bg-watch no longer uses jag, so the scheduler does not need it.
 
 ## Step 4.5 — The auto mode rules (any time)
 
-The outcome: the user settings of the machine hold the auto mode rules of this factory, so a session of the team in the permission mode `auto` does its normal operations with no block, and the operations that the ADLC forbids stay blocked. `<skill folder>/references/auto-mode.md` holds the inventory of the operations and the reason for each rule. Do this step after `docs/adlc.md` is on `main`, and again after a change of the repository name, the team prefix, the Slack channel or the App, and after an update of the plugin.
+The outcome: the user settings of the machine hold the auto mode rules of this factory, so a session of the team in the permission mode `auto` does its normal operations with no block, and the operations that the ADLC forbids stay blocked. In the default run, this step is the pending task `auto-mode`. `<skill folder>/references/auto-mode.md` holds the inventory of the operations and the reason for each rule. Do this step in a named run after `docs/adlc.md` is on `main`, and again after a change of the repository name, the team prefix, the Slack channel or the App, and after an update of the plugin.
 
 1. Run `<skill folder>/scripts/sofa-automode --repo <main folder> check`. If it exits 0 and prints no `warning:` line, this step is done. Run each command of this step in the main folder, because a worktree has no state store.
 2. Run `<skill folder>/scripts/sofa-automode --repo <main folder> render` and show the entries. If GitHub knows the repository by a second name (a rename), first save that name with `<skill folder>/scripts/sofa-state --db <main folder>/.sofa/state.db kv set automode.repo-alias <owner>/<name>`, because each command of this step reads it from the store. Then read the public repository of the team: run `gh variable get PUBLIC_MARKETPLACE_REPO -R <owner>/<name>`, with the name of the factory repository. When it exits 0 and prints 1 value of the form `<owner>/<name>`, first run `<skill folder>/scripts/sofa-automode --repo <main folder> --public-repo <value> render`. When that `render` exits 0, save the value with `<skill folder>/scripts/sofa-state --db <main folder>/.sofa/state.db kv set automode.public-repo <value>`. When it exits with another code (for example, the value is a name of the factory repository), do not save the value, and ask the user. When the variable is not there, the read fails, or the value has another form, ask the user if the team answers the issues of a public repository (a support role). If yes, check the name that the user gives with the same `render`, with that name as `--public-repo`, and save it only when that `render` exits 0. Tell the user these 3 facts:
@@ -281,8 +314,15 @@ The outcome: 1 person page for each person of the human team in the `knowledge` 
 
 Interview the user and write the batch as `<skill folder>/references/human-team.md` says. On a running team, send the batch to the orchestrator as a `TASK` for scribe instead of the PR.
 
-The person who starts the team needs a person page with the tag `github:<login>` (the readiness item `operator-page`). The interview asks for the GitHub login of each person. Item 4 of the interview checks the batch for the login of that person before you write the batch. After `add`, run `python3 <skill folder>/scripts/readiness.py --json` in the worktree of the PR, and read the item `operator-page`. When its detail says "only in the working tree", the batch is correct, and the item waits for the merge of the PR. When its detail says that no person page has the tag, show the detail and go back to item 4 of the interview. When the item is `unknown`, show its detail and its fix: step 6 ends, and the report of step 7 names the item. After the merge, run `git fetch origin` in the main folder, and run `readiness.py --json` there again. The item must be `ok`, because it blocks the start of the team. Until then, the report of step 7 names the PR, or the skip of item 4. On a running team, do not run this check, because scribe writes the pages and readiness checks the item at the next start.
+The person who starts the team needs a person page with the tag `github:<login>` (the readiness item `operator-page`). The interview asks for the GitHub login of each person. Item 4 of the interview checks the batch for the login of that person before you write the batch. After `add`, run `python3 <skill folder>/scripts/readiness.py --json` in the worktree of the PR, and read the item `operator-page`. When its detail says "only in the working tree", the batch is correct, and the item waits for the merge of the PR. When its detail says that no person page has the tag, show the detail and go back to item 4 of the interview. When the item is `unknown`, show its detail and its fix: step 6 ends, and the report of step 7 names the item. After the merge, run `git fetch origin` in the main folder, and run `readiness.py --json` there again. The item must be `ok`, because hitl posts with no mention of the person until then. Until then, the report of step 7 names the PR, or the skip of item 4. On a running team, do not run this check, because scribe writes the pages and readiness checks the item at the next start.
 
 ## Step 7 — Report
 
-Run `sofa:readiness` again and show the table. List the items the user skipped. Show the Plan store result line of step 2.4 and the 1 PR flow line of step 3.5. When the item `cross-session-inbound` is not `ok`, name it and step 5.10. Report publication separately as disabled, ready, verified, partial, failed, or blocked, using the command evidence. Ready means configured, not a verified live publication.
+For the default run, give these parts in this order:
+
+1. The table of a new `sofa:readiness` run.
+2. The needed items that are not `ok` (`blocks_start` true), each with its fix.
+3. The pending tasks: the lines of the list. With no line, say that the team has no pending setup task.
+4. When no needed item is open and the team does not run, this last line, with no text after it: `Run /sofa:start in this session. The team gets these pending tasks as 1 request.` On a running team, the last line says in place of it: `Pending setup tasks: <n>, filed as 1 request to <prefix>-requests.`, or that the request was not sent.
+
+For a named run, run the check of the item again and show its new status. Show the Plan store result line of step 2.4 and the 1 PR flow line of step 3.5 when the run did that step. Report publication separately as disabled, ready, verified, partial, failed, or blocked, using the command evidence. Ready means configured, not a verified live publication.

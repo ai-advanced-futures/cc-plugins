@@ -10,7 +10,7 @@ The start is complete when each `always` role of section 3 (the `chat-connector`
 
 Before you start a session, read the state store (`sofa-state report --json`). It holds the status of an earlier orchestrator of this team. Continue its open items. A session of the team that `ListAgents` shows as live is already started: send it a `RELOAD`. A second session of the same role would take the same items. Then run `python3 <skill folder>/scripts/sofa_resume.py duplicates` from the main folder, as "Duplicate sessions" says.
 
-The `scheduler` is a system cron job, not a session. If `crontab -l` has no `bg-watch check` line, send a `TASK` to chores to run `sofa:setup`.
+The `scheduler` is a system cron job, not a session. If `crontab -l` has no `bg-watch check` line, send a `TASK` to chores for `/sofa:setup scheduler`.
 
 ## Work
 
