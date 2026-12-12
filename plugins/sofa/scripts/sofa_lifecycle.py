@@ -27,6 +27,10 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 _spec = importlib.util.spec_from_file_location("sofa_state_for_lifecycle", os.path.join(HERE, "sofa_state.py"))
 ss = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(ss)
+_gspec = importlib.util.spec_from_file_location("sofa_dispatch_gate_for_lifecycle",
+                                                os.path.join(HERE, "sofa_dispatch_gate.py"))
+gate = importlib.util.module_from_spec(_gspec)
+_gspec.loader.exec_module(gate)
 
 TABLES = """
 CREATE TABLE IF NOT EXISTS lifecycle_ops (
@@ -84,6 +88,7 @@ def dispatch_cmd():
 
 def ensure(con):
     con.executescript(TABLES)
+    gate.ensure(con)
 
 
 def kv(con, key):
@@ -461,6 +466,50 @@ def cmd_request(con, a):
     if not executor_on(con):                                                                    # K1
         raise Stop(3, "off: the executor is off")
     caller = find_caller()
+    try:
+        return request_steps(con, a, caller)
+    except Stop as e:
+        if e.code == 5:
+            unavailable_record(con, a)
+        raise
+
+
+def unavailable_record(con, a):
+    """X1 (PLAN-STORY-1003): each exit 5 of a request is 1 `executor-unavailable` record with the key K. A store
+    that cannot be written gets no record (ADR-0047 decision 11)."""
+    try:
+        if con.in_transaction:
+            con.rollback()
+        con.execute("BEGIN IMMEDIATE")
+        gate.record(con, a.request, a.station, a.expect_session, a.expect_generation, "executor-unavailable",
+                    "sofa-lifecycle")
+        if gate.gate_on(con):
+            gate.evaluate(con, gate.now_s())
+        con.commit()
+    except sqlite3.Error:
+        if con.in_transaction:
+            con.rollback()
+
+
+def k14(con, a):
+    """K14 (PLAN-STORY-1003), the last check, in the transaction of the checks: the dispatch gate. Paused gives
+    `shared-hold`; an admitted probe goes on. A request that K1 to K13 refuse never reaches K14."""
+    if not gate.gate_on(con):
+        return None
+    verdict, _hold, _scope = gate.check(con, a.station, "lifecycle", gate.last_profile(con, a.station),
+                                        request=a.request, generation=a.expect_generation)
+    return "shared-hold" if verdict == "paused" else None
+
+
+def stall_record(con, a):
+    """The `api-stall` record of a request with cause stall that passes its checks (section "Who writes a stall
+    record"): the generation of the open attempt of the target, or none."""
+    att = ss.open_attempt(con, a.station)
+    gate.record(con, a.request, a.station, a.expect_session, att["generation"] if att else None, "api-stall",
+                "sofa-lifecycle")
+
+
+def request_steps(con, a, caller):
     take_lock(con)
     try:
         reconcile(con)
@@ -475,6 +524,10 @@ def cmd_request(con, a):
             if state == "unavailable":
                 con.rollback()
                 raise Stop(5, "unavailable: claude agents cannot be read; nothing written")
+            if state is None and k14(con, a):
+                state, result = "held", "shared-hold"                                           # K14
+            if state is None and a.cause == "stall":
+                stall_record(con, a)
             opid = new_op_id(con, a.station, a.kind, a.expect_generation)
             con.execute("INSERT INTO lifecycle_ops (op, request, station, kind, cause, requester, expect_session, "
                         "expect_generation, state, result, created_at, updated_at) "
@@ -502,12 +555,44 @@ def default_adlc():
 
 
 def cmd_reconcile(con, a):
-    take_lock(con)
+    probe = executor_probe(con)
     try:
-        reconcile(con)
-    finally:
-        drop_lock(con)
+        take_lock(con)
+        try:
+            reconcile(con)
+        finally:
+            drop_lock(con)
+    except Stop:
+        if probe:
+            probe_result(con, probe, "fail")
+        raise
+    if probe:
+        probe_result(con, probe, "ok")
     print("reconciled")
+
+
+def executor_probe(con):
+    """X3: a reconcile is the probe of an `executor` hold. Return the hold when the gate admits this run."""
+    if not gate.gate_on(con):
+        return None
+    con.execute("BEGIN IMMEDIATE")
+    try:
+        verdict, hold, _scope = gate.check(con, gate.EXECUTOR, "lifecycle", None)
+        con.commit()
+    except BaseException:
+        if con.in_transaction:
+            con.rollback()
+        raise
+    return hold if verdict == "probe" else None
+
+
+def probe_result(con, hold, result):
+    if con.in_transaction:
+        con.rollback()
+    con.execute("BEGIN IMMEDIATE")
+    gate.probe_result(con, hold, gate.EXECUTOR, result)
+    gate.evaluate(con, gate.now_s())
+    con.commit()
 
 
 def cmd_show(con, a):

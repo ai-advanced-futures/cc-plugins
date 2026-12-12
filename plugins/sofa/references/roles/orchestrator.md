@@ -243,6 +243,16 @@ These rules apply only when `sofa-state kv get lifecycle.executor` prints `on` (
 - Exit 0: the fresh session is confirmed; do step 4 from `sofa-state kv set ready.restart.<name>`. Exit 6: the session started and is not confirmed yet; the executor confirms it at its next run. Exit 3 or 4: send the output to the troubleshooter, and do not run the dispatch script yourself. Exit 5: the executor cannot run; send `BLOCKED · team` to the person with the output, and do no lifecycle step yourself.
 - The dispatch script refuses a start of a name that has a store row with exit 7 when the start has no executor operation.
 
+#### Dispatch gate
+
+These rules apply only when `sofa-state kv get dispatch.gate` prints `on` (PLAN-STORY-1003, ADR-0051). When it prints another value, do not run the check.
+- Before each `TASK` that starts a new work order on a station, run from the main folder: `python3 <skill folder>/scripts/sofa-dispatch-gate check --kind task --station <name>`. A `TASK` that continues an open work order (a fix round, an answer, a review round) needs no check.
+- Exit 0: send the `TASK`. Exit 8: send no `TASK`. The work order stays `ready`. Try it again after the next change of the hold (`python3 <skill folder>/scripts/sofa-dispatch-gate show --open`). Exit 5: do the same as for exit 8, and send 1 `BLOCKED · team` with the output.
+- The dispatch script exits 8 when the gate paused the start. Do not run the dispatch script again until `show --open` gives a change of the hold.
+- A `sofa-lifecycle` request that exits 4 with `shared-hold` is paused by the gate. Do not count it as a failure for the troubleshooter.
+- A hold with the scope `executor` pauses each `sofa-lifecycle` request. Send 1 `BLOCKED · team` for it.
+- A hold in the state `held` stays closed until a person releases it with `sofa-dispatch-gate release --hold <hold> --approved-by <decision>`. Send 1 `BLOCKED · team` for it.
+
 ## Duplicate sessions
 
 Run `python3 <skill folder>/scripts/sofa_resume.py duplicates` from the main folder at your start, at each fill of the queue, and after each start with the dispatch script. It reads `claude agents --json --all`, not `ListAgents`, because `ListAgents` can miss a live session.

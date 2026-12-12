@@ -114,6 +114,7 @@
 # Exit 5 when the sessions or the store cannot be read.
 #
 # Exit 7: the lifecycle executor is on and the start has no executor operation (PLAN-STORY-1001).
+# Exit 8: the dispatch gate paused the start, or the gate is on and cannot read the store (PLAN-STORY-1003).
 # Exit 0 when the session started (or on --dry-run), 1 when claude gave no
 # session id, 2 on a bad argument, a bad ADLC file or a broken App setup, 3 when
 # the session of --resume still runs (no session started, or the copy stopped),
@@ -568,6 +569,32 @@ print(json.dumps(s, separators=(",", ":")))' "$settings" "$name")" || fail "coul
   cmd+=(--permission-mode "$mode")
   cmd+=("$prompt")
 fi
+
+# PLAN-STORY-1003, D-11995: with `kv dispatch.gate` on, a launch (fresh or --resume) first
+# records its dispatch profile and asks the dispatch gate. Exit 8 of the gate (paused) stops the
+# start with exit 8. Exit 5 (the store cannot be read) stops the start with exit 8 only when the gate
+# read `dispatch.gate = on`; else 1 warning, and the start goes on. No store: the gate exits 0 and
+# makes no store. A launch of the lifecycle executor (SOFA_LIFECYCLE_OP) is not checked (L1).
+# On --dry-run the 2 calls write nothing.
+gate_cmd="${DISPATCH_SOFA_DISPATCH_GATE:-$(cd "$(dirname "$0")" && pwd)/sofa-dispatch-gate}"   # test variable
+gate_dry=()
+[ "$dry_run" -eq 0 ] || gate_dry=(--dry-run)
+gate_resume=()
+[ -z "$resume" ] || gate_resume=(--resume)
+gate_rc=0
+gate_out="$(cd "$cwd" && python3 "$gate_cmd" profile --station "$name" --settings "$settings" ${gate_resume[@]+"${gate_resume[@]}"} ${gate_dry[@]+"${gate_dry[@]}"} 2>&1 \
+  && python3 "$gate_cmd" check --station "$name" --kind launch --settings "$settings" ${gate_dry[@]+"${gate_dry[@]}"} 2>&1)" || gate_rc=$?
+# C1: a dry run prints the profile line of the gate (route, host and account, never a credential).
+[ "$dry_run" -eq 0 ] || printf '%s\n' "$gate_out" | grep '^profile ' >&2 || true
+case "$gate_rc" in
+  0) ;;
+  8) echo "dispatch.sh: paused by the dispatch gate: ${gate_out##*paused }; no session started" >&2; exit 8 ;;
+  5) case "$gate_out" in
+       *"gate-unread on"*) echo "dispatch.sh: the dispatch gate is on and cannot read the store; no session started" >&2; exit 8 ;;
+       *) echo "dispatch.sh: warning: the dispatch gate cannot read the store; the start goes on" >&2 ;;
+     esac ;;
+  *) echo "dispatch.sh: warning: sofa-dispatch-gate exited $gate_rc; the start goes on" >&2 ;;
+esac
 
 if [ "$dry_run" -eq 1 ]; then
   printf '%q\n' "${cmd[@]}"
