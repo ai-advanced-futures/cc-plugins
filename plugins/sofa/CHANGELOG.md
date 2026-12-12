@@ -1,5 +1,11 @@
 # Changelog
 
+## 22.9.15
+
+- When the lifecycle executor is on, a restart checks the Count of the role before it stops the station. A restart that the Count does not permit leaves the station as it is. Before this change, the executor stopped the station and then could not start it.
+- `sofa-lifecycle request` has 4 new results. `refused at-count` (exit 3): the role is at its Count, and the station is not stopped. `held count-unknown` (exit 4): the sessions cannot be counted, and the station is not stopped. `refused no-role` (exit 3): the store row of the station has no role, and the station is not stopped. `held stopped-at-count` (exit 4): the Count filled after the stop, so the station is stopped and the executor does not start it a second time. You change nothing when the executor is off.
+- `dispatch.sh --check-restart` tells if the Count of a role permits a start of a name after the stop of its session. It starts and stops no session.
+
 ## 22.9.14
 
 The dispatch gate counts a new stall after `sofa-dispatch-gate probe-result --result fail`. Before, when the command failed a probe before its time limit and the station then started again and stalled again, `failed_probes` stayed 1. The gate stays off by default.
