@@ -10,7 +10,7 @@
 # An `unknown-create` gets 1 more apply after `RETRY_WAIT` (31) seconds with a new preview (`retry` key); a second ends, blocked.
 # `refused`, `log-not-writable` and each other word end, blocked.
 # At the deadline it ends `time-up`, done (exit 0).
-# A preview or an apply of the full form starts only when the pace and its limit end at or before the deadline; else the run ends `time-up`, done. An apply has the limit `APPLY_LIMIT`, 480 seconds: `PLAN_LOCK_WAIT` 240 plus `APPLY_ALLOWANCE` 240 (PLAN-STORY-1010). A recover after a stop is not checked.
+# A preview, an apply of the full form, or an item apply of the queue form starts only when the pace and its limit end at or before the deadline; else the run ends `time-up`, done. An apply has the limit `APPLY_LIMIT`, 480 seconds: `PLAN_LOCK_WAIT` 240 plus `APPLY_ALLOWANCE` 240 (PLAN-STORY-1010). A recover after a stop is not checked.
 # Each Plan step writes 1 JSON line to stdout and to `<main folder>/.sofa/publish/log.jsonl` with `command: run` and `run` (the start time); the end line has `end: true`, `class`, and the counts `parts`, `writes`, `previews`, `recovers` and `seconds`.
 # Before each apply, `run` opens the log with the access of the append and no write (`log_takes_a_line`); when it cannot take a line, it makes no apply and prints the end line `log-not-writable` only on stdout, with the `errno` name and no path (PLAN-STORY-662).
 # Each other file error gives exit 1 and 1 fixed line with the `errno` name.
@@ -37,7 +37,7 @@
 # A Plan that refuses `sweep` as an invalid choice gets no sweep and no line.
 # `full` in `due`, or a `needs-full` item, runs the full form, and its `published` goes on in place of an end.
 # `stale` runs `github due --rebuild` 1 time; stale again ends blocked, and so does `full` again after a `published` full form.
-# Item words: `published` and `same` go to the next item; `board-change` holds the item in `.sofa/publish/held.json` (its `plan_hash` and keys, replaced in 1 step) until `due` gives a new `plan_hash`; `needs-target` applies each target, then the item 1 more time, and a second `needs-target` holds it with reason `target`; `full-active` runs the full form; `hour-budget` sleeps to `next_at` before the deadline, else ends `wait` with `next_at`, done; the Plan error words follow the table of the full form; each other word ends blocked.
+# Item words: `published` and `same` go to the next item; `board-change` holds the item in `.sofa/publish/held.json` (its `plan_hash` and keys, replaced in 1 step) until `due` gives a new `plan_hash`; `needs-target` applies each target, then the item 1 more time, and a second `needs-target` holds it with reason `target`; `full-active` runs the full form; `hour-budget` sleeps to `next_at`; when `next_at` plus `APPLY_LIMIT` is after the deadline, it ends `wait` with `next_at`, done; the Plan error words follow the table of the full form; each other word ends blocked.
 # `item-failed` (PLAN-STORY-1022: a Plan error reply whose `item` is the applied ID, with no regard to case; an `item` that is not an item ID is dropped) holds the item with the reason `failed`, `at` (the time before the apply) and `detail`, and goes on with the next item; the hold ends at a new `plan_hash` or at a mark row whose `since` is later than `at` (parsed times; a time that does not parse counts as later).
 # `gone` (a record that is not in the store) ends the hold of the item and reads `due` again.
 # After each due list that is not `full` or `stale`, `run` removes each hold whose ID is not in the list.
@@ -1068,7 +1068,9 @@ class Run:
                 detail = f"the log cannot take a line ({errno_name(blocked)}); no apply was made"
                 self.log_not_writable(detail)
                 return EXIT["blocked"], None
-            waited = self.before_call(None)  # the item form keeps the deadline check at the top (PLAN-STORY-1010 scope)
+            waited = self.before_call(APPLY_LIMIT)  # PLAN-STORY-1105: each item apply, also a retry or a target
+            if waited is None:
+                return self.end("time-up", "done"), None
             at = now()  # D-11509: before the apply, so a mark written during the apply is later
             keys = apply_item(self.plan, identifier, self.args)
             keys["seconds_wait"] = waited
@@ -1116,7 +1118,7 @@ class Run:
                 at = timestamp(keys["next_at"]) if keys["next_at"] else None
                 if at is None:
                     return self.end(word, "blocked", "hour-budget came with no next_at"), None
-                if at > self.deadline:
+                if at + APPLY_LIMIT > self.deadline:  # PLAN-STORY-1105: the wait rule of the full form (D-11473)
                     return self.end("wait", "done", next_at=keys["next_at"]), None
                 pause(max(float(POLL), at - wall()))
                 self.calls = min(self.calls, 1)

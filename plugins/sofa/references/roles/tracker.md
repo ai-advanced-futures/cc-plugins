@@ -33,7 +33,7 @@ The outcome table that `run` follows:
 |---|---|
 | `published` | End, done. |
 | `part-done` | The next part, with the same fingerprint. |
-| `wait` | Sleep to `next_at`, or the pace when `next_at` is empty, then the next part. A `next_at` after the deadline ends the run, done. |
+| `wait` | Sleep to `next_at`, or the pace when `next_at` is empty, then the next part. When `next_at` plus the apply limit (480 s) is after the deadline, the run ends, done. |
 | `fingerprint-changed` | A new preview. The third in a row with no `part-done` between ends the run, next-tick. |
 | `busy`, `read-stopped` | Again after the pace. The third in a row ends the run, next-tick. |
 | `stopped`, `incomplete` | Plan `recover` and `check` 1 time. `recovered` gives a new preview. `recover-failed`, or a second stop with no part between, ends the run, blocked. |
