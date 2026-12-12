@@ -242,15 +242,16 @@ def same_episode(con, hold, rec, p):
 
 
 def after_time_limit(con, probe, rec, p):
-    """D4: REC is the stall that stopped a probe that its time limit failed. An attempt inside the window does not
-    make REC new, because the probe dispatch itself can open it. With no T_probe there is no time limit."""
+    """D4: REC is the stall that stopped a probe that its time limit failed. An attempt or a launch inside the
+    window does not make REC new, because the probe dispatch itself can make it (PLAN-STORY-1147). The check of
+    verified progress starts at the admission. With no T_probe there is no time limit."""
     if probe["result"] != "fail" or "T_probe" not in p:
         return False
     station, admitted, t = probe["station"], probe["admitted_at"], rec["observed_at"]
     end = iso(secs(admitted) + p["T_probe"])
     return not (con.execute("SELECT 1 FROM attempts WHERE station = ? AND opened_at > ? AND opened_at <= ?",
                             (station, end, t)).fetchone()
-                or launch_between(con, station, admitted, t) or progress(con, station, admitted, t))
+                or launch_between(con, station, end, t) or progress(con, station, admitted, t))
 
 
 def new_stalls(con, hold, p, since):
