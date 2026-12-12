@@ -8,7 +8,7 @@ from pathlib import Path
 import yaml
 
 from dddlib import DataError, UsageError, logbook, regen, schema, standard
-from dddlib.bundle import read_whole, ref_of
+from dddlib.bundle import PAGE_REF_RE, read_whole, ref_of
 from dddlib.config import bundle_dir
 from dddlib.ids import resolve
 from dddlib.links import END, START
@@ -42,6 +42,31 @@ def _save(root, path, page, frontmatter, actor) -> Path:
     write_text(path, dump(order_keys(frontmatter), page.body))
     regen.write(root)
     return path
+
+
+SOURCE_FIELD = "sources"
+
+
+def _source_id(target: str) -> str:
+    """The ID or alias of a sources target. A page path must be in the Source folder (STORY-30)."""
+    directory = schema.types()[schema.edges()[SOURCE_FIELD]["targets"][0]]["directory"]
+    if target.startswith("/"):
+        if not PAGE_REF_RE.match(target) or not target.startswith(f"/{directory}/"):
+            raise UsageError(f"the sources edge takes a Source page: /{directory}/<ID>.md, not {target}")
+        return Path(target).stem
+    return target
+
+
+def _source_entry(bundle, target: str) -> dict:
+    """The full SourceRef of the Source page that `target` names (STORY-30)."""
+    path = resolve(bundle, _source_id(target))
+    page = bundle.pages.get(path)
+    if page is None or page.type != "Source":
+        raise DataError(f"{path.stem} is not a Source page, so it cannot be a sources entry")
+    resource = page.frontmatter.get("resource")
+    if not isinstance(resource, str) or not resource.strip():
+        raise DataError(f"{path.stem} has no resource, so the sources entry cannot be written")
+    return {"id": path.stem, "resource": resource}
 
 
 def set_fields(root, key, pairs, actor) -> Path:
@@ -194,9 +219,24 @@ def link(root, key, field, target, actor, remove=False) -> Path:
     edges = schema.edges()
     if field not in edges:
         raise UsageError(f"{field} is not an edge of ddd: use {', '.join(edges)}")
-    _bundle, path, page = _load(root, key)
+    bundle, path, page = _load(root, key)
     frontmatter = dict(page.frontmatter)
     current = frontmatter.get(field)
+    if field == SOURCE_FIELD:
+        values = list(current or [])
+        if remove:
+            target_id = _source_id(target)
+            kept = [v for v in values if not (
+                v == target
+                or (isinstance(v, dict) and (v.get("id") == target_id or target in v.values())))]
+            if kept == values:
+                raise DataError(f"{key} has no {field} link to {target}")
+            frontmatter[field] = kept
+        else:
+            entry = _source_entry(bundle, target)
+            if not any(isinstance(v, dict) and v.get("id") == entry["id"] for v in values):
+                frontmatter[field] = values + [entry]
+        return _save(root, path, page, frontmatter, actor)
     if edges[field]["multivalued"]:
         values = list(current or [])
         if remove:
