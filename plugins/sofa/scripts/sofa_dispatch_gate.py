@@ -133,15 +133,13 @@ def route_host(env):
 
 
 def profile_of_record(con, rec):
-    """The profile of 1 stall record (PR 4477 item 1): with a generation, the last row of its station and
-    generation at or before its time; else the last row of its station at or before its time."""
-    if rec["generation"] is not None:
-        row = con.execute("SELECT * FROM dispatch_profiles WHERE station = ? AND generation = ? AND recorded_at <= ? "
-                          "ORDER BY recorded_at DESC, id DESC", (rec["station"], rec["generation"],
-                                                                 rec["observed_at"])).fetchone()
-    else:
-        row = con.execute("SELECT * FROM dispatch_profiles WHERE station = ? AND recorded_at <= ? "
-                          "ORDER BY recorded_at DESC, id DESC", (rec["station"], rec["observed_at"])).fetchone()
+    """The profile of 1 stall record (PLAN-STORY-1128 D1, D-12031): the last row of its station and generation at or
+    before its time, else the last row of its station at or before its time. A --resume and a respawn open a
+    generation that has no row."""
+    # With no generation in the record, the first sort key is NULL for each row, so the last row is first.
+    row = con.execute("SELECT * FROM dispatch_profiles WHERE station = ? AND recorded_at <= ? "
+                      "ORDER BY generation = ? DESC, recorded_at DESC, id DESC",
+                      (rec["station"], rec["observed_at"], rec["generation"])).fetchone()
     return dict(row) if row else None
 
 
@@ -213,19 +211,26 @@ def launch_between(con, station, a, b):
                        (station, a, b)).fetchone() is not None
 
 
-def same_episode(con, hold, rec, group_start):
-    """A second record of 1 stall episode that the hold already holds."""
+def group_start(hold, p):
+    return iso(secs(hold["opened_at"]) - p.get("W", 0)) if "W" in p else "0000"
+
+
+def same_episode(con, hold, rec, p):
+    """A second record of 1 stall episode that the hold already holds, or the first record of a probe station after
+    the time limit that already failed its probe (PLAN-STORY-1128 D3, D4)."""
     if hold["scope"] == EXECUTOR:
         return False
-    # A station with a probe of the hold admitted before the record: only probe_excused excuses it (spec T21, R1).
-    if con.execute("SELECT 1 FROM dispatch_probes WHERE hold = ? AND station = ? AND admitted_at <= ?",
-                   (hold["hold"], rec["station"], rec["observed_at"])).fetchone():
-        return False
-    for e in con.execute("SELECT * FROM stall_events WHERE station = ? AND id != ? AND observed_at >= ? "
-                         "AND observed_at <= ? ORDER BY observed_at, id",
-                         (rec["station"], rec["id"], group_start, rec["observed_at"])):
-        if (e["observed_at"], e["id"]) > (rec["observed_at"], rec["id"]) or not record_in_scope(con, hold, e):
+    probe = con.execute("SELECT * FROM dispatch_probes WHERE hold = ? AND station = ? AND admitted_at <= ? "
+                        "ORDER BY admitted_at DESC", (hold["hold"], rec["station"], rec["observed_at"])).fetchone()
+    since = probe["admitted_at"] if probe else group_start(hold, p)
+    earlier = False
+    for e in con.execute("SELECT * FROM stall_events WHERE station = ? AND observed_at >= ? AND observed_at <= ?",
+                         (rec["station"], since, rec["observed_at"])):
+        if (e["observed_at"], e["id"]) >= (rec["observed_at"], rec["id"]) or not record_in_scope(con, hold, e):
             continue
+        if probe and probe_excused(con, hold, e):
+            continue
+        earlier = True
         if e["generation"] is not None and rec["generation"] is not None:
             if e["generation"] == rec["generation"] and \
                     not progress(con, rec["station"], e["observed_at"], rec["observed_at"]):
@@ -233,20 +238,27 @@ def same_episode(con, hold, rec, group_start):
         elif e["session"] == rec["session"] and \
                 not launch_between(con, rec["station"], e["observed_at"], rec["observed_at"]):
             return True
-    return False
+    return bool(probe) and not earlier and after_time_limit(con, probe, rec, p)
 
 
-def group_start(hold, p):
-    return iso(secs(hold["opened_at"]) - p.get("W", 0)) if "W" in p else "0000"
+def after_time_limit(con, probe, rec, p):
+    """D4: REC is the stall that stopped a probe that its time limit failed. An attempt inside the window does not
+    make REC new, because the probe dispatch itself can open it. With no T_probe there is no time limit."""
+    if probe["result"] != "fail" or "T_probe" not in p:
+        return False
+    station, admitted, t = probe["station"], probe["admitted_at"], rec["observed_at"]
+    end = iso(secs(admitted) + p["T_probe"])
+    return not (con.execute("SELECT 1 FROM attempts WHERE station = ? AND opened_at > ? AND opened_at <= ?",
+                            (station, end, t)).fetchone()
+                or launch_between(con, station, admitted, t) or progress(con, station, admitted, t))
 
 
 def new_stalls(con, hold, p, since):
     """The new grouped stalls in the scope of the hold after SINCE."""
-    start = group_start(hold, p)
     out = []
     for rec in con.execute("SELECT * FROM stall_events WHERE observed_at > ? ORDER BY observed_at, id", (since,)):
         if record_in_scope(con, hold, rec) and not probe_excused(con, hold, rec) \
-                and not same_episode(con, hold, rec, start):
+                and not same_episode(con, hold, rec, p):
             out.append(rec)
     return out
 
@@ -258,7 +270,7 @@ def not_new(con, p, rec):
     if not last:
         return False
     h = last[-1]
-    return probe_excused(con, h, rec) or same_episode(con, h, rec, group_start(h, p))
+    return probe_excused(con, h, rec) or same_episode(con, h, rec, p)
 
 
 def covered(con, rec):
@@ -311,6 +323,9 @@ def trigger(con, p, missing, now, executor):
 
 
 def fail(con, h, p, now, ev):
+    """The hold goes back to its wait. The caller gave `fail` to each probe that failed; a probe that is still in
+    flight gets `ended`, so it cannot fail at a later step (PLAN-STORY-1128 D2)."""
+    con.execute("UPDATE dispatch_probes SET result = 'ended' WHERE hold = ? AND result IS NULL", (h["hold"],))
     f = h["failed_probes"] + 1
     state = "held" if f >= p["P"] else "open"
     cool = iso(now + min(p["T_cool"] * 2 ** f, p["T_cool_max"]))
@@ -324,6 +339,9 @@ def step_hold(con, h, p, missing, now, t):
         return
     stalls = new_stalls(con, h, p, h["updated_at"])
     if stalls:                                                                      # step 5: a new grouped stall
+        for rec in stalls:
+            con.execute("UPDATE dispatch_probes SET result = 'fail' WHERE hold = ? AND station = ? "
+                        "AND admitted_at <= ? AND result IS NULL", (h["hold"], rec["station"], rec["observed_at"]))
         fail(con, h, p, now, f"stall:{stalls[-1]['id']}")
         return
     if h["state"] == "open":                                                        # step 2: cooling
@@ -333,6 +351,7 @@ def step_hold(con, h, p, missing, now, t):
         return
     # step 4: the results of the probes of this step
     step_start = h["updated_at"]
+    late = None
     for pr in con.execute("SELECT * FROM dispatch_probes WHERE hold = ? AND result IS NULL", (h["hold"],)).fetchall():
         end = iso(secs(pr["admitted_at"]) + p["T_probe"])
         if h["scope"] != EXECUTOR and progress(con, pr["station"], pr["admitted_at"], end, pr["generation"]):
@@ -341,8 +360,10 @@ def step_hold(con, h, p, missing, now, t):
         elif now > secs(end):
             con.execute("UPDATE dispatch_probes SET result = 'fail' WHERE hold = ? AND station = ? AND admitted_at = ?",
                         (h["hold"], pr["station"], pr["admitted_at"]))
-            fail(con, h, p, now, f"probe:{pr['station']}.{pr['generation']}")
-            return
+            late = pr
+    if late is not None:
+        fail(con, h, p, now, f"probe:{late['station']}.{late['generation']}")
+        return
     # The min keeps the cap at R_max; the hold also closes at cap >= R_max, so the min changes no result today.
     cap = min(2 ** (h["step"] - 1), p["R_max"])
     ok = con.execute("SELECT COUNT(*) FROM dispatch_probes WHERE hold = ? AND admitted_at >= ? AND result = 'ok'",
