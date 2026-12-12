@@ -783,7 +783,7 @@ CLAIM_TIMES = {"heartbeat_at", "lease_expires_at"}  # a lease renewal changes no
 
 
 def _plan_fields(fields):
-    kept = {k: v for k, v in fields.items() if k != "github"}
+    kept = {k: v for k, v in fields.items() if k not in ("github", "jira")}  # no binding of a tracker provider
     if isinstance(kept.get("claim"), dict):
         kept["claim"] = {k: v for k, v in kept["claim"].items() if k not in CLAIM_TIMES}
     return kept

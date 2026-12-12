@@ -78,6 +78,17 @@
                            blocked or try-again word. `item-failed` (a Plan error that names the applied item) holds
                            the item with the reason `failed` and goes on; `gone` (a record that is not in the store)
                            holds nothing and reads `due` again (PLAN-STORY-1022).
+  run --provider jira --actor ACTOR [--max-writes N] [--minutes M]
+                           1 Jira round (PLAN-FEATURE-99): the Jira status must be ready or verified; then 1 `jira
+                           preview`; 0 creates and 0 updates end the round as `same`; else `jira apply --fingerprint H
+                           --part` until `complete`. It uses the outcome words of the GitHub round, and `held` for a
+                           complete result with held items. A failure ends only the Jira round.
+  start|stop|status|resume|watch --provider jira
+                           the Jira publisher process (`start` takes --actor and no --writer). It runs a round, then a
+                           round each 60 seconds; a round with no create and no update writes nothing. Its files are in
+                           .sofa/publish-jira/ (the lock, the log, the held file), and its heartbeat is the key
+                           publish.jira.heartbeat. It shares no file with the GitHub publisher and runs also when the
+                           GitHub publication is off. With no `--provider`, each word is the GitHub form.
   overwrite --writer LOGIN --actor ACTOR ID KEY...
                            write the Plan value of KEY over a board change of item ID, and end its hold (PLAN-STORY-988)
   recover --actor ACTOR    finish the incomplete write of a stopped part, then check Plan (a command for a person)
@@ -108,6 +119,7 @@ import os
 from pathlib import Path
 import re
 import signal
+import stat
 import subprocess
 import sys
 import threading
@@ -342,6 +354,8 @@ def ask(plan, args, limit=None):
     try:
         if args[0] == "github":
             code, out, err = guarded_run(plan, args, limit=limit, runner=run)
+        elif args[0] == "jira":
+            code, out, err = sofa_publication.jira_guarded_run(plan, args, limit=limit, runner=run)
         else:
             code, out, err = run([*plan.command, *args], cwd=plan.root, limit=limit)
     except PlanTimeout:
@@ -1237,9 +1251,9 @@ def state_store(root, *args, limit=30):
     return done.returncode, done.stdout
 
 
-def heartbeat_of(root):
+def heartbeat_of(root, key=HEARTBEAT_KEY):
     """The heartbeat value, or None."""
-    code, out = state_store(root, "kv", "get", HEARTBEAT_KEY)
+    code, out = state_store(root, "kv", "get", key)
     try:
         value = json.loads(out) if code == 0 else None
     except ValueError:
@@ -1366,18 +1380,32 @@ def serve_run(plan, files, saved):
 
 
 class Paths:
-    def __init__(self, root):
-        self.folder = Path(root) / ".sofa" / "publish"
+    def __init__(self, root, provider="github"):
+        # PLAN-FEATURE-99: the Jira publisher process has its own folder.
+        self.folder = Path(root) / ".sofa" / (JIRA_FOLDER if provider == "jira" else "publish")
+        self.heartbeat = JIRA_HEARTBEAT_KEY if provider == "jira" else HEARTBEAT_KEY
+        self.root, self.provider = root, provider
         self.lock = self.folder / "publisher.lock"
         self.saved = self.folder / "publisher.json"
         self.log = self.folder / "publisher.log"
         self.resume = self.folder / "resume"
 
+    def make_folder(self):
+        """Make the folder of the process. The Jira folder is private (mode 700, each file 600)."""
+        if self.provider == "jira":
+            private_folder(self.folder)
+        else:
+            self.folder.mkdir(parents=True, exist_ok=True)
 
-def command_serve(root, run_once):
+    def beat(self):
+        """The heartbeat of the publisher process of these paths. The GitHub form is the call of before PLAN-FEATURE-99."""
+        return heartbeat_of(self.root, JIRA_HEARTBEAT_KEY) if self.provider == "jira" else heartbeat_of(self.root)
+
+
+def command_serve(root, run_once, provider="github"):
     """Only `start` calls it. Exit 2 when another process holds the lock."""
-    paths = Paths(root)
-    paths.folder.mkdir(parents=True, exist_ok=True)
+    paths = Paths(root, provider)
+    paths.make_folder()
     handle = os.open(paths.lock, os.O_RDWR | os.O_CREAT, 0o600)
     try:
         fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -1395,9 +1423,9 @@ def command_serve(root, run_once):
             with lock:
                 value = {"at": now(), "pid": os.getpid(), "state": holder["p"].state, "script": SCRIPT,
                          "last_end": holder["p"].last_end}
-                state_store(root, "kv", "set", HEARTBEAT_KEY, json.dumps(value, sort_keys=True))
+                state_store(root, "kv", "set", paths.heartbeat, json.dumps(value, sort_keys=True))
 
-        holder["p"] = Publisher(root, run_once, beat)
+        holder["p"] = (JiraPublisher if provider == "jira" else Publisher)(root, run_once, beat)
 
         def thread():
             while not STOP.wait(HEARTBEAT_SECONDS):
@@ -1411,23 +1439,27 @@ def command_serve(root, run_once):
 
 
 def command_start(root, args):
-    paths = Paths(root)
-    paths.folder.mkdir(parents=True, exist_ok=True)
+    jira = args.provider == "jira"
+    if jira and args.writer is not None:
+        raise Usage("the Jira publisher takes no --writer")
+    paths = Paths(root, args.provider)
+    paths.make_folder()
     holder = lock_holder(paths.lock)
     if holder is not None:
         print(f"running pid {holder}")
         return 0
-    if not LOGIN.fullmatch(args.writer) or not LOGIN.fullmatch(args.actor):
+    if not (jira or LOGIN.fullmatch(args.writer)) or not LOGIN.fullmatch(args.actor):
         raise Usage("--writer or --actor has a form that sofa-publish does not take")
     temporary = paths.saved.with_name(f"publisher.json.{os.getpid()}.tmp")
     handle = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(handle, "w", encoding="utf-8") as out:
-        json.dump({"writer": args.writer, "actor": args.actor}, out, sort_keys=True)
+        json.dump({"actor": args.actor} if jira else {"writer": args.writer, "actor": args.actor}, out, sort_keys=True)
     os.chmod(temporary, 0o600)
     os.replace(temporary, paths.saved)
     log = os.open(paths.log, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
     try:
-        process = subprocess.Popen([sys.executable, SCRIPT, "--repo", str(root), "serve"], stdin=subprocess.DEVNULL,
+        serve = ["serve", "--provider", "jira"] if jira else ["serve"]
+        process = subprocess.Popen([sys.executable, SCRIPT, "--repo", str(root), *serve], stdin=subprocess.DEVNULL,
                                    stdout=log, stderr=log, start_new_session=True, close_fds=True, cwd=str(root))
     finally:
         os.close(log)
@@ -1438,10 +1470,10 @@ def command_start(root, args):
             if process.returncode == 2 and holder:  # another start took the lock in the same moment
                 print(f"running pid {holder}")
                 return 0
-            print(f"sofa-publish: serve ended at once (exit {process.returncode}); read .sofa/publish/publisher.log",
+            print(f"sofa-publish: serve ended at once (exit {process.returncode}); read .sofa/{paths.folder.name}/publisher.log",
                   file=sys.stderr)
             return 1
-        beat = heartbeat_of(root)
+        beat = paths.beat()
         if beat and beat.get("pid") == process.pid:  # a pid is new for each process
             print(f"started pid {process.pid}")
             return 0
@@ -1451,9 +1483,9 @@ def command_start(root, args):
     return 1
 
 
-def command_stop(root):
+def command_stop(root, provider="github"):
     """SIGTERM to the holder, and no SIGKILL: a stop in the middle of an apply can leave an incomplete write."""
-    paths = Paths(root)
+    paths = Paths(root, provider)
     pid = lock_holder(paths.lock)
     if not (pid and pid > 1):  # never 0 or 1: os.kill(0, ...) reaches the process group of the caller
         print("not running")
@@ -1474,20 +1506,26 @@ def command_stop(root):
     return 1
 
 
-def command_status(root):
-    beat = heartbeat_of(root)
-    pid = lock_holder(Paths(root).lock)
+def command_status(root, provider="github"):
+    paths = Paths(root, provider)
+    beat = paths.beat()
+    pid = lock_holder(paths.lock)
     print(json.dumps({"heartbeat": beat, "publisher": {"pid": pid} if pid is not None else None}, sort_keys=True))
     old = age(beat)
     return 0 if pid is not None and old is not None and old <= STALE_SECONDS else 1
 
 
-def command_resume(root):
-    beat = heartbeat_of(root)
+def command_resume(root, provider="github"):
+    paths = Paths(root, provider)
+    beat = paths.beat()
     if not beat or beat.get("state") != "blocked":
         print("sofa-publish: the publisher is not blocked", file=sys.stderr)
         return 1
-    Paths(root).resume.touch()
+    if provider == "jira":
+        paths.make_folder()
+        os.close(os.open(paths.resume, os.O_WRONLY | os.O_CREAT, 0o600))
+    else:
+        paths.resume.touch()
     print("resumed")
     return 0
 
@@ -1540,13 +1578,349 @@ class Watch:
             out.append(line)
 
 
-def command_watch(root):
+def command_watch(root, provider="github"):
+    if provider == "jira":
+        return jira_watch(root)
     print(json.dumps({"type": "watch-start", "at": now(), "pid": os.getpid()}), flush=True)
     watch = Watch(lambda: heartbeat_of(root), Files(root).holds)
     while True:
         for line in watch.lines():
             print(json.dumps(line, sort_keys=True), flush=True)
         time.sleep(WATCH_SECONDS)
+
+
+def jira_watch(root, rounds=None):
+    """The watch of the Jira publisher process: the lines of `Watch`, each with `provider: jira`. It reads the Jira
+    heartbeat and the Jira held file. `rounds` is the number of reads of a test; None is no end."""
+    print(json.dumps({"type": "watch-start", "at": now(), "pid": os.getpid(), "provider": "jira"}), flush=True)
+    watch = JiraWatch(lambda: heartbeat_of(root, JIRA_HEARTBEAT_KEY), JiraFiles(root).holds)
+    while rounds is None or rounds > 0:
+        for line in watch.lines():
+            print(json.dumps({**line, "provider": "jira"}, sort_keys=True), flush=True)
+        if rounds is not None:
+            rounds -= 1
+            if rounds == 0:
+                break
+        time.sleep(WATCH_SECONDS)
+    return 0
+
+
+# ---- the Jira round and the Jira publisher process (PLAN-FEATURE-99, spec section 7) ----
+# The Jira publisher is a second detached process of the form of ADR-0045. Its files are in .sofa/publish-jira/, and
+# its heartbeat has its own key: it reads and writes no file of the GitHub publisher.
+
+# `sofa-publish --repo <main folder> run --provider jira --actor A [--max-writes N] [--minutes M]` (PLAN-FEATURE-99):
+# 1 Jira round. `jira_status` must be `ready` or `verified`, else exit 2. Then 1 `jira preview`; with 0 creates and 0
+# updates the round ends as `same`, and the `held` rows of the preview become the held file. Else `jira apply
+# --fingerprint H --actor A --part` until `complete`. The words: `published` (`published: true`), `held` (`complete:
+# true`, `published: false` and held rows), `same`, `wait` (a `rate-limit` stop, with `next_at`, no sleep) and `time-
+# up` end done (exit 0); `fingerprint-changed`, `busy` and `read-stopped` end next-tick (exit 3); each other word ends
+# blocked (exit 1); `part-done` gives the next part. The lines have `provider: jira`; the end line has `held` and
+# `held_items` (`id`, `reason`). The files are `.sofa/publish-jira/log.jsonl`, `run.lock` and `held.json` (`{id:
+# {reason, plan_hash}}`). The round has no pace, no recover and no retry. With no `--provider`, `run` is the GitHub
+# round and needs `--writer`. `sofa-publish --repo <main folder> start|stop|status|resume|watch --provider jira`
+# (PLAN-FEATURE-99, D-11764): the Jira publisher process, a second process of the form of ADR-0045. `start --provider
+# jira --actor A` takes no `--writer`, saves `{actor}` in `.sofa/publish-jira/publisher.json` and starts `serve
+# --provider jira`. The process shares no state with the GitHub publisher: its lock, saved arguments, log and resume
+# file are in `.sofa/publish-jira/`, its heartbeat is the key `publish.jira.heartbeat`, and a `published` end saves
+# `tracker.plan.jira.published`. It runs also when the GitHub publication is off. After a `published`, `same` or
+# `held` end it waits 60 seconds (`POLL`); a round with no work writes no line. A blocked end (a refusal, a failure, a
+# status that is not `ready` or `verified`) writes its line, and the process runs no round until `resume --provider
+# jira`, as the GitHub publisher does (answer of the owner, 2026-12-12). A disabled publication gives the state
+# `disabled` and no line. `watch --provider jira` (`JiraWatch`) prints the lines of the GitHub watch with `provider:
+# jira`: `publisher-blocked` 1 time for each blocked end, `publisher-held` 1 time for each (id, reason),
+# `publisher-attention` and `publisher-stale`. The monitor `publish-watch-jira` and the skill of that name start it.
+# Each word with no `--provider` is the GitHub form.
+JIRA_FOLDER = "publish-jira"
+JIRA_HEARTBEAT_KEY = "publish.jira.heartbeat"
+JIRA_PUBLISHED_KEY = "tracker.plan.jira.published"
+JIRA_DISABLED = "the Jira publication is disabled"
+# The Plan texts of a full Jira apply that have a word. The other words are the words of the GitHub round. A create
+# with an unknown outcome is not here: the full apply holds that item with the reason `stopped` and exits 0.
+# `mapping-changed`: the mapping file has another hash than the approved one; a person does the setup again (blocked).
+JIRA_TEXTS = (("mapping-changed", (sofa_publication.JIRA_MAPPING_CHANGED,)), *KNOWN_TEXTS)
+# The words that end a Jira round with "try again in the next round". Each other failure word ends it blocked.
+JIRA_NEXT_TICK = ("fingerprint-changed", "busy", "read-stopped")
+JIRA_DONE = ("published", "same", "held", "wait", "time-up")
+# A fingerprint goes into a Plan command as 1 argument: no leading `-`.
+JIRA_FINGERPRINT = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
+
+
+def private_folder(folder):
+    """Make the folder of the Jira publisher with mode 700, and give each file in it mode 600, also when the folder
+    or a file is there with another mode. The log and the held file hold Plan and Jira error texts."""
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if stat.S_IMODE(folder.stat().st_mode) != 0o700:
+        os.chmod(folder, 0o700)
+    for path in folder.iterdir():
+        try:
+            found = path.lstat()
+            if stat.S_ISREG(found.st_mode) and stat.S_IMODE(found.st_mode) != 0o600:
+                os.chmod(path, 0o600)
+        except FileNotFoundError:
+            continue  # a temporary file that its writer moved
+
+
+class JiraFiles(Files):
+    """The log, the lock and the held file of the Jira round. The folder has mode 700 and each file mode 600."""
+
+    def __init__(self, root):
+        super().__init__(root)
+        self.folder = Path(root) / ".sofa" / JIRA_FOLDER
+        self.log = self.folder / "log.jsonl"
+        self.lock = self.folder / "run.lock"
+        self.held = self.folder / "held.json"
+
+    def save_holds(self, holds):
+        private_folder(self.folder)
+        temporary = self.held.with_name(f"held.json.{os.getpid()}.tmp")
+        handle = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(handle, "w", encoding="utf-8") as out:
+            out.write(json.dumps(holds, sort_keys=True))
+        os.chmod(temporary, 0o600)
+        os.replace(temporary, self.held)
+
+    def append(self, line):
+        private_folder(self.folder)
+        os.close(os.open(self.log, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600))  # a new log starts with mode 600
+        super().append(line)
+
+    def run_lock(self):
+        private_folder(self.folder)
+        return super().run_lock()
+
+
+def jira_word(text):
+    for word, texts in JIRA_TEXTS:
+        if any(known in text for known in texts):
+            return word
+    return "refused"
+
+
+def held_rows(result):
+    """The rows {id, reason} of `held` of a Jira apply result. A row with no item ID is not a row."""
+    found = {}
+    for entry in result.get("held") if isinstance(result.get("held"), list) else []:
+        if isinstance(entry, dict) and isinstance(entry.get("id"), str) and ITEM_ID.fullmatch(entry["id"]):
+            found[entry["id"]] = one_line(entry.get("reason")) if isinstance(entry.get("reason"), str) else "held"
+    return found
+
+
+def written(result):
+    """The number of items that 1 `jira apply --fingerprint` call wrote: `writes` of Plan. A Plan with no `writes` gives
+    the rows of `items`: each is an item that the call published (it counts an item with the outcome `same` too)."""
+    writes = number(result.get("writes"))
+    if writes is None and isinstance(result.get("items"), list):
+        return len(result["items"])
+    return writes
+
+
+def jira_round(plan, args, memory=None):
+    """1 Jira round. Give its end line. `memory` is the state of the publisher process between its rounds: with it, a
+    round with no work writes no line. A blocked end always writes its line: the next round comes only after `resume`.
+    An item that Plan holds with a mark is not work: Plan gives it in `held` of the preview and not in `creates` or
+    `updates`. A `stopped` item (a create with an unknown outcome) has no mark and is a create again: each round tries
+    it, and `same_holds` keeps its lines to 1 time. At `complete: true` the held rows are the rows of that result."""
+    minutes = args.minutes if args.minutes is not None else RUN_MINUTES
+    if not 1 <= minutes <= 240:
+        raise Usage("--minutes is a number from 1 to 240")
+    if args.max_writes is not None and not 1 <= args.max_writes <= 100:
+        raise Usage("--max-writes is a number from 1 to 100")
+    files = JiraFiles(plan.root)
+    with files.run_lock():
+        status = sofa_publication.jira_status(plan.root)
+        if status["status"] not in ("ready", "verified"):
+            raise Usage(one_line(f"the Jira publication is {status['status']}"
+                                 + (f": {status['reason']}" if status.get("reason") else "")))
+        started = wall()
+        run_id = now()
+        deadline = started + minutes * 60
+        counts = {"parts": 0, "writes": 0, "previews": 0}
+        held = {}
+
+        def line(keys):
+            return write(files, {"command": "run", "provider": "jira", "run": run_id, **keys})
+
+        def same_holds(word):
+            """True when the process had a `held` end with the same held rows in its last round, and this round wrote
+            no item. An item with the reason `stopped` has no hold mark in Plan (a create with an unknown outcome): each
+            poll tries it again, and the line of its hold is written 1 time."""
+            return (memory is not None and word == "held" and counts["writes"] == 0 and counts["parts"] == 0
+                    and memory.get("held") == held)
+
+        def end(word, detail=None, next_at=None, complete=False, quiet=False):
+            klass = "done" if word in JIRA_DONE else "next-tick" if word in JIRA_NEXT_TICK else "blocked"
+            quiet = quiet or same_holds(word)
+            if memory is not None:
+                memory["held"] = dict(held) if word == "held" else None
+            if complete:
+                # The held file of the watch: the items that this fingerprint cannot publish.
+                files.save_holds({key: {"reason": reason, "plan_hash": fingerprint} for key, reason in held.items()})
+            elif held:
+                files.save_holds({**files.holds(), **{key: {"reason": reason, "plan_hash": fingerprint}
+                                                      for key, reason in held.items()}})
+            keys = {"end": True, "class": klass, "outcome": word, **counts, "seconds": round(wall() - started, 1),
+                    "held": len(held), "held_items": [{"id": key, "reason": held[key]} for key in sorted(held)]}
+            if detail is not None:
+                keys["detail"] = detail
+            if next_at is not None:
+                keys["next_at"] = next_at
+            if quiet:
+                return {"at": now(), "command": "run", "provider": "jira", "run": run_id, **keys}
+            return line(keys)
+
+        fingerprint = None
+        counts["previews"] += 1
+        try:
+            _, preview, error = ask(plan, ["jira", "preview", "--json"], limit=PREVIEW_LIMIT)
+        except PlanTimeout as exc:
+            return end("read-stopped", one_line(exc))
+        if error is not None:
+            return end(jira_word(error), error)
+        fingerprint = preview.get("fingerprint")
+        creates, updates = number(preview.get("creates")), number(preview.get("updates"))
+        if not isinstance(fingerprint, str) or not JIRA_FINGERPRINT.fullmatch(fingerprint) or None in (creates, updates):
+            fingerprint = None
+            return end("refused", "the preview has a form that this script cannot read")
+        if creates + updates == 0:
+            # No work. The held items of the preview are the held items of now: the watch reports each 1 time.
+            held.update(held_rows(preview))
+            return end("same", complete=True, quiet=memory is not None)
+        while True:
+            if wall() >= deadline:
+                return end("time-up")
+            fault = files.log_takes_a_line()
+            if fault is not None:
+                # PLAN-STORY-662: no apply when the log cannot take its line. The line goes only to stdout.
+                keys = {"at": now(), "command": "run", "provider": "jira", "run": run_id, "end": True,
+                        "class": "blocked", "outcome": "log-not-writable",
+                        "detail": f"the log cannot take a line ({errno_name(fault)})", **counts}
+                print(json.dumps(keys, sort_keys=True))
+                return keys
+            command = ["jira", "apply", "--fingerprint", fingerprint, "--actor", args.actor, "--part"]
+            if args.max_writes is not None:
+                command += ["--max-writes", str(args.max_writes)]
+            begun = time.monotonic()
+            try:
+                _, result, error = ask(plan, [*command, "--json"])
+            except PlanTimeout as exc:
+                return end("stopped", one_line(exc))
+            keys = {"fingerprint": fingerprint, "seconds_apply": round(time.monotonic() - begun, 1)}
+            if error is not None:
+                word = jira_word(error)
+                line({**keys, "outcome": word, "detail": error})
+                return end(word, error)
+            rows = held_rows(result)
+            if result.get("complete") is True:
+                # The last result names each item that is held now. A row of an earlier part can be published by a
+                # later part (a create with an unknown outcome that the next call adopts), so it does not count.
+                held.clear()
+            held.update(rows)
+            writes, stop, next_at = written(result), result.get("stopped"), result.get("next_at")
+            next_at = next_at if isinstance(next_at, str) and NEXT_AT.fullmatch(next_at) else None
+            counts["writes"] += writes or 0
+            keys.update(writes=writes, items_left=number(result.get("items_left")), held=len(rows))
+            if result.get("complete") is True and type(result.get("published")) is bool:
+                # `published` is true only with no held item. A result that says both is not a result of Plan.
+                if result["published"] and not held:
+                    word = "published"
+                elif not result["published"] and held:
+                    word = "held"
+                else:
+                    word = None
+                if word:
+                    if not same_holds(word):
+                        line({**keys, "outcome": word})
+                    return end(word, complete=True)
+            elif result.get("complete") is False and stop == "part-limit":
+                counts["parts"] += 1
+                line({**keys, "outcome": "part-done", "stopped": stop})
+                continue
+            elif result.get("complete") is False and stop == "rate-limit":
+                line({**keys, "outcome": "wait", "stopped": stop, "next_at": next_at})
+                return end("wait", next_at=next_at)
+            detail = "the apply gave a result that this script does not know"
+            line({**keys, "outcome": "refused", "detail": detail})
+            return end("refused", detail)
+
+
+def command_jira(plan, args):
+    """`run --provider jira`: 1 Jira round. Give the exit code. A failure ends only this round."""
+    return EXIT[jira_round(plan, args)["class"]]
+
+
+def jira_serve_run(plan, saved, memory):
+    """1 round of the Jira publisher process. Give its end line, or a line of the class not-started."""
+    args = argparse.Namespace(actor=saved["actor"], max_writes=None, minutes=None)
+    try:
+        return jira_round(plan, args, memory)
+    except Usage as exc:
+        if str(exc) in (JIRA_DISABLED, "a run is active"):
+            # The serve table: a publication that is off and a run of a person give no line of the watch.
+            detail = "publication is disabled" if str(exc) == JIRA_DISABLED else str(exc)
+            return {"class": "not-started", "outcome": "not-started", "detail": detail, "run": now()}
+        detail = str(exc)
+    except PlanFailure as exc:
+        detail = one_line(exc)[:DETAIL_LIMIT]
+    # A status that is not ready or verified, or a Plan that cannot start: a blocked end. The next round needs `resume`.
+    return {"class": "blocked", "outcome": "not-started", "detail": detail, "run": now()}
+
+
+class JiraPublisher(Publisher):
+    """The loop of `serve --provider jira`. After a round with no failure it polls: the next round comes POLL seconds
+    later, and its preview (no Jira call) decides if it writes. After a blocked end it runs no round until `resume
+    --provider jira`: this is the `step` of the GitHub publisher, with the resume file of the Jira folder. A `wait` end
+    (a rate limit), a `held` end and the poll go on with no command. Its state keys are not the GitHub keys."""
+
+    def __init__(self, root, run_once, beat, **options):
+        super().__init__(root, run_once, beat, **options)
+        self.resume_file = Paths(root, "jira").resume
+
+    def next_wait(self, end):
+        seconds, state = super().next_wait(end)
+        if end.get("class") == "done" and end.get("outcome") in ("published", "same", "held"):
+            return POLL, "waiting"
+        if end.get("class") == "done" and end.get("outcome") == "wait":
+            # A `next_at` that is in the past must not start the next round at once, each time.
+            return max(POLL, seconds), "waiting"
+        return seconds, state
+
+    def published(self, end):
+        keys = ("parts", "writes", "previews", "held")
+        self.save(JIRA_PUBLISHED_KEY, json.dumps({"run": end.get("run"), "at": end.get("at"),
+                                                  **{k: end[k] for k in keys if k in end}}, sort_keys=True))
+
+
+class JiraWatch(Watch):
+    """The watch of the Jira publisher process. A blocked end gives 1 line, as in the GitHub watch: the process runs
+    again only after `resume`, so each blocked end is 1 try of a person. A held item gives 1 line for each (id, reason)."""
+
+    def __init__(self, read_beat, read_holds, clock=time.time):
+        super().__init__(read_beat, dict, clock)  # the base watch reads no held item: this class reports them
+        self.read_jira_holds = read_holds
+        self.held = set()
+
+    def lines(self):
+        out = super().lines()
+        if any(line.get("type") == "publisher-stale" for line in out):
+            return out
+        stamp = datetime.fromtimestamp(self.clock(), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        for identifier, hold in sorted(self.read_jira_holds().items()):
+            key = (identifier, hold.get("reason"))
+            if key not in self.held:
+                self.held.add(key)
+                out.append({"type": "publisher-held", "at": stamp, "id": identifier, "reason": hold.get("reason")})
+        return out
+
+
+def run_provider(argv):
+    """The value of `--provider` of the command line, or github. It decides if `run` and `start` need `--writer`."""
+    for index, arg in enumerate(argv):
+        if arg == "--provider" and index + 1 < len(argv):
+            return argv[index + 1]
+        if arg.startswith("--provider="):
+            return arg.split("=", 1)[1]
+    return "github"
 
 
 GONE = "base and step are gone; use run (PLAN-STORY-983)"
@@ -1560,7 +1934,9 @@ def main(argv=None):
     for gone in ("base", "step"):
         commands.add_parser(gone, add_help=False)
     run_parser = commands.add_parser("run")
-    run_parser.add_argument("--writer", required=True)
+    # The Jira round has no writer login: the credential file names the account.
+    run_parser.add_argument("--writer", required=run_provider(argv) != "jira")
+    run_parser.add_argument("--provider", choices=("github", "jira"), default="github")
     run_parser.add_argument("--actor", required=True)
     run_parser.add_argument("--max-writes", type=int)
     run_parser.add_argument("--minutes", type=int)
@@ -1572,10 +1948,12 @@ def main(argv=None):
     recover = commands.add_parser("recover")
     recover.add_argument("--actor", required=True)
     start = commands.add_parser("start")
-    start.add_argument("--writer", required=True)
+    start.add_argument("--writer", required=run_provider(argv) != "jira")
     start.add_argument("--actor", required=True)
+    start.add_argument("--provider", choices=("github", "jira"), default="github")
     for name in ("serve", "stop", "status", "resume", "watch"):
-        commands.add_parser(name)
+        # PLAN-FEATURE-99: with `--provider jira`, the word is for the Jira publisher process and its own files.
+        commands.add_parser(name).add_argument("--provider", choices=("github", "jira"), default="github")
     # The gone commands take any old option and still give the fixed text (REMAINDER refuses a first `--option`).
     args, extra = parser.parse_known_args(argv)
     if extra and args.command not in ("base", "step"):
@@ -1588,6 +1966,8 @@ def main(argv=None):
         process = {"stop": command_stop, "status": command_status, "resume": command_resume, "watch": command_watch}
         if args.command in process:
             # PLAN-STORY-984: these read only the lock and the state store, so no Plan check stops them.
+            if args.provider == "jira":
+                return process[args.command](Path(args.repo).resolve(), "jira")
             return process[args.command](Path(args.repo).resolve())
         if args.command == "start":
             return command_start(Path(args.repo).resolve(), args)
@@ -1596,6 +1976,14 @@ def main(argv=None):
             raise Usage("this factory uses Product; select Plan before using sofa-publish")
         plan = Plan(root, profile)
         plan.check_source()
+        if args.command == "run" and args.provider == "jira":
+            if args.writer is not None:
+                raise Usage("the Jira round takes no --writer")
+            return command_jira(plan, args)
+        if args.command == "serve" and args.provider == "jira":
+            saved = json.loads(Paths(root, "jira").saved.read_text(encoding="utf-8"))
+            memory = {}
+            return command_serve(root, lambda: jira_serve_run(plan, saved, memory), "jira")
         files = Files(root)
         if args.command == "serve":
             saved = json.loads(Paths(root).saved.read_text(encoding="utf-8"))

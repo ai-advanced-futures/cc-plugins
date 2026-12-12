@@ -70,6 +70,19 @@ Published issue and board text follows the same display rule as Plan replies. Ep
 
 The board is a view of Plan, not another work store. Publication does not pull issue state or assignees into Plan. A partial result remains visible and must complete through a checked retry. See the [command reference](references/cli.md) for configuration, fingerprints, and refusals.
 
+## Publish to Jira
+
+Plan can also show the roadmap in 1 Jira project. The publication goes one way: the Plan value wins.
+
+1. Put the site, the account email and the API token in a JSON file outside the repository, with mode 600: `{"site": "https://example.atlassian.net", "email": "...", "token": "..."}`. Give its path with `--credentials PATH` or `PLAN_JIRA_CREDENTIALS`. Plan sends the credential only to that site.
+2. Run `jira discover --site https://example.atlassian.net --project DEMO`. It reads the issue types, the required fields, the statuses and the releases of the project, and it proposes a mapping with a reason for each kind. For a Milestone it lists each valid target in `milestone_options` (an issue type, a release, a label, or no projection), and you select 1.
+3. Write the mapping to `.claude/plan-jira.json` in the source root and commit it. The file says how a Milestone, an Epic, a Feature, a Story and a Task show in Jira: as an issue type, a release, a label, a checklist, or not at all. It holds no credential.
+4. Run `jira check`, then `jira preview`. The preview reads no Jira issue.
+5. Publish 1 parent item and 1 child item with `jira apply --item ID --actor ACTOR` (`jira candidates` proposes them, and names a release to publish first), and look at the 2 issues in Jira.
+6. Run `jira apply --fingerprint HASH --part --actor ACTOR` until the result has `complete: true`.
+
+Each issue holds the line `Plan item: <ID>` and a property with the Plan identity, so Plan finds its issue again and makes no duplicate. A value that a person changes in Jira is reported as a board change and is not written over without `--overwrite`. To stop the publication, stop the calls: Plan deletes nothing in Jira and keeps the references. See the [command reference](references/cli.md), "Jira publication".
+
 ## Requirements and completion evidence
 
 Milestones, Epics, and Features trace existing PRD pages. Plan code records source hashes to detect changed requirements. A Story gets its own trace only when it narrows the Feature's requirement coverage.

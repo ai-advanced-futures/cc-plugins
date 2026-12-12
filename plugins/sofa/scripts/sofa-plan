@@ -18,7 +18,8 @@ import subprocess
 import sys
 
 from sofa_plan import Plan, PlanFailure, run, selection
-from sofa_publication import command_words, configure_publication, disable, github_command
+from sofa_publication import (command_words, configure_publication, disable, disable_jira, github_command,
+                              jira_command, provider_of)
 
 # PLAN-STORY-781 (issue 3422). A plain file name in .sofa/redact/ (mode 0700) of the main folder; git must ignore it.
 REDACT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
@@ -98,11 +99,14 @@ def main():
         if backend != "plan":
             raise PlanFailure("this factory uses Product; select Plan before using sofa-plan")
         target = redact_target(root, args.redact) if args.redact is not None else None
-        if target and command_words(args.command)[:1] in (["publication"], ["github"]):
+        if target and command_words(args.command)[:1] in (["publication"], ["github"], ["jira"]):
             raise PlanFailure("--redact works only with a Plan command")
-        if args.command == ["publication", "disable"]:
-            print(json.dumps(disable(root)))
-            return 0
+        if args.command[0] == "publication":
+            # A disable needs no Plan profile, for each provider.
+            provider, rest = provider_of(args.command[1:])
+            if rest == ["disable"]:
+                print(json.dumps(disable_jira(root) if provider == "jira" else disable(root)))
+                return 0
         plan = Plan(root, profile)
         plan.check_source()
         words = command_words(args.command)
@@ -113,6 +117,9 @@ def main():
             return 0
         if len(words) == 2 and words[0] == "github":
             return github_command(plan, args.command, words[1])
+        if len(words) == 2 and words[0] == "jira":
+            # PLAN-FEATURE-99: each Jira command gets the saved credential location, and an apply gets the controls.
+            return jira_command(plan, args.command, words[1])
         if target:
             return run_redacted(plan, root, args.command, target)
         code, _, _ = run([*plan.command, *args.command], cwd=root, capture=False)

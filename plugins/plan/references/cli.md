@@ -111,7 +111,7 @@ The following table gives the command forms after the prefix:
 | `release TYPE NUMBER --actor ACTOR (--claim-token TOKEN \| --claim-token-file PATH)` | Return held work | Cleared claim; claimed or in-progress work becomes ready or blocked, while other work states stay unchanged |
 | `expire TYPE NUMBER --actor ACTOR` | End an expired claim | Cleared claim; live claims are refused |
 | `history ID` | Read saved operation events | Actors, times, requests, and changes. In the server form, the command reads with no store lock when the server answers, and it tries again for `PLAN_READ_RETRY` seconds before it waits for the store lock |
-| `PLAN_READ_RETRY=SECONDS` (environment) | Set the retry time of a read with no store lock in the server form (`list`, `show`, `history`, `ready`, `check`) | 0 to 60, default 5. `0` makes each read wait for the store lock. A value that is not a number, or is out of range, gives 5 |
+| `PLAN_READ_RETRY=SECONDS` (environment) | Set the retry time of a read with no store lock in the server form (`list`, `show`, `history`, `ready`, `check`, `jira preview`, `jira candidates`, `jira find`) | 0 to 60, default 5. `0` makes each read wait for the store lock. A value that is not a number, or is out of range, gives 5 |
 | `recover` | Complete each recorded incomplete write of a stopped command | The repaired IDs in `recovered`; not a fresh import |
 | `migrate` | Preview a copy from a Product roadmap | Proposed items and source mapping |
 | `migrate --apply` | Apply the previewed copy | Stable mapping to Beads IDs |
@@ -123,6 +123,15 @@ The following table gives the command forms after the prefix:
 | `github sweep [--json]` | Read the full board and compare each item with the `keys` of `wanted.json`. Mark each item that differs (reason `sweep`) or has no issue, card or milestone (reason `missing`); a mark that is there keeps its `since`. It takes no store lock and makes no GitHub write. It reads no board when the queue gives `full` or `stale`, when a full apply is `active`, or when fewer than 1000 GraphQL points are left (PLAN-STORY-989) | `sweep`: `full`, `stale`, `active`, `budget` (with `remaining` and `reset_at`) or `swept` (with `items`, `marked`, `missing`, `changed`, `orphans`, `errors`, `points` and `seconds`) |
 | `github mark ID... --reason TEXT` | Mark items as due for the next item apply. Each ID must name a publishable item of `wanted.json` (any case); an unknown ID stops the command, and it marks nothing. No store lock | `marked`, `since` |
 | `github apply --fingerprint HASH --writer LOGIN --actor ACTOR [--part [--max-writes N]]` | Publish the accepted preview as the configured writer, all at once or in parts. The board read and each GitHub call run with no store lock: only `plan-github.lock` stays held for the full call | Verified bindings and publication result (`complete`), a partial result with `next_at`, or a refusal with its cause |
+| `jira credentials [--credentials PATH]` | Check the credential file. No network call | `ok: true` and `site`, or an error with what to correct |
+| `jira discover --site URL --project KEY [--credentials PATH]` | Read the Jira project. Change nothing | `project`, `issue_types` (name, ID, level, subtask, `required`), `statuses`, `releases`, `proposal` (a full mapping with a `reason` for each kind), and `milestone_options` (each target that a Milestone can have) |
+| `jira check [--mapping PATH] [--credentials PATH]` | Compare the mapping file with a new discovery | `problems` (rows with `level`, `kind` and `text`) and `ok` |
+| `jira preview [--mapping PATH]` | Compare each projected record with the value published last. No Jira call | `fingerprint`, `creates`, `updates`, `unchanged`, `skipped`, `held` and `items` |
+| `jira preview --item ID` | The same compare for 1 item | `outcome` (`create`, `update`, `same`, `skipped`, `needs-target`, or the reason of a hold) and `keys` |
+| `jira candidates` | Propose the trial items. No Jira call | `parent` and `child` (ID, title, state, closed), or `child: null` |
+| `jira apply --item ID --actor ACTOR [--overwrite KEY]...` | Publish 1 item: find or create its issue, compare each key, write, and save its binding | `item`, `key`, `url`, `outcome`, `written`, `board_changes` and `warnings` |
+| `jira apply --fingerprint HASH --actor ACTOR [--part [--max-writes N]]` | Publish each due item: releases first, then parents before children | `published`, `complete`, `fingerprint`, `items_left`, `items`, `held`, `stopped` and `next_at` |
+| `jira find ID` | Look for the Jira issue of 1 item. Change nothing | `found`: keys with `property: true` or `false` |
 
 The creation options are `--description TEXT`, `--body-file PATH`, `--parent ID`, `--milestone ID`, repeatable `--trace PRD_REF`, `--item ID`, `--target-date DATE`, `--spec PATH`, and `--size SIZE`.
 Repeatable `--set FIELD=YAML` sets accepted fields, and `--link FIELD=TARGET` adds accepted relationships.
@@ -394,6 +403,231 @@ The publisher does not pull issue state or assignees into Plan.
   The message also gives the HTTP status and the `retry-after` seconds when GitHub sent them.
   Apply tests a failed call in this order, and the first match gives the kind: (1) `rate-limit`, when the header `x-ratelimit-remaining` is 0 or a GraphQL error has the type `RATE_LIMITED`; (2) `secondary-rate-limit`, when the status is 403 or 429 and the reply has a `retry-after` header, or the message says "secondary rate limit"; (3) `rate-limit`, when the message says "API rate limit exceeded"; (4) `timeout`, when GitHub says it could not respond in time; (5) `http`, for another status of 400 or more; (6) `graphql`, for a status 200 reply with errors; (7) `network`, when there is no status and the text names a connection failure; (8) `other`.
   The message patterns are a second sign only, because the headers are the signs that GitHub documents.
+
+## Jira publication
+
+Jira is a second tracker next to GitHub.
+The publication goes one way: the Plan value wins for each managed key.
+The Jira commands add no new dependency and do not change the GitHub publication.
+`fields.jira` is not a part of a GitHub hash, fingerprint or queue entry, and `fields.github` is not a part of the Jira fingerprint.
+
+Each `jira` command takes `--mapping PATH` and `--credentials PATH`.
+`jira apply` needs `--actor`.
+`check`, `preview`, `candidates`, `apply` and `find` take `--mapping-hash HASH`, the sha256 of the bytes of the mapping file at an approval.
+When the file has another hash, the command stops with `the mapping file changed after the approval; preview and approve again`, before any request and any write.
+With no `--mapping-hash`, Plan does not compare the hash.
+`preview` and `candidates` make no Jira call and need no credential file.
+
+### Mapping file
+
+The mapping file is `.claude/plan-jira.json` in the source root.
+It is shared in git and holds no credential: Plan refuses a file with a key such as `token`, `email` or `password`.
+
+```json
+{
+  "version": 1,
+  "site": "https://example.atlassian.net",
+  "project": "DEMO",
+  "kinds": {
+    "milestone": {"as": "release"},
+    "epic": {"as": "label"},
+    "feature": {"as": "issue_type", "name": "Epic"},
+    "story": {"as": "issue_type", "name": "Story"},
+    "task": {"as": "issue_type", "name": "Sub-task"}
+  },
+  "field_values": {"Story": {"customfield_10020": "Platform"}},
+  "statuses": {"backlog": "To Do", "ready": "To Do", "claimed": "In Progress", "in_progress": "In Progress", "in_review": "In Progress", "blocked": "In Progress", "done": "Done", "released": "Done", "cancelled": "Done"}
+}
+```
+
+| `as` | For | Result |
+| --- | --- | --- |
+| `issue_type` | Milestone, Epic, Feature, Story, Task | The item is a Jira issue of the type `name` |
+| `release` | Milestone | The milestone is a Jira release with the milestone title. Each issue of the milestone gets it as fix version |
+| `label` | Milestone, Epic, Feature | Each issue below the item gets the label `<kind>:<slug of the title>` |
+| `checklist` | Task | The tasks of a story are a list in the story text |
+| `none` | Each kind | The kind is not projected. Its children attach to the nearest ancestor that is an issue |
+
+A Milestone is `release`, `issue_type`, `label` or `none`.
+A Milestone that is an issue type is a Jira issue with the milestone title and text, the property `plan` and the line `Plan item: <ID>`.
+Each issue of the top issue kind of Epic, Feature, Story and Task that is in the milestone gets the Milestone issue as `parent`; the milestone can be the milestone of an ancestor that is a label.
+Such an issue gets no fix version and no milestone label.
+A Milestone has no work state in Plan, so the status of a Milestone issue is not a managed key: Plan makes no transition for it, and a status that a person sets in Jira is no board change.
+After a mapping switch of the Milestone from an issue type to a release, the Milestone issue stays in Jira.
+A Story is `issue_type` or `none`.
+A Task is `issue_type`, `checklist` or `none`: nothing is below a task, so a task is not a label.
+`field_values` gives, for each issue type name, the value of each field that the project requires.
+Plan sends each value as it is written, and only at the create.
+`statuses` gives 1 Jira status name for each Plan state.
+
+### Credential file
+
+The credential file is a JSON file outside the repository: `{"site": "https://example.atlassian.net", "email": "...", "token": "..."}`.
+Plan reads its path from `--credentials PATH` or from `PLAN_JIRA_CREDENTIALS`.
+Plan refuses a file that is a symbolic link, is not a regular file, is not owned by the user, or has a mode that is not 0600.
+No output, no error text, no log and no binding holds the email or the token.
+
+The credential goes to 1 host only.
+`site` must be an `https` URL with a host and no path.
+A `--site` or a mapping `site` that is not that URL stops the command with `the credential file is for another site; no request sent`, before any request.
+The client follows no redirect: a 3xx answer is an error.
+
+### Discover and check
+
+`jira discover` reads the project and changes nothing.
+Its `proposal` is a full mapping file with a `reason` for each kind.
+The rules: the story is the level 0 type whose name has "story" or "requirement", else "Task", else the first level 0 type.
+The feature is a type 1 level above the story type, else a label.
+The epic is a type 1 level above the feature type, else a label.
+The task is the first level -1 type, else a checklist.
+The milestone is an issue type when a type is exactly 1 level above the top issue type of the proposal, else a release when releases are on, else a label.
+Plan does not prescribe the target of a milestone: the proposal is a start, and the person selects the target in the setup.
+`milestone_options` lists each target that the project can hold, each with `as` and `reason`: 1 row with `name` and `level` for each issue type of level 1 or more, then `release` when releases are on, then `label` and `none`.
+A row with only its `as` and `name` is a valid value of `kinds.milestone`.
+Each Plan state gets a status of its category.
+`releases` is true when an issue type of level 0 or above has the field `fixVersions` at the create.
+
+`jira check` compares the mapping file with a new discovery.
+Each row of `problems` has `level`, `kind` and `text`.
+`ok` is true with no `stop` row, and the command exits 0 also with `ok: false`.
+A `stop` row is given for:
+
+- a type that the project does not have;
+- a required field of a mapped type with no value in `field_values`;
+- a status that the project does not have;
+- a child type that is not exactly 1 level below the type of its nearest issue ancestor: `<child type> cannot be below <parent type> in this project; give <kind> another target or do not project it`;
+- a Milestone type that is not exactly 1 level above the type of the top kind of Epic, Feature, Story and Task that is an issue type, as a row of the kind `milestone`: `<child type> cannot be below <milestone type> in this project; give milestone another target or do not project it`;
+- a type of level -1 with no issue ancestor;
+- a `release` with releases off.
+
+This version has no `warn` row.
+The publisher makes no issue link.
+`check` cannot see if the account has the permission to create a release: the first create of a release then fails with the Jira text.
+
+### Publication of 1 item
+
+The managed keys are `summary`, `description`, `parent`, `labels` (only the labels that the publisher made), `fixVersions` and `status`.
+The description is the Plan text as an Atlassian Document Format document with paragraphs, headings, lists and code blocks.
+It ends with the acceptance criteria as a list, the task list of a `checklist`, and the line `Plan item: <ID>`.
+Each compare uses the plain text of the document.
+
+`jira apply --item ID` does these steps:
+
+1.
+   The nearest issue ancestor must have a binding, and a milestone that is a release must have its binding.
+   If not, the outcome is `needs-target`, `text` names the ancestor or the milestone, `target` is its Plan ID, and nothing is written.
+   The milestone can be the milestone of an ancestor, because an item with no milestone takes the milestone of its chain.
+   `apply --item` of a milestone that is a release creates the release or adopts the release with its name.
+2.
+   With no binding, Plan looks for the issue (see "Lost reference").
+3.
+   Create: Plan saves `fields.jira = {"pending_create": <time>}`, sends the create, saves the binding with the key at once, writes the issue property `plan` (`{"workspace": <workspace ID>, "id": <record ID>}`), changes the status, and saves `published`.
+   A stop after the binding is repaired by the next call as an update.
+4.
+   Update: Plan reads the issue and compares each managed key with the value that it published last (`fields.jira.published`).
+   A value that changed in Jira and is not the Plan value is a board change: the result names the key in `board_changes`, and Plan does not write it until `--overwrite KEY` names it.
+   A key with no published value gets the Plan value.
+   Plan writes the other keys that differ and reads the issue back.
+5.
+   Status: Plan takes the transition whose target has the wanted name.
+   With no such transition, `warnings` has `{"warning": "status-unreachable", "status": NAME}`, and the other keys are written.
+   A key that does not have the Plan value at the read back gives `{"warning": "read-back-differs", "key": KEY}`.
+   For both warnings, Plan saves a hold mark in the binding (see "Full publication"), and each later `apply --item` tries the key again.
+
+The binding is `fields.jira = {key, id, url, site, project, type, published}`.
+A milestone that is a release has `{version_id, name, site, project, published}`.
+A milestone that is an issue type has the binding of an issue.
+A binding write changes only `fields.jira`.
+
+| Outcome | Meaning | Exit |
+| --- | --- | --- |
+| `created`, `updated`, `same`, `adopted` | The issue has the Plan value | 0 |
+| `board-change` | 1 or more keys changed in Jira. `board_changes` names them | 0 |
+| `needs-target` | The ancestor or the release has no binding. `target` is the Plan ID to publish first | 0 |
+| `needs-migration` | The site, the project or the issue type of the issue is not that of the mapping file. Nothing is written in Jira. For a type, `apply --item` reads the issue, so it continues after a person changes the type in Jira | 0 |
+
+These stops exit 1 with an error text:
+
+- `<ID>: the Jira issue <key> is gone; remove the reference or restore the issue`: the bound issue gives a 404 or is in another project.
+  Plan creates no new issue.
+- `<ID>: the Jira release <name> is gone; remove the reference or restore the release`: the bound release is not in the project.
+  Plan creates no new release.
+- `<ID>: more than 1 Jira issue holds this Plan item (<keys>); remove the duplicate before publication`.
+- `<ID>: a prior create has an unknown outcome; inspect Jira before recovery`: the create had a network error, a time limit or a 5xx answer.
+- `<ID>: create outcome is unknown; no duplicate create will be retried`: the record has the mark `pending_create`, the search finds no issue, and less than 60 seconds passed.
+- `<ID>: the project <KEY> has no issue type "<name>"; run jira check`.
+- A Jira failure, for example `Jira refused the credential (HTTP 401); correct the email and the API token in the credential file` or `Jira rate limit (HTTP 429); try again after N seconds`.
+
+Limit: Plan reads a Jira issue only when it writes the item.
+A value that a person changes in Jira is reported at the next Plan change of that item.
+This version has no sweep of the Jira project.
+
+### Lost reference
+
+For an item with no key, Plan searches the project for the text of the Plan ID.
+An issue counts when its property `plan` holds the workspace ID and the record ID, or when it has no property `plan` and its description has the exact line `Plan item: <ID>`.
+With 1 issue, Plan adopts it: it writes the property when it is missing, saves the binding, and continues as an update.
+With 2 or more issues, the item stops.
+With no issue and a mark `pending_create` that is less than 60 seconds old, the item stops, because the search can be late.
+After 60 seconds, Plan creates the issue with a new mark.
+`jira find ID` runs the same search and changes nothing.
+
+### Full publication
+
+`jira preview` gives `fingerprint`, the counts `creates`, `updates` and `unchanged`, the lists `skipped` and `held`, and `items`.
+Each row of `items` has `id`, `action`, `kind`, `issue_type`, `parent`, `status` and, for an update, `keys`.
+The fingerprint is the hash of the mapping file and of the Plan side of each projected record.
+A binding write does not change it.
+An item in `held` is in no count and in no row of `items`, so a preview with only held items shows no work.
+An item is in `held` for 1 of these causes.
+The last apply held the item for `board-change`, `needs-migration`, `gone`, `duplicate`, `jira-refused`, `status-unreachable`, `read-back-differs` or a marked `stopped`, and neither its Plan side nor the mapping file changed since.
+Or the item is due and its parent issue or its release is held (`needs-target`).
+Or the item is due and its parent issue or its release has no binding and is not a create of the same preview (`needs-target`), for example an item below protected work.
+The hold is the key `held` of `fields.jira`: `{hash, reason}`, and `keys` for `status-unreachable` and `read-back-differs`.
+A Plan change of the item, a change of the mapping file, or `jira apply --item ID` after the correction in Jira (with `--overwrite KEY` for a board change) ends the hold.
+An item with `status-unreachable` or `read-back-differs` has its issue, so its children are not held.
+
+Protected work is not published.
+A record with `protected` is in `skipped`, and its title is no label, no checklist line and no criterion of another issue.
+A milestone with `protected` that is a release gets no release, and each issue of it is held with `needs-target`.
+
+`jira apply --fingerprint HASH` publishes each due item: releases first, then parents before children.
+A fingerprint that is not the fingerprint of now stops with `publication fingerprint changed; preview again before writing`.
+The result has `published`, `complete`, `fingerprint`, `items_left`, `writes`, `items`, `held`, `stopped` and `next_at`.
+`writes` is the number of items that this call wrote, also an item that is in `held` after a write of 1 or more of its keys.
+
+- With `--part`, a call writes at most `--max-writes` items (1 to 100, default 10).
+  With work left it returns `complete: false`, `stopped: part-limit` and `next_at: null`, and exits 0.
+- A 429 answer stops the call with `stopped: rate-limit` and `next_at` from `Retry-After`.
+- Without `--part`, a call with work left exits 1 with `publication is partial; run apply again with the same fingerprint`.
+- Each row of `held` has `id` and `reason`: `board-change`, `needs-target`, `needs-migration`, `gone` (the issue or the release is gone), `duplicate` (2 or more issues hold the item), `jira-refused` (Jira refused this item), `status-unreachable`, `read-back-differs` or `stopped`.
+  `stopped` is a create with an unknown outcome, or another stop of 1 item such as an issue type that the project does not have.
+  Plan saves a hold mark for each reason, with these exceptions.
+  `needs-target`, and `needs-migration` for another site or project, need no mark, because the preview reads them from the bindings.
+  A create with an unknown outcome gets no mark, because the next call looks for the issue.
+  An issue that the search found and the read did not find gets no mark, because the search index is late and the next call searches again.
+  A row can also have `text`, `key` and `board_changes`.
+  A row with `status-unreachable` or `read-back-differs` of the call that wrote the item has `key`, `keys` (the managed keys that do not have the Plan value) and `outcome`, and the item is not in `items`.
+  A held item does not stop the other items.
+  A due child of a held item is held with `needs-target`; the children of an item with `status-unreachable` or `read-back-differs` are not held.
+- `complete` is true when no item is left that a call with the same fingerprint can write.
+  The held items do not count in `items_left`.
+  `published` is true only when `complete` is true and `held` is empty.
+  A call with `complete: true` exits 0, also with held items.
+- A refused credential, a 5xx answer or a network error outside a create stops the call with exit 1.
+
+`jira apply` takes `plan-jira.lock` in the Beads directory with 1 try.
+When another call holds it, the command stops with `workspace is busy; no operation started.
+No roadmap item changed. another jira apply runs on this workspace; try again after it ends.` A Jira call holds no store lock.
+Each binding write takes its own short store lock and makes 1 Dolt commit.
+With the automatic backup push on, the push follows the binding write that completes the call.
+
+`jira candidates` proposes the 2 items of a trial: a `parent` issue and 1 `child` issue of it, each with `id`, `title`, `state` and `closed`.
+A row has `release`, the Plan ID of a milestone, when the item needs the release of that milestone first: publish it with `jira apply --item` before the item.
+The child row has `release` only for a release that is not the release of the parent.
+Plan proposes no item that needs another item first, and no item whose release is protected or held.
+A closed parent with a closed child comes first.
+`child` is `null` when no issue has a parent issue.
 
 ## Creation examples
 

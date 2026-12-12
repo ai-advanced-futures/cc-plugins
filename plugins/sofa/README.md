@@ -2,6 +2,13 @@
 
 Software factory: a team of Claude Code background sessions that build a product from the PRD and roadmap of a repository. Skills start, station, readiness, onboarding-check, setup, maturity; commands for status, requests, pause, resume, handoff, stop and chat; a mod for role colours, the state store and the dashboard.
 
+## Roadmap publication
+
+Plan is the work store of the factory. Two optional views publish it, and each needs a local approval in `/sofa:setup`:
+
+- GitHub Issues and an organization Project: `references/publication.md` (setup step 5.6).
+- Jira (PLAN-FEATURE-99): `references/jira-publication.md` (setup step 5.6.1). The mapping of the Plan kinds to the Jira project is the checked-in file `.claude/plan-jira.json`. The credential file stays outside the repository, and sofa saves only its location. A trial with 1 parent item and 1 child item comes before the first full publication. `sofa-plan publication --provider jira disable` turns the publication off and deletes nothing in Jira.
+
 ## Hook switches
 
 - `CC_PLUGINS_SOFA_MERGE_GATE_GUARD_ENABLED`: the `PreToolUse` hook `hooks/merge-gate-guard`. It refuses each tool call of a subagent of a process that took the merge lease, except 1 gate script with plain arguments (spec PLAN-STORY-894). Set it to `0` to turn the hook off. The merger then has no tool boundary for its check helpers, so do not start a helper while it is off.

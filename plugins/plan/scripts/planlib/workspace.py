@@ -33,10 +33,11 @@ _REMOTE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 # The commands that change content. An automatic backup push follows only these.
 # Claim, heartbeat, release, and expire change only the claim, so no push follows them.
 CONTENT_OPERATIONS = frozenset({"new", "set", "body", "link", "unlink", "accept-drift", "assign", "status", "recover",
-                                "migrate", "github-configure", "github-apply"})
+                                "migrate", "github-configure", "github-apply", "jira-apply"})
 # The commands whose store writes make 1 Dolt commit at the end of the lock, not 1 commit for each write (PLAN-STORY-674).
-DEFERRED_COMMIT_OPERATIONS = frozenset({"github-apply"})
+DEFERRED_COMMIT_OPERATIONS = frozenset({"github-apply", "jira-apply"})
 PART_COMMIT_MESSAGE = "Plan github apply"
+JIRA_COMMIT_MESSAGE = "Plan jira apply"  # the commit of each store hold of `jira apply` (PLAN-FEATURE-99)
 # The staging folder and the staging socket of `server move` (PLAN-STORY-855). Each is a direct child of the Beads
 # directory.
 MOVE_FOLDER = "plan-move"
@@ -115,7 +116,9 @@ def missed_warning(missed, last_push_at) -> str | None:
 LOCK_MARGIN = 20.0  # the lock budget of a content write is this much below the lock wait of another session
 READ_RETRY_PAUSE = 0.2  # the pause between 2 tries of a read with no lock (PLAN-STORY-851)
 READ_RETRY_DEFAULT = 5.0
-READ_COMMANDS = frozenset({"list", "show", "history", "ready", "check", "github-preview"})  # PLAN-STORY-982: + preview
+# PLAN-STORY-982: + preview. PLAN-FEATURE-99: + the Jira commands that only read the store.
+READ_COMMANDS = frozenset({"list", "show", "history", "ready", "check", "github-preview", "jira-preview", "jira-candidates",
+                           "jira-find"})
 MIN_PUSH_SECONDS = 10.0  # an automatic push with less time left in the lock budget is skipped
 MAX_PAUSE = 3600.0  # the longest pause after failed pushes in a row
 MAX_DOUBLINGS = 12  # the pause stops doubling here: 60 s * 2 ** 12 is above MAX_PAUSE, and `2 **` of a huge count would raise
@@ -141,6 +144,8 @@ PART_SKIP = ("a github apply part that does not complete the publication makes n
              "or a later content write, sends the data")
 PART_PUSH_AGE = 1800  # a part pushes when the last good push is older (PLAN-STORY-759, D-9662, D-11268)
 PUSH_KINDS = ("write", "round", "part", "manual")
+JIRA_PART_SKIP = ("a jira apply hold that does not complete the call makes no push; the hold that completes it, "
+                  "or the next content write, pushes this data")
 
 
 # PLAN-STORY-960 row 9: a good push resets the count of missed pushes, the growth of the limit, and the record of the try.
@@ -239,6 +244,28 @@ def github_lock(beads_dir: Path):
     try:
         if not _take(descriptor, 0.0):
             raise StoreBusy(f"{BUSY_START} {GITHUB_BUSY}")
+    except BaseException:
+        os.close(descriptor)
+        raise
+    try:
+        yield
+    finally:
+        fcntl.flock(descriptor, fcntl.LOCK_UN)
+        os.close(descriptor)
+
+
+JIRA_LOCK_FILE = "plan-jira.lock"  # 1 Jira publisher at a time: `jira apply` (PLAN-FEATURE-99, spec section 6)
+JIRA_BUSY = "another jira apply runs on this workspace; try again after it ends."
+
+
+@contextmanager
+def jira_lock(beads_dir: Path):
+    """Take `<beads>/plan-jira.lock` with 1 try for the full time of `jira apply`, or raise StoreBusy with the text of
+    BUSY_START. The holder takes the store lock only for its short store holds."""
+    descriptor = _lock_file(beads_dir.resolve() / JIRA_LOCK_FILE)
+    try:
+        if not _take(descriptor, 0.0):
+            raise StoreBusy(f"{BUSY_START} {JIRA_BUSY}")
     except BaseException:
         os.close(descriptor)
         raise
@@ -1312,7 +1339,7 @@ class Workspace:
         deferred = self.operation in DEFERRED_COMMIT_OPERATIONS
         if deferred and self.apply_complete is not True and not self.part_push:
             # The next part follows; its data and this data go in 1 push (PLAN-STORY-752, D-9643).
-            self._skipped(block, PART_SKIP, count=False)
+            self._skipped(block, JIRA_PART_SKIP if self.operation == "jira-apply" else PART_SKIP, count=False)
             return False
         if self.backend.form == "server":
             # The push runs after the store lock, under the push lock (PLAN-STORY-853). The call that completes a
@@ -1672,7 +1699,7 @@ class Workspace:
 
     def hold_command(self) -> str:
         """The command words of the holder record (D-9978)."""
-        for prefix in ("github-", "server-"):
+        for prefix in ("github-", "jira-", "server-"):
             if self.operation.startswith(prefix):
                 return prefix[:-1] + " " + self.operation[len(prefix):]
         return self.operation
@@ -2113,7 +2140,8 @@ class Workspace:
         if not self._wrote:
             return
         try:
-            self.commit_result = {"committed": self.backend.commit_pending(message=PART_COMMIT_MESSAGE)}
+            self.commit_result = {"committed": self.backend.commit_pending(
+                message=JIRA_COMMIT_MESSAGE if self.operation == "jira-apply" else PART_COMMIT_MESSAGE)}
         except (PlanError, BeadsError, OSError, ValueError) as exc:
             self.commit_result = {"committed": False, "error": one_line(exc)}
 

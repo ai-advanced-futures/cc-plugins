@@ -67,6 +67,7 @@ def _inputs(record):
     fields = data.get("fields", {})
     fields.pop("claim", None)
     bound = fields.pop("github", None) or {}
+    fields.pop("jira", None)  # the binding of the Jira provider is no input of a GitHub render (PLAN-FEATURE-99)
     fields["github_number"] = bound.get("number")
     return model.digest(data)
 

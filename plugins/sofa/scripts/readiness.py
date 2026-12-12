@@ -1300,9 +1300,35 @@ def check_publication(repo):
         return [item("github-publication", "tools", "wrong", str(exc), fix)]
 
 
-CHECKS = [check_claude, check_repo, check_brains, check_roadmap_backend, check_publication, check_team, check_tools, check_skills, check_factory_skills, check_human]
+# The item `jira-publication` (area tools, `check_jira_publication`, PLAN-FEATURE-99) reads `jira_status` of the main
+# folder (local files only): `ok` for `disabled` (detail `the Jira publication is off`), `ready` or `verified`,
+# `wrong` for `blocked`, an open trial or an approval file that cannot be read. It never blocks the start.
+def check_jira_publication(repo):
+    """The Jira publication is optional (PLAN-FEATURE-99). It never blocks the start.
+
+    It reads only local files of the main folder: the approval file in .sofa/ and the mapping file. It makes no Plan
+    call and no Jira call, and the detail holds no location of the credential file."""
+    from sofa_publication import jira_status
+    fix = "/sofa:setup (optional Jira publication)"
+    root = Path(main_folder(repo.root) or repo.root)
+    try:
+        result = jira_status(root)
+    except PlanFailure as exc:
+        return [item("jira-publication", "tools", "wrong", str(exc), fix)]
+    label = result["status"]
+    if label == "disabled":
+        return [item("jira-publication", "tools", "ok", "the Jira publication is off", fix)]
+    if label in {"ready", "verified"}:
+        return [item("jira-publication", "tools", "ok", f"the Jira publication is {label}")]
+    if label == "trial":
+        return [item("jira-publication", "tools", "wrong",
+                     f"the Jira trial is open (stage {result['trial']['stage']}); publication is off", fix)]
+    return [item("jira-publication", "tools", "wrong", result.get("reason", "the Jira publication is blocked"), fix)]
+
+
+CHECKS = [check_claude, check_repo, check_brains, check_roadmap_backend, check_publication, check_jira_publication, check_team, check_tools, check_skills, check_factory_skills, check_human]
 AREAS = {"check_claude": "claude", "check_repo": "repo", "check_brains": "brains", "check_roadmap_backend": "brains", "check_team": "team",
-         "check_tools": "tools", "check_publication": "tools", "check_skills": "skills", "check_factory_skills": "skills", "check_human": "human"}
+         "check_tools": "tools", "check_publication": "tools", "check_jira_publication": "tools", "check_skills": "skills", "check_factory_skills": "skills", "check_human": "human"}
 
 
 def run_checks(repo):

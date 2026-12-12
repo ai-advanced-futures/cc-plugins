@@ -10,5 +10,11 @@
     "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/sofa-publish\" --repo . watch",
     "description": "Monitor lines of the publisher process for the tracker",
     "when": "on-skill-invoke:sofa:publish-watch"
+  },
+  {
+    "name": "publish-watch-jira",
+    "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/sofa-publish\" --repo . watch --provider jira",
+    "description": "Monitor lines of the Jira publisher process for the tracker",
+    "when": "on-skill-invoke:sofa:publish-watch-jira"
   }
 ]

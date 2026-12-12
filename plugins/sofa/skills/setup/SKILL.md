@@ -190,6 +190,10 @@ Setup reads no key file and prints no key path, because transcripts and PRs are 
 
 For selected Plan, follow `<skill folder>/references/publication.md`, one question at a time with `AskUserQuestion`. The outcome is an agreed setting (keep, configure, or disable), checked project details, and local approval before routine publication. Setup ends after the checked preview and approval, because only the tracker publishes on `SYNC`. Local Plan work remains available if the connection fails. Legacy Product keeps its existing board rules.
 
+## Step 5.6.1 — Jira publication (optional, any time)
+
+This step is for selected Plan. Ask first if the team wants the roadmap in Jira, with `AskUserQuestion`: a no ends this step with no other Jira question. For a yes, follow `<skill folder>/references/jira-publication.md`, one question at a time. The outcome is a checked-in mapping file, a trial that the person confirmed in Jira, and local approval. The person selects what a Milestone is in Jira (an issue type, a release, a label, or no projection) from the choices of the discovery. The token stays out of the chat: the person gives only the location of the credential file.
+
 ## Step 5.7 — The floor configuration (any time)
 
 The floor views and the operating loop read `.claude/sofa-floor.json` of the main folder. With no file they are off, and the readiness item `floor-config` is `missing`. The file holds the rules of the owner, so propose each value and let the user confirm it, one question at a time with `AskUserQuestion`.

@@ -27,6 +27,8 @@ A detached publisher process runs the rounds (PLAN-STORY-984, ADR-0045 decisions
 
 A state `disabled` in `sofa-publish status` means that publication is off: report it and do no board work.
 
+Jira (PLAN-FEATURE-99): when `publication --provider jira status` through `sofa-plan` gives `ready` or `verified`, run `<skill folder>/scripts/sofa-publish --repo <main folder> start --provider jira --actor agent:<your name>` and call the skill `publish-watch-jira` 1 time. After a `RELOAD`, when `script` of `sofa-publish status --provider jira` is not the installed `sofa-publish`, run `sofa-publish stop --provider jira`, then `start --provider jira`. After a blocked end the process runs no round until `sofa-publish resume --provider jira`: run it after the correction of the cause. Run no Jira round yourself, and report each line of that watch as `<skill folder>/references/jira-publication.md` ("Tracker") says. This does not depend on the GitHub publication.
+
 The outcome table that `run` follows:
 
 | Outcome | What `run` does |

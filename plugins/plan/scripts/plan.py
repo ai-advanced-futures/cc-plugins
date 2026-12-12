@@ -185,6 +185,38 @@ def parser():
     board_mark = board_commands.add_parser("mark", help="mark items as due for the next item apply")
     board_mark.add_argument("ids", nargs="+")
     board_mark.add_argument("--reason", required=True)
+    jira = command("jira", "publish a Plan view to a Jira project with a checked-in mapping file")
+    jira_commands = jira.add_subparsers(dest="jira_command", required=True)
+    jira_credentials = jira_commands.add_parser("credentials", help="check the credential file; no network call")
+    jira_discover = jira_commands.add_parser("discover", help="read the Jira project and propose a mapping; no change")
+    jira_discover.add_argument("--site", required=True, help="the Jira site, for example https://example.atlassian.net")
+    jira_discover.add_argument("--project", required=True, help="the Jira project key")
+    jira_check = jira_commands.add_parser("check", help="compare the mapping file with a new discovery")
+    jira_preview = jira_commands.add_parser("preview", help="compare each projected record with the value published last; "
+                                            "no Jira read")
+    jira_preview.add_argument("--item", help="the same compare for 1 item")
+    jira_candidates = jira_commands.add_parser("candidates", help="propose the 2 trial items; no Jira read")
+    jira_apply = jira_commands.add_parser("apply", help="publish 1 item, or each due item of the accepted preview")
+    jira_apply.add_argument("--fingerprint", help="the fingerprint of the accepted preview; required without --item")
+    jira_apply.add_argument("--item", help="publish 1 item: find or create its issue, compare each key, write, save its binding")
+    jira_apply.add_argument("--overwrite", action="append", default=[],
+                            help="with --item: write this key over a board change (repeat for each key)")
+    jira_apply.add_argument("--part", action="store_true",
+                            help="write at most --max-writes items and exit 0 with complete: false when work is left")
+    jira_apply.add_argument("--max-writes", type=int, default=None,
+                            help="the item limit of 1 part, 1 to 100, default 10; only with --part")
+    jira_find = jira_commands.add_parser("find", help="look for the Jira issue of 1 item; no change")
+    jira_find.add_argument("id")
+    jira_leaves = (jira_credentials, jira_discover, jira_check, jira_preview, jira_candidates, jira_apply, jira_find)
+    for leaf in jira_leaves:
+        leaf.add_argument("--mapping", type=Path, metavar="PATH",
+                          help="the mapping file; default: .claude/plan-jira.json in the source root")
+        leaf.add_argument("--credentials", type=Path, metavar="PATH",
+                          help="a 0600 JSON file with site, email and token; default: PLAN_JIRA_CREDENTIALS")
+    for leaf in (jira_check, jira_preview, jira_candidates, jira_apply, jira_find):
+        leaf.add_argument("--mapping-hash", metavar="HASH",
+                          help="the sha256 of the mapping file at the approval; a file with other bytes stops the "
+                               "command before each request and each write")
     server = command("server", "show, stop, or move to the local server store (dolt 2.2.0)")
     server_commands = server.add_subparsers(dest="server_command", required=True)
     server_status = server_commands.add_parser("status", help="show the server state; take no lock and start nothing")
@@ -198,7 +230,7 @@ def parser():
     lock_waits = lock_commands.add_parser(
         "waits", help="show the waits for the store lock; take no lock and start nothing")
     lock_waits.add_argument("--hours", type=int, default=24, help="the window in hours, 1 to 720 (default 24)")
-    for leaf in (configure, board_preview, board_apply, server_status, server_stop, server_move, lock_waits):
+    for leaf in (configure, board_preview, board_apply, *jira_leaves, server_status, server_stop, server_move, lock_waits):
         for flag, extra in (("--workspace", {"type": Path}), ("--bd", {}), ("--actor", {}),
                             ("--json", {"action": "store_true"})):
             leaf.add_argument(flag, default=argparse.SUPPRESS, **extra)
@@ -346,6 +378,7 @@ def execute(args):
         args.plan_workspace = workspace
         return import_snapshot(workspace, data, args.fingerprint), 0
     operation = {"github": lambda: "github-" + args.github_command,
+                 "jira": lambda: "jira-" + args.jira_command,
                  "server": lambda: "server-" + args.server_command,
                  "lock": lambda: "lock-" + args.lock_command}.get(args.command, lambda: args.command)()
     workspace = Workspace(profile, binary=args.bd, actor=args.actor or "agent:plan",
@@ -369,8 +402,13 @@ def execute(args):
                 raise PlanError("backup --timeout is for a push; --auto saves a setting and makes no push")
             return workspace.configure_backup(args.remote, args.auto == "on"), 0
         return workspace.backup(args.remote, push_seconds(args.timeout)), 0
+    if command == "jira":
+        return execute_jira(args, workspace)
     if command == "github":
-        from planlib import github
+        from planlib import github as board, providers
+        # PLAN-STORY-1067: `github` is the entry of the provider table. The preview and apply leaves, the lock and
+        # `configure` go through it; `board` is the module, for the commands that only GitHub has.
+        github = providers.provider("github")
         if args.github_command in {"configure", "apply"} and not args.actor:
             raise PlanError("GitHub configuration and publication require --actor or PLAN_ACTOR")
         if args.github_command == "apply":
@@ -380,13 +418,13 @@ def execute(args):
                 parser().error("apply needs --fingerprint, or --item for 1 item")
             if args.overwrite and not args.item:
                 parser().error("--overwrite needs --item")
-            unknown = sorted(set(args.overwrite) - github.COMPARED)
+            unknown = sorted(set(args.overwrite) - board.COMPARED)
             if unknown:
                 parser().error("--overwrite takes only a compared key: " + ", ".join(unknown))
-        if args.github_command == "apply" and args.max_writes is not None and (not args.part or not 1 <= args.max_writes <= github.WRITES_PER_HOUR):
-            raise PlanError(f"--max-writes needs --part and a value from 1 to {github.WRITES_PER_HOUR}")
+        if args.github_command == "apply" and args.max_writes is not None and (not args.part or not 1 <= args.max_writes <= board.WRITES_PER_HOUR):
+            raise PlanError(f"--max-writes needs --part and a value from 1 to {board.WRITES_PER_HOUR}")
         if args.github_command == "sweep":
-            return github.sweep(workspace), 0  # the queue files and GitHub only; no store lock (PLAN-STORY-989)
+            return board.sweep(workspace), 0  # the queue files and GitHub only; no store lock (PLAN-STORY-989)
         if args.github_command in {"due", "mark"}:
             from planlib import queue  # the queue files only; no store lock (PLAN-STORY-988 decision 4)
             if args.github_command == "mark":
@@ -397,26 +435,23 @@ def execute(args):
                 return {**queue.due(workspace), "dropped_marks": rebuilt["dropped_marks"]}, 0
             return queue.due(workspace), 0
         if args.github_command == "preview" and args.item:
-            return {**github.preview_item(workspace, args.item), "saved": "local"}, 0
+            return {**github.preview_item(workspace, args), "saved": "local"}, 0
         if args.github_command == "preview":
             # No lock here: preview takes its own store read (PLAN-STORY-982, D-11029).
             return {**github.preview(workspace), "saved": "local"}, 0
-        from planlib.workspace import github_lock
         # 1 publisher at a time (PLAN-STORY-985, D-11164). `apply` takes the store lock only for its short store holds,
         # so its GitHub calls run with no store lock (D-11165).
-        with github_lock(workspace.beads_dir):
+        with github.lock(workspace.beads_dir):
             if args.github_command == "configure":
                 with workspace.lock():
-                    result = github.configure(workspace, args.repo, args.owner, args.number,
-                                              args.writer, type_mode=args.type_mode)
+                    result = github.configure(workspace, args)
             elif args.item:
-                result = github.apply_item(workspace, args.item, args.writer, overwrite=args.overwrite)
+                result = github.apply_item(workspace, args)
                 return {**result, "saved": "local"}, 0
             else:
-                result = github.apply(workspace, args.fingerprint, args.writer, part=args.part, max_writes=args.max_writes)
+                result = github.apply(workspace, args)
                 if result.get("complete") is False and not args.part:
-                    return {**result, "error": "publication is partial; run apply again with the same fingerprint",
-                            "saved": "local"}, 1
+                    return {**result, "error": PARTIAL, "saved": "local"}, 1
         return {**result, "saved": "local"}, 0
     if command == "server":
         if args.server_command == "status":
@@ -445,7 +480,7 @@ def execute(args):
                 "writes": "single-machine Plan callers",
                 "operations": ["list", "show", "new", "set", "body", "link", "unlink", "accept-drift", "assign",
                                "status", "claim", "heartbeat", "release", "expire", "ready", "check", "migrate",
-                               "recover", "unshare", "backup", "github", "server", "lock"],
+                               "recover", "unshare", "backup", "github", "jira", "server", "lock"],
                 "group_claims": False, "factory_activated": False, "backup": workspace.backup_status(),
                 "store": store}, 0
     if command == "prd":
@@ -541,6 +576,55 @@ def execute(args):
             return service.heartbeat(identifier, kind, args.lease, args.claim_token, **common), 0
         return service.release(identifier, kind, args.claim_token, expired=command == "expire", **common), 0
     raise PlanError("unsupported operation")
+
+
+PARTIAL = "publication is partial; run apply again with the same fingerprint"
+
+
+def execute_jira(args, workspace):
+    """The `jira` group (PLAN-FEATURE-99). `preview` and `apply` go through the provider table (PLAN-STORY-1067)."""
+    from planlib import jira, providers
+    tracker = providers.provider("jira")
+    leaf = args.jira_command
+    if leaf == "apply":
+        if not args.actor:
+            raise PlanError("Jira publication requires --actor or PLAN_ACTOR")
+        if args.item and (args.fingerprint or args.part or args.max_writes is not None):
+            parser().error("--item cannot be used with --fingerprint, --part or --max-writes")
+        if not args.item and not args.fingerprint:
+            parser().error("apply needs --fingerprint, or --item for 1 item")
+        if args.overwrite and not args.item:
+            parser().error("--overwrite needs --item")
+        unknown = sorted(set(args.overwrite) - set(jira.MANAGED))
+        if unknown:
+            parser().error("--overwrite takes only a managed key: " + ", ".join(unknown))
+        if args.max_writes is not None and (not args.part or not 1 <= args.max_writes <= jira.MAX_PART_ITEMS):
+            raise PlanError(f"--max-writes needs --part and a value from 1 to {jira.MAX_PART_ITEMS}")
+        # 1 Jira publisher at a time. The call holds the store lock only for its short store holds, so no Jira call
+        # runs in the store lock (spec section 6).
+        with tracker.lock(workspace.beads_dir):
+            if args.item:
+                return {**tracker.apply_item(workspace, args), "saved": "local"}, 0
+            result = tracker.apply(workspace, args)
+        if result["complete"] is False and not args.part:
+            return {**result, "error": PARTIAL, "saved": "local"}, 1
+        return {**result, "saved": "local"}, 0
+    if leaf == "credentials":
+        return jira.credentials(args.credentials), 0
+    if leaf == "discover":
+        return jira.discover(providers.jira_client(args.site, args), args.project), 0
+    if leaf == "preview":
+        if args.item:
+            return tracker.preview_item(workspace, args), 0
+        return tracker.preview(workspace, args), 0
+    mapping = providers.jira_mapping(workspace, args)
+    if leaf == "candidates":
+        return jira.candidates(workspace, mapping), 0
+    client = providers.jira_client(mapping.site, args)
+    if leaf == "check":
+        result = jira.check(mapping, client)
+        return result, 0  # a `stop` row is a result, not a failed command: the caller reads `ok`
+    return jira.find(workspace, mapping, client, args.id), 0
 
 
 def push_seconds(raw):

@@ -181,7 +181,7 @@ Do this check only for the Plan backend when publication is on (`sofa-plan publi
 - When the heartbeat is more than 10 minutes old or is not there, give the tracker a fresh restart (see "A fresh restart"): its start runs `sofa-publish start`.
 - When the heartbeat is still old at the next status check after the restart, send chores 1 user step with the output of `sofa-publish --repo <main folder> status`. Give 1 restart and 1 user step for each outage. While the tracker has an open `BLOCKED · team` for the publisher, do not restart it: send the user step.
 - A state `blocked` or `disabled` is not old: the publisher writes its heartbeat in these states too.
-- A value of `tracker.publish.monitor` means that the watch of the tracker runs in the `Monitor` fallback: name it in the status, with its expiry.
+- A value of `tracker.publish.monitor`, or of `tracker.publish.jira.monitor` for the Jira watch, means that the watch of the tracker runs in the `Monitor` fallback: name it in the status, with its expiry.
 
 ### The chat handover
 
