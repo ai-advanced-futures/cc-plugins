@@ -294,6 +294,61 @@ Exit 0: it ran to the end.
 Exit 2: not a git repository, or no `docs/adlc.md`.
 `READINESS_GH` and `READINESS_CLAUDE` replace `gh` and `claude`.
 
+## Story stations
+
+- `sofa-state story step|show|stuck` (ADR-0039, DATA-06): the progress of 1 story in a story station.
+  The table `story_steps (id, story, station, at, kind, role, agent_id, round, head, pr, result, detail, next)` is append-only; the order of the rows is the order of `id`, not of `at`.
+  `story step --story S --station NAME --kind K [--role R] [--agent-id A] [--round N] [--head SHA] [--pr N] [--result W] [--detail T] [--next T] [--request K]` inserts 1 row in 1 `BEGIN IMMEDIATE` transaction and prints its id.
+  The kinds and their result words: `start` (no result), `report` (`done`, `failed`, `blocked`), `verdict` (`approve`, `changes`, `missing`), `blocked` (`decision`, `user step`, `team`), `answer` (no result), `wait` (`person`, `ci`, `merge`), `message` (`review`, `done`), `next` (no result) and `done` (no result).
+  `start` and `report` need `--role`, `verdict` needs `--role`, `--head` and `--result`, `blocked`, `wait`, `message` and `report` need `--result`, and `next` needs `--next`.
+  `--story` has the form `[A-Za-z0-9][A-Za-z0-9_-]*` (at most 100 characters), `--station` and `--agent-id` are 1 word, `--role` is 1 of the 9 role types (`story-specifier`, `story-architect`, `story-designer`, `story-implementer`, `story-tester`, `story-reviewer`, `story-verifier`, `story-security`, `story-code-quality`), `--round` is 1 to 3, `--head` is 40 hex characters (stored in lowercase), `--pr` is greater than 0, and `--detail` and `--next` are 1 line of at most 300 characters with no secret form (`_SECRET`).
+  A bad value exits 2 with 1 line and writes nothing.
+  `--request K` uses the request ledger: a second call with K and the same values writes nothing and prints nothing; other values exit 2.
+  `story show --story S [--json]` prints the rows in order and the summary: the last row; the open role subagents (a `start` with no later `report` or `start` of the same `agent_id`; a `start` with no agent id stays open until a later `report` of its role); the current round and the last head (the last row that has one); the last `verdict` row of each judge at the last head (`result` and the comment id of `detail`); and the last `next` text.
+  `--json` gives `{story, rows, summary}`.
+  `story stuck [--limit-min 45] [--json]` reads the last row of each story.
+  It skips a story whose last row is `done` or `wait`.
+  The station of the last row is stuck when the newest of the `at` of that row and of the newest `heartbeats` row of that station name (the table that `session heartbeat` writes) is more than `--limit-min` minutes before `--at` (default: now).
+  It prints 1 line for each stuck station: station, story, whole minutes with no progress, and the last kind, with 1 tab between; `--json` gives a list of `{station, story, minutes, kind, since}`.
+  With no stuck station it prints nothing and exits 0.
+  `show` and `stuck` are read commands: they make no store, and an old store with no `story_steps` table reads as a store with no rows.
+  A write command adds the table to an old store (`CREATE TABLE IF NOT EXISTS`).
+- `sofa-state story cost --story S [--config <file>] [--json]` (ADR-0039, CONSTRAINT-15): the cost of each role of the story stations of 1 story.
+  `usage scan` writes `usage_calls.agent_id` (the `<id>` of the log `subagents/agent-<id>.jsonl` of a call; null for a call of the session log.
+  A fork log repeats calls of its parent, so a call that the session log holds stays null in each scan order, and a call in 2 subagent logs keeps the agent id of the log that a scan read first) and `usage_children.agent_type` (the key `agentType` of `subagents/agent-<id>.meta.json` beside the log, of the form `[A-Za-z0-9][A-Za-z0-9._:-]*`, at most 100 characters; a missing or bad meta file, or a value of another form, gives the empty string; the scan reads the meta file only for an agent id with no stored type, and never changes a type that has a value).
+  `open_db` adds both columns to an old store (`add_column`).
+  `story cost` takes each station of the `story_steps` rows of S.
+  The window of a station starts after the last row of an earlier other story of that station and ends at the first row of a later other story of that station (no limit when there is none), because a station name can serve 2 stories, 1 after the other.
+  It reads the `usage_calls` and `usage_children` rows of the session name of the station in the window.
+  A call with no `agent_id` goes to the line `station`; a call of a subagent goes to the `agent_type` of its `usage_children` row, or to the line `unknown` when the row is missing or has no type.
+  A subagent start with no log (`found` 0) adds 1 to `missing_child_logs` of its line.
+  Each line gives `agents` (the agent ids), `calls`, the 4 token counts, `usd` (`_sum_calls`: `model_price` and `call_usd` at the prices of the floor configuration, `--config` else the file of the main folder; with no configuration it prints `sofa-state: no prices, each call is unpriced: <cause>` to stderr and each call is unpriced) and `unpriced_calls`.
+  The order is `station`, the 9 role types, the other types by name, then `unknown`.
+  `coverage` is `incomplete` when a call is unpriced or a subagent log is missing; the text form then prints `usd and tokens are a lower bound (missing subagent logs: <n>)` for missing logs.
+  `--json` gives `{story, stations, types, usd, unpriced_calls, missing_child_logs, coverage}`.
+  It reads only what the last `usage scan` wrote: run `sofa-state usage scan --name <station>` first for fresh numbers.
+  It is a read command: it makes no store, and an old store with no new columns or no `story_steps` table reads with nulls.
+  A helper subagent that a role starts has its own type (for example `Explore`), so its cost is not in the line of the role.
+  A call that a scan wrote before this change has no `agent_id` and goes to the line `station`.
+- `dispatch.sh --role story-station --story <story id>` (ADR-0039): `--story` is valid only with `--role story-station`, and not with `--resume` or `--free-name`; an empty value is an error.
+  A fresh start of `--role story-station` with no `--story` is an error.
+  Each of these errors exits 2 with 1 line and starts no session.
+  A `--free-name` of `story-station` with no `--story` works as before.
+  A resume (`--resume <id>`) of `--role story-station` exits 2 with 1 line and starts no session (issue 4506): a stopped station gets a fresh start with the same `--story`, and the new session continues from the store rows.
+  On a fresh start with `--story`, after the `SOFA_SESSION_NAME` step, the script runs `story-station settings --settings <json> --story=<id>`, then `story-station agents --adlc <file>`, then `story-station check --settings <json> --agents <json>` (its output goes to stderr), and adds `--agents <json>` directly after `--settings`.
+  A failure of 1 of the 3 exits 2 and starts no session, also on `--dry-run`.
+  `DISPATCH_STORY_STATION` names another `story-station` command (tests).
+  Each other role gets no `--agents` value and no hook entry.
+  The models of the `--agents` entries come from the roles table as they are: they do not go through the `ANTHROPIC_DEFAULT_<FAMILY>_MODEL` mapping of `--model`.
+- `story-station` and `story_station.py` (ADR-0039): the start values of a story station session.
+  `agents --adlc <file> [--plugin-root <dir>]` prints the `--agents` JSON on 1 line: 1 entry for each of the 9 role types (`story-specifier`, `story-architect`, `story-designer`, `story-implementer`, `story-tester`, `story-reviewer`, `story-verifier`, `story-security`, `story-code-quality`).
+  Each entry has `description`, `prompt` (from `../references/story-station/role-prompt.md`, with `{role}`, `{role_type}`, `{role_class}` and `{plugin_root}` filled), `tools` for a judge (a builder gets each tool, so it has no `tools` key), and `model` from the Model cell of the row of the role in the roles table (no `model` key when the row is missing or the cell is empty or a dash).
+  `settings --settings <json> --story <id> [--plugin-root <dir>]` prints the settings with 1 `PreToolUse` entry (`matcher` `*`, the command `python3 "<plugin root>/hooks/story-station-hook.py"`, timeout 60; not added 2 times), `env.SOFA_STORY_STATION` `1` and `env.SOFA_STORY` `<id>`, and keeps each other key.
+  A story id matches `^[A-Za-z0-9][A-Za-z0-9_-]*$`.
+  `check --settings <json> --agents <json> [--rules <file>]` exits 0 only when the settings hold the hook entry and both env values, and the agents JSON has the 9 types and each type has a rule set (a key of `sets`, or an alias to a key) in the rules file (`--rules`, then `SOFA_STORY_STATION_RULES`, then `../references/story-station-rules.json`); else it prints 1 line for each fault and exits 1.
+  Exit 2: bad input.
+  Tests: `../tests/test_story_station_cli.py`.
+
 ## Floor rule defaults
 
 `.claude/sofa-floor.json` of the main folder holds the rules of the owner.

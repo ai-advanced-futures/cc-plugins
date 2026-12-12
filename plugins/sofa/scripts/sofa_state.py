@@ -462,6 +462,13 @@ CREATE TABLE IF NOT EXISTS merge_lease_holders (
 -- fingerprint is the SHA-256 of the command and its values. No output is kept.
 CREATE TABLE IF NOT EXISTS request_keys (
     key TEXT PRIMARY KEY, command TEXT NOT NULL, fingerprint TEXT NOT NULL, at TEXT NOT NULL);
+-- ADR-0039, DATA-06: the progress of 1 story in a story station. The station writes 1 row before each action, so a
+-- replacement station continues from the rows. The order of the rows is the order of id.
+CREATE TABLE IF NOT EXISTS story_steps (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, story TEXT NOT NULL, station TEXT NOT NULL, at TEXT NOT NULL,
+    kind TEXT NOT NULL, role TEXT, agent_id TEXT, round INTEGER, head TEXT, pr INTEGER, result TEXT, detail TEXT,
+    next TEXT);
+CREATE INDEX IF NOT EXISTS story_steps_story ON story_steps (story, id);
 -- The human team: 1 row for each person, a read copy of the person pages of the knowledge brain (the pages stay the
 -- record). owns, aliases and sources hold a JSON list. The kv key people.synced_at says that the rows are the team.
 -- No snapshot section reads this table.
@@ -680,6 +687,10 @@ def open_db(path):
     add_column(con, "usage_files", "children", "INTEGER")
     # 1 when the advisor rows of the log are in usage_calls (PLAN-STORY-822, the back-fill).
     add_column(con, "usage_files", "advisor", "INTEGER")
+    # The agent id of a call of a subagent log, and the agent type of a subagent (ADR-0039, CONSTRAINT-15): the
+    # cost of each role of a story station (`story cost`).
+    add_column(con, "usage_calls", "agent_id", "TEXT")
+    add_column(con, "usage_children", "agent_type", "TEXT")
     # The work type of a work order (STORY-446, STORY-461).
     add_column(con, "items", "work_type", "TEXT")
     add_column(con, "items", "waits_on", "TEXT")  # STORY-460
@@ -1454,6 +1465,294 @@ def cmd_message_log(con, a):
     except BaseException:
         con.rollback()
         raise
+
+
+# --- story steps (ADR-0039, DATA-06) ---
+# A story station writes 1 row before each action. `story show` gives a replacement station the rows and a summary.
+# `story stuck` finds a station with no progress. The rows are append-only.
+
+STORY_ROLES = ["story-specifier", "story-architect", "story-designer", "story-implementer", "story-tester",
+               "story-reviewer", "story-verifier", "story-security", "story-code-quality"]
+STORY_JUDGES = ["story-reviewer", "story-verifier", "story-security", "story-code-quality"]
+# The kinds of a row, and the result words of each kind. A kind with an empty list takes no --result.
+STORY_KINDS = {
+    "start": [], "report": ["done", "failed", "blocked"], "verdict": ["approve", "changes", "missing"],
+    "blocked": ["decision", "user step", "team"], "answer": [], "wait": ["person", "ci", "merge"],
+    "message": ["review", "done"], "next": [], "done": []}
+# The fields that a kind needs.
+STORY_NEEDS = {"start": ["role"], "report": ["role", "result"], "verdict": ["role", "head", "result"],
+               "blocked": ["result"], "wait": ["result"], "message": ["result"], "next": ["next"]}
+_STORY_STEP_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,99}")
+_STATION_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,99}")
+_AGENT_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,99}")
+STORY_TEXT_MAX = 300
+STORY_STUCK_MIN = 45
+STORY_COLUMNS = ["id", "story", "station", "at", "kind", "role", "agent_id", "round", "head", "pr", "result", "detail",
+                 "next"]
+
+
+def story_text(value, flag):
+    """Exit 2 unless VALUE (when given) is 1 line of at most 300 characters with no secret."""
+    if value is None:
+        return None
+    if not value.strip() or len(value) > STORY_TEXT_MAX or re.search(r"[\x00-\x1f\x7f  ]", value):
+        raise UsageError(f"{flag} is empty, over {STORY_TEXT_MAX} characters, or holds a control character or a new "
+                         "line; no change", 2)
+    if _SECRET.search(value):
+        raise UsageError(f"{flag} looks like it holds a secret; no change", 2)
+    return value
+
+
+def story_step_values(a):
+    """Check the values of `story step`. Return the row values, or exit 2 with 1 line."""
+    if not _STORY_STEP_ID.fullmatch(a.story or ""):
+        raise UsageError("--story is not a story id (A-Z, a-z, 0-9, _ and -, at most 100 characters); no change", 2)
+    if not _STATION_NAME.fullmatch(a.station or ""):
+        raise UsageError("--station is not a session name; no change", 2)
+    if a.kind not in STORY_KINDS:
+        raise UsageError(f"--kind is not 1 of: {', '.join(STORY_KINDS)}; no change", 2)
+    words = STORY_KINDS[a.kind]
+    if a.result is not None and a.result not in words:
+        allowed = ", ".join(words) if words else "no --result"
+        raise UsageError(f"--result of kind {a.kind} is not 1 of: {allowed}; no change", 2)
+    if a.role is not None and a.role not in STORY_ROLES:
+        raise UsageError(f"--role is not 1 of: {', '.join(STORY_ROLES)}; no change", 2)
+    if a.agent_id is not None and not _AGENT_ID.fullmatch(a.agent_id):
+        raise UsageError("--agent-id is not an agent id; no change", 2)
+    if a.round is not None and not 1 <= a.round <= 3:
+        raise UsageError("--round is not 1, 2 or 3; no change", 2)
+    head = a.head.lower() if a.head is not None else None
+    if head is not None and not _HEAD.fullmatch(head):
+        raise UsageError("--head is not a commit of 40 hex characters; no change", 2)
+    if a.pr is not None and a.pr <= 0:
+        raise UsageError("--pr is not a PR number; no change", 2)
+    detail = story_text(a.detail, "--detail")
+    nxt = story_text(a.next, "--next")
+    given = {"role": a.role, "result": a.result, "head": head, "next": nxt}
+    missing = [f"--{f}" for f in STORY_NEEDS.get(a.kind, []) if given[f] is None]
+    if missing:
+        raise UsageError(f"kind {a.kind} needs {', '.join(missing)}; no change", 2)
+    return [a.story, a.station, a.kind, a.role, a.agent_id, a.round, head, a.pr, a.result, detail, nxt]
+
+
+def cmd_story_step(con, a):
+    """Insert 1 row of the progress of a story and print its id. With --request K, a second call with K writes
+    nothing and prints nothing."""
+    values = story_step_values(a)
+    if a.request is not None:
+        check_request_key(a.request)
+    new_id = []
+
+    def write():
+        cur = con.execute("INSERT INTO story_steps (story, station, kind, role, agent_id, round, head, pr, result, "
+                          "detail, next, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", (*values, a.at))
+        new_id.append(cur.lastrowid)
+
+    con.execute("BEGIN IMMEDIATE")
+    try:
+        with_request(con, a, "story step", a.request, values, write)
+        con.commit()
+    except BaseException:
+        con.rollback()
+        raise
+    if new_id:
+        print(new_id[0])
+
+
+def has_story_steps(con):
+    """False for no store, or for an old store that a read-only command opened (it has no story_steps table)."""
+    return con is not None and con.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'story_steps'").fetchone() is not None
+
+
+def story_rows(con, story):
+    if not has_story_steps(con):
+        return []
+    return [dict(r) for r in con.execute(f"SELECT {', '.join(STORY_COLUMNS)} FROM story_steps WHERE story = ? "
+                                         "ORDER BY id", (story,))]
+
+
+def story_summary(rows):
+    """The summary that a replacement station reads: the last row, the open role subagents, the current round, the
+    last head, the last verdict of each judge at the last head, and the last next text."""
+    def last_of(field):
+        return next((r[field] for r in reversed(rows) if r[field] is not None), None)
+
+    open_starts = []
+    for i, r in enumerate(rows):
+        if r["kind"] != "start":
+            continue
+        later = rows[i + 1:]
+        if r["agent_id"] is not None:
+            # A later start of the same agent (the station continued it) or its report ends this start.
+            ended = any(x["agent_id"] == r["agent_id"] and x["kind"] in ("report", "start") for x in later)
+        else:
+            ended = any(x["role"] == r["role"] and x["kind"] == "report" for x in later)
+        if not ended:
+            open_starts.append({k: r[k] for k in ("id", "role", "agent_id", "round", "at")})
+    head = last_of("head")
+    verdicts = {}
+    for r in rows:
+        if r["kind"] == "verdict" and head is not None and r["head"] == head:
+            verdicts[r["role"]] = {"result": r["result"], "comment": r["detail"], "id": r["id"], "at": r["at"]}
+    return {"last": rows[-1] if rows else None, "open": open_starts, "round": last_of("round"), "head": head,
+            "verdicts": verdicts, "next": last_of("next")}
+
+
+def cmd_story_show(con, a):
+    """Print the rows of 1 story in order and the summary (a read command; it makes no store)."""
+    if not _STORY_STEP_ID.fullmatch(a.story or ""):
+        raise UsageError("--story is not a story id (A-Z, a-z, 0-9, _ and -, at most 100 characters)", 2)
+    rows = story_rows(con, a.story)
+    summary = story_summary(rows)
+    if a.json:
+        print(json.dumps({"story": a.story, "rows": rows, "summary": summary}, sort_keys=True))
+        return
+    print(f"story {plain(a.story)}: {len(rows)} rows")
+    if not rows:
+        return
+    table([[r[c] for c in STORY_COLUMNS if c != "story"] for r in rows], [c for c in STORY_COLUMNS if c != "story"])
+    last = summary["last"]
+    print(f"last: {last['id']} {last['kind']} {plain(last['role'] or '-')} {plain(last['result'] or '-')} "
+          f"by {plain(last['station'])} at {last['at']}")
+    opened = ", ".join(f"{o['role'] or '-'} {o['agent_id'] or '-'}" for o in summary["open"]) or "none"
+    print(f"open: {plain(opened)}")
+    print(f"round: {summary['round'] if summary['round'] is not None else '-'}")
+    print(f"head: {summary['head'] or '-'}")
+    for role in STORY_JUDGES:
+        v = summary["verdicts"].get(role)
+        print(f"verdict {role}: " + (f"{v['result']} {plain(v['comment'] or '-')}" if v else "-"))
+    print(f"next: {plain(summary['next'] or '-')}")
+
+
+def cmd_story_stuck(con, a):
+    """Print 1 line for each story station with no progress for --limit-min minutes (a read command)."""
+    if a.limit_min < 1:
+        raise UsageError("--limit-min is not a whole number of 1 or more", 2)
+    now = parse_iso(a.at)
+    stuck = []
+    if has_story_steps(con):
+        lasts = con.execute(f"SELECT {', '.join(STORY_COLUMNS)} FROM story_steps WHERE id IN "
+                            "(SELECT MAX(id) FROM story_steps GROUP BY story) ORDER BY id").fetchall()
+        for r in lasts:
+            if r["kind"] in ("done", "wait"):
+                continue
+            beat = con.execute("SELECT MAX(at) FROM heartbeats WHERE name = ?", (r["station"],)).fetchone()[0]
+            newest = max(t for t in (parse_iso(r["at"]), parse_iso(beat)) if t is not None)
+            minutes = int((now - newest).total_seconds() // 60)
+            if (now - newest).total_seconds() > a.limit_min * 60:
+                stuck.append({"station": r["station"], "story": r["story"], "minutes": minutes, "kind": r["kind"],
+                              "since": newest.strftime("%Y-%m-%dT%H:%M:%SZ")})
+    if a.json:
+        print(json.dumps(stuck, sort_keys=True))
+        return
+    for s in stuck:
+        print(f"{plain(s['station'])}\t{plain(s['story'])}\t{s['minutes']}\t{s['kind']}")
+
+
+STATION_TYPE = "station"  # the line of the calls of the story station session itself (no subagent)
+NO_TYPE = "unknown"  # the line of a subagent with no agent type (no meta file, or a scan before ADR-0039)
+
+
+def table_columns(con, table):
+    """The column names of TABLE; an empty set when the store has no such table."""
+    return {row[1] for row in con.execute(f"PRAGMA table_info({table})")}
+
+
+def story_windows(con, story):
+    """Each station of the rows of STORY, with the time window of the story on it: (station, after, before). A
+    station name can serve 2 stories, 1 after the other: the window starts after the last row of an earlier story
+    of the station and ends at the first row of a later story of the station (None: no limit)."""
+    out = []
+    stations = [r[0] for r in con.execute("SELECT station FROM story_steps WHERE story = ? GROUP BY station "
+                                          "ORDER BY MIN(id)", (story,))]
+    for station in stations:
+        first, last = con.execute("SELECT MIN(id), MAX(id) FROM story_steps WHERE story = ? AND station = ?",
+                                  (story, station)).fetchone()
+        after = con.execute("SELECT MAX(at) FROM story_steps WHERE station = ? AND story != ? AND id < ?",
+                            (station, story, first)).fetchone()[0]
+        before = con.execute("SELECT MIN(at) FROM story_steps WHERE station = ? AND story != ? AND id > ?",
+                             (station, story, last)).fetchone()[0]
+        out.append((station, after, before))
+    return out
+
+
+def story_cost(con, story, models, us_factor):
+    """The calls, the tokens and the cost of each agent type of the story stations of STORY (ADR-0039,
+    CONSTRAINT-15): 1 entry for the station sessions (STATION_TYPE) and 1 for each agent type of their subagents.
+    A subagent start with no log adds to `missing_child_logs`; then the sums are a lower bound."""
+    lines, windows = {}, story_windows(con, story) if has_story_steps(con) else []
+
+    def line(kind):
+        return lines.setdefault(kind, {"type": kind, "agents": set(), "calls": [], "missing_child_logs": 0})
+
+    line(STATION_TYPE)
+    calls_cols, child_cols = table_columns(con, "usage_calls"), table_columns(con, "usage_children")
+    for station, after, before in windows:
+        bounds = ("session = ?" + (" AND at > ?" if after else "") + (" AND at < ?" if before else ""),
+                  [station] + ([after] if after else []) + ([before] if before else []))
+        types = {}
+        if child_cols:
+            kind = "agent_type" if "agent_type" in child_cols else "NULL AS agent_type"
+            for row in con.execute(f"SELECT agent_id, found, {kind} FROM usage_children WHERE {bounds[0]}", bounds[1]):
+                types[row["agent_id"]] = row["agent_type"] or NO_TYPE
+                entry = line(types[row["agent_id"]])
+                entry["agents"].add(row["agent_id"])
+                entry["missing_child_logs"] += 0 if row["found"] else 1
+        if not calls_cols:
+            continue
+        # An old store has no agent_id (ADR-0039) and no cache_write_1h (STORY-454): NULL in their place.
+        agent = "".join(f", NULL AS {c}" for c in ("agent_id", "cache_write_1h") if c not in calls_cols)
+        for row in con.execute(f"SELECT *{agent} FROM usage_calls WHERE {bounds[0]} ORDER BY at, message_id",
+                               bounds[1]):
+            if row["agent_id"] is None:
+                line(STATION_TYPE)["calls"].append(row)
+                continue
+            entry = line(types.get(row["agent_id"]) or NO_TYPE)
+            entry["agents"].add(row["agent_id"])
+            entry["calls"].append(row)
+    order = {kind: n for n, kind in enumerate([STATION_TYPE, *STORY_ROLES])}
+    out = []
+    for kind in sorted(lines, key=lambda k: (order.get(k, len(order)), k == NO_TYPE, k)):
+        entry = lines[kind]
+        count, usd, unpriced = _sum_calls(entry["calls"], models, us_factor)
+        out.append({"type": kind, "agents": len(entry["agents"]), "calls": count,
+                    "tokens": {k: sum(c[k] or 0 for c in entry["calls"]) for k in _TOKEN_KINDS}, "usd": usd,
+                    "unpriced_calls": unpriced, "missing_child_logs": entry["missing_child_logs"]})
+    missing = sum(x["missing_child_logs"] for x in out)
+    unpriced = sum(x["unpriced_calls"] for x in out)
+    return {"story": story, "stations": [w[0] for w in windows], "types": out,
+            "usd": round(sum(x["usd"] for x in out), 4), "unpriced_calls": unpriced, "missing_child_logs": missing,
+            "coverage": "incomplete" if missing or unpriced else "complete"}
+
+
+def cmd_story_cost(con, a):
+    """Print the tokens and the cost of each agent type of the story stations of 1 story, at the list prices of the
+    floor configuration (a read command; it makes no store). With no floor configuration, no call has a price."""
+    if not _STORY_STEP_ID.fullmatch(a.story or ""):
+        raise UsageError("--story is not a story id (A-Z, a-z, 0-9, _ and -, at most 100 characters)", 2)
+    prices = {}
+    try:
+        path, name = floor_config_path(a)
+        prices = read_floor_config(path, name).get("prices") or {}
+    except UsageError as e:
+        print(f"sofa-state: no prices, each call is unpriced: {e}", file=sys.stderr)
+    cost = story_cost(con, a.story, prices.get("models") or {},
+                      prices.get("us_inference_factor") or US_INFERENCE_DEFAULT) if con is not None else \
+        {"story": a.story, "stations": [], "types": [], "usd": 0.0, "unpriced_calls": 0, "missing_child_logs": 0,
+         "coverage": "complete"}
+    if a.json:
+        print(json.dumps(cost, sort_keys=True))
+        return
+    print(f"story {plain(a.story)}: stations {plain(' '.join(cost['stations']) or '-')}")
+    for x in cost["types"]:
+        tokens = ", ".join(f"{k} {x['tokens'][k]}" for k in _TOKEN_KINDS)
+        print(f"{plain(x['type'])}: agents {x['agents']}, calls {x['calls']}, usd {x['usd']}, unpriced_calls "
+              f"{x['unpriced_calls']}, missing_child_logs {x['missing_child_logs']}, tokens {tokens}")
+    print(f"usd: {cost['usd']}")
+    print(f"coverage: {cost['coverage']}")
+    if cost["missing_child_logs"]:
+        print(f"usd and tokens are a lower bound (missing subagent logs: {cost['missing_child_logs']})")
 
 
 # --- decisions ---
@@ -2867,6 +3166,27 @@ def session_log_files(root, sid):
     return sorted(root.glob(f"*/{sid}.jsonl")) + sorted(root.glob(f"*/{sid}/subagents/*.jsonl"))
 
 
+def log_agent(path):
+    """The agent id of the subagent log PATH (<sid>/subagents/agent-<id>.jsonl), or None for another log."""
+    if path.parent.name == "subagents" and path.name.startswith("agent-") and path.name.endswith(".jsonl"):
+        return path.name[len("agent-"):-len(".jsonl")]
+    return None
+
+
+_AGENT_TYPE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,99}")
+
+
+def agent_type(path, agent):
+    """The key agentType of the file agent-<AGENT>.meta.json beside the subagent log PATH (ADR-0039). A missing or
+    bad file, or a value of another form, gives the empty string."""
+    try:
+        meta = json.loads(path.with_name(f"agent-{agent}.meta.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ""
+    value = meta.get("agentType") if isinstance(meta, dict) else None
+    return value if isinstance(value, str) and _AGENT_TYPE.fullmatch(value) else ""
+
+
 def log_time(text, default):
     """The time of a log line as YYYY-MM-DDTHH:MM:SSZ, or DEFAULT when the line has no time of that kind."""
     try:
@@ -2998,12 +3318,20 @@ def cmd_usage_scan(con, a):
     sids = [r[0] for r in con.execute("SELECT id FROM usage_logs WHERE name = ? ORDER BY at, id", (a.name,))]
     con.commit()
     root, found, agents, began = logs_root(), [], set(), time.monotonic()
+    # The agent type of each subagent log with no stored type (ADR-0039): the meta file beside the log. A call gets
+    # the agent id of the subagent log that holds it; the session log wins, because a fork log repeats calls of its
+    # parent, and else the first subagent log that a scan read keeps the call.
+    types = {}
     for sid in sids:
         if not _UUID.fullmatch(sid or ""):
             continue
         for path in session_log_files(root, sid):
-            if path.parent.name == "subagents" and path.name.startswith("agent-") and path.name.endswith(".jsonl"):
-                agents.add(path.name[len("agent-"):-len(".jsonl")])
+            agent = log_agent(path)
+            if agent is not None:
+                agents.add(agent)
+                known = con.execute("SELECT agent_type FROM usage_children WHERE agent_id = ?", (agent,)).fetchone()
+                if known is None or not known[0]:
+                    types[agent] = agent_type(path, agent)
             key = hashlib.sha256(str(path).encode("utf-8", "surrogateescape")).hexdigest()
             row = con.execute("SELECT offset FROM usage_files WHERE file = ?", (key,)).fetchone()
             starts = []
@@ -3033,8 +3361,9 @@ def cmd_usage_scan(con, a):
             return item, tasks[last - 1]["subject"] if last else None
 
         new = 0
-        for key, calls, end, starts, _ in found:
-            write_starts(con, a.name, starts, agents, item_job)
+        for key, calls, end, starts, path in found:
+            write_starts(con, a.name, starts, agents, item_job, types)
+            agent = log_agent(path)
             for mid, model, counts, at, parent in calls:
                 session, (item, job) = a.name, item_job(at)
                 if parent is not None:
@@ -3042,9 +3371,9 @@ def cmd_usage_scan(con, a):
                 new += con.execute("SELECT 1 FROM usage_calls WHERE message_id = ?", (mid,)).fetchone() is None
                 con.execute("""
                     INSERT INTO usage_calls (message_id, session, item, model, input, output, cache_read, cache_write, at,
-                                             job, cache_write_1h, speed, inference_geo)
+                                             job, cache_write_1h, speed, inference_geo, agent_id)
                     VALUES (:mid, :session, :item, :model, :input, :output, :cache_read, :cache_write, :at, :job,
-                            :cache_write_1h, :speed, :inference_geo)
+                            :cache_write_1h, :speed, :inference_geo, :agent)
                     ON CONFLICT(message_id) DO UPDATE SET
                         input = MAX(usage_calls.input, excluded.input),
                         output = MAX(usage_calls.output, excluded.output),
@@ -3052,12 +3381,16 @@ def cmd_usage_scan(con, a):
                         cache_write = MAX(usage_calls.cache_write, excluded.cache_write),
                         cache_write_1h = MAX(COALESCE(usage_calls.cache_write_1h, 0), excluded.cache_write_1h),
                         speed = COALESCE(excluded.speed, usage_calls.speed),
-                        inference_geo = COALESCE(excluded.inference_geo, usage_calls.inference_geo)
-                """, dict(mid=mid, session=session, item=item, model=model, at=at, job=job, **counts))
+                        inference_geo = COALESCE(excluded.inference_geo, usage_calls.inference_geo),
+                        agent_id = CASE WHEN excluded.agent_id IS NULL THEN NULL ELSE usage_calls.agent_id END
+                """, dict(mid=mid, session=session, item=item, model=model, at=at, job=job, agent=agent, **counts))
             con.execute("INSERT INTO usage_files (file, offset, children, advisor) VALUES (?, ?, 1, 1) "
                         "ON CONFLICT(file) DO UPDATE SET offset = MAX(usage_files.offset, excluded.offset)", (key, end))
         con.executemany("UPDATE usage_children SET found = 1 WHERE agent_id = ? AND found = 0",
                         [(agent,) for agent in sorted(agents)])
+        # A start that a scan wrote before its meta file was there gets the type now (an empty type is no type).
+        con.executemany("UPDATE usage_children SET agent_type = ? WHERE agent_id = ? AND COALESCE(agent_type, '') = ''",
+                        [(types[agent], agent) for agent in sorted(types)])
         con.commit()
     except BaseException:
         con.rollback()
@@ -3081,20 +3414,22 @@ def cmd_usage_scan(con, a):
             continue
         con.execute("BEGIN IMMEDIATE")
         try:
-            write_starts(con, a.name, starts, agents, item_job)
+            write_starts(con, a.name, starts, agents, item_job, types)
             for mid, model, counts, at, parent in advisors:
                 item, job = item_job(at)
                 session, item, job, at = parent_values(con, parent, a.name, item, job, at)
                 con.execute("""
                     INSERT INTO usage_calls (message_id, session, item, model, input, output, cache_read, cache_write, at,
-                                             job, cache_write_1h, speed, inference_geo)
+                                             job, cache_write_1h, speed, inference_geo, agent_id)
                     VALUES (:mid, :session, :item, :model, :input, :output, :cache_read, :cache_write, :at, :job,
-                            :cache_write_1h, :speed, :inference_geo)
+                            :cache_write_1h, :speed, :inference_geo, :agent)
                     ON CONFLICT(message_id) DO UPDATE SET
                         input = MAX(usage_calls.input, excluded.input),
                         output = MAX(usage_calls.output, excluded.output),
-                        inference_geo = COALESCE(excluded.inference_geo, usage_calls.inference_geo)
-                """, dict(mid=mid, session=session, item=item, model=model, at=at, job=job, **counts))
+                        inference_geo = COALESCE(excluded.inference_geo, usage_calls.inference_geo),
+                        agent_id = CASE WHEN excluded.agent_id IS NULL THEN NULL ELSE usage_calls.agent_id END
+                """, dict(mid=mid, session=session, item=item, model=model, at=at, job=job, agent=log_agent(path),
+                          **counts))
             con.execute("UPDATE usage_files SET children = 1, advisor = 1 WHERE file = ?", (key,))
             con.commit()
         except BaseException:
@@ -3118,13 +3453,15 @@ def backfill_seconds():
     return int(text) if text.isdigit() else BACKFILL_SECONDS
 
 
-def write_starts(con, name, starts, agents, item_job):
+def write_starts(con, name, starts, agents, item_job, types):
     """Write the subagent starts STARTS of station NAME to usage_children (design 2): 1 row for each agent id, with
-    the item and the job of a call at that time, and found 1 when the scan listed its log (the set AGENTS)."""
+    the item and the job of a call at that time, found 1 when the scan listed its log (the set AGENTS), and the agent
+    type of its meta file (TYPES; no type when the scan did not list its log)."""
     for agent, at in starts:
         item, job = item_job(at)
-        con.execute("INSERT OR IGNORE INTO usage_children (agent_id, session, item, job, at, found) "
-                    "VALUES (?, ?, ?, ?, ?, ?)", (agent, name, item, job, at, 1 if agent in agents else 0))
+        con.execute("INSERT OR IGNORE INTO usage_children (agent_id, session, item, job, at, found, agent_type) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (agent, name, item, job, at, 1 if agent in agents else 0, types.get(agent)))
 
 
 def cmd_queue_set(con, a):
@@ -8469,6 +8806,40 @@ def build_parser():
     sp.add_argument("--to", dest="to_name", required=True)
     sp.add_argument("--subject", required=True)
     sp.add_argument("--request", help=request_help)
+
+    st = group("story", "the progress of 1 story in a story station (ADR-0039, DATA-06)")
+    sp = leaf(st, "step", cmd_story_step, "insert 1 row of the progress of a story and print its id; a bad value "
+              "exits 2 and writes nothing")
+    sp.add_argument("--story", required=True, help="the story id, for example PLAN-STORY-1234")
+    sp.add_argument("--station", required=True, help="the session name of the story station")
+    sp.add_argument("--kind", required=True, help="start, report, verdict, blocked, answer, wait, message, next or done")
+    sp.add_argument("--role", help="the role type, for example story-reviewer")
+    sp.add_argument("--agent-id", dest="agent_id", help="the agent id of the role subagent")
+    sp.add_argument("--round", type=int, help="the review round, 1 to 3")
+    sp.add_argument("--head", help="the head commit of the PR, 40 hex characters")
+    sp.add_argument("--pr", type=int)
+    sp.add_argument("--result", help="the result word of the kind")
+    sp.add_argument("--detail", help=f"1 line, at most {STORY_TEXT_MAX} characters, with no secret")
+    sp.add_argument("--next", help=f"the next step in plain words: 1 line, at most {STORY_TEXT_MAX} characters")
+    sp.add_argument("--request", help="a key of this step (1 to 128 characters): a second call with the key writes "
+                                      "nothing and prints nothing")
+    sp = leaf(st, "show", cmd_story_show, "print the rows of 1 story in order and a summary for a replacement "
+              "station (a read command; it makes no store)")
+    sp.add_argument("--story", required=True)
+    sp.add_argument("--json", action="store_true")
+    sp.set_defaults(read_only=True)
+    sp = leaf(st, "stuck", cmd_story_stuck, "print station, story, minutes and the last kind (1 tab between) for each "
+              "story station with no progress for --limit-min minutes (a read command; it makes no store)")
+    sp.add_argument("--limit-min", dest="limit_min", type=int, default=STORY_STUCK_MIN,
+                    help=f"the minutes with no row and no heartbeat (default {STORY_STUCK_MIN})")
+    sp.add_argument("--json", action="store_true")
+    sp.set_defaults(read_only=True)
+    sp = leaf(st, "cost", cmd_story_cost, "print the calls, the tokens and the cost of the story station sessions of "
+              "1 story and of each agent type of their subagents (a read command; it makes no store)")
+    sp.add_argument("--story", required=True)
+    sp.add_argument("--config", help=f"the floor configuration with the prices (default: <main folder>/{FLOOR_CONFIG})")
+    sp.add_argument("--json", action="store_true")
+    sp.set_defaults(read_only=True)
 
     d = group("decision", "decisions per story")
     sp = leaf(d, "log", cmd_decision_log, "record a decision and print its id")

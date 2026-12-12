@@ -1,0 +1,543 @@
+{
+  "version": 1,
+  "lists": {
+    "gh_api_write_options": [
+      "^gh api\\b.*\\s(?:-(?!-)[A-Za-z]*[XfF]\\S*|--method\\S*|--field\\S*|--raw-field\\S*|--input\\S*)(?=\\s|$)"
+    ],
+    "git_read_guard": [
+      "^git\\b.*\\s--output(?:[=\\s]|$)",
+      "^git\\s+grep\\b.*\\s(?:-O\\S*|--open-files-in-pager\\S*)(?=\\s|$)",
+      "^git\\s+(?:fetch|ls-remote)\\b.*\\s(?:--u\\S*|-(?!-)\\S*u\\S*)(?=\\s|$)"
+    ],
+    "builder_deny": [
+      "^gh pr merge(?=\\s|$)",
+      "^gh pr review(?=\\s|$)",
+      "^gh api\\b.*\\bpulls/\\d+/merge\\b",
+      "^gh api\\b(?=.*\\bpulls/\\d+/reviews\\b)(?=.*\\s(?:-(?!-)[A-Za-z]*[XfF]\\S*|--method\\S*|--field\\S*|--raw-field\\S*|--input\\S*)(?=\\s|$))",
+      "^gh api\\b.*\\bgraphql\\b.*(?i:mergePullRequest|enablePullRequestAutoMerge|addPullRequestReview|submitPullRequestReview|approvePullRequest)",
+      "^gh alias\\s+(?:set|import)(?=\\s|$)",
+      "^git\\s+push(?=\\s|$)(?=.*\\s(?:--for\\S*|--m\\S*|--de\\S*|--pru\\S*|-(?!-)\\w*[fd]\\w*|\\+\\S+|:\\S+)(?=\\s|$))",
+      "^git\\s+(?:send-pack|http-push)(?=\\s|$)",
+      "^git-(?:send-pack|http-push)(?=\\s|$)",
+      "^git(?:\\s+\\S+)*?\\s+-c\\s*(?:alias\\.|remote\\.\\S+\\.(?:push|mirror)(?=[=\\s]|$))",
+      "^git\\s+config\\b.*\\s(?:alias\\.|remote\\.\\S+\\.(?:push|mirror)(?=[=\\s]|$))",
+      "^claude(?=\\s|$)(?=.*\\s(?:stop|rm|respawn|--bg|--resume|-r|-p|--print)(?=[\\s=]|$))",
+      "^(?:(?:ba|z|da)?sh\\s+(?:-\\S+\\s+)*)?['\"]?(?:\\S*/)?dispatch\\.sh(?=[\\s\"']|$)"
+    ],
+    "sofa_state_merge_deny": [
+      "^(?:sofa-state|sofa_state\\.py)(?:\\s+--(?:db|at)(?:=\\S+|\\s+\\S+))*\\s+(?:lease|gate|merge)(?=\\s|$)"
+    ],
+    "verdict_post": [
+      "(?:^|[\\s;&|(])gh\\s+(?:pr|issue)\\s+comment\\b[\\s\\S]*VERDICT:",
+      "(?:^|[\\s;&|(])gh\\s+api\\b(?=[\\s\\S]*\\s(?:-(?!-)[A-Za-z]*[fF]\\S*|--field\\S*|--raw-field\\S*|--input\\S*)(?=\\s|$))[\\s\\S]*VERDICT:",
+      "(?:^|[\\s;&|(])curl\\b[\\s\\S]*VERDICT:"
+    ],
+    "builder_comment_deny": [
+      "^gh (?:pr|issue) comment(?=\\s|$)",
+      "^gh api(?=\\s|$)(?=.*\\s/?repos/[^/\\s]+/[^/\\s]+/(?:issues/\\d+/comments|issues/comments/\\d+|pulls/\\d+/comments|pulls/comments/\\d+|pulls/\\d+/reviews)(?=[/?\\s]|$))(?=.*\\s(?:-(?!-)[A-Za-z]*[XfF]\\S*|--method\\S*|--field\\S*|--raw-field\\S*|--input\\S*)(?=\\s|$))",
+      "^gh api\\b.*\\bgraphql\\b.*(?i:addComment|addPullRequestReview|updateIssueComment|updatePullRequestReviewComment|submitPullRequestReview)",
+      "^gh api\\b.*\\bgraphql\\b.*\\s(?:-(?!-)[A-Za-z]*[fF]\\S*|--field\\S*|--raw-field\\S*)\\s+query=@"
+    ],
+    "gh_issue_create": [
+      "^gh issue create(?=\\s|$)"
+    ],
+    "judge_deny": [
+      "^find\\b.*\\s-(?:delete|exec|execdir|ok|okdir|fprint|fprint0|fprintf|fls)(?=\\s|$)",
+      "^(?:sofa-state|sofa_state\\.py)\\b.*\\s--take-over(?=[\\s=]|$)",
+      "(?:^|[\\s;&|(`\"'])(?:GIT_\\w*|GH_\\w*|PAGER|EDITOR|VISUAL)="
+    ],
+    "gh_read": [
+      "^gh (?:pr (?:view|diff|checks|list)|issue (?:view|list)|run (?:view|list)|repo view)(?=\\s|$)",
+      "^gh api(?=\\s|$)(?!.*\\s(?:-(?!-)[A-Za-z]*[XfF]\\S*|--method\\S*|--field\\S*|--raw-field\\S*|--input\\S*)(?=\\s|$))(?!.*\\sgraphql(?=\\s|$))"
+    ],
+    "git_read": [
+      "^git (?:status|log|diff|show|rev-parse|ls-files|grep|blame|ls-remote|merge-base|cat-file|describe|shortlog|rev-list|for-each-ref|name-rev|diff-tree|show-ref|check-ignore)(?=\\s|$)",
+      "^git fetch(?=\\s|$)(?!.*\\s(?:\\S*:\\S*|--refmap\\S*|--update-head-ok)(?=\\s|$))",
+      "^git branch(?:\\s+(?:-[arv]+|--all|--remotes|--verbose|--show-current|--no-color))*$",
+      "^git branch(?=\\s)(?=.*\\s(?:--list|-(?!-)[A-Za-z]*l[A-Za-z]*|--show-current|--contains|--no-contains|--merged|--no-merged|--points-at)(?=[\\s=]|$))(?!.*\\s(?:-(?!-)[A-Za-z]*[dDmMcCfut][A-Za-z]*|--delete|--move|--copy|--force|--set-upstream-to\\S*|--unset-upstream|--edit-description|--track\\S*|--no-track|--create-reflog)(?=\\s|$))",
+      "^git worktree list(?=\\s|$)",
+      "^git worktree remove(?:\\s+-\\S+)*\\s+/(?:private/)?tmp/sofa-worktrees/\\w[\\w.-]*/\\w[\\w.-]*/?$",
+      "^git remote(?:\\s+(?:-v|--verbose))?$",
+      "^git remote get-url(?=\\s|$)",
+      "^git symbolic-ref(?:\\s+(?:--short|--no-short|-q|--quiet|--no-quiet|--recurse|--no-recurse))*\\s+[^\\s-]\\S*$",
+      "^git hash-object(?=\\s|$)(?!.*\\s(?:-(?!-)[A-Za-z]*w[A-Za-z]*|--stdin-\\S*)(?=[\\s=]|$))",
+      "^git config(?=\\s)(?=.*\\s(?:--get|--get-all|--get-regexp|--list|-l)(?=\\s|$))(?!.*\\s(?:--add|--unset\\S*|--replace-all|--edit|-e|--rename-section|--remove-section)(?=\\s|$))"
+    ],
+    "sofa_state_read": [
+      "^(?:sofa-state|sofa_state\\.py)(?:\\s+--(?:db|at)(?:=\\S+|\\s+\\S+))*\\s+(?:session (?:list|ids)|item list|decision (?:list|check|risky)|ask list|interaction list|story (?:show|stuck|cost)|kv (?:get|list)|open-work|metrics|report|gate get|lease (?:show|check)|floor document-fix)(?=\\s|$)"
+    ],
+    "sofa_state_defect": [
+      "^(?:sofa-state|sofa_state\\.py)(?:\\s+--(?:db|at)(?:=\\S+|\\s+\\S+))*\\s+interaction log(?=\\s)(?=.*\\s--kind(?:=|\\s+)defect(?=\\s|$))"
+    ],
+    "sofa_worktree_scratch": [
+      "^sofa-worktree scratch(?=\\s|$)"
+    ],
+    "sofa_plan_read": [
+      "^sofa-plan(?:\\s+--repo(?:=|\\s+)\\S+)?\\s+(?:list|show|history|ready|check|describe)(?=\\s|$)"
+    ],
+    "sofa_pr_flow_read": [
+      "^sofa-pr-flow show(?=\\s|$)"
+    ],
+    "sofa_github_wrapper": [
+      "^sofa-github (?:gh|git)(?=\\s|$)"
+    ],
+    "claude_plugin_test": [
+      "^claude plugin test(?=\\s|$)"
+    ],
+    "pr_body_product_line": [
+      "^sofa-pr-body line(?=\\s)(?=.*\\s--section(?:=|\\s+)Proofs(?=\\s|$))(?=.*\\s--key(?:=|\\s+)product(?=\\s|$))(?!(?:.*\\s--section(?=[=\\s])){2})(?!(?:.*\\s--key(?=[=\\s])){2})"
+    ]
+  },
+  "scratch_programs": {
+    "rm": {
+      "paths": "all"
+    },
+    "rmdir": {
+      "paths": "all"
+    },
+    "mv": {
+      "paths": "all"
+    },
+    "cp": {
+      "paths": "last",
+      "refuse": [
+        "--target-directory"
+      ],
+      "refuse_short": "t"
+    },
+    "ln": {
+      "paths": "last",
+      "refuse": [
+        "--target-directory"
+      ],
+      "refuse_short": "t"
+    },
+    "install": {
+      "paths": "last",
+      "refuse": [
+        "--target-directory",
+        "--directory"
+      ],
+      "refuse_short": "td"
+    },
+    "rsync": {
+      "paths": "last",
+      "refuse": [
+        "--remove-source-files",
+        "--rsh",
+        "--rsync-path",
+        "--log-file",
+        "--write-batch",
+        "--only-write-batch",
+        "--backup-dir",
+        "--partial-dir",
+        "--temp-dir"
+      ],
+      "refuse_short": "eT"
+    },
+    "tee": {
+      "paths": "all"
+    },
+    "dd": {
+      "paths": "dd"
+    },
+    "truncate": {
+      "paths": "all",
+      "value_options": [
+        "-s",
+        "--size",
+        "-r",
+        "--reference"
+      ]
+    },
+    "chmod": {
+      "paths": "after_first",
+      "refuse": [
+        "--reference"
+      ]
+    },
+    "chown": {
+      "paths": "after_first",
+      "refuse": [
+        "--reference"
+      ]
+    },
+    "touch": {
+      "paths": "all",
+      "value_options": [
+        "-r",
+        "--reference",
+        "-t",
+        "-d",
+        "--date"
+      ]
+    },
+    "mkdir": {
+      "paths": "all",
+      "value_options": [
+        "-m",
+        "--mode"
+      ]
+    },
+    "sed": {
+      "paths": "in_place",
+      "script_options": [
+        "-e",
+        "--expression",
+        "-f",
+        "--file"
+      ]
+    },
+    "perl": {
+      "paths": "in_place",
+      "script_options": [
+        "-e",
+        "-E"
+      ]
+    }
+  },
+  "sets": {
+    "station": {
+      "class": "station",
+      "tools": [
+        "Agent",
+        "Task",
+        "SendMessage",
+        "Read",
+        "Grep",
+        "Glob",
+        "Skill",
+        "ToolSearch",
+        "EnterWorktree",
+        "ExitWorktree",
+        "TaskOutput",
+        "TaskGet",
+        "TaskList",
+        "TaskStop",
+        "ListAgents",
+        "Bash"
+      ],
+      "agent_types": [
+        "story-specifier",
+        "story-architect",
+        "story-designer",
+        "story-implementer",
+        "story-tester",
+        "story-reviewer",
+        "story-verifier",
+        "story-security",
+        "story-code-quality"
+      ],
+      "write_paths": "none",
+      "bash": {
+        "mode": "allow_list",
+        "simple_only": true,
+        "allow": [
+          "^(?:sofa-state|sofa-plan|sofa-worktree|sofa-pr-flow)(?=\\s|$)",
+          "^git(?:\\s+-C\\s+\\S+|\\s+--no-pager)*\\s+(?:status|log|diff|show|rev-parse|fetch|ls-remote|merge-base)(?=\\s|$)",
+          "^git(?:\\s+-C\\s+\\S+|\\s+--no-pager)*\\s+branch --list(?=\\s|$)",
+          "^git(?:\\s+-C\\s+\\S+|\\s+--no-pager)*\\s+worktree list(?=\\s|$)",
+          "^gh pr (?:view|list|checks)(?=\\s|$)",
+          "^gh api(?=\\s|$)",
+          "^printenv (?:SOFA_STORY|SOFA_SESSION_NAME)$",
+          "^pwd$",
+          "^ls(?=\\s|$)",
+          "^date(?=\\s|$)"
+        ],
+        "deny": [
+          "@gh_api_write_options",
+          "@git_read_guard"
+        ]
+      }
+    },
+    "story-implementer": {
+      "class": "builder",
+      "tools": [
+        "*"
+      ],
+      "mcp": true,
+      "agent_types": [
+        "general-purpose",
+        "Explore",
+        "knowledge:reader-s"
+      ],
+      "write_paths": "any",
+      "bash": {
+        "mode": "deny_list",
+        "simple_only": false,
+        "deny": [
+          "@builder_deny",
+          "@sofa_state_merge_deny",
+          "@verdict_post",
+          "@builder_comment_deny"
+        ]
+      }
+    },
+    "story-reviewer": {
+      "class": "judge",
+      "tools": [
+        "Read",
+        "Grep",
+        "Glob",
+        "Bash",
+        "Skill",
+        "Agent",
+        "Task",
+        "ToolSearch",
+        "WebFetch",
+        "WebSearch",
+        "Write",
+        "Edit",
+        "NotebookEdit",
+        "SubagentHandback"
+      ],
+      "agent_types": [
+        "general-purpose",
+        "Explore",
+        "knowledge:reader-s"
+      ],
+      "write_paths": "scratch",
+      "bash": {
+        "mode": "deny_list",
+        "simple_only": false,
+        "deny": [
+          "@builder_deny",
+          "@git_read_guard",
+          "@judge_deny"
+        ],
+        "program_allow": {
+          "gh": [
+            "@gh_read"
+          ],
+          "git": [
+            "@git_read"
+          ],
+          "sofa-state": [
+            "@sofa_state_read",
+            "@sofa_state_defect"
+          ],
+          "sofa_state.py": [
+            "@sofa_state_read",
+            "@sofa_state_defect"
+          ],
+          "sofa-worktree": [
+            "@sofa_worktree_scratch"
+          ],
+          "sofa-plan": [
+            "@sofa_plan_read"
+          ],
+          "sofa-pr-flow": [
+            "@sofa_pr_flow_read"
+          ],
+          "sofa-github": [
+            "@sofa_github_wrapper"
+          ],
+          "sofa-pr-body": [],
+          "sofa-publish": [],
+          "sofa-automode": [],
+          "sofa-slack": [],
+          "sofa-chat": [],
+          "sofa-people": [],
+          "story-station": [],
+          "dispatch.sh": [],
+          "claude": [
+            "@claude_plugin_test"
+          ]
+        },
+        "comment_post": true,
+        "scratch_writes": true
+      }
+    },
+    "story-verifier": {
+      "class": "judge",
+      "tools": [
+        "Read",
+        "Grep",
+        "Glob",
+        "Bash",
+        "Skill",
+        "Agent",
+        "Task",
+        "ToolSearch",
+        "WebFetch",
+        "WebSearch",
+        "Write",
+        "Edit",
+        "NotebookEdit",
+        "SubagentHandback"
+      ],
+      "agent_types": [
+        "general-purpose",
+        "Explore",
+        "knowledge:reader-s"
+      ],
+      "write_paths": "scratch",
+      "bash": {
+        "mode": "deny_list",
+        "simple_only": false,
+        "deny": [
+          "@builder_deny",
+          "@git_read_guard",
+          "@judge_deny"
+        ],
+        "program_allow": {
+          "gh": [
+            "@gh_read"
+          ],
+          "git": [
+            "@git_read"
+          ],
+          "sofa-state": [
+            "@sofa_state_read"
+          ],
+          "sofa_state.py": [
+            "@sofa_state_read"
+          ],
+          "sofa-worktree": [
+            "@sofa_worktree_scratch"
+          ],
+          "sofa-plan": [
+            "@sofa_plan_read"
+          ],
+          "sofa-pr-flow": [
+            "@sofa_pr_flow_read"
+          ],
+          "sofa-github": [
+            "@sofa_github_wrapper"
+          ],
+          "sofa-pr-body": [
+            "@pr_body_product_line"
+          ],
+          "sofa-publish": [],
+          "sofa-automode": [],
+          "sofa-slack": [],
+          "sofa-chat": [],
+          "sofa-people": [],
+          "story-station": [],
+          "dispatch.sh": [],
+          "claude": [
+            "@claude_plugin_test"
+          ]
+        },
+        "comment_post": true,
+        "scratch_writes": true
+      }
+    },
+    "story-security": {
+      "class": "judge",
+      "tools": [
+        "Read",
+        "Grep",
+        "Glob",
+        "Bash",
+        "Skill",
+        "Agent",
+        "Task",
+        "ToolSearch",
+        "WebFetch",
+        "WebSearch",
+        "Write",
+        "Edit",
+        "NotebookEdit",
+        "SubagentHandback"
+      ],
+      "agent_types": [
+        "general-purpose",
+        "Explore",
+        "knowledge:reader-s"
+      ],
+      "write_paths": "scratch",
+      "bash": {
+        "mode": "deny_list",
+        "simple_only": false,
+        "deny": [
+          "@builder_deny",
+          "@git_read_guard",
+          "@judge_deny"
+        ],
+        "program_allow": {
+          "gh": [
+            "@gh_read",
+            "@gh_issue_create"
+          ],
+          "git": [
+            "@git_read"
+          ],
+          "sofa-state": [
+            "@sofa_state_read"
+          ],
+          "sofa_state.py": [
+            "@sofa_state_read"
+          ],
+          "sofa-worktree": [
+            "@sofa_worktree_scratch"
+          ],
+          "sofa-plan": [
+            "@sofa_plan_read"
+          ],
+          "sofa-pr-flow": [
+            "@sofa_pr_flow_read"
+          ],
+          "sofa-github": [
+            "@sofa_github_wrapper"
+          ],
+          "sofa-pr-body": [],
+          "sofa-publish": [],
+          "sofa-automode": [],
+          "sofa-slack": [],
+          "sofa-chat": [],
+          "sofa-people": [],
+          "story-station": [],
+          "dispatch.sh": [],
+          "claude": [
+            "@claude_plugin_test"
+          ]
+        },
+        "comment_post": true,
+        "scratch_writes": true
+      }
+    },
+    "general-purpose": {
+      "class": "helper",
+      "tools": [
+        "Read",
+        "Grep",
+        "Glob",
+        "Bash",
+        "Skill",
+        "ToolSearch",
+        "WebFetch",
+        "WebSearch",
+        "SubagentHandback"
+      ],
+      "agent_types": [],
+      "write_paths": "none",
+      "bash": {
+        "mode": "allow_list",
+        "simple_only": true,
+        "allow": [
+          "^git(?:\\s+-C\\s+\\S+|\\s+--no-pager)*\\s+(?:status|log|diff|show|rev-parse|ls-files|grep|blame)(?=\\s|$)",
+          "^(?:ls|pwd|wc|head|tail|cat|rg|grep|find)(?=\\s|$)",
+          "^(?:uv\\s+run(?:\\s+(?:--with\\s+(?:pyyaml|PyYAML)|--with=(?:pyyaml|PyYAML)|--no-project|--script|--quiet|-q|--frozen|--offline|--isolated|--no-sync))*\\s+(?:python3?(?:\\.\\d+)?\\s+)?|python3?(?:\\.\\d+)?\\s+)['\\\"]?(?:\\S*/)?(?:kq|knowledge|prd|adr|ddd|system_design|plan)\\.py['\\\"]?(?:\\s+--(?:root|project|workspace|bundle|graph)(?:=|\\s+)\\S+|\\s+-[\\w-]+)*\\s+(?:find|near|get|neighbors|list|resolve|pages|map|check|brain-check|brain-root|state|drift|status|preview|due|required-areas)(?=\\s|$)",
+          "^gh api(?=\\s|$)",
+          "^gh pr (?:view|diff)(?=\\s|$)"
+        ],
+        "deny": [
+          "@gh_api_write_options",
+          "@git_read_guard",
+          "^find\\b.*\\s-(?:delete|exec|execdir|ok|okdir|fprint|fprint0|fprintf|fls)(?=\\s|$)",
+          "^rg\\b.*\\s--pre(?:[=\\s]|$)"
+        ]
+      }
+    }
+  },
+  "aliases": {
+    "story-specifier": "story-implementer",
+    "story-architect": "story-implementer",
+    "story-designer": "story-implementer",
+    "story-tester": "story-implementer",
+    "story-code-quality": "story-reviewer",
+    "Explore": "general-purpose",
+    "knowledge:reader-s": "general-purpose"
+  }
+}

@@ -2,7 +2,7 @@
 
 The session colour of each role. The sofa mod (`hooks/register.tsx`) reads this file and `docs/adlc/colours.md` when a session starts. It finds the role in the session name (`<prefix>-<role>[-n]`) and runs the built-in `/color` with the colour of the role. When `/color` is done, the mod records the colour in the state store (`sofa-state session colour`). The orchestrator compares the store with the two files in its status check (orchestrator role file, "Status check").
 
-The names that `/color` takes are `red`, `blue`, `green`, `yellow`, `purple`, `orange`, `pink` and `cyan`. 8 names are available for 31 roles, thus a colour shows a group of roles:
+The names that `/color` takes are `red`, `blue`, `green`, `yellow`, `purple`, `orange`, `pink` and `cyan`. 8 names are available for 32 roles, thus a colour shows a group of roles:
 
 - `purple`: the roles that decide and route.
 - `yellow`: only the roles that talk directly to a human. Give a role that does not talk to a human a different colour.
@@ -18,6 +18,7 @@ A repository can change a colour, or give a colour to a role that is only in tha
 | Role | Colour |
 |---|---|
 | orchestrator | `purple` |
+| story-station | `purple` |
 | hitl | `yellow` |
 | requests | `yellow` |
 | chat-connector | `yellow` |

@@ -8,3 +8,12 @@ Software factory: a team of Claude Code background sessions that build a product
 - `CC_PLUGINS_SOFA_ENTERWORKTREE_GUARD_ENABLED`: the `PreToolUse` hook `hooks/enterworktree-guard`. It refuses a call of `EnterWorktree` with a `path` that is not the real absolute path of a worktree in `git worktree list --porcelain`, or that is not below `<main folder>/.claude/worktrees/` (the main folder, and a scratch worktree in `/tmp/sofa-worktrees/<name of the main folder>/`, which a session uses by its path). The session gets the cause as a tool error, so it does not wait on a dialog that a person must answer. Set it to `0` to turn the hook off. In auto mode, a session then waits on that dialog again.
 
 The mod (`hooks/register.tsx`) does not run on tool calls. To turn off the mod, turn off the plugin.
+
+## Story stations
+
+A story station is 1 background session for 1 story (ADR-0039). It starts the implementer and the 4 judges of the story (reviewer, verifier, security, code-quality) as subagents, reads their `VERDICT` comments, and sends the orchestrator only `BLOCKED`, `REVIEW` and `DONE`. The role file is `references/roles/story-station.md`.
+
+The feature is off by default. To turn it on, set the row `Story stations` of section 1 of `docs/adlc.md` to `on`, and add the `story-station` row to the roles table (template version 40, `templates/MIGRATION.md`). The orchestrator then starts a station with `scripts/dispatch.sh --role story-station --n <n> --story <story id>`.
+
+- The hook `hooks/story-station-hook.py` is a `PreToolUse` hook that only a story station gets: `dispatch.sh` puts it into the `--settings` of that session, so it is not in `hooks/hooks.json` and has no switch. It reads the rules of each caller from `references/story-station-rules.json`, and it refuses each call that the rules do not allow. A fault of the hook refuses the call.
+- The store keeps the progress of each story: `sofa-state story step` writes 1 row, `sofa-state story show` gives the rows and a summary for a replacement station, `sofa-state story stuck` lists the stations with no progress for 45 minutes, and `sofa-state story cost` gives the tokens and the cost of each role of the story.

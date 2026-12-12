@@ -23,6 +23,7 @@
 #
 # `dispatch.sh` also runs `sofa-github settings` (exit 3: the output style alone; any other non-zero exit stops the start with exit 2).
 # On a resume it runs it too, only for its exit code (STORY-386).
+# A resume of `--role story-station` exits 2 and starts no session: a stopped station gets a fresh start with the same `--story` (issue 4506).
 # `readiness.py` has the item `github-app`.
 # END NOTES
 # Start one background Claude Code session for one role of the team.
@@ -30,6 +31,8 @@
 #   dispatch.sh --adlc <main folder>/docs/adlc.md --role <role> [--n <number>]
 #               (--prompt-file <file> | --prompt <text>) [--resume <session id>]
 #               [--cwd <main folder>] [--dry-run]
+#   dispatch.sh --adlc <main folder>/docs/adlc.md --role story-station [--n <number>] --story <story id>
+#               (--prompt-file <file> | --prompt <text>) [--cwd <main folder>] [--dry-run]
 #   dispatch.sh --adlc <path to docs/adlc.md> --role <role> --free-name [--count <k>] [--cwd <main folder>]
 #
 # The script reads the team prefix and the row of the role from the ADLC file,
@@ -79,6 +82,20 @@
 # The value always holds env.SOFA_SESSION_NAME=<session name> on a fresh start: the mod reads it
 # at session.start (the classic.* hooks do not run under managed settings).
 #
+# A story station (ADR-0039): --story <story id> is valid only with --role
+# story-station, and not with --resume or --free-name. --role story-station with
+# --resume exits 2 and starts no session (issue 4506). A fresh start of
+# --role story-station needs --story. On that start, after the settings steps
+# above, the script runs `story-station settings` (it adds the PreToolUse hook
+# entry and env.SOFA_STORY_STATION and env.SOFA_STORY to the --settings value),
+# then `story-station agents` (the --agents JSON of the 9 role subagents), then
+# `story-station check`, and adds `--agents <json>` to the claude command. A
+# failure of one of the 3 starts no session (exit 2). Each other role gets no
+# --agents value and no hook entry. DISPATCH_STORY_STATION names another
+# command in tests.
+# A stopped story station gets a fresh start with the same --story: the new
+# session continues from the store rows of the story.
+#
 # A fresh start reads the store name line of the prompt (`Your store name is
 # <name>.`, section 8). When the name of that line is not <prefix>-<role>[-<n>],
 # the script starts no session and stops no session (exit 2), also on --dry-run,
@@ -107,13 +124,15 @@
 set -euo pipefail
 
 usage='usage: dispatch.sh --adlc <main folder>/docs/adlc.md --role <role> [--n <number>] (--prompt-file <file> | --prompt <text>) [--resume <session id>] [--cwd <main folder>] [--dry-run]
+       dispatch.sh --adlc <main folder>/docs/adlc.md --role story-station [--n <number>] --story <story id> (--prompt-file <file> | --prompt <text>) [--cwd <main folder>] [--dry-run]
        dispatch.sh --adlc <main folder>/docs/adlc.md --role <role> --free-name [--count <k>] [--cwd <main folder>]'
 
 fail() { echo "dispatch.sh: $*" >&2; exit 2; }
 
-adlc='' role='' n='' prompt_file='' prompt='' resume='' cwd="$PWD" dry_run=0 free_name=0 count=''
+adlc='' role='' n='' prompt_file='' prompt='' resume='' cwd="$PWD" dry_run=0 free_name=0 count='' story='' story_given=0
 while [ $# -gt 0 ]; do
   case "$1" in
+    --story) story="${2:-}"; story_given=1; shift 2 ;;
     --adlc) adlc="${2:-}"; shift 2 ;;
     --role) role="${2:-}"; shift 2 ;;
     --n) n="${2:-}"; shift 2 ;;
@@ -148,6 +167,17 @@ if [ "$free_name" -eq 1 ]; then
 else
   [ -z "$count" ] || fail "--count is only for --free-name"
   [ -n "$prompt" ] || fail "no prompt: give --prompt-file or --prompt"
+fi
+# A story station (ADR-0039): --story only on a fresh start of --role story-station.
+if [ "$story_given" -eq 1 ]; then
+  [ "$role" = story-station ] || fail "--story is only for --role story-station, got --role $role"
+  [ -z "$resume" ] || fail "--story is not for --resume: a resume passes no options"
+  [ "$free_name" -eq 0 ] || fail "--story is not for --free-name"
+  [ -n "$story" ] || fail "--story needs a story id"
+elif [ "$role" = story-station ] && [ -n "$resume" ]; then
+  fail "--role story-station takes no --resume: give the station a fresh start with --role story-station --story <story id>; the new session continues from the store rows"
+elif [ "$role" = story-station ] && [ -z "$resume" ] && [ "$free_name" -eq 0 ]; then
+  fail "--role story-station needs --story <story id> on a fresh start"
 fi
 
 # PLAN-STORY-702 (D-11302): the permission mode comes only from the committed
@@ -422,7 +452,17 @@ import json, sys
 s = json.loads(sys.argv[1]) if sys.argv[1] else {}
 s.setdefault("env", {})["SOFA_SESSION_NAME"] = sys.argv[2]
 print(json.dumps(s, separators=(",", ":")))' "$settings" "$name")" || fail "could not add SOFA_SESSION_NAME to the settings"
+  # A story station (ADR-0039): the hook entry and the env values in --settings, the
+  # --agents JSON of the 9 role subagents, and a check of both before the start.
+  agents_json=''
+  if [ -n "$story" ]; then
+    story_cmd="${DISPATCH_STORY_STATION:-$(cd "$(dirname "$0")" && pwd)/story-station}"
+    settings="$("$story_cmd" settings --settings "$settings" --story="$story")" || fail "story-station settings failed for story $story; no session started"
+    agents_json="$("$story_cmd" agents --adlc "$adlc")" || fail "story-station agents failed for $adlc; no session started"
+    "$story_cmd" check --settings "$settings" --agents "$agents_json" >&2 || fail "story-station check found a fault in the settings or the agents of story $story; no session started"
+  fi
   cmd+=(--settings "$settings")
+  [ -z "$agents_json" ] || cmd+=(--agents "$agents_json")
   cmd+=(--permission-mode "$mode")
   cmd+=("$prompt")
 fi
