@@ -24,6 +24,8 @@ A bullet is the spec of one script or of one area of `sofa-state`.
 - The liveness of a session (PLAN-STORY-1041): `snapshot take` and `report` read `claude agents --json --all` 1 time, with a limit of 10 s.
   Each session row gets `liveness`: `live` (a list row with a pid), `stopped` (no such row in a good read) or `unknown` (no read, or no id to read).
   The snapshot gets `factory.session_list` (`read` or `not read`), and the verdicts read the effective state (`effective_state`).
+- The differences (PLAN-STORY-858): `report` gives `differences` last, in the text and in `--json`, with 7 kinds: `live_not_running`, `stopped_running`, `running_no_row`, `running_twice`, `id_twice`, `no_role` and `bad_form`.
+- The upsert checks (PLAN-STORY-858): `session upsert` refuses a name that is not of the team form of its role (exit 2), and a second live row of the same role and number (exit 1).
 - The basis of a decision: `decision log --basis <source>` (repeat it) keeps the decision sources of a decision in the column `decisions.basis`, as words with 1 space between them.
   A word is `<graph>:/<path>` (graph `adr`, `prd`, `system-design` or `ddd`), `D-<n>` (a row whose `decided_by` is `decision-judge`, `hitl` or `human:<x>`, with no veto), `plan:<ID>`, `spec`, `code`, `reference`, or `own-detail` (only with the level `detail` and `reversible`).
   Each other word, also a page of another graph, exits 2 and writes no row.

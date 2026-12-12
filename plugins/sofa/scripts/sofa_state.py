@@ -64,7 +64,7 @@
 # Exit 2: it could not read the body, the body is empty, or it could not read `--head` or the graphs.
 # `decided_by`, `--replace` and the basis are words that a session gives, so the check is a consistency check and not a security boundary.
 #
-# `sofa-state report [--json]` (STORY-401): the first line of the text is `bot <slug>[bot]`, then 1 empty line, then the section `sessions`; `--json` has the top-level key `bot` before the 5 keys `sessions`, `items`, `open_asks`, `queue` and `decisions_24h`.
+# `sofa-state report [--json]` (STORY-401): the first line of the text is `bot <slug>[bot]`, then 1 empty line, then the section `sessions`; `--json` has the top-level key `bot` before the 5 keys `sessions`, `items`, `open_asks`, `queue` and `decisions_24h`, and the key `differences` last (PLAN-STORY-858).
 # It names no instance, because a repository has 1 factory (the key `instance` of sofa 11 is gone).
 # `store_bot` reads only 1 key of the `kv` table: `machine.github-app.slug` (the slug pattern of `sofa-github`, `SLUG_RE`, a copy of `Values.slug`; the bot is `<slug>[bot]`).
 # A key that is missing, or a value that does not `fullmatch` the pattern (empty, spaces, a new line), gives `?` in the text and `null` in the JSON, because an empty cell or a guess hides that the value is unknown.
@@ -711,6 +711,16 @@ def cmd_session_upsert(con, a):
         raise UsageError('session upsert: --id does not have the form of a session id; give --id '
                          '"$CLAUDE_CODE_SESSION_ID" as station step 3 says; no change', 2)
     at = a.at
+    # PLAN-STORY-858, decisions 4 to 7: the form check applies when --role is not empty and the team prefix is known.
+    # The probe of the session list runs only when another row of the same role and number is there, and before the
+    # write lock, so most starts make no read and a slow `claude agents` holds no lock.
+    prefix = team_prefix(a) if a.role else None
+    probed, sessions_read = False, None
+    if prefix is not None and team_form(prefix, a.role).fullmatch(a.name):
+        number = name_number(a.name)
+        if any(name_number(r[0]) == number for r in con.execute(
+                "SELECT name FROM sessions WHERE role = ? AND name <> ?", (a.role, a.name))):
+            probed, sessions_read = True, session_liveness()
     con.execute("BEGIN IMMEDIATE")
     try:
         _, _, _, changed = map_old_states(con, False)
@@ -720,6 +730,10 @@ def cmd_session_upsert(con, a):
         refuse_retired(con, a, "items", a.item, "--item")
         refuse_private_key(con, "session upsert", "sessions", a.name)
         refuse_private_key(con, "session upsert", "items", a.item, "--item")
+        if prefix is not None and not team_form(prefix, a.role).fullmatch(a.name):
+            raise UsageError("session upsert: --name does not have the form <team prefix>-<role>[-n] of --role; no "
+                             "change (start the session with a name of that form)", 2)
+        refuse_second_live_row(con, a, probed, sessions_read)
         old = con.execute("SELECT id FROM sessions WHERE name = ?", (a.name,)).fetchone()
         old_id = old["id"] if old else None
         if a.id == "" and old_id is None:
@@ -758,6 +772,24 @@ def cmd_session_upsert(con, a):
         con.rollback()
         raise
     report_map(changed)
+
+
+def refuse_second_live_row(con, a, probed, sessions_read):
+    """PLAN-STORY-858, decisions 5 and 6: under the write lock, refuse (exit 1) when the row is live after the write and
+    another row of the same role and number has the liveness live. Only `live` refuses: `unknown` (a failed read, a
+    row with no id) and `stopped` never refuse. The same name never refuses itself. The --id of the upsert is removed
+    from the read first, because liveness_of also reads the ids of usage_logs, and an old row can hold that id."""
+    if not probed or sessions_read is None:
+        return
+    stored = con.execute("SELECT state FROM sessions WHERE name = ?", (a.name,)).fetchone()
+    if not (a.state == "live" or (a.state is None and (stored is None or stored[0] == "live"))):
+        return
+    number = name_number(a.name)
+    words = liveness_of(con, {k: v for k, v in sessions_read.items() if k != a.id})
+    for r in con.execute("SELECT name FROM sessions WHERE role = ? AND name <> ? ORDER BY name", (a.role, a.name)):
+        if name_number(r[0]) == number and words.get(r[0]) == LIVENESS_WORDS[0]:
+            raise UsageError(f"session upsert: the row {r[0]} has the same role and number and runs; no change (stop "
+                             "that session, or remove its row)", 1)
 
 
 def cmd_session_free(con, a):
@@ -3664,11 +3696,12 @@ def store_bot(con):
 
 def cmd_report(con, a):
     """Print the dashboard: the bot of the store, sessions, items, open asks, queue,
-    recent decisions."""
+    recent decisions, and the differences of the store with the sessions that run."""
     now = parse_iso(a.at)
     day_ago = (now - timedelta(hours=24)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    sessions_read = session_liveness()  # PLAN-STORY-1041: before the reads of the store
+    sessions_read, read_rows = session_liveness(rows=True)  # PLAN-STORY-1041: before the reads of the store
     words = liveness_of(con, sessions_read)
+    diffs = differences(con, a, read_rows, words)
     sessions = con.execute("SELECT * FROM sessions ORDER BY name").fetchall()
     items = con.execute("SELECT * FROM items ORDER BY id").fetchall()
     asks = con.execute("SELECT * FROM asks WHERE closed_at IS NULL ORDER BY opened_at").fetchall()
@@ -3684,6 +3717,7 @@ def cmd_report(con, a):
             "open_asks": [dict(r) for r in asks],
             "queue": queue,
             "decisions_24h": [dict(r) for r in decisions],
+            "differences": diffs,
         }))
         return
     print(f"bot {bot or '?'}")
@@ -3703,6 +3737,99 @@ def cmd_report(con, a):
     print("\ndecisions (24h)")
     table([[d["id"], d["story"], d["decided_by"], "veto" if d["vetoed_at"] else "", d["summary"]]
            for d in decisions], ["id", "story", "by", "veto", "summary"])
+    print("\ndifferences")
+    if diffs is None:
+        print("  (cannot compare: the session list of Claude Code did not read)")
+    elif not diffs:
+        print("  (none)")
+    for d in diffs or []:
+        print(f"  {DIFFERENCE_TEXT[d['kind']]}  {d['name']}")
+
+
+# PLAN-STORY-858, decision 3: the kinds of `differences`, in the order of the list. A line holds no id and no path.
+DIFFERENCE_TEXT = {
+    "live_not_running": "stored live, not running",
+    "stopped_running": "stored stopped, running",
+    "running_no_row": "running, no row",
+    "running_twice": "2 sessions run with 1 name",
+    "id_twice": "2 rows with 1 id",
+    "no_role": "row with no role",
+    "bad_form": "name not of the team form",
+}
+_MODEL_TABLE = re.compile(r"^\|\s*Role\s*\|\s*Tier\s*\|\s*Model\s*\|", re.MULTILINE)
+
+
+def model_roles(main):
+    """The roles of the table Model of docs/adlc.md in the main folder (the first cell of each row), or an empty set."""
+    try:
+        with open(os.path.join(main, "docs", "adlc.md"), encoding="utf-8") as f:
+            text = f.read()
+    except (OSError, UnicodeDecodeError):
+        return set()
+    m = _MODEL_TABLE.search(text)
+    if not m:
+        return set()
+    roles = set()
+    for line in text[m.end():].splitlines()[1:]:
+        if not line.startswith("|"):
+            break
+        cell = line.strip("|").split("|")[0].strip()
+        if cell and not set(cell) <= set("-: "):
+            roles.add(cell)
+    return roles
+
+
+def differences(con, a, read_rows, words):
+    """The list of {kind, name} of `report` (PLAN-STORY-858, decision 3), sorted by kind, then name, or None when the
+    session list did not read. `words` is liveness_of of the same read."""
+    if read_rows is None:
+        return None
+    rows = con.execute("SELECT name, id, role, state FROM sessions").fetchall()
+    out = set()
+    for r in rows:
+        word = words.get(r["name"])
+        if r["state"] == "live" and word == LIVENESS_WORDS[1]:
+            out.add(("live_not_running", r["name"]))
+        if r["state"] == "stopped" and word == LIVENESS_WORDS[0]:
+            out.add(("stopped_running", r["name"]))
+    ids = {}
+    for r in rows:
+        if r["id"]:
+            ids.setdefault(r["id"], []).append(r["name"])
+    for names in ids.values():
+        if len(names) > 1:
+            out.update(("id_twice", n) for n in names)
+    prefix = team_prefix(a)
+    for r in rows:
+        if not r["role"]:
+            out.add(("no_role", r["name"]))
+        elif prefix is not None and not team_form(prefix, r["role"]).fullmatch(r["name"]):
+            out.add(("bad_form", r["name"]))
+    running = [r for r in read_rows if r.get("pid") is not None]
+    stored = {r["name"] for r in rows}
+    count = {}
+    for r in running:
+        if isinstance(r.get("name"), str):
+            count[r["name"]] = count.get(r["name"], 0) + 1
+    out.update(("running_twice", n) for n, c in count.items() if c > 1 and n in stored)
+    folder = os.path.dirname(os.path.abspath(a.db_path))
+    if prefix is not None and os.path.basename(folder) == ".sofa":
+        main = os.path.dirname(folder)
+        mains = {main, os.path.realpath(main)}
+        roles = {r["role"] for r in rows if r["role"]} | model_roles(main)
+        forms = [team_form(prefix, role) for role in sorted(roles)]
+        # The ids of liveness_of: the stored ids, and the usage_logs ids of a name that has a row.
+        known = {r["id"] for r in rows if r["id"]} | {r[1] for r in con.execute("SELECT name, id FROM usage_logs")
+                                                       if r[1] and r[0] in stored}
+        for r in running:
+            name, cwd = r.get("name"), r.get("cwd")
+            if not isinstance(name, str) or not isinstance(cwd, str) or r.get("sessionId") in known:
+                continue
+            inside = any(cwd == m or cwd.startswith(os.path.join(m, ".claude", "worktrees") + os.sep) for m in mains)
+            if inside and any(f.fullmatch(name) for f in forms):
+                out.add(("running_no_row", name))
+    order = list(DIFFERENCE_TEXT)
+    return [{"kind": k, "name": n} for k, n in sorted(out, key=lambda x: (order.index(x[0]), x[1]))]
 
 
 def cmd_prune(con, a):
@@ -5379,7 +5506,7 @@ SESSION_LIST_WORDS = ("read", "not read")
 SESSION_LIST_LIMIT = 10  # seconds; SOFA_SESSION_LIST_LIMIT (tests only) sets a shorter limit
 
 
-def session_liveness(limit=None):
+def session_liveness(limit=None, rows=False):
     """1 read of `claude agents --json --all` with the list reader of sofa_resume.py: a map from each sessionId to True
     when its row has a pid that is not null, else False; None when the read fails (no claude, the time limit, an exit
     code that is not 0, no JSON, no list)."""
@@ -5389,16 +5516,18 @@ def session_liveness(limit=None):
             limit = float(os.environ.get("SOFA_SESSION_LIST_LIMIT") or SESSION_LIST_LIMIT)
         except ValueError:
             limit = SESSION_LIST_LIMIT
+    # With rows=True it returns (map, rows of the read), or (None, None), from the same 1 read (PLAN-STORY-858).
+    want_rows = rows
     try:
         rows = sofa_resume.read_rows(limit)
     except sofa_resume.Unread:
-        return None
+        return (None, None) if want_rows else None
     found = {}
     for row in rows:
         sid = row.get("sessionId") if isinstance(row, dict) else None
         if isinstance(sid, str):
             found[sid] = found.get(sid, False) or row.get("pid") is not None
-    return found
+    return (found, rows) if want_rows else found
 
 
 def liveness_of(con, sessions_read):
@@ -7466,6 +7595,21 @@ def team_prefix(a):
     return m.group(1) if m else None
 
 
+def team_form(prefix, role):
+    """The regex of the team form of a role: <team prefix>-<role> or <team prefix>-<role>-<n> (PLAN-STORY-858,
+    decision 4). `session rename` and `session upsert` use it with fullmatch."""
+    return re.compile(re.escape(f"{prefix}-{role}") + r"(-[0-9]+)?")
+
+
+_NAME_NUMBER = re.compile(r"-([0-9]+)$")
+
+
+def name_number(name):
+    """The number of a name: its last -<digits> part, or None (also for a name that is not of the team form)."""
+    m = _NAME_NUMBER.search(name or "")
+    return int(m.group(1)) if m else None
+
+
 def copy_store(con, a, lead):
     """Copy the store to a new file next to it with the backup API, and return the path. LEAD: the words of the leaf.
 
@@ -7582,7 +7726,7 @@ def change_row(con, a, table, key, new_key):
             prefix = team_prefix(a) if role else None
             if prefix is not None and holds_private(values, f"{prefix}-{role}"):
                 raise UsageError(f"{lead}: the team form of the row holds a private value; no change (remove the row)")
-            if prefix is not None and not re.fullmatch(re.escape(f"{prefix}-{role}") + r"(-[0-9]+)?", new_key):
+            if prefix is not None and not team_form(prefix, role).fullmatch(new_key):
                 raise UsageError(f"{lead}: --to does not have the form <team prefix>-<role>[-n] of the row; no change",
                                  code=2)
             if holds_private(values, new_key):
