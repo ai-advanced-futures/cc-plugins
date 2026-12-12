@@ -31,8 +31,13 @@
   remove  Copy the settings file, then take the rules of this factory out of it.
   migrate Copy the settings file, then remove each entry with the mark of
           --from <owner>/<name> (an old Repository row) and write the rendered
-          rules with the current mark. The hold check of apply runs first
-          (exit 3). A person runs it, the same as apply (PLAN-STORY-1124).
+          rules with the current mark. --from takes only a known name of this
+          repository: the name in the `origin` remote, the value of the store
+          key automode.repo-alias, or the Repository row with another case of
+          the letters. Each other name exits 2 and writes nothing, because its
+          entries can be the rules of another factory (PLAN-STORY-1141). Then
+          the hold check of apply runs (exit 3). A person runs it, the same as
+          apply (PLAN-STORY-1124).
 
 The rules are the prose entries of ../references/auto-mode.json, with the values of
 the factory in the place of <repo>, <prefix>, <bot>, <channel>, <main folder>,
@@ -186,6 +191,27 @@ def factory_mark(repo):
     return f"[sofa {name}] "
 
 
+def repo_names(repo, name, alias=None):
+    """The names of this repository: `name` (the Repository row), the GitHub name in `origin`, and `alias` (with no
+    value: the store key automode.repo-alias). 2 names that differ only in the case of the letters are 1 name."""
+    # The remote can hold another name of the same repository (after a rename).
+    names = [name]
+    rc, out = run_quiet(["git", "-C", str(repo), "remote", "get-url", "origin"])
+    m = re.search(r"github\.com[:/]([^/\s]+/[^/\s]+?)(?:\.git)?\s*$", out) if rc == 0 else None
+    if m and REPO_RE.match(m.group(1)) and m.group(1).lower() != name.lower():
+        names.append(m.group(1))
+    if alias is None:
+        alias = store_value(repo, ALIAS_KEY)
+        if alias and not REPO_RE.match(alias):
+            raise Fail(f"the store key {ALIAS_KEY} is not <owner>/<name>")
+    if alias and alias != "none":
+        if not REPO_RE.match(alias):
+            raise Fail("--repo-alias is not <owner>/<name>", 2)
+        if alias.lower() not in [n.lower() for n in names]:
+            names.append(alias)
+    return names
+
+
 def factory_values(repo, bot, alias=None, public=None):
     """Read the values of the factory from docs/adlc.md and the state store."""
     text = adlc_text(repo)
@@ -206,21 +232,7 @@ def factory_values(repo, bot, alias=None, public=None):
         bot_text = f"the GitHub App account {bot}[bot]"
     else:
         bot_text = "the gh account of the person who starts the team"
-    # The remote can hold another name of the same repository (after a rename).
-    names = [name]
-    rc, out = run_quiet(["git", "-C", str(repo), "remote", "get-url", "origin"])
-    m = re.search(r"github\.com[:/]([^/\s]+/[^/\s]+?)(?:\.git)?\s*$", out) if rc == 0 else None
-    if m and REPO_RE.match(m.group(1)) and m.group(1).lower() != name.lower():
-        names.append(m.group(1))
-    if alias is None:
-        alias = store_value(repo, ALIAS_KEY)
-        if alias and not REPO_RE.match(alias):
-            raise Fail(f"the store key {ALIAS_KEY} is not <owner>/<name>")
-    if alias and alias != "none":
-        if not REPO_RE.match(alias):
-            raise Fail("--repo-alias is not <owner>/<name>", 2)
-        if alias.lower() not in [n.lower() for n in names]:
-            names.append(alias)
+    names = repo_names(repo, name, alias)
     if public is None:
         public = store_value(repo, PUBLIC_KEY)
         if public and public != "none" and not REPO_RE.match(public):
@@ -455,7 +467,9 @@ def old_mark_entries(block, old_mark):
 def cmd_migrate(args):
     """migrate --from <owner>/<name>: move the entries of this factory from the mark of an old Repository row to the
     current mark (PLAN-STORY-1124, section 7). It removes each entry with the old mark and writes the full current
-    render, in 1 write. It is an apply for the D-9577 hold, so the hold check runs before a read of the settings."""
+    render, in 1 write. It is an apply for the D-9577 hold, so the hold check runs before a read of the settings.
+    The name check runs before the hold check. It does not read --repo-alias, because then 1 command line with a wrong
+    name in both places removes the entries of another factory (PLAN-STORY-1141)."""
     old = args.from_repo
     if not REPO_RE.match(old):
         raise Fail("--from is not <owner>/<name>; no change", code=2)
@@ -463,6 +477,12 @@ def cmd_migrate(args):
     old_mark = f"[sofa {old}] "
     if old_mark == mark:
         raise Fail(f"--from {old} is the current Repository row of docs/adlc.md; no change", code=2)
+    name = adlc_value(adlc_text(args.repo), "Repository")
+    if old.lower() not in [n.lower() for n in repo_names(args.repo, name)]:
+        raise Fail(f"--from {old} is not a known name of this repository ({name}); no change. The entries with this "
+                   "mark can be the rules of another factory. Only if it is an old name of this repository, save it "
+                   f"with sofa-state --db {args.repo}/.sofa/state.db kv set {ALIAS_KEY} {old}, then run migrate "
+                   "again.", code=2)
     hold_check(args.repo)
     mark, lists = render(args.repo, args.bot, args.repo_alias, args.public_repo)
     notes = []
