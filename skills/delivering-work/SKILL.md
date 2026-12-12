@@ -22,6 +22,8 @@ An unregistered local plan is not a roadmap item or an approved state transition
 ## Choose the next phase
 
 Use the first applicable row whose completion evidence is missing or stale. Read only the needed skills.
+Read the linked skill of that row in full before the work of its phase, and follow it.
+A row points to the procedure and does not replace it. Name each skill that you read in the work record.
 The linked skills are siblings in this collection. If a required skill is absent, report its name and the affected step.
 Use another supported procedure only when it satisfies the same contract and the repository permits it.
 

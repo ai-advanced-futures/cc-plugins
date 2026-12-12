@@ -262,6 +262,91 @@ IFS=$'\037' read -r model effort compact style <<<"$row"
 [ -n "$model" ] || fail "no Model value for role $role in $adlc"
 [ -n "$compact" ] || fail "no Compact at value for role $role in $adlc"
 
+# The shared skills of the role (system design: COMPONENT-19, contracts-21). A
+# fresh start reads the Skills cell of the role row. An entry of the form
+# `skills/<name>` (a-z, 0-9 and `-`) names a skill that the repository writes
+# itself, in the folder skills/ of the main folder. For these entries the script
+# adds 1 line to the start prompt:
+#   Shared skills of your role: read skills/<a>/SKILL.md, skills/<b>/SKILL.md in the main folder and follow them (station skill, step 2b).
+# With 1 file, the line says `follow it`.
+# The line goes before the first line that starts with `First message:`, because
+# the station skill (step 4) reads the text after that line as a TASK. A prompt
+# with no such line gets the line at its end.
+# Only the script writes the line. A line of the caller that starts with
+# `Shared skills of your role:` and is above the `First message:` line (for
+# example a copy of the form in docs/adlc.md, section 8) is removed, also for a
+# role with no entry, so a prompt has at most 1 such line and it names only
+# files that are there. The text after the `First message:` line stays.
+# Only the `skills/` form is the mark. Each other entry (a plugin, a plugin
+# skill, a factory skill such as wrapup) adds nothing, also when skills/ has a
+# folder of that name. An entry whose skills/<name>/SKILL.md is not a file of the
+# main folder, or whose name has another character, gets 1 stderr line and is
+# not in the prompt, so the prompt never names a file that is not there.
+# A resume and --free-name keep the prompt byte for byte. So does a role with
+# no such entry and a table with no Skills column, when the prompt of the
+# caller has no such line.
+if [ -z "$resume" ] && [ "$free_name" -eq 0 ]; then
+  skills_cell="$(awk -F'|' -v role="$role" '
+    function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
+    in_table && !/^\|/ { in_table = 0 }
+    !in_table && /^\| *Role *\|/ {
+      in_table = 1; m = k = 0
+      for (i = 2; i <= NF; i++) {
+        h = trim($i)
+        if (h == "Model") m = i
+        else if (h == "Skills") k = i
+      }
+      if (m == 0) in_table = 0
+      next
+    }
+    in_table { r = trim($2); gsub(/`/, "", r); if (r == role) { if (k) print $k; exit } }
+  ' "$adlc" || true)"
+  if [ -n "$skills_cell" ] || grep -q '^Shared skills of your role:' <<<"$prompt"; then
+    prompt="$(python3 -I -c '
+import os, re, sys
+cell, top, prompt = sys.argv[1:4]
+paths = []
+for part in cell.replace("`", "").split(","):
+    part = re.sub(r"\s*\(.*\)\s*$", "", part.strip())
+    found = re.fullmatch(r"skills/([a-z0-9][a-z0-9-]*)", part)
+    if not found:
+        if part.startswith("skills/"):
+            print("dispatch.sh: the Skills cell of the role names " + part
+                  + ", which is not skills/<name> with a-z, 0-9 and -; the start prompt does not name it", file=sys.stderr)
+        continue
+    path = "skills/" + found.group(1) + "/SKILL.md"
+    if path in paths:
+        continue
+    if os.path.isfile(os.path.join(top, path)):
+        paths.append(path)
+    else:
+        print("dispatch.sh: the Skills cell of the role names " + part + ", but " + path
+              + " is not a file of the main folder; the start prompt does not name it", file=sys.stderr)
+MARK = "Shared skills of your role:"
+lines = prompt.split("\n")
+at = next((i for i, text in enumerate(lines) if text.startswith("First message:")), None)
+head = lines if at is None else lines[:at]
+kept = [text for text in head if not text.startswith(MARK)]
+if len(kept) != len(head):
+    print("dispatch.sh: the prompt had a line that starts with " + MARK + " Only the script writes that line; it was removed", file=sys.stderr)
+    lines = kept + ([] if at is None else lines[at:])
+    at = None if at is None else len(kept)
+    prompt = "\n".join(lines)
+if paths:
+    line = (MARK + " read " + ", ".join(paths)
+            + " in the main folder and follow " + ("it" if len(paths) == 1 else "them") + " (station skill, step 2b).")
+    if at is not None:
+        lines.insert(at, line)
+        prompt = "\n".join(lines)
+    elif prompt.endswith("\n"):
+        prompt = prompt + line + "\n"
+    else:
+        prompt = prompt + "\n" + line
+sys.stdout.write(prompt + "x")' "$skills_cell" "$top" "$prompt")" || fail "cannot add the shared skills line to the start prompt"
+    prompt="${prompt%x}"
+  fi
+fi
+
 name="$prefix-$role"
 [ -z "$n" ] || name="$name-$n"
 

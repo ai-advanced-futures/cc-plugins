@@ -721,6 +721,28 @@ def check_factory_skills(repo):
     return items
 
 
+SHARED_SKILL = re.compile(r"skills/([a-z0-9][a-z0-9-]*)")
+
+
+def shared_skill_item(root, entry):
+    """The item of 1 `skills/<name>` entry of the Skills column: a skill that the repository writes
+    itself, in the folder skills/ of the main folder (system design: COMPONENT-19). dispatch.sh names
+    its SKILL.md in the start prompt of the role, so the file must be there. The form `skills/` is the
+    only mark: a plain name stays a plugin or an installed skill, also when skills/ has a folder of
+    that name. The item does not block a start, because dispatch.sh leaves a file that is not there
+    out of the prompt."""
+    column = "the Skills column of docs/adlc.md"
+    found = SHARED_SKILL.fullmatch(entry)
+    if not found:
+        return item(f"shared-skill-{entry[len('skills/'):]}", "skills", "wrong",
+                    f"{entry} is not skills/<name> with a-z, 0-9 and -", f"correct the name in {column}")
+    name = found.group(1)
+    if (root / "skills" / name / "SKILL.md").is_file():
+        return item(f"shared-skill-{name}", "skills", "ok", f"the repository has {entry}/SKILL.md")
+    return item(f"shared-skill-{name}", "skills", "missing", f"no file {entry}/SKILL.md in the repository",
+                f"add {entry}/SKILL.md, or remove {entry} from {column}")
+
+
 def check_skills(repo):
     items = []
     plugins = installed_plugins(cmd_name("READINESS_CLAUDE", "claude"))
@@ -733,6 +755,9 @@ def check_skills(repo):
         items.append(item("skills", "skills", "unknown", "no Skills column in the roles table", ""))
         return items
     for name in names:
+        if name.startswith("skills/"):
+            items.append(shared_skill_item(repo.root, name))
+            continue
         if name in BUILT_IN_SKILLS or name in factory:
             continue
         as_skill = (home_skills / name).exists() or (repo_skills / name).exists()
