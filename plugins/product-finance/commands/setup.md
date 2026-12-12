@@ -1,6 +1,6 @@
 ---
 description: Guided onboarding to collect baseline financial assumptions for product finance analysis
-allowed-tools: Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/jtbd_read.py *), Edit(/.product-finance/**), Read(/${CLAUDE_PLUGIN_ROOT}/templates/auto-config.template.json), Read(/${CLAUDE_PLUGIN_ROOT}/commands/discover.md), Read(/${CLAUDE_PLUGIN_ROOT}/templates/assumptions.json), Read(/${CLAUDE_PLUGIN_ROOT}/docs/KPI_DEFINITIONS.md)
+allowed-tools: Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/result_name.py *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/jtbd_read.py *), Edit(/.product-finance/**), Read(/${CLAUDE_PLUGIN_ROOT}/templates/auto-config.template.json), Read(/${CLAUDE_PLUGIN_ROOT}/commands/discover.md), Read(/${CLAUDE_PLUGIN_ROOT}/templates/assumptions.json), Read(/${CLAUDE_PLUGIN_ROOT}/docs/KPI_DEFINITIONS.md)
 ---
 
 Run only this plugin's own scripts, as `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/<file>.py ...`, one command per Bash call. The grant of this command covers only those scripts, so run no inline code in any language, and write every file with the Write tool.
@@ -321,6 +321,8 @@ Creates/updates the assumptions file following the schema defined in `${CLAUDE_P
   }
 }
 ```
+
+Before you write the file, read the time with `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/result_name.py now`, and write its output as `metadata.updated_at`, and also as `metadata.created_at` when the file has none.
 
 ### File: `.product-finance/README.md` (if created new)
 
