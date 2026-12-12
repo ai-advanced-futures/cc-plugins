@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.9.3
+
+New script `sofa-dispatch-gate`: a dispatch gate that pauses new dispatches of 1 scope (route, host, account) when 2 or more stations stall in the same window, and opens them again in steps after verified progress. It acts only when `kv dispatch.gate` is `on`, so a team that does not set the key sees no change. With the gate on, `dispatch.sh` exits 8 when the gate pauses a start, and `sofa-lifecycle request` exits 4 with `shared-hold`.
+
 ## 22.9.2
 
 `/sofa:setup` now asks where the team talks with people (Slack, the Teams mailbox, a generic chat adapter, or none), and the new step 5c sets up a generic chat adapter with the user: it takes the paths of a prototype, a document or existing code, has the user put each credential in the `env` block of `.claude/settings.local.json`, starts a background session that writes the adapter script in `.sofa/chat-adapter/` from the brief of the new command `sofa-chat adapter brief`, runs the conformance test, tests a message, a thread, a reaction and the incoming events with the user, and then sets the chat target. The adapter script gets each `--env` value from the environment or from that settings file, `sofa-chat adapter check` stores its result, and `sofa-chat adapter status` shows `check` and `env_missing`. `/sofa:chat` takes `generic` and `none`. New readiness item `chat-adapter`. New stop: when the chat target is `generic`, `/sofa:start` waits until the last `sofa-chat adapter check` of the start command passed and each `--env` name has a value; the fix is `/sofa:setup` (step 5c), or `sofa-chat adapter check`.
