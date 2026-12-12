@@ -37,14 +37,34 @@ team's separate asynchronous question channels.
 
 ## Step 1 — Readiness
 
-Run `git fetch origin` in the main checkout, because the `review-contract` check reads the local `origin` ref. Then run the `sofa:readiness` skill. If it reports a `missing` or `wrong` item that blocks the start (marked `blocks start`), tell the user to run `/sofa:setup` and stop. The item `adlc-version` is the exception: go on, because step 2 migrates `docs/adlc.md`. The item `factory-machine` is such an item: it is `wrong` on a machine that is not the factory of the `Factory` row of `docs/adlc.md`, and a team must not start there, because a repository has 1 factory. Other missing items go in the `DONE` report at the end, so the user can fix them later with `/sofa:setup`.
+Run `git fetch origin` in the main checkout, because some checks read the local `origin` ref. Then run the `sofa:readiness` skill.
 
-The `review-contract` item does not block the start, but you wait for the user when it is not `ok`, because a review with no contract uses only the 2 built-in lenses and misses the rules of the repository:
+Only a needed item stops the start. When an item other than `adlc-version` has `blocks_start` true, name each such item with its fix, tell the user to run `/sofa:setup`, and stop. Read the flag and not the status, because an item can be `missing` and not block (for example `github-app`). `adlc-version` is the exception, because step 2 updates `docs/adlc.md`. Make no change before this check.
 
-- `ok`: ask nothing.
-- `missing` or `wrong`: show `$ /code-review:setup` on its own line, and wait for the user to say `done` or `skip`.
-  - `skip`: go on. The item stays in the report of step 3.5.
-  - `done`: fetch `origin` and run the check again. If the item is `wrong` (the contract is only in the working tree), tell the user which files, and continue only after the user agrees. Land only those files on `main` with a worktree, a PR and a squash merge, as step 2 does for a migration, and leave each other change of the main folder as it is. Then fetch `origin` and run the check again. If the item is still not `ok`, go on and name it in the report of step 3.5.
+Each other item that is not `ok` is a pending task (step 2.5). Ask no question about it and do not wait for it.
+
+Read `<skill folder>/references/planning.md` and section 1 of `docs/adlc.md`. An absent backend row or explicit `product` means legacy Product; `plan` uses the profile of the `Plan workspace` row, relative to the main checkout. Do not import, change the backend, or create a store at a start, because a conversion needs the approval of the user. A Product writer in a repository role override needs correction before Plan work.
+
+## Step 2 — Make `docs/adlc.md` meet the current template
+
+The result: `docs/adlc.md` and `docs/adlc/roles/` on `main` meet the current `templates/ADLC.md` and role files, and hold the values of this repository.
+
+- If `docs/adlc.md` does not exist: tell the user to run `/sofa:setup`, which asks the setup questions and writes it. Stop.
+- If its `sofa-template-version` is lower than the template: update it with `templates/MIGRATION.md`. This preserves the selected backend; version 12 → 13 makes an absent backend explicitly `product`, not `plan`. The file already holds the setup answers; ask only for values marked `ask`. Tell the user what changes, and continue only after agreement, because the file is on `main` and each session reads it. Land it on `main` with a worktree, a PR and a squash merge. If live sessions of an older team exist (`ListAgents`), stop them before step 3. Do not run a Plan import or activation as part of this template update, because a template update preserves the selected backend.
+- If it meets the template: go to step 2.5.
+
+This update is the first change that the start makes. After it lands, pull `main` in the main folder, run the `sofa:readiness` skill again, and do the stop check of step 1 again, because the update can change an item.
+
+## Step 2.5 — Collect the pending tasks
+
+A pending task is a step that the start does not need. Ask no question about it, and run no fix command for it. Keep the list in this session only. When this session also ran `/sofa:setup`, this list replaces the list of setup. The list has these lines:
+
+- Each line that `python3 <skill folder>/scripts/readiness.py --pending` prints in the main folder, with no change.
+- The PR flow. Run `<skill folder>/scripts/sofa-pr-flow show --root <main folder> --ref origin/<default branch>` and read its `source` field, because only that field shows a missing PR flow. When `source` is `no-contract` or `default`, add: `- pr-flow · user step · the PR flow is not set (<source>) · fix: /sofa:setup pr-flow`. When the command exits with a code that is not 0, add the same line with its error in place of `not set (<source>)`.
+- The auto mode rules. Run `<skill folder>/scripts/sofa-automode --repo <main folder> check`. Do not run `apply`, because the apply is a step of the user. When it exits with a code that is not 0, add: `- auto-mode · user step · the auto mode rules are not applied · fix: /sofa:setup auto-mode`. When the hold of issue 3217 is on, add `; the hold of issue 3217 (D-9577) stops apply now` after `not applied`. The hold is off only when the main folder has `.sofa/state.db` and `<skill folder>/scripts/sofa-state --db <main folder>/.sofa/state.db kv get automode.resume-probe` prints a `result` of `hold: met`.
+- The process of `CLAUDE.md`. When the root `CLAUDE.md` names a different process or harness for product work, add: `- claude-md-process · user step · CLAUDE.md names <the process> · fix: decide which process the team follows, and change CLAUDE.md or docs/adlc.md`.
+
+## Step 3 — Start the orchestrator
 
 Find the machine values of this start. They go in the start prompts and not in `docs/adlc.md`, because they are paths and accounts of the factory machine:
 
@@ -55,23 +75,9 @@ Find the machine values of this start. They go in the start prompts and not in `
 
 When the state store has the GitHub App values, `dispatch.sh` gives each new session the App identity (`sofa-github settings`): each `gh` and each `git` of the session acts as `<slug>[bot]`. Only a fresh start with `dispatch.sh` gives a session these settings. A `claude -p --resume` does not keep the `--settings` env of its first start (proven). Whether `claude --bg --resume`, the resume path of `dispatch.sh`, keeps it is not yet proven. So after the App setup (`sofa:setup`, step 5.5), stop the team and start it again.
 
-Read `<skill folder>/references/planning.md` and section 1 of `docs/adlc.md`. An absent backend row or explicit `product` means legacy Product; `plan` uses the profile of the `Plan workspace` row, relative to the main checkout. Do not import, change the backend, or create a store at a start, because a conversion needs the approval of the user. A Product writer in a repository role override needs correction before Plan work.
-
-If the `CLAUDE.md` of the repository names a different process or harness for product work, ask the user which one wins before step 2.
-
-## Step 2 — Make `docs/adlc.md` meet the current template
-
-The result: `docs/adlc.md` and `docs/adlc/roles/` on `main` meet the current `templates/ADLC.md` and role files, and hold the values of this repository.
-
-- If `docs/adlc.md` does not exist: tell the user to run `/sofa:setup`, which asks the setup questions and writes it. Stop.
-- If its `sofa-template-version` is lower than the template: update it with `templates/MIGRATION.md`. This preserves the selected backend; version 12 → 13 makes an absent backend explicitly `product`, not `plan`. The file already holds the setup answers; ask only for values marked `ask`. Tell the user what changes, and continue only after agreement, because the file is on `main` and each session reads it. Land it on `main` with a worktree, a PR and a squash merge. If live sessions of an older team exist (`ListAgents`), stop them before step 3. Do not run a Plan import or activation as part of this template update, because a template update preserves the selected backend.
-- If it meets the template: go to step 3.
-
-## Step 3 — Start the orchestrator
-
 1. Pull `main` in the main folder. Read `docs/adlc.md`. Make sure `.git/info/exclude` has the line `.sofa/`. Run `<skill folder>/scripts/sofa-state init` from the main folder.
 2. If `ListAgents` shows a live session with the orchestrator name, tell the user that the team runs, and how to open it (item 5). Stop, because a second orchestrator starts a second team.
-3. Write this start prompt to a temporary file, with the machine values of step 1, and start the orchestrator from the main folder with `<skill folder>/scripts/dispatch.sh --adlc docs/adlc.md --role orchestrator --prompt-file <file>`:
+3. Write this start prompt to a temporary file, with the machine values of this step, and start the orchestrator from the main folder with `<skill folder>/scripts/dispatch.sh --adlc docs/adlc.md --role orchestrator --prompt-file <file>`:
 
    ```
    You are the orchestrator of the <prefix> team. Load the skill sofa:station.
@@ -87,6 +93,6 @@ The result: `docs/adlc.md` and `docs/adlc/roles/` on `main` meet the current `te
 5. Tell the user which sessions run (the names from the `DONE`), and how to work with the team:
    - `claude agents --cwd <main folder>` shows the sessions of this repository in their role colours. Open the orchestrator, hitl or requests from there, or with `claude attach <name>`.
    - `/sofa:status` opens the dashboard; `/sofa:floor` publishes the floor artifact or opens its live page; `/sofa:request <text>` gives the team new work.
-   - The readiness items that are still missing, and `/sofa:setup` to fix them.
+   - The pending tasks: each line of step 2.5, with no change. With no line, say that no setup task is pending.
 
    Then this session has no more work.
