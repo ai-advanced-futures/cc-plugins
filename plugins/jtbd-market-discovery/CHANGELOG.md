@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.12.23
+
+- Two sentences of the `discover` skill said that each phase has a helper. They now say "each phase that has a helper", because the skill does phase 5 itself. The steps of the run do not change.
+
 ## 1.12.22
 
 - The README and the architecture diagram now say that phase 5, the survey design, has no helper. The `discover` skill does that phase itself. The behavior does not change.

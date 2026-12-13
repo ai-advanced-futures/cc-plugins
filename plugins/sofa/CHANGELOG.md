@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.9.28
+
+- With the dispatch gate on, stations that stall together now open a hold of the full factory when the route, the host or the account of 1 of them is `unknown`. Before, the gate dropped the unknown value, so the hold could be too small, and a station on another route could start. To get a smaller hold, set the store key `dispatch.account` or `dispatch.account.<station>`, and set `ANTHROPIC_BASE_URL` for a launch on `bedrock`, `vertex` or `foundry`.
+
 ## 22.9.27
 
 - Three skills load less text. No step has a change of its text, and the user changes nothing.
