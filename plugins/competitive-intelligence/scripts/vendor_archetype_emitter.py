@@ -11,7 +11,9 @@ Run by path with uv. The script finds its own `scripts` package:
 Exit codes: 1 = input/validation/unclassified error (before any classification-artifact
 write); 2 = write error. Handoff states: success | blocked (unclassified) | error
 (input-validation or write failure). On unclassified, NO classification artifact is
-written — only a blocked handoff naming the reason. NO cross-plugin import.
+written — only a blocked handoff naming the reason. When the error handoff cannot be
+written, stderr names both failures and the path of the handoff file, because that file
+can hold the result of an earlier run. NO cross-plugin import.
 """
 from __future__ import annotations
 
@@ -71,6 +73,22 @@ def _write_handoff(out_dir: Path, payload: dict) -> None:
     (out_dir / _HANDOFF).write_text(json.dumps(payload, indent=2) + "\n")
 
 
+def _report_error(out_dir: Path, produced_at: str, label: str, error: Exception) -> None:
+    message = f"vendor-archetype {label}: {error}"
+    try:
+        _write_handoff(out_dir, {
+            "state": "error",
+            "reason": str(error),
+            "classification_path": f"{_OUT_SUBDIR}/{_ARTIFACT}",
+            "produced_at": produced_at,
+            "done": True,
+        })
+    except OSError as write_err:
+        message += (f"; handoff write also failed: {write_err}; "
+                    f"{out_dir / _HANDOFF} can hold the result of an earlier run")
+    print(message, file=sys.stderr)
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--input", required=True)
@@ -98,20 +116,7 @@ def main(argv=None) -> int:
         out = build_output(loaded, result, produced_at)
         Draft7Validator(schema, format_checker=FORMAT_CHECKER).validate(out)
     except (OSError, ValueError, ValidationError) as e:
-        try:
-            _write_handoff(out_dir, {
-                "state": "error",
-                "reason": str(e),
-                "classification_path": f"{_OUT_SUBDIR}/{_ARTIFACT}",
-                "produced_at": produced_at,
-                "done": True,
-            })
-        except OSError as write_err:
-            # Handoff write itself failed — report both errors so the caller
-            # knows the handoff file may be absent (not silently swallowed).
-            print(f"vendor-archetype error: {e}; handoff write also failed: {write_err}", file=sys.stderr)
-            return 1
-        print(f"vendor-archetype error: {e}", file=sys.stderr)
+        _report_error(out_dir, produced_at, "error", e)
         return 1
 
     # ----- PHASE 2: write artifact + success handoff (exit 2) -----
@@ -129,7 +134,7 @@ def main(argv=None) -> int:
             "completed_skills": _COMPLETED_SKILLS,
         })
     except OSError as e:
-        print(f"vendor-archetype write error: {e}", file=sys.stderr)
+        _report_error(out_dir, produced_at, "write error", e)
         return 2
     return 0
 
