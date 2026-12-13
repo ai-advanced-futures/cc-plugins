@@ -17,10 +17,12 @@ import uuid
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
+from statistics import median
 
 from . import PlanError
 from . import model
-from .beads import MOVE_JOURNAL_FILE, Beads, BeadsError, has_journal, has_marker, journal_paths, write_marker
+from .beads import (FSCK_SHARE, MOVE_JOURNAL_FILE, Beads, BeadsError, CheckTimeout, has_journal, has_marker, journal_paths,
+                    write_marker)
 from .proc import (DATA_REF, CommandTimeout, atomic_json, capture, dolt_url, folder_of, git_environment, private_folder,
                    scrub, scrub_url)
 
@@ -111,6 +113,24 @@ def missed_warning(missed, last_push_at) -> str | None:
         return None
     return (f"{missed} backup pushes in a row sent no data; the last good push: {last_push_at or 'none'}; "
             "run backup --timeout SECONDS (with SOFA_PLAN_TIMEOUT above it)")
+
+
+CHECK_LINES = 10  # PLAN-STORY-1183: the number of push log lines that `integrity` reads
+CHECK_WARN = 0.6  # a median push above this part of the largest automatic limit gives a warning
+
+
+def integrity_warning(integrity) -> str | None:
+    """The warning of PLAN-STORY-1183 when the integrity check of the backup push gets near the largest automatic limit,
+    or stopped 1 of the last pushes. Else None. `integrity` is the key of `backup_status`."""
+    if not integrity:
+        return None
+    middle, limit, slow = integrity["median_seconds"], integrity["limit_seconds"], integrity["slow_checks"]
+    if not slow and (middle is None or middle <= CHECK_WARN * limit):
+        return None
+    needs = "an unknown number" if middle is None else f"{middle:g}"
+    return (f"the integrity check of the backup push gets slow: a usual push needs {needs} of at most {limit:g} seconds, "
+            f"and {slow} of the last {CHECK_LINES} pushes stopped in the check; the automatic backup stops when the store "
+            "grows more; a person can push with backup --timeout SECONDS (with SOFA_PLAN_TIMEOUT above it)")
 
 
 LOCK_MARGIN = 20.0  # the lock budget of a content write is this much below the lock wait of another session
@@ -512,9 +532,24 @@ def _good_push(row) -> bool:
     return (isinstance(row, dict) and set(row) == {"at", "kind", "form", "took", "limit", "outcome", "store_bytes",
                                                     "pending_after"}
             and _finite(row["at"]) and _finite(row["took"]) and _finite(row["limit"]) and row["kind"] in PUSH_KINDS
-            and row["form"] in {"server", "embedded"} and row["outcome"] in {"pushed", "time-limit", "failed"}
+            and row["form"] in {"server", "embedded"} and row["outcome"] in {"pushed", "time-limit", "failed",
+                                                                              "check-limit"}
             and (row["store_bytes"] is None or (type(row["store_bytes"]) is int and row["store_bytes"] >= 0))
             and type(row["pending_after"]) is bool)
+
+
+def _folder_bytes(folder: Path) -> int | None:
+    """The sum of the lstat sizes of the files of `folder`. A walk error gives None."""
+    def stop(error):
+        raise error
+    try:
+        total = 0
+        for top, _folders, files in os.walk(folder, onerror=stop):
+            for name in files:
+                total += os.lstat(os.path.join(top, name)).st_size
+        return total
+    except (OSError, ValueError, TypeError):
+        return None
 
 
 def _read_waits(beads_dir: Path) -> tuple[list[dict], int]:
@@ -1148,7 +1183,23 @@ class Workspace:
 
     def backup_status(self) -> dict:
         block = self.config.get("backup") or {}
-        return {"remote": block.get("remote"), "auto": bool(block.get("auto")), **self.backup_state()}
+        return {"remote": block.get("remote"), "auto": bool(block.get("auto")), **self.backup_state(),
+                "integrity": self._integrity() if block else None}
+
+    def _integrity(self) -> dict | None:
+        """The size of the checked data and the times of the last server pushes (PLAN-STORY-1183). bd does not give the time
+        of the check alone, so a time is that of the full push. No lock, no server start. None in the embedded form."""
+        if self.backend.form != "server":
+            return None
+        name = self.backend._read_metadata().get("dolt_database")
+        valid = isinstance(name, str) and name not in ("", ".", "..") and not set(name) & {"/", "\0"}
+        rows, _bad = _read_lines(self.beads_dir, (PUSHES_OLD, PUSHES_FILE), _good_push)
+        rows = sorted((row for row in rows if row["form"] == "server"), key=lambda row: row["at"])
+        took = [row["took"] for row in rows if row["outcome"] == "pushed"][-CHECK_LINES:]
+        return {"bytes": _folder_bytes(self.beads_dir / "dolt" / str(name) / ".dolt" / "noms") if valid else None,
+                "last_seconds": took[-1] if took else None, "median_seconds": round(median(took), 3) if took else None,
+                "limit_seconds": backup_max_timeout(),
+                "slow_checks": sum(row["outcome"] == "check-limit" for row in rows[-CHECK_LINES:])}
 
     def _save_state(self, **changes) -> None:
         with self.state_lock():
@@ -1227,18 +1278,7 @@ class Workspace:
     def _store_bytes(self) -> int | None:
         """The size of the store data folder: the sum of the lstat sizes of its files (D-11272). Not the size of the pushed
         data, which Dolt does not give. A walk error gives None."""
-        folder = self.beads_dir / ("dolt" if self.backend.form == "server" else "embeddeddolt")
-
-        def stop(error):
-            raise error
-        try:
-            total = 0
-            for top, _folders, files in os.walk(folder, onerror=stop):
-                for name in files:
-                    total += os.lstat(os.path.join(top, name)).st_size
-            return total
-        except (OSError, ValueError, TypeError):
-            return None
+        return _folder_bytes(self.beads_dir / ("dolt" if self.backend.form == "server" else "embeddeddolt"))
 
     def _log_push(self, started: float, limit: float, error: BaseException | None, confirm: bool,
                   size: int | None) -> None:
@@ -1250,7 +1290,8 @@ class Workspace:
                                             and self.apply_complete is True)
             kind = "part" if self.part_push else "round" if round_push else "manual" if confirm else "write"
             outcome = ("pushed" if error is None else
-                       "time-limit" if isinstance(error, CommandTimeout) else "failed")
+                       "time-limit" if isinstance(error, CommandTimeout) else
+                       "check-limit" if isinstance(error, CheckTimeout) else "failed")
             row = {"at": round(_wall(), 3), "kind": kind, "form": self.backend.form,
                    "took": round(max(time.monotonic() - started, 0.0), 3), "limit": float(limit), "outcome": outcome,
                    "store_bytes": size, "pending_after": bool(self.backup_state()["pending"])}
@@ -1269,6 +1310,7 @@ class Workspace:
         gaps = [later - earlier for earlier, later in zip(good, good[1:])]
         return {"workspace_id": self.id, "hours": hours, "tries": len(window),
                 "pushed": len(good), "time_limit": sum(row["outcome"] == "time-limit" for row in window),
+                "check_limit": sum(row["outcome"] == "check-limit" for row in window),
                 "failed": sum(row["outcome"] == "failed" for row in window),
                 "took_max": round(took[-1], 1) if took else None,
                 "took_p50": round(took[(len(took) - 1) // 2], 1) if took else None,
@@ -1277,10 +1319,16 @@ class Workspace:
                 "gap_max": round(max(gaps), 1) if gaps else None, "bad_lines": bad}
 
     def _timeout_error(self, exc: BaseException, limit: float) -> BaseException:
-        """bd writes no error text before the stop at the time limit, so Plan writes the cause (PLAN-STORY-675, E3)."""
-        if not isinstance(exc, CommandTimeout):
+        """bd writes no error text before the stop at the time limit, so Plan writes the cause (PLAN-STORY-675, E3). The
+        text for a check that reached its limit has no text of bd, and one_line does not cut it (PLAN-STORY-1183)."""
+        if not isinstance(exc, (CommandTimeout, CheckTimeout)):
             return exc
         last = self.backup_state()["last_push_at"] or "none"
+        if isinstance(exc, CheckTimeout):
+            return PlanError(f"the integrity check of Beads reached its limit of {exc.seconds} seconds, so nothing was "
+                             f"pushed; this does not show damage in the store; the last good push: {last}; run backup "
+                             f"--timeout SECONDS, with more than {whole_seconds(limit)} seconds (with SOFA_PLAN_TIMEOUT "
+                             "above it)")
         return PlanError(f"push reached its time limit of {whole_seconds(limit)} seconds; the last good push: {last}; "
                          "a push of all the pending data can need more time: run backup --timeout SECONDS")
 
@@ -1460,7 +1508,8 @@ class Workspace:
                     logged = False
                     if tracked:
                         # PLAN-STORY-960: only an automatic push (no confirm) grows its limit and counts as missed.
-                        grew = limit if isinstance(exc, CommandTimeout) and not confirm else None
+                        slow = isinstance(exc, (CommandTimeout, CheckTimeout))
+                        grew = limit if slow and not confirm else None
                         try:
                             with self.state_lock():
                                 self._record_failure(error, grew, count=not confirm)
@@ -1479,21 +1528,24 @@ class Workspace:
                         raise
                     raise error from exc
                 first = False
+                took = time.monotonic() - started
+                # PLAN-STORY-1183: after a slow good push, the next automatic push keeps the larger limit.
+                good = {"last_error": None, "failed_at": None, "failures": None, **GOOD_PUSH}
+                if took > FSCK_SHARE * backup_timeout():
+                    del good["limit_failures"]
                 if not tracked:
                     self._log_push(started, limit, None, confirm, size)
                     break
                 with self.state_lock():
                     if self._generation() == generation:
-                        self._save_state(pending=False, last_push_at=model.timestamp(), last_error=None,
-                                         failed_at=None, failures=None, **GOOD_PUSH)
+                        self._save_state(pending=False, last_push_at=model.timestamp(), **good)
                         self._log_push(started, limit, None, confirm, size)
                         handle.release()
                         break
                     # A write came during the push: its data waits for the pass.
-                    self._save_state(last_push_at=model.timestamp(), last_error=None, failed_at=None, failures=None,
-                                     **GOOD_PUSH)
+                    self._save_state(last_push_at=model.timestamp(), **good)
                 self._log_push(started, limit, None, confirm, size)
-                generation = self._server_pass(handle, deadline)
+                generation = self._server_pass(handle, deadline, took)
                 if generation is None:
                     break
         finally:
@@ -1510,13 +1562,14 @@ class Workspace:
             raise PlanError("backup push was not confirmed; the remote has no readable " + DATA_REF)
         return rows[0][0]
 
-    def _server_pass(self, handle: PushLock, deadline: float):
+    def _server_pass(self, handle: PushLock, deadline: float, took: float):
         """Commit the data of the writes that came during a push, in a new plan.lock. Give the new generation, or None
         when no pass runs: the push lock is then free and `pending` stays for the next push. It never calls
-        `Workspace.lock()` or `ensure_server()`."""
+        `Workspace.lock()` or `ensure_server()`. `took` is the time of the push before it: a pass with less time left would
+        fail (PLAN-STORY-1183)."""
         left = deadline - time.monotonic()
         try:
-            if left < MIN_PUSH_SECONDS:
+            if left < max(MIN_PUSH_SECONDS, took):
                 raise StoreBusy("too little time is left for 1 more push")
             self.backend.lock_fd = None
             self.backend.validate_local()

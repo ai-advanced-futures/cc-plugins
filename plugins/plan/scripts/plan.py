@@ -24,7 +24,7 @@ from planlib.beads import BeadsError, has_marker
 from planlib.migration import apply as import_snapshot, preview
 from planlib.service import Service
 from planlib.sources import PRD, _json_value, snapshot
-from planlib.workspace import SKIP_PREFIX, Workspace, missed_warning
+from planlib.workspace import SKIP_PREFIX, Workspace, integrity_warning, missed_warning
 
 
 class Parser(argparse.ArgumentParser):
@@ -547,8 +547,9 @@ def execute(args):
                 # A stale backup is visible in a status read (D-9251).
                 shown = {**shown, "backup": workspace.backup_status()}
                 # PLAN-STORY-960 row 10: 3 or more missed pushes give a warning; the exit code stays 0.
-                warning = missed_warning(shown["backup"]["missed"], shown["backup"]["last_push_at"])
-                if warning:
+                # PLAN-STORY-1183: so does an integrity check that gets slow.
+                for warning in filter(None, (missed_warning(shown["backup"]["missed"], shown["backup"]["last_push_at"]),
+                                             integrity_warning(shown["backup"]["integrity"]))):
                     print(json.dumps({"warning": warning}, ensure_ascii=True), file=sys.stderr)
             return shown, 0
         identifier, kind = target(args.target[:-1])

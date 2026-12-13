@@ -81,6 +81,19 @@ class BeadsError(RuntimeError):
     """A Beads command failed or returned invalid data."""
 
 
+# PLAN-STORY-1183: the part of the time limit of a push that the integrity check of bd gets. The rest is for the upload.
+FSCK_SHARE = 0.8
+CHECK_TIMED_OUT = "pre-push integrity check timed out"  # the start of both time-out texts of bd 1.3.4
+
+
+class CheckTimeout(BeadsError):
+    """The integrity check of a push reached its limit of `seconds`. bd pushed nothing. This does not show damage."""
+
+    def __init__(self, message: str, seconds: int):
+        super().__init__(message)
+        self.seconds = seconds
+
+
 class Beads:
     """Use one explicit local Beads directory."""
 
@@ -396,15 +409,16 @@ class Beads:
     def info(self) -> dict:
         return self._object(self._run("info", "--schema"), "info")
 
-    def _network(self, *args, json_result=True, timeout=None):
+    def _network(self, *args, json_result=True, timeout=None, extra: dict[str, str] | None = None):
         """Run one Beads command that can reach a Git remote; stop its children at the time limit.
 
         bd stays in the group of its caller, so a stop of that group stops it. It starts its `git` children in their own
-        session, so the lock descriptor keeps the store locked until each of them ends."""
+        session, so the lock descriptor keeps the store locked until each of them ends. `extra` adds variables for this
+        command only."""
         self._check_layout()
         command = [self.binary, "--sandbox", *self._readonly(), "--json", "--actor", self.actor,
                    "--dolt-auto-commit=" + self.auto_commit, *args]
-        result = capture(command, cwd=self.beads_dir.parent, env=self._environment(),
+        result = capture(command, cwd=self.beads_dir.parent, env={**self._environment(), **(extra or {})},
                          timeout=self.timeout if timeout is None else timeout,
                          own_group=False, pass_fds=self._lock_fds())
         if result.returncode:
@@ -459,8 +473,19 @@ class Beads:
         return True
 
     def push(self, remote: str, timeout=None) -> None:
-        """Push the Dolt data to refs/dolt/data of one saved remote. No force, no adopted remote."""
-        self._network("dolt", "push", "--no-adopt", "--remote=" + remote, json_result=False, timeout=timeout)
+        """Push the Dolt data to refs/dolt/data of one saved remote. No force, no adopted remote.
+
+        bd checks the store before a push and stops the check after 30 seconds by default. PLAN-STORY-1183: the check
+        gets FSCK_SHARE of the limit of this push."""
+        limit = self.timeout if timeout is None else timeout
+        seconds = max(int(limit * FSCK_SHARE), 1)
+        try:
+            self._network("dolt", "push", "--no-adopt", "--remote=" + remote, json_result=False, timeout=limit,
+                          extra={"BEADS_FSCK_TIMEOUT": f"{seconds}s"})
+        except BeadsError as exc:
+            if CHECK_TIMED_OUT in str(exc):
+                raise CheckTimeout(str(exc), seconds) from exc
+            raise
 
     def deterministic_id(self, key: str) -> str:
         """Make a repeat-safe ID with the prefix of the selected database."""
