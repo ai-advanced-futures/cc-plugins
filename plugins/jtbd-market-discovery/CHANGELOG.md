@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.12.20
+
+- ### Fixed
+  - Phase 4 calculates its costs with the same formulas in the phase 4 skill and in `effort-quantifier`. The old text of the skill added the labor cost of 1 month to the error cost of 1 execution. The old text of the helper multiplied by 365 (or 52, or 12) a second time, because `frequency.numeric` of `p4.json` is already the number of executions in 1 year.
+  - `time_baseline.total_minutes` of `p4.json` is the time of all people in 1 execution, not the elapsed time. The labor cost does not multiply by `people_involved` again. A risk cost of 1 execution still goes into the total cost.
+
 ## 1.12.19
 
 - `write-run` finds the step of a need when its step text starts with the step number and ends with the full title of that step, for example `1 - Check the invoice` or `4 PLAN: Check the invoice`. Before, such a text stopped the run with "names no step of p2.json", and the run wrote no graph page.
