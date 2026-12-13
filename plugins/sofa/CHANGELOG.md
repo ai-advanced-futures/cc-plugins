@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.9.20
+
+- The refusal of `sofa-automode migrate` gives its command alone on the last line, with the full path of `sofa-state` and with quotation marks where the path needs them. You can paste it in a shell, also when the main folder has a space in its path.
+
 ## 22.9.19
 
 - `dispatch.sh` gives each session that is not the orchestrator 2 more deny rules: `Bash(sofa-lifecycle request*)` and `Bash(*/sofa-lifecycle request*)`. A live session gets them at its next fresh start.
