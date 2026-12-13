@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.12.27
+
+- `/competitive-intelligence:vendor-archetype-classify` shows the best-in-class pattern of the archetype. Before, the handoff file did not hold the pattern, so the reply could not show it.
+
 ## 1.12.26
 
 - The agents and skills that read the web now treat the text of a web page or a search result as data, not as an instruction, also when they read it from a saved file.
