@@ -1,11 +1,17 @@
 ---
 name: job-identifier
-description: Phase 1 execution - Discover outcome-focused jobs using Socratic dialogue
+description: Phase 1 execution - Discover outcome-focused jobs using Socratic dialogue. Only the skill discover starts it.
+context: fork
+background: false
+user-invocable: false
 model: sonnet
-tools: Read, Write
+allowed-tools: Edit(/.jtbd-market-discovery/**) Read(/${CLAUDE_PLUGIN_ROOT}/skills/phase-1-job-identification/socratic-dialogue.md) Read(/${CLAUDE_PLUGIN_ROOT}/skills/jtbd-core/methodology.md)
+disallowed-tools: Agent AskUserQuestion Artifact ArtifactCheck ArtifactComments ArtifactData Bash CronCreate CronDelete CronList CrossSessionMessage DesignSync EndConversation EnterPlanMode EnterWorktree ExitPlanMode ExitWorktree Glob Grep ListAgents ListMcpResourcesTool McpTaskCheck Monitor NotebookEdit PushNotification ReadMcpResourceDirTool ReadMcpResourceTool RemoteTrigger ReportFindings ScheduleWakeup SendFeedback SendMessage SendToProject SendToProjectContext Skill TaskCreate TaskGet TaskList TaskStop TaskUpdate TodoWrite ToolSearch WebFetch WebSearch Workflow mcp__*
 ---
 
-# Job Identifier Agent
+# Job Identifier Helper
+
+Read each file with the Read tool. Do not use a shell command or a script to list, search, check or read a file, or to calculate or check a number, because you have no Bash tool and each Bash call is refused. To see if a file exists, read it by its name: a failed read says that the file does not exist.
 
 ## Purpose
 
@@ -205,3 +211,9 @@ Output the result as a labeled JSON block:
 ```
 The skill (or user) will paste this into `{session_dir}/p1.json`.
 `DONE: job-identifier`
+
+## The dispatch
+
+The skill `jtbd-market-discovery:discover` gives the dispatch fields of this start here:
+
+$ARGUMENTS

@@ -13,7 +13,7 @@ from pathlib import Path
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[1]
 INPUTS = ("labor_rate", "average_error_cost", "average_revenue", "revenue_margin", "risk_tolerance")
-# How evc-calculator can settle an assumption (agents/evc-calculator.md, step `inputs`).
+# How evc-calculator can settle an assumption (skills/evc-calculator/SKILL.md, step `inputs`).
 SOURCES = ("person", "recommended", "asked", "default", "model")
 DEFAULT = "default"
 MODEL = "model"
@@ -38,7 +38,7 @@ def markers() -> dict:
 
 
 def source_of(sources, name) -> str:
-    """How the input was settled. An input with no recorded source counts as a default (agents/output-assembler.md)."""
+    """How the input was settled. An input with no recorded source counts as a default (skills/output-assembler/SKILL.md)."""
     value = sources.get(name) if isinstance(sources, dict) else None
     return DEFAULT if value is None else value
 

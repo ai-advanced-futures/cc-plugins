@@ -13,7 +13,7 @@ Computes weighted composite scores for JTBD opportunities by combining:
 
 Reads phase output files from a session directory and writes composite scores
 to the file of --out (or to stdout as JSON, with no --out).  The skill discover
-runs this script before it starts the output-assembler agent, which reads the file
+runs this script before it starts the output-assembler helper, which reads the file
 and incorporates the result into final-output.json.
 
 Usage:

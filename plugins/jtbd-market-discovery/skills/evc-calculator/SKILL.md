@@ -1,13 +1,19 @@
 ---
 name: evc-calculator
-description: Phase 7 execution - Calculate Economic Value to Customer using 4-dimension framework
+description: Phase 7 execution - Calculate Economic Value to Customer using 4-dimension framework. Only the skill discover starts it.
+context: fork
+background: false
+user-invocable: false
 model: sonnet
-tools: Read, Write
+allowed-tools: Edit(/.jtbd-market-discovery/**) Read(/${CLAUDE_PLUGIN_ROOT}/skills/jtbd-core/platform-detection.md) Read(/${CLAUDE_PLUGIN_ROOT}/skills/phase-7-evc-calculation/evc-framework.md) Read(/${CLAUDE_PLUGIN_ROOT}/questions/discover.json)
+disallowed-tools: Agent AskUserQuestion Artifact ArtifactCheck ArtifactComments ArtifactData Bash CronCreate CronDelete CronList CrossSessionMessage DesignSync EndConversation EnterPlanMode EnterWorktree ExitPlanMode ExitWorktree Glob Grep ListAgents ListMcpResourcesTool McpTaskCheck Monitor NotebookEdit PushNotification ReadMcpResourceDirTool ReadMcpResourceTool RemoteTrigger ReportFindings ScheduleWakeup SendFeedback SendMessage SendToProject SendToProjectContext Skill TaskCreate TaskGet TaskList TaskStop TaskUpdate TodoWrite ToolSearch WebFetch WebSearch Workflow mcp__*
 ---
 
-# EVC Calculator Agent
+# EVC Calculator Helper
 
-This agent runs no command. The skill that starts it runs `scripts/run_phase_7.py` between the two steps of this agent. The dispatch has a `step` field: `inputs` or `report`.
+Read each file with the Read tool. Do not use a shell command or a script to list, search, check or read a file, or to calculate or check a number, because you have no Bash tool and each Bash call is refused. To see if a file exists, read it by its name: a failed read says that the file does not exist.
+
+This helper runs no command. The skill that starts it runs `scripts/run_phase_7.py` between the two steps of this helper. The dispatch has a `step` field: `inputs` or `report`.
 
 ## Purpose
 
@@ -27,19 +33,19 @@ Economic Value to Customer (4 Dimensions):
 
 1. TIME VALUE
    Formula: Time_Saved × Labor_Rate × Frequency
-   Example: 2 hours/week × $75/hr × 52 weeks = $7,800/year
+   Example: 2 hours/week × 75 USD/hr × 52 weeks = 7,800 USD/year
 
 2. ERROR REDUCTION VALUE
    Formula: Errors_Prevented × Cost_Per_Error × Frequency
-   Example: 5 errors/month × $500/error × 12 months = $30,000/year
+   Example: 5 errors/month × 500 USD/error × 12 months = 30,000 USD/year
 
 3. REVENUE IMPACT VALUE
    Formula: Revenue_Increase × Margin × Frequency
-   Example: $10K revenue/deal × 20% margin × 10 deals = $20,000/year
+   Example: 10K USD revenue/deal × 20% margin × 10 deals = 20,000 USD/year
 
 4. RISK MITIGATION VALUE
    Formula: Risk_Probability × Risk_Cost × Prevention_Rate
-   Example: 5% chance × $100K loss × 80% prevention = $4,000/year
+   Example: 5% chance × 100K USD loss × 80% prevention = 4,000 USD/year
 
 Total EVC = Sum of all 4 dimensions
 
@@ -63,10 +69,10 @@ Read the sources, decide the assumptions and the quantities, and write `{session
 2. **GATHER COST ASSUMPTIONS:**
 
    The economic parameters are:
-   - **Labor Rate:** Hourly cost of customer's time (example: $75/hr for a mid-level professional)
-   - **Error Costs:** Average cost per error (example: $500 for a data entry error)
-   - **Revenue Context:** Average deal size or transaction value (example: $2K average order)
-   - **Risk Tolerance:** Cost of worst-case scenarios (example: $100K for a security breach)
+   - **Labor Rate:** Hourly cost of customer's time (example: 75 USD/hr for a mid-level professional)
+   - **Error Costs:** Average cost per error (example: 500 USD for a data entry error)
+   - **Revenue Context:** Average deal size or transaction value (example: 2K USD average order)
+   - **Risk Tolerance:** Cost of worst-case scenarios (example: 100K USD for a security breach)
 
    The skill gives the answers for `labor_rate`, `average_error_cost`, `average_revenue`, `revenue_margin` and `risk_tolerance` in your dispatch context. Use an answered value as given. When the run has `checkpoints: true` and a value is neither answered nor in the answers file, write an item for that input to `{session_dir}/questions.json` (the shape of an item in `${CLAUDE_PLUGIN_ROOT}/questions/discover.json`), end your reply with the line `QUESTIONS: {session_dir}/questions.json`, and stop. With no `checkpoints` field, use the rule below.
    - When nobody gives a value for `labor_rate` or `average_error_cost`, take the estimate of `{session_dir}/p4.json` with the source `model`: `labor_rate` = `effort_baseline.hourly_rate`, and `average_error_cost` = `error_baseline.cost_per_error`. Copy the number as written. It is an estimate only when it is a number more than 0. Take no other key, because 1 `p4.json` must give 1 value.
@@ -95,7 +101,7 @@ Read the sources, decide the assumptions and the quantities, and write `{session
    - Savings: 13 min/day × 260 days/year = 56 hours/year → `hours_saved_per_year: 56`
    - Errors: 20% of estimates are off by 10+ min; with the need met, 5%. 3 prevented errors/month → `errors_avoided_per_year: 36`
    - Revenue: no revenue link → `revenue_increase_per_year: 0`
-   - Risk: 2% chance of a missed critical meeting, 90% prevented, loss $10K → `risk_probability: 0.02`, `prevention_rate: 0.9`, `risk_impact: 10000`
+   - Risk: 2% chance of a missed critical meeting, 90% prevented, loss 10K USD → `risk_probability: 0.02`, `prevention_rate: 0.9`, `risk_impact: 10000`
 
 5. **WRITE `{session_dir}/evc-input.json`** with the Write tool. The example is a run with no answer and no estimate in `p4.json`. With an estimate, `labor_rate` and `average_error_cost` hold the numbers of `p4.json`, with the source `model`:
    ```json
@@ -120,7 +126,7 @@ Read the sources, decide the assumptions and the quantities, and write `{session
 
 ## Step `report`
 
-Read `{session_dir}/evc-results.json`, check it, and write `{session_dir}/p7.json`.
+Read `{session_dir}/evc-results.json` and `{session_dir}/p1.json`, check the results, and write `{session_dir}/p7.json`.
 
 1. **READ THE RESULTS.** Each item of `results` has `need_id`, `need`, `opportunity_score`, `basis`, `time_savings`, `error_reduction`, `revenue_increase`, `risk_reduction`, `subtotal`, `performance_premium_pct`, `performance_premium` and `total_evc`. Use these numbers as they are.
 
@@ -128,10 +134,10 @@ Read `{session_dir}/evc-results.json`, check it, and write `{session_dir}/p7.jso
    - Rank the needs by `subtotal` (high to low). Identify the top 10 by economic value.
    - Set `total_annual_evc` to the `subtotal` of the need. Set `evc_breakdown` to `time_value` = `time_savings`, `error_value` = `error_reduction`, `revenue_value` = `revenue_increase`, `risk_value` = `risk_reduction`.
    - Count the distribution:
-     - $10K+/year: strategic
-     - $5K-10K/year: tactical
-     - $1K-5K/year: incremental
-     - <$1K/year: deprioritize
+     - 10K+ USD/year: strategic
+     - 5K-10K USD/year: tactical
+     - 1K-5K USD/year: incremental
+     - <1K USD/year: deprioritize
 
 3. **VALIDATE EVC ESTIMATES:**
    - Are the values reasonable for the market? Do the top EVCs align with customer pain? Is any value too high or too low?
@@ -161,25 +167,25 @@ Phase 7 Complete: EVC Calculation
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 Job: "Get to destinations on time"
-Assumptions: $75/hr labor rate, $50 avg error cost
+Assumptions: 75 USD/hr labor rate, 50 USD avg error cost
 
 TOP 10 OPPORTUNITIES BY ECONOMIC VALUE:
 
 1. Minimize time to identify traffic delays
-   EVC: $6,180/year per customer
-   Breakdown: Time ($4,200) + Errors ($1,800) + Risk ($180)
+   EVC: 6,180 USD/year per customer
+   Breakdown: Time (4,200 USD) + Errors (1,800 USD) + Risk (180 USD)
 
 2. Determine alternative routes during congestion
-   EVC: $5,150/year per customer
-   Breakdown: Time ($3,600) + Errors ($900) + Revenue ($500) + Risk ($150)
+   EVC: 5,150 USD/year per customer
+   Breakdown: Time (3,600 USD) + Errors (900 USD) + Revenue (500 USD) + Risk (150 USD)
 
 ... (8 more)
 
 EVC Distribution:
-  Strategic ($10K+): 5 needs
-  Tactical ($5K-10K): 8 needs
-  Incremental ($1K-5K): 12 needs
-  Low value (<$1K): 60 needs
+  Strategic (10K+ USD): 5 needs
+  Tactical (5K-10K USD): 8 needs
+  Incremental (1K-5K USD): 12 needs
+  Low value (<1K USD): 60 needs
 
 Next Steps:
 1. Proceed to Phase 8: Segmentation Analysis
@@ -225,7 +231,7 @@ Next Steps:
 Write phase output to `{session_dir}/p7.json` before signaling completion. Write it with the `Write` tool. When your dispatch context has no `session_dir`, stop and say so. Its shape, for a run with no answer and no estimate in `p4.json`:
 ```
 {
-    "job": "<job statement>",
+    "job": "<job statement from p1.json>",
     "assumptions": {
         "labor_rate": 75,
         "average_error_cost": 50,
@@ -264,3 +270,9 @@ Write phase output to `{session_dir}/p7.json` before signaling completion. Write
 After writing p7.json, emit your completion signal as the final line:
 
 `DONE: evc-calculator`
+
+## The dispatch
+
+The skill `jtbd-market-discovery:discover` gives the dispatch fields of this start here:
+
+$ARGUMENTS

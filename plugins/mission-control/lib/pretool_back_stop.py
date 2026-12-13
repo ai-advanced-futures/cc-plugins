@@ -63,7 +63,6 @@ _DEFAULT_WATCHED_SUBAGENT_PREFIXES: tuple[str, ...] = (
     "corporate-development:",
     "grounded-synthesis:",
     "gtm:",
-    "jtbd-market-discovery:",
     "knowledge:",
     "plan:",
     "pricing:",

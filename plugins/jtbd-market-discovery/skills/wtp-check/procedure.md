@@ -375,7 +375,7 @@ Which scenario would you like to explore?
 
 ### Step 10: Write p9.json and the Result File
 
-Write `{session_dir}/p9.json` as step 10, SYNTHESIZE VALIDATION RESULTS, of the `## Workflow` of `${CLAUDE_PLUGIN_ROOT}/agents/wtp-validator.md` says. Then Read `${CLAUDE_PLUGIN_ROOT}/agents/wtp-validator.md` with the Read tool and follow its `## Result file` section, in every run. That section writes a draft. Then run `jtbd_state.py place-result` on the draft, as step 7 of `${CLAUDE_PLUGIN_ROOT}/skills/wtp-check/SKILL.md` says.
+Write `{session_dir}/p9.json` as step 10, SYNTHESIZE VALIDATION RESULTS, of the `## Workflow` of `${CLAUDE_PLUGIN_ROOT}/skills/wtp-validator/SKILL.md` says. Then Read `${CLAUDE_PLUGIN_ROOT}/skills/wtp-validator/SKILL.md` with the Read tool and follow its `## Result file` section, in every run. That section writes a draft. Then run `jtbd_state.py place-result` on the draft, as step 7 of `${CLAUDE_PLUGIN_ROOT}/skills/wtp-check/SKILL.md` says.
 
 ## Important Notes
 

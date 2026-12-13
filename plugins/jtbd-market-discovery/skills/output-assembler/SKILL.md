@@ -1,13 +1,17 @@
 ---
 name: output-assembler
-description: Phase 10 — reads all JTBD phase output files, assembles final-output.json, writes the draft of the result file, and emits the plugin completion signal
+description: Phase 10 — reads all JTBD phase output files, assembles final-output.json, writes the draft of the result file, and emits the plugin completion signal. Only the skill discover starts it.
+context: fork
+background: false
+user-invocable: false
 model: opus
-tools: Read, Write, Glob
+allowed-tools: Edit(/.jtbd-market-discovery/**) Read(/${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json)
+disallowed-tools: Agent AskUserQuestion Artifact ArtifactCheck ArtifactComments ArtifactData Bash CronCreate CronDelete CronList CrossSessionMessage DesignSync EndConversation EnterPlanMode EnterWorktree ExitPlanMode ExitWorktree Grep ListAgents ListMcpResourcesTool McpTaskCheck Monitor NotebookEdit PushNotification ReadMcpResourceDirTool ReadMcpResourceTool RemoteTrigger ReportFindings ScheduleWakeup SendFeedback SendMessage SendToProject SendToProjectContext Skill TaskCreate TaskGet TaskList TaskStop TaskUpdate TodoWrite ToolSearch WebFetch WebSearch Workflow mcp__*
 ---
 
 # Output Assembler — Phase 10
 
-This agent runs no command. The skill that starts it runs the scripts: `composite_scorer.py` before this agent, and `jtbd_state.py place-result` and `jtbd_graph.py write-run` after it. Read and list files with the Read and Glob tools.
+This helper runs no command. The skill that starts it runs the scripts: `composite_scorer.py` before this helper, and `jtbd_state.py place-result` and `jtbd_graph.py write-run` after it. Read each file with the Read tool. Do not use a shell command or a script to list, search, check or read a file, or to calculate or check a number, because you have no Bash tool and each Bash call is refused. To see if a file exists, read it by its name: a failed read says that the file does not exist.
 
 ## Role
 
@@ -16,7 +20,7 @@ Emit the plugin-level DONE signal so the caller can confirm completion.
 
 ## Input
 
-The skill starts this agent with a JSON context object:
+The skill starts this helper with a JSON context object:
 
 ```json
 { "session_dir": "/abs/path/.jtbd-market-discovery/SESSION/", "market_area": "<market_area, or null>",
@@ -34,7 +38,7 @@ The graph in `docs/jtbd/` is the output of the run (see `## Graph write`). Write
 
 ## Graph write
 
-The skill writes the pages of the run after `place-result` has written the result file (`jtbd_graph.py write-run`). This agent writes no page and runs no command, because the save code checks each page and gives each ID. Write no page with the `Write` tool.
+The skill writes the pages of the run after `place-result` has written the result file (`jtbd_graph.py write-run`). This helper writes no page and runs no command, because the save code checks each page and gives each ID. Write no page with the `Write` tool.
 
 ## Output Artifacts
 
@@ -43,11 +47,11 @@ The skill writes the pages of the run after `place-result` has written the resul
 
 ## Result file
 
-Follow this section in every run of `jtbd-market-discovery:discover`: a person's run of `/jtbd-market-discovery:discover`, or a plugin run. The skill `skills/discover/SKILL.md` starts this agent for Phase 10 and for a partial run.
+Follow this section in every run of `jtbd-market-discovery:discover`: a person's run of `/jtbd-market-discovery:discover`, or a plugin run. The skill `skills/discover/SKILL.md` starts this helper for Phase 10 and for a partial run.
 
 Write the draft of the result file at the end of every run of `jtbd-market-discovery:discover`: a finished run and a partial one, interactive or automated.
 
-**Where.** Write the draft to `{session_dir}/result-draft.json` with the Write tool. The skill runs `jtbd_state.py place-result` on the draft. That script sets `run.finished_at` and writes the result file. The result file is `result.json` in the session folder of the run, `{session_dir}/result.json`. It is a state file of the session: the save code reads it, and it stays. A run that halts before it has a session folder writes its result file in `.jtbd-market-discovery/` under the git root, with the name that the script gives. After a clean `write-run`, that file is not in the folder, because the Run page holds its values. The script never overwrites an earlier file, because the file is the record of that run: when the session folder holds `result.json`, it writes `result-2.json`, then `result-3.json`, and so on. Do not write `run.finished_at`, a file name, or a time, because the script reads the clock and this agent has none.
+**Where.** Write the draft to `{session_dir}/result-draft.json` with the Write tool. The skill runs `jtbd_state.py place-result` on the draft. That script sets `run.finished_at` and writes the result file. The result file is `result.json` in the session folder of the run, `{session_dir}/result.json`. It is a state file of the session: the save code reads it, and it stays. A run that halts before it has a session folder writes its result file in `.jtbd-market-discovery/` under the git root, with the name that the script gives. After a clean `write-run`, that file is not in the folder, because the Run page holds its values. The script never overwrites an earlier file, because the file is the record of that run: when the session folder holds `result.json`, it writes `result-2.json`, then `result-3.json`, and so on. Do not write `run.finished_at`, a file name, or a time, because the script reads the clock and this helper has none.
 
 A failed read does not end the run before the draft exists, because a coach reads the result file: write the draft with what you could read, and record each phase file you could not read as a gap whose `why` is `"phase N file not read: <the tool's message>"`.
 
@@ -74,7 +78,7 @@ A `willingness_to_pay` result needs at least one of `point`, `low` and `high`: f
 
 `detail` is the phase file in the run's own session, relative to the git root: `.jtbd-market-discovery/<session_id>/pN.json`. It never names a file outside a session folder. A resumed old session keeps its place: the result file goes to its session folder, and its `detail` names that old session in place of `.jtbd-market-discovery/<session_id>/`, as `.jtbd/<session_id>/pN.json`.
 
-**Sources and defaults.** Every result has a `model` source for what the agents inferred, and a `customer_data` source with the survey file as `ref` when `p5.json` names one.
+**Sources and defaults.** Every result has a `model` source for what the helpers inferred, and a `customer_data` source with the survey file as `ref` when `p5.json` names one.
 When the answers file gave `market_area`, the `job` result also has the source `{"type": "person", "ref": "answers:market_area", "date": null}`, or the `default` source of that ref when `settled_by` is `recommended`. The phase files record how each input was settled under `assumption_sources`, one plain string per input:
 
 | `assumption_sources` value | Source | Marker in `defaults` |
@@ -82,8 +86,8 @@ When the answers file gave `market_area`, the `job` result also has the source `
 | `person` | `{"type": "person", "ref": "answers:<input>", "date": null}` | no |
 | `recommended` | `{"type": "default", "ref": "answers:<input>", "date": null}` | no |
 | `asked` | `{"type": "person", "ref": "asked in this run: <input>", "date": null}` | no |
-| `model` | `{"type": "model", "ref": "<agent>: <input>", "date": null}` | no |
-| `default` | `{"type": "default", "ref": "agents/<agent>.md", "date": null}` | yes |
+| `model` | `{"type": "model", "ref": "<helper>: <input>", "date": null}` | no |
+| `default` | `{"type": "default", "ref": "skills/<helper>/SKILL.md", "date": null}` | yes |
 
 The markers, and the results that carry them:
 
@@ -146,7 +150,7 @@ A finished run with no answer of a person. `p4.json` gave the labor rate and the
       "sources": [
         {"type": "model", "ref": "evc-calculator: time and error value", "date": null},
         {"type": "model", "ref": "evc-calculator: labor_rate, average_error_cost from p4.json", "date": null},
-        {"type": "default", "ref": "agents/evc-calculator.md", "date": null}
+        {"type": "default", "ref": "skills/evc-calculator/SKILL.md", "date": null}
       ],
       "method": "Time, error, revenue and risk value of the top opportunity, at the labor rate and error cost that phase 4 estimated and the default other inputs.",
       "rests_on_default": true,
@@ -160,7 +164,7 @@ A finished run with no answer of a person. `p4.json` gave the labor rate and the
       "value": {"name": "High-volume payables teams"},
       "sources": [
         {"type": "model", "ref": "segmentation-analyst: segments", "date": null},
-        {"type": "default", "ref": "agents/segmentation-analyst.md", "date": null}
+        {"type": "default", "ref": "skills/segmentation-analyst/SKILL.md", "date": null}
       ],
       "method": "Segments drawn from the estimated ratings, starting from the default count.",
       "rests_on_default": true,
@@ -200,7 +204,7 @@ A run whose answers file gave the labor rate (`settled_by: person`), so `labor_r
       "sources": [
         {"type": "model", "ref": "evc-calculator: time and error value", "date": null},
         {"type": "person", "ref": "answers:labor_rate", "date": null},
-        {"type": "default", "ref": "agents/evc-calculator.md", "date": null}
+        {"type": "default", "ref": "skills/evc-calculator/SKILL.md", "date": null}
       ],
       "method": "Time, error, revenue and risk value of the top opportunity, at the person's labor rate and the default other rates.",
       "rests_on_default": true,
@@ -239,7 +243,7 @@ A run with no answer of a person, whose `p4.json` has no estimate of the two inp
       "period": "year",
       "sources": [
         {"type": "model", "ref": "evc-calculator: time and error value", "date": null},
-        {"type": "default", "ref": "agents/evc-calculator.md", "date": null}
+        {"type": "default", "ref": "skills/evc-calculator/SKILL.md", "date": null}
       ],
       "method": "Time, error, revenue and risk value of the top opportunity, at the default rates.",
       "rests_on_default": true,
@@ -341,3 +345,9 @@ A run with no answer of a person, whose `p4.json` has no estimate of the two inp
 7. **Emit plugin completion signal** as the absolute last line of output:
 
 `DONE: output-assembler`
+
+## The dispatch
+
+The skill `jtbd-market-discovery:discover` gives the dispatch fields of this start here:
+
+$ARGUMENTS

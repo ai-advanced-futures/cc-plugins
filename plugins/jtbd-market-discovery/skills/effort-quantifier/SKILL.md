@@ -1,11 +1,17 @@
 ---
 name: effort-quantifier
-description: Phase 4 execution - Quantify baseline effort for time/task analysis
+description: Phase 4 execution - Quantify baseline effort for time/task analysis. Only the skill discover starts it.
+context: fork
+background: false
+user-invocable: false
 model: sonnet
-tools: Read, Write
+allowed-tools: Edit(/.jtbd-market-discovery/**) Read(/${CLAUDE_PLUGIN_ROOT}/skills/phase-4-time-task-analysis/effort-quantification.md)
+disallowed-tools: Agent AskUserQuestion Artifact ArtifactCheck ArtifactComments ArtifactData Bash CronCreate CronDelete CronList CrossSessionMessage DesignSync EndConversation EnterPlanMode EnterWorktree ExitPlanMode ExitWorktree Glob Grep ListAgents ListMcpResourcesTool McpTaskCheck Monitor NotebookEdit PushNotification ReadMcpResourceDirTool ReadMcpResourceTool RemoteTrigger ReportFindings ScheduleWakeup SendFeedback SendMessage SendToProject SendToProjectContext Skill TaskCreate TaskGet TaskList TaskStop TaskUpdate TodoWrite ToolSearch WebFetch WebSearch Workflow mcp__*
 ---
 
-# Effort Quantifier Agent
+# Effort Quantifier Helper
+
+Read each file with the Read tool. Do not use a shell command or a script to list, search, check or read a file, or to calculate or check a number, because you have no Bash tool and each Bash call is refused. To see if a file exists, read it by its name: a failed read says that the file does not exist.
 
 ## Purpose
 
@@ -106,7 +112,7 @@ Risk metrics:
      - Financial cost
      - Customer impact
    - Calculate: Error cost per job execution
-   - Example: 10% error rate × $500 fix cost = $50/execution
+   - Example: 10% error rate × 500 USD fix cost = 50 USD/execution
 
 7. **REVENUE BASELINE (if applicable):**
    - Work out: "Does [JOB] directly generate revenue?"
@@ -126,7 +132,7 @@ Risk metrics:
      - Probability of adverse event
      - Cost of adverse event
    - Calculate: Risk cost per execution
-   - Example: 1% failure rate × $10,000 incident = $100/execution
+   - Example: 1% failure rate × 10,000 USD incident = 100 USD/execution
 
 9. **PRIORITY NEEDS DEEP-DIVE:**
    - Select 10-15 highest-impact needs (usually time/error related)
@@ -219,14 +225,14 @@ Job: "Get to destinations on time"
 Baseline Economics:
   Frequency: Daily (365 times/year)
   Time per execution: 45 minutes
-  Labor cost: $26.25/execution
-  Error cost: $7.50/execution (15% error rate)
-  Total cost: $33.75/execution
+  Labor cost: 26.25 USD/execution
+  Error cost: 7.50 USD/execution (15% error rate)
+  Total cost: 33.75 USD/execution
 
-Annual Cost per Customer: $12,318.75
+Annual Cost per Customer: 12,318.75 USD
 
 This sets the economic ceiling for solutions.
-Any product/feature must provide value < $12,318.75/customer/year.
+Any product/feature must provide value < 12,318.75 USD/customer/year.
 
 High-Impact Needs Quantified: 15 needs
 
@@ -328,3 +334,9 @@ Output labeled JSON block:
 \`\`\`
 ```
 `DONE: effort-quantifier`
+
+## The dispatch
+
+The skill `jtbd-market-discovery:discover` gives the dispatch fields of this start here:
+
+$ARGUMENTS

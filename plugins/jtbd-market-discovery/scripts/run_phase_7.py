@@ -6,7 +6,7 @@
 
 usage: uv run ${CLAUDE_PLUGIN_ROOT}/scripts/run_phase_7.py --input '<session_dir>/evc-input.json' --out '<session_dir>/evc-results.json' --p4 '<session_dir>/p4.json'
 
-The input is the file `evc-input.json` that the agent evc-calculator wrote (step `inputs`):
+The input is the file `evc-input.json` that the helper evc-calculator wrote (step `inputs`):
 
     {"assumptions": {"labor_rate", "average_error_cost", "average_revenue", "revenue_margin", "risk_tolerance"},
      "assumption_sources": {...}, "differentiation_level": "low|medium|high",

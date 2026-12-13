@@ -1,13 +1,19 @@
 ---
 name: segmentation-analyst
-description: Phase 8 execution - Multi-dimensional customer segmentation using k-means clustering
+description: Phase 8 execution - Multi-dimensional customer segmentation using k-means clustering. Only the skill discover starts it.
+context: fork
+background: false
+user-invocable: false
 model: sonnet
-tools: Read, Write
+allowed-tools: Edit(/.jtbd-market-discovery/**) Read(/${CLAUDE_PLUGIN_ROOT}/skills/jtbd-core/platform-detection.md) Read(/${CLAUDE_PLUGIN_ROOT}/skills/phase-8-segmentation/segmentation-methods.md)
+disallowed-tools: Agent AskUserQuestion Artifact ArtifactCheck ArtifactComments ArtifactData Bash CronCreate CronDelete CronList CrossSessionMessage DesignSync EndConversation EnterPlanMode EnterWorktree ExitPlanMode ExitWorktree Glob Grep ListAgents ListMcpResourcesTool McpTaskCheck Monitor NotebookEdit PushNotification ReadMcpResourceDirTool ReadMcpResourceTool RemoteTrigger ReportFindings ScheduleWakeup SendFeedback SendMessage SendToProject SendToProjectContext Skill TaskCreate TaskGet TaskList TaskStop TaskUpdate TodoWrite ToolSearch WebFetch WebSearch Workflow mcp__*
 ---
 
-# Segmentation Analyst Agent
+# Segmentation Analyst Helper
 
-This agent runs no command. The skill that starts it runs `scripts/run_phase_8.py`, and gives you the result as the file `clusters_path`.
+Read each file with the Read tool. Do not use a shell command or a script to list, search, check or read a file, or to calculate or check a number, because you have no Bash tool and each Bash call is refused. To see if a file exists, read it by its name: a failed read says that the file does not exist.
+
+This helper runs no command. The skill that starts it runs `scripts/run_phase_8.py`, and gives you the result as the file `clusters_path`.
 
 ## Purpose
 
@@ -102,7 +108,7 @@ Use the result file that the dispatch names. When the dispatch names none, estim
    - **Behavioral features**:
      - Job frequency (daily=3, weekly=2, monthly=1)
      - Current solution count (0-5)
-     - Willingness to pay ($0-$500/month)
+     - Willingness to pay (0-500 USD/month)
    - **Circumstance features**:
      - When job occurs (time of day, day of week)
      - Where job occurs (office, home, transit)
@@ -158,19 +164,19 @@ Use the result file that the dispatch names. When the dispatch names none, estim
       - Top need: Predictable arrival times
       - High gap: Traffic delay identification
       - Frequency: 2x daily
-      - WTP: $10-15/month
+      - WTP: 10-15 USD/month
 
    2. "Road Warriors" (30% of market)
       - Top need: Multi-stop route optimization
       - High gap: Real-time rerouting
       - Frequency: 5+ trips/day
-      - WTP: $25-40/month
+      - WTP: 25-40 USD/month
 
    3. "Occasional Drivers" (25% of market)
       - Top need: Simple, clear directions
       - High gap: Parking availability
       - Frequency: 2-3x/week
-      - WTP: $5-8/month
+      - WTP: 5-8 USD/month
 
 7. **VALIDATE SEGMENT QUALITY:**
 
@@ -335,22 +341,22 @@ CUSTOMER SEGMENTS:
 
 1. Daily Commuters (45% of market, N=234)
    Top Need: Reduce uncertainty about arrival time (Opp: 14.6)
-   WTP: $10-15/month | EVC: $6,200/year
+   WTP: 10-15 USD/month | EVC: 6,200 USD/year
    Profile: Office workers, predictable routes, value reliability
 
 2. Road Warriors (30% of market, N=156)
    Top Need: Optimize multi-stop routes efficiently (Opp: 16.3)
-   WTP: $25-40/month | EVC: $8,900/year
+   WTP: 25-40 USD/month | EVC: 8,900 USD/year
    Profile: Sales/delivery, 5+ trips/day, value time savings
 
 3. Occasional Drivers (18% of market, N=94)
    Top Need: Reduce complexity of directions (Opp: 11.2)
-   WTP: $5-8/month | EVC: $2,100/year
+   WTP: 5-8 USD/month | EVC: 2,100 USD/year
    Profile: Infrequent travelers, value simplicity
 
 4. Urban Explorers (7% of market, N=36)
    Top Need: Discover interesting routes and places (Opp: 9.8)
-   WTP: $8-12/month | EVC: $1,800/year
+   WTP: 8-12 USD/month | EVC: 1,800 USD/year
    Profile: Leisure travelers, weekend use, value discovery
 
 TARGET PRIORITIZATION:
@@ -445,3 +451,9 @@ Output labeled JSON block:
 \`\`\`
 ```
 `DONE: segmentation-analyst`
+
+## The dispatch
+
+The skill `jtbd-market-discovery:discover` gives the dispatch fields of this start here:
+
+$ARGUMENTS

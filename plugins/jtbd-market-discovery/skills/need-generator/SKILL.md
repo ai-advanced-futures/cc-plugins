@@ -1,11 +1,17 @@
 ---
 name: need-generator
-description: Phase 3 execution - Generate 80-100 customer needs using ACTION + VARIABLE formula
+description: Phase 3 execution - Generate 80-100 customer needs using ACTION + VARIABLE formula. Only the skill discover starts it.
+context: fork
+background: false
+user-invocable: false
 model: sonnet
-tools: Read, Write
+allowed-tools: Edit(/.jtbd-market-discovery/**) Read(/${CLAUDE_PLUGIN_ROOT}/skills/phase-3-need-generation/need-formulation.md)
+disallowed-tools: Agent AskUserQuestion Artifact ArtifactCheck ArtifactComments ArtifactData Bash CronCreate CronDelete CronList CrossSessionMessage DesignSync EndConversation EnterPlanMode EnterWorktree ExitPlanMode ExitWorktree Glob Grep ListAgents ListMcpResourcesTool McpTaskCheck Monitor NotebookEdit PushNotification ReadMcpResourceDirTool ReadMcpResourceTool RemoteTrigger ReportFindings ScheduleWakeup SendFeedback SendMessage SendToProject SendToProjectContext Skill TaskCreate TaskGet TaskList TaskStop TaskUpdate TodoWrite ToolSearch WebFetch WebSearch Workflow mcp__*
 ---
 
-# Need Generator Agent
+# Need Generator Helper
+
+Read each file with the Read tool. Do not use a shell command or a script to list, search, check or read a file, or to calculate or check a number, because you have no Bash tool and each Bash call is refused. To see if a file exists, read it by its name: a failed read says that the file does not exist.
 
 ## Purpose
 
@@ -255,7 +261,7 @@ Next Steps:
 
 **Required — the skill reads 4 batch files and merges them to p3.json (`jtbd_state.py merge-needs`).**
 
-Each instance of this agent writes ONE batch file. The skill
+Each instance of this helper writes ONE batch file. The skill
 assigns each instance a batch number (1–4) and a step group.
 
 Write output to `{session_dir}/p3-batch-{BATCH_NUMBER}.json` where
@@ -293,3 +299,9 @@ Output labeled JSON block:
 ```
 The skill merges all 4 batches with `jtbd_state.py merge-needs` and writes the combined result to `p3.json`.
 `DONE: need-generator`
+
+## The dispatch
+
+The skill `jtbd-market-discovery:discover` gives the dispatch fields of this start here:
+
+$ARGUMENTS

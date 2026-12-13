@@ -86,7 +86,7 @@ uv run ${CLAUDE_PLUGIN_ROOT}/scripts/evc_calculator.py
 
 ### Phase scripts
 
-The skills `discover` and `wtp-check` run these scripts. No agent has `Bash`, so each agent reads the result file of its script. Each script has a parser and writes one JSON file. A script exits 1 with a message when its input is not valid, and the skill records a gap.
+The skills `discover` and `wtp-check` run these scripts. No helper has `Bash`, so each helper reads the result file of its script. Each script has a parser and writes one JSON file. A script exits 1 with a message when its input is not valid, and the skill records a gap.
 
 | Script | Phase | Input | Result file |
 |---|---|---|---|

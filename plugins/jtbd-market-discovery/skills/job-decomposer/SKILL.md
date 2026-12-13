@@ -1,11 +1,17 @@
 ---
 name: job-decomposer
-description: Phase 2 execution - Break jobs into 8-15 universal steps using ODI framework
+description: Phase 2 execution - Break jobs into 8-15 universal steps using ODI framework. Only the skill discover starts it.
+context: fork
+background: false
+user-invocable: false
 model: sonnet
-tools: Read, Write
+allowed-tools: Edit(/.jtbd-market-discovery/**) Read(/${CLAUDE_PLUGIN_ROOT}/skills/phase-2-job-decomposition/universal-steps.md) Read(/${CLAUDE_PLUGIN_ROOT}/skills/jtbd-core/methodology.md)
+disallowed-tools: Agent AskUserQuestion Artifact ArtifactCheck ArtifactComments ArtifactData Bash CronCreate CronDelete CronList CrossSessionMessage DesignSync EndConversation EnterPlanMode EnterWorktree ExitPlanMode ExitWorktree Glob Grep ListAgents ListMcpResourcesTool McpTaskCheck Monitor NotebookEdit PushNotification ReadMcpResourceDirTool ReadMcpResourceTool RemoteTrigger ReportFindings ScheduleWakeup SendFeedback SendMessage SendToProject SendToProjectContext Skill TaskCreate TaskGet TaskList TaskStop TaskUpdate TodoWrite ToolSearch WebFetch WebSearch Workflow mcp__*
 ---
 
-# Job Decomposer Agent
+# Job Decomposer Helper
+
+Read each file with the Read tool. Do not use a shell command or a script to list, search, check or read a file, or to calculate or check a number, because you have no Bash tool and each Bash call is refused. To see if a file exists, read it by its name: a failed read says that the file does not exist.
 
 ## Purpose
 
@@ -278,3 +284,9 @@ Output labeled JSON block:
 \`\`\`
 ```
 `DONE: job-decomposer`
+
+## The dispatch
+
+The skill `jtbd-market-discovery:discover` gives the dispatch fields of this start here:
+
+$ARGUMENTS

@@ -1,13 +1,17 @@
 ---
 name: wtp-validator
-description: Phase 9 execution - 6-layer WTP validation framework for pricing strategy
+description: Phase 9 execution - 6-layer WTP validation framework for pricing strategy. Only the skill discover starts it. The skill wtp-check reads this file as text.
+context: fork
+background: false
+user-invocable: false
 model: sonnet
-tools: Read, Write, Glob
+allowed-tools: Edit(/.jtbd-market-discovery/**) Read(/${CLAUDE_PLUGIN_ROOT}/skills/jtbd-core/platform-detection.md) Read(/${CLAUDE_PLUGIN_ROOT}/skills/phase-9-wtp-validation/wtp-framework.md) Read(/${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json)
+disallowed-tools: Agent AskUserQuestion Artifact ArtifactCheck ArtifactComments ArtifactData Bash CronCreate CronDelete CronList CrossSessionMessage DesignSync EndConversation EnterPlanMode EnterWorktree ExitPlanMode ExitWorktree Grep ListAgents ListMcpResourcesTool McpTaskCheck Monitor NotebookEdit PushNotification ReadMcpResourceDirTool ReadMcpResourceTool RemoteTrigger ReportFindings ScheduleWakeup SendFeedback SendMessage SendToProject SendToProjectContext Skill TaskCreate TaskGet TaskList TaskStop TaskUpdate TodoWrite ToolSearch WebFetch WebSearch Workflow mcp__*
 ---
 
-# WTP Validator Agent
+# WTP Validator Helper
 
-This agent runs no command. Read and list files with the Read and Glob tools.
+This helper runs no command. Read each file with the Read tool. Do not use a shell command or a script to list, search, check or read a file, or to calculate or check a number, because you have no Bash tool and each Bash call is refused. To see if a file exists, read it by its name: a failed read says that the file does not exist.
 
 ## Purpose
 
@@ -84,10 +88,10 @@ Use the result file that the dispatch names (`wtp_results_path`). When the dispa
 
 ## Run setup
 
-This agent runs no command. The skill that starts it finds the folders, runs `scripts/run_phase_9.py` and, after this agent, writes the result file. The dispatch gives `session_dir`, `input_dir` (where `p7.json` and `p8.json` are) and, when the script ran, `wtp_results_path`.
+This helper runs no command. The skill that starts it finds the folders, runs `scripts/run_phase_9.py` and, after this helper, writes the result file. The dispatch gives `session_dir`, `input_dir` (where `p7.json` and `p8.json` are) and, when the script ran, `wtp_results_path`.
 
-- As Phase 9 of the discover workflow (`skills/discover/SKILL.md`), `input_dir` and `session_dir` are both the `session_dir` of the dispatch, and this agent writes no result draft: `output-assembler` writes the one for that run.
-- In a run of `/jtbd-market-discovery:wtp-check` (a person's run or a plugin run), the skill `skills/wtp-check/SKILL.md` finds `input_dir` and `session_dir`, and checks the upstream run (`run_id` and `case` against `inputs_from`). When the dispatch has no `input_dir`, skip the reads of `p7.json` and `p8.json`, and work from the answers alone. This agent writes `p9.json` and `competitive-pricing.json` to `session_dir`, and nothing into the upstream session, because that session belongs to the run that made it. The skill then follows `## Result file`.
+- As Phase 9 of the discover workflow (`skills/discover/SKILL.md`), `input_dir` and `session_dir` are both the `session_dir` of the dispatch, and this helper writes no result draft: `output-assembler` writes the one for that run.
+- In a run of `/jtbd-market-discovery:wtp-check` (a person's run or a plugin run), the skill `skills/wtp-check/SKILL.md` finds `input_dir` and `session_dir`, and checks the upstream run (`run_id` and `case` against `inputs_from`). When the dispatch has no `input_dir`, skip the reads of `p7.json` and `p8.json`, and work from the answers alone. This helper writes `p9.json` and `competitive-pricing.json` to `session_dir`, and nothing into the upstream session, because that session belongs to the run that made it. The skill then follows `## Result file`.
 
 ## Workflow
 
@@ -126,8 +130,8 @@ This agent runs no command. The skill that starts it finds the folders, runs `sc
    - Take the WTP summary statistics from the dispatch context:
      ```
      Segment | Avg WTP | Median WTP | Std Dev | N
-     Daily Commuters | $12.50 | $10 | $4.20 | 234
-     Road Warriors | $32.50 | $30 | $8.50 | 156
+     Daily Commuters | 12.50 USD | 10 USD | 4.20 USD | 234
+     Road Warriors | 32.50 USD | 30 USD | 8.50 USD | 156
      ...
      ```
    - Parse manually
@@ -139,7 +143,7 @@ This agent runs no command. The skill that starts it finds the folders, runs `sc
    The script removes:
    - Responses >3 SD from segment mean
    - Zero or negative WTP (invalid)
-   - Unrealistic high WTP (>$1000/month for consumer product)
+   - Unrealistic high WTP (>1000 USD/month for consumer product)
 
    **Claude.ai Web Path:**
    - Calculate mean and SD per segment
@@ -156,8 +160,8 @@ This agent runs no command. The skill that starts it finds the folders, runs `sc
    - Does it align with value proposition?
 
    Example:
-   - Competitor avg: $15/month
-   - Our WTP avg: $12.50/month
+   - Competitor avg: 15 USD/month
+   - Our WTP avg: 12.50 USD/month
    - Differential: -16.7% (below market)
    - Interpretation: Price-sensitive market or unproven value
 
@@ -188,9 +192,9 @@ This agent runs no command. The skill that starts it finds the folders, runs `sc
 
    Example output:
    - Daily Commuters segment:
-     - Acceptable range: $8-$15/month
-     - Optimal price: $11/month
-     - Indifference price: $12/month
+     - Acceptable range: 8-15 USD/month
+     - Optimal price: 11 USD/month
+     - Indifference price: 12 USD/month
 
 7. **LAYER 4: VALUE ECONOMICS VALIDATION:**
 
@@ -203,9 +207,9 @@ This agent runs no command. The skill that starts it finds the folders, runs `sc
 
    Example:
    - Road Warriors segment:
-     - WTP: $32.50/month
-     - Annual EVC: $8,900/year → Monthly EVC: $741.67/month
-     - Ratio: $32.50 / $741.67 = 4.4%
+     - WTP: 32.50 USD/month
+     - Annual EVC: 8,900 USD/year → Monthly EVC: 741.67 USD/month
+     - Ratio: 32.50 USD / 741.67 USD = 4.4%
 
    Validation guidelines (canonical 10-30% range):
    - 10-30% ratio = optimal value capture
@@ -253,9 +257,9 @@ This agent runs no command. The skill that starts it finds the folders, runs `sc
    - Identify price-sensitive vs insensitive segments
 
    Example:
-   - Road Warriors: $32.50/month (high)
-   - Daily Commuters: $12.50/month (medium)
-   - Occasional Drivers: $6.50/month (low)
+   - Road Warriors: 32.50 USD/month (high)
+   - Daily Commuters: 12.50 USD/month (medium)
+   - Occasional Drivers: 6.50 USD/month (low)
    - Variance: 5:1 ratio (high to low)
 
    Validation:
@@ -328,7 +332,7 @@ This agent runs no command. The skill that starts it finds the folders, runs `sc
             "min": 10,
             "optimal": 12,
             "max": 15,
-            "strategy": "Start at $12/month, test up to $15"
+            "strategy": "Start at 12 USD/month, test up to 15 USD"
           }
         },
         {
@@ -353,7 +357,7 @@ This agent runs no command. The skill that starts it finds the folders, runs `sc
             "min": 28,
             "optimal": 35,
             "max": 45,
-            "strategy": "Premium tier at $35-40/month"
+            "strategy": "Premium tier at 35-40 USD/month"
           }
         }
       ],
@@ -420,45 +424,45 @@ Confidence: High (78% overall)
 VALIDATED WTP BY SEGMENT:
 
 1. Daily Commuters (45% of market)
-   WTP: $10-15/month (optimal: $12)
-   EVC: $6,200/year (2.4% capture ratio)
+   WTP: 10-15 USD/month (optimal: 12 USD)
+   EVC: 6,200 USD/year (2.4% capture ratio)
    Confidence: High (234 responses, CV=34%)
    Benchmark: -16.7% vs competitors
 
 2. Road Warriors (30% of market)
-   WTP: $25-40/month (optimal: $35)
-   EVC: $8,900/year (4.4% capture ratio)
+   WTP: 25-40 USD/month (optimal: 35 USD)
+   EVC: 8,900 USD/year (4.4% capture ratio)
    Confidence: High (156 responses, CV=26%)
    Benchmark: +75% vs competitors (premium segment)
 
 3. Occasional Drivers (18% of market)
-   WTP: $5-8/month (optimal: $6)
-   EVC: $2,100/year (3.4% capture ratio)
+   WTP: 5-8 USD/month (optimal: 6 USD)
+   EVC: 2,100 USD/year (3.4% capture ratio)
    Confidence: Medium (94 responses, CV=45%)
 
 RECOMMENDED PRICING STRATEGY:
 
 Model: 3-Tier Pricing (Good/Better/Best)
 
-  Basic Tier: $8/month
+  Basic Tier: 8 USD/month
   - Target: Occasional Drivers
   - Features: Core navigation
   - Expected adoption: 25%
 
-  Pro Tier: $15/month
+  Pro Tier: 15 USD/month
   - Target: Daily Commuters
   - Features: Core + predictive routing
   - Expected adoption: 45%
 
-  Business Tier: $35/month
+  Business Tier: 35 USD/month
   - Target: Road Warriors
   - Features: Pro + multi-stop optimization
   - Expected adoption: 30%
 
 Revenue Projections:
-  Blended ARPU: $19.50/month
+  Blended ARPU: 19.50 USD/month
   Market size: 520 customers
-  Annual revenue: $121,680
+  Annual revenue: 121,680 USD
 
 Value Capture:
   Current: 3.5% of total EVC
@@ -544,7 +548,7 @@ A run built on the upstream session, with one answer:
       "period": "year",
       "sources": [
         {"type": "model", "ref": "upstream EVC calculation", "date": null},
-        {"type": "default", "ref": "agents/evc-calculator.md", "date": null}
+        {"type": "default", "ref": "skills/evc-calculator/SKILL.md", "date": null}
       ],
       "method": "Total annual EVC of the top opportunity, read from the upstream session.",
       "rests_on_default": true,
@@ -586,7 +590,7 @@ A run whose upstream entry does not match:
 
 ## Graph write
 
-The skill `skills/wtp-check/SKILL.md` writes the pages of a `wtp-check` run (`jtbd_graph.py write-run`) after `place-result` has written the result file. The Run page links to the Run page of the discover run that was read (`input_dir`); when that discover session has no pages yet, the command writes them first. This agent writes no page and runs no command, because the save code checks each page and gives each ID. As Phase 9 of the discover workflow, `output-assembler` and the skill `discover` write the pages.
+The skill `skills/wtp-check/SKILL.md` writes the pages of a `wtp-check` run (`jtbd_graph.py write-run`) after `place-result` has written the result file. The Run page links to the Run page of the discover run that was read (`input_dir`); when that discover session has no pages yet, the command writes them first. This helper writes no page and runs no command, because the save code checks each page and gives each ID. As Phase 9 of the discover workflow, `output-assembler` and the skill `discover` write the pages.
 
 ## Success Criteria
 
@@ -664,3 +668,9 @@ Output labeled JSON block:
 \`\`\`
 ```
 `DONE: wtp-validator`
+
+## The dispatch
+
+The skill `jtbd-market-discovery:discover` gives the dispatch fields of this start here:
+
+$ARGUMENTS

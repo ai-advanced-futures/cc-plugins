@@ -171,7 +171,7 @@ claude plugin install jtbd-market-discovery@cc-plugins
 The plugin keeps its output as a graph of pages. The graph is named `jtbd`. Its folder is `docs/jtbd/`, and `.claude/knowledge.json` lists it.
 
 - **Page types.** `Run`, `Job`, `JobStep`, `Outcome`, `Segment`, `WtpValidation` and `Result`. Each page except `Run` links to its run. A new run adds new pages and changes no page of an earlier run.
-- **Write flow.** At the end of a run, an agent calls `jtbd_graph.py write-run`. The pages have `status: draft`. When `write-run` fails, the agent writes the line `GRAPH: FAILED <exit code> <first error line>`. No agent writes a page by hand.
+- **Write flow.** At the end of a run, the skill calls `jtbd_graph.py write-run`. The pages have `status: draft`. When `write-run` fails, the skill writes the line `GRAPH: FAILED <exit code> <first error line>`. No helper writes a page.
 - **The question.** At the end of `discover`, `wtp-check` and `quick-validate`, the skill asks one question: "Learn these results?" On yes, the `learn` skill sets `status: stable` and adds a `verified` entry to each page of the run. On no, the pages stay `draft`. With `--defaults`, the skill asks nothing.
 - **The hook.** After a write to the graph, a hook runs `regen`, the brain check and the general check of the `knowledge` plugin. The hook runs with `uv`. When `uv` is not on the path, it runs the same steps with `python3`.
 - **Needs.** The `knowledge` plugin, `uv`, and Claude Code 2.1.110 or later.
@@ -190,7 +190,7 @@ The 10 phases:
 
 1. Job identification
 2. Job decomposition (12 to 15 universal steps)
-3. Need generation (80 to 100 needs, 4 agents, one at a time)
+3. Need generation (80 to 100 needs, 4 helpers, one at a time)
 4. Time-task analysis
 5. Survey design (optional)
 6. Opportunity scoring (ODI)
@@ -199,7 +199,7 @@ The 10 phases:
 9. WTP validation
 10. Output generation
 
-To continue a run, start `discover` again. The skill reads `state.json` and starts at the first phase that is not complete.
+To continue a run, start `discover` again. The skill reads `state.json` and starts at the first phase that is not complete. When the run waits at a checkpoint and its turn is over, type `/jtbd-market-discovery:discover continue`, or `refine` and your text. A plain reply in the chat is saved, but it starts no phase, because the permissions of the skill end with its turn.
 
 ### quick-validate
 
@@ -226,17 +226,17 @@ Do you only need to test a price?
 
 ## How it works
 
-The `discover` skill asks the questions in your conversation. It runs the phases itself, and it starts one fresh agent for each phase, one at a time. Between the starts, it runs the scripts with `uv run`. Each agent reads its inputs from disk, writes its output to `.jtbd-market-discovery/<session>/pN.json`, and ends.
+The `discover` skill asks the questions in your conversation. It runs the phases itself, and it starts one fresh helper for each phase, one at a time. Between the starts, it runs the scripts with `uv run`. A helper is a forked skill: the `discover` skill starts it with the `Skill` tool and waits for its reply. Each helper reads its inputs from disk, writes its output to `.jtbd-market-discovery/<session>/pN.json`, and ends.
 
-- **Small context.** Each agent uses about 5 to 10 thousand tokens. A single agent that does all phases reaches about 143 thousand.
+- **Small context.** Each helper uses about 5 to 10 thousand tokens. A single conversation that does all phases reaches about 143 thousand.
 - **Safe state.** The output of each phase is on disk. A run survives a context compaction.
-- **No model-written code.** No agent has `Bash`. A script gives each exact number, and the agent reads the result file.
-- **Questions.** At a checkpoint an agent writes `questions.json` and ends with `QUESTIONS: <path>`. The skill asks you, writes `answers.json` and goes on.
+- **No model-written code.** No helper has `Bash`. A script gives each exact number, and the helper reads the result file.
+- **Questions.** At a checkpoint a helper writes `questions.json` and ends with `QUESTIONS: <path>`. The skill asks you, writes `answers.json` and goes on.
 - **No checkpoints.** A start with no `checkpoints` field never stops.
 
 The state folder `.jtbd-market-discovery/` can hold your survey data. Do not commit it.
 
-Phases 6 to 9 run a fixed script of the plugin with `uv run` (`run_phase_6.py` to `run_phase_9.py`). The skill runs it, and no agent writes code.
+Phases 6 to 9 run a fixed script of the plugin with `uv run` (`run_phase_6.py` to `run_phase_9.py`). The skill runs it, and no helper writes code.
 
 ### Architecture
 

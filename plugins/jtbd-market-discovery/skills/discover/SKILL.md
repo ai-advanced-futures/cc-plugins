@@ -1,14 +1,14 @@
 ---
 description: Run the full 10-phase JTBD market opportunity discovery. Use when the person wants to find, score and price the market opportunities of a product or market area, or when another plugin runs jtbd-market-discovery:discover.
 argument-hint: "[--defaults] [market area]"
-allowed-tools: Agent, Read, Edit(/.jtbd-market-discovery/**), Glob, Skill, AskUserQuestion, Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/jtbd_state.py *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/survey_adapter.py *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/run_phase_6.py *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/run_phase_7.py *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/run_phase_8.py *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/run_phase_9.py *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/composite_scorer.py *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/report_exporter.py *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/jtbd_graph.py *), Bash(git rev-parse *)
+allowed-tools: Read, Edit(/.jtbd-market-discovery/**), Glob, Skill, AskUserQuestion, Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/jtbd_state.py *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/survey_adapter.py *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/run_phase_6.py *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/run_phase_7.py *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/run_phase_8.py *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/run_phase_9.py *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/composite_scorer.py *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/report_exporter.py *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/jtbd_graph.py *), Bash(git rev-parse *)
 ---
 
 # /jtbd-market-discovery:discover
 
 Run only this plugin's own scripts, as `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/NAME.py ...` (NAME is the script name), one command per Bash call. Also, do not add an `echo` of the exit code, because the Bash tool shows the exit code of a command that fails. Put each `<...>` placeholder of a `uv run` line in single quotes, because the shell reads an unquoted `<` as a redirect. A value that the person gave (the survey path, a column name, `run_id`, `case`) can hold a `'`: write each `'` in it as `'\''`, because inside single quotes the shell runs nothing, and a lone `'` ends the quotes. Run no inline code in any language (`python3 -c`, `python3 -`, `ruby -e`, `node -e`, a heredoc), write no script of your own, and write every file with the Write tool, because a file that a shell command writes is not a file that this run can account for.
-Run every agent in the foreground and wait for it to finish. Start none with `run_in_background: true`, because the result file must exist before the run ends.
-No agent of this plugin has `Bash`. You run each script between two dispatches. An agent reads the file that the script wrote, and writes the next input file with the Write tool.
+Start each helper with the `Skill` tool, with its full name `jtbd-market-discovery:<helper>`, and wait for its reply. A helper is a forked skill of this plugin (`context: fork`, `background: false`): it runs as a subagent, and this turn waits for it. Start no helper as an agent, because an agent goes to the background in an interactive session, and the next script of this skill is then refused.
+No helper has `Bash`. You run each script between two dispatches. A helper reads the file that the script wrote, and writes the next input file with the Write tool.
 This plugin's root is `${CLAUDE_PLUGIN_ROOT}`; wherever a file you read writes `${CLAUDE_PLUGIN_ROOT}`, use that path.
 Use `AskUserQuestion` [q: none] for every question to the person, including numbers and free text. Offer only options that are real values or actions; the person can enter another value through **Other**. Never offer a placeholder such as "Type amount", because selecting it gives no value.
 
@@ -17,23 +17,23 @@ Use `AskUserQuestion` [q: none] for every question to the person, including numb
 When the arguments of the skill hold a fenced block with the info string `plugin-run`, or are 1 line that is the path of a file that holds the block (read that file with the Read tool), this run is a plugin run of `jtbd-market-discovery:discover`. The block holds `command`, `automated`, `answers_path`, `case`, `run_id` and `inputs_from`.
 
 - `automated: true` in the invocation block wins over any config file's automation setting. Ask the person nothing.
-- In a plugin run, skip steps 1, 2 and 6 of `## Steps`, and give no `checkpoints` to any agent. The run goes to the end, and a checkpoint stops nothing.
+- In a plugin run, skip steps 1, 2 and 6 of `## Steps`, and give no `checkpoints` to any helper. The run goes to the end, and a checkpoint stops nothing.
 - Read the answers file at `answers_path` and use its `jtbd-market-discovery:discover` section. A value it gives replaces the default for that input. Each answer has `settled_by`. A value with `settled_by: person` is a source of type `person`; a value with `settled_by: recommended` is a source of type `default`.
   An input that neither the answers file nor the run supplies keeps its default, or, for `labor_rate` and `average_error_cost`, takes the estimate of phase 4 (see the evc-calculator rule). The result file marks a default as a default, and an estimate with the source `model`.
 - Take `market_area` from the answers file. It has no default (see PREFLIGHT).
-- Give each phase agent the answers for its own inputs in its dispatch context, each as `{"value": ..., "settled_by": ...}`: `labor_rate`, `average_error_cost`, `average_revenue`, `revenue_margin` and `risk_tolerance` to evc-calculator, `segment_count` to segmentation-analyst. Use `ratings_source` and `survey_data_path` yourself in Phase 5.
-  Pass nothing for an input the answers file does not give, because the phase agent applies its own default or the estimate of phase 4, and a value chosen here would hide that. Pass the `plugin-run` block itself to no phase agent, because each phase agent gets its inputs as dispatch fields.
+- Give each helper the answers for its own inputs in its dispatch context, each as `{"value": ..., "settled_by": ...}`: `labor_rate`, `average_error_cost`, `average_revenue`, `revenue_margin` and `risk_tolerance` to evc-calculator, `segment_count` to segmentation-analyst. Use `ratings_source` and `survey_data_path` yourself in Phase 5.
+  Pass nothing for an input the answers file does not give, because the helper applies its own default or the estimate of phase 4, and a value chosen here would hide that. Pass the `plugin-run` block itself to no helper, because each helper gets its inputs as dispatch fields.
 - Pass `run_id` and `case` to `jtbd_state.py select` (see ORIENT). The result file puts `case` in `run.case`, and `run_id` in `run.run_id` and in the file name.
 - This command builds on no earlier run, so `inputs_from` is `[]`. Read an earlier run's files only through `inputs_from`.
-- End the run with the result file `result.json`, written to the session folder by `jtbd_state.py place-result` from the draft that `agents/output-assembler.md` writes. A run that stops before Phase 10 ends that way too: start output-assembler with `partial: true`.
+- End the run with the result file `result.json`, written to the session folder by `jtbd_state.py place-result` from the draft that `skills/output-assembler/SKILL.md` writes. A run that stops before Phase 10 ends that way too: start `jtbd-market-discovery:output-assembler` with `partial: true`.
 
 ## Purpose
 
-Run the 10 phases with a fresh sub-agent for each phase, so the context of each agent stays small. A sub-agent cannot ask the person anything, so you ask in this conversation. You hold the state of the run in `{session_dir}/state.json` and the phase files, never in your own memory, because a compaction of the context erases the memory. If Claude Code compacts the context, read `state.json` again and resume from the last complete phase.
+Run the 10 phases with a fresh helper for each phase, so the context of each helper stays small. A helper cannot ask the person anything, so you ask in this conversation. You hold the state of the run in `{session_dir}/state.json` and the phase files, never in your own memory, because a compaction of the context erases the memory. If Claude Code compacts the context, read `state.json` again and resume from the last complete phase.
 
 ## Steps
 
-1. Take the market area from the arguments. With `--defaults`, ask nothing: use `market_area`, no `answers` and no `checkpoints`, and go to step 3. If the arguments hold no market area, ask for it.
+1. Take the market area from the arguments. With `--defaults`, ask nothing: use `market_area`, no `answers` and no `checkpoints`, and go to step 3. The arguments `continue` and `refine <text>` are the answer to a checkpoint, not a market area: go to step 3, and see CHECKPOINTS. If the arguments hold no market area, ask for it.
 2. Ask the questions of `${CLAUDE_PLUGIN_ROOT}/questions/discover.json`. Ask not more than 4 questions in one `AskUserQuestion` call [q: none]. Offer the default of each question as the recommended option. A person can skip a question.
    - `AskUserQuestion`: the product or market area to analyze [q: market_area]
    - `AskUserQuestion`: where the importance and satisfaction ratings come from: a survey file, estimates, or ratings typed in by hand [q: ratings_source]
@@ -45,15 +45,15 @@ Run the 10 phases with a fresh sub-agent for each phase, so the context of each 
    - `AskUserQuestion`: the risk tolerance of the customer [q: risk_tolerance]
    - `AskUserQuestion`: the number of segments to find [q: segment_count]
    Each answer has the form `{"value": ..., "settled_by": "person"}`; an answer that is the recommended option has `"settled_by": "recommended"`. Leave out an input that has no answer. A person's run has `checkpoints: true`. A request to not ask the questions of this step again (for example, "do not ask them again") does not change `checkpoints`: each checkpoint of `## Phases` still stops the run.
-3. Run `## Phases` (below) with `market_area`, `answers` and `checkpoints`. A phase agent keeps no input of an earlier dispatch, so give them each time.
-4. At a checkpoint, and when the reply of a phase agent ends with `QUESTIONS: <path>`, `## Phases` tells you to ask the person. Ask each item with the `AskUserQuestion` tool. For the item `manual_ratings`, ask for the importance and satisfaction ratings of the needs it lists [q: manual_ratings]. Ask any other item as its own input [q: none]. Write the answers to `{session_dir}/answers.json`, as `{"answers": {<input>: {"value": ..., "settled_by": ...}}}`. When the person does not answer (for example, the tool is refused in a run with no screen), end your reply with the line `QUESTIONS: {session_dir}/questions.json` and stop; the next run of the skill resumes at that phase.
+3. Run `## Phases` (below) with `market_area`, `answers` and `checkpoints`. A helper keeps no input of an earlier dispatch, so give them each time.
+4. At a checkpoint, and when the reply of a helper ends with `QUESTIONS: <path>`, `## Phases` tells you to ask the person. Ask each item with the `AskUserQuestion` tool. For the item `manual_ratings`, ask for the importance and satisfaction ratings of the needs it lists [q: manual_ratings]. Ask any other item as its own input [q: none]. Write the answers to `{session_dir}/answers.json`, as `{"answers": {<input>: {"value": ..., "settled_by": ...}}}`. When the person does not answer (for example, the tool is refused in a run with no screen), end your reply with these 2 lines and stop: `Type /jtbd-market-discovery:discover continue to go on.`, then `QUESTIONS: {session_dir}/questions.json`. The next run of the skill resumes at that phase.
 5. When Phase 10 is done, show the top 3 opportunities, the willingness-to-pay verdict, the `Run` page of the run in `docs/jtbd/`, and the path of the result file. When a `GRAPH: FAILED <exit code> <first error line>` line exists (see Phase 10), show it, and do not say that the graph holds the results. When the run stopped before the end, show why, and give the path of `{session_dir}/execution-log.md`.
 6. With `--defaults`, ask nothing and go to step 7. Otherwise, ask one question: "Learn these results?" On yes, load the `jtbd-market-discovery:learn` skill with the Run page named in `run_page` of `{session_dir}/state.json`. On no, the pages stay `draft`.
 7. Offer the next steps: `/product:explore` to turn the top opportunity into product requirements, `/gtm` to build a go-to-market strategy around the validated opportunity, `/pricing:price` to compute the right price from the value data, and `/jtbd-market-discovery:wtp-check` to test a price.
 
 ## Phases
 
-Each phase starts its agent with the `Agent` tool, in the foreground, with `subagent_type` `jtbd-market-discovery:<agent>`. Give it `session_dir`, `checkpoints` (the value of this run) and the fields the phase names. After the dispatch, wait for the phase file. When the file does not exist, go to ERROR HANDLING.
+Each phase starts its helper with the `Skill` tool, as `jtbd-market-discovery:<helper>`. Give the dispatch fields in `args`, 1 line `key: value` for each field. Give a field whose value is an object (for example `answers`) as JSON on its line. Give it `session_dir`, `checkpoints` (the value of this run) and the fields the phase names. After the dispatch, wait for the phase file. When the file does not exist, go to ERROR HANDLING.
 To mark a phase complete, read `{session_dir}/state.json`, set `phases.<phase>.status` to `complete` and `completed_at` to the time from `jtbd_state.py now`, set `current_phase`, and write the file with the Write tool. Keep every other key.
 
 ### Dispatch fields
@@ -89,28 +89,28 @@ Find the first phase that is not complete, and run its branch.
 **Phase 0 — start fresh.** Create `{session_dir}/execution-log.md` with the header "# Execution Log\nSession: {session_id}\nStarted: {timestamp}\n". Run Phase 1.
 
 **Phase 1 — job identification.**
-- Start `job-identifier` with `session_dir` and `market_area`. Wait for `{session_dir}/p1.json`.
+- Start `jtbd-market-discovery:job-identifier` with `session_dir` and `market_area`. Wait for `{session_dir}/p1.json`.
 - CHECKPOINT: show the job statement. Offer: confirm or refine.
 - On confirm: mark Phase 1 complete.
 
 **Phase 2 — job decomposition.**
-- Read `p1.json` and take the job statement. Start `job-decomposer` with `session_dir` and the job statement. Wait for `p2.json`.
+- Read `p1.json` and take the job statement. Start `jtbd-market-discovery:job-decomposer` with `session_dir` and the job statement. Wait for `p2.json`.
 - CHECKPOINT: show the summary of the 12–15 job steps. Offer: confirm or refine.
 - On confirm: mark Phase 2 complete.
 
-**Phase 3 — need generation (4 agents, one at a time).**
+**Phase 3 — need generation (4 helpers, one at a time).**
 - Read `p2.json` and take the job steps (12–15). Group them into 4 batches (steps 1–3, 4–6, 7–9, 10 and later).
-- Start 4 `need-generator` agents with 4 `Agent` calls, one at a time, each in the foreground (wait for the reply before the next), each with the same `session_dir`, the job statement from `p1.json`, its step batch and its batch number `N`. Each writes `{session_dir}/p3-batch-{N}.json`. Never start them in one message, because an agent that runs in the background returns in a new turn that does not have the `allowed-tools` of this skill, and the next script is then refused.
+- Start 4 `jtbd-market-discovery:need-generator` helpers with 4 `Skill` calls, one at a time (wait for the reply before the next), each with the same `session_dir`, the job statement from `p1.json`, its step batch and its batch number `N`. Each writes `{session_dir}/p3-batch-{N}.json`. Start the next one only after the reply, because the next script needs all 4 files in this turn.
 - Wait for all 4 batch files. Then run `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/jtbd_state.py merge-needs --session-dir '<session_dir>'`. It combines the batches, gives the ids `N001`, `N002`, and so on, and writes `p3.json`. When it exits 1, go to ERROR HANDLING.
 - CHECKPOINT: report the number of needs (target: 80–100). Offer: confirm or adjust.
 - On confirm: mark Phase 3 complete.
 
 **Phase 4 — effort quantification.**
-- Start `effort-quantifier` with `session_dir`. It reads `p1.json`, `p2.json` and the top 10 needs of `p3.json`. Wait for `p4.json`.
+- Start `jtbd-market-discovery:effort-quantifier` with `session_dir`. It reads `p1.json`, `p2.json` and the top 10 needs of `p3.json`. Wait for `p4.json`.
 - CHECKPOINT: show the baseline cost calculation. Offer: confirm or refine.
 - On confirm: mark Phase 4 complete.
 
-**Phase 5 — survey design (you do this phase; no agent runs).**
+**Phase 5 — survey design (you do this phase; no helper runs).**
 - Take `ratings_source` from `answers`, or from `{session_dir}/answers.json`. With `checkpoints: true` and no value, CHECKPOINT: write an item for `ratings_source` (options: survey, expert estimates, manual ratings) and stop.
   - **Survey** — go to Phase 5, survey flow.
   - **Expert estimates** — skip the survey. Read `p1.json` (job context) and `p3.json` (the full need list). For each need, estimate importance (1–10: how critical is it to complete the job?) and satisfaction (1–10: how well is the outcome served today?). Base the estimates on the job context, the action and variable of the need, and its job step. Write `p5.json` with `{ "source": "orchestrator_expert_estimates", "method": "expert", "needs": [{ "need_id": "...", "need": "...", "importance_estimate": N, "satisfaction_estimate": N }, ...] }`. Mark Phase 5 complete. Go to Phase 6.
@@ -129,36 +129,36 @@ Find the first phase that is not complete, and run its branch.
   2. The item `column_map`. With `checkpoints: true` and no `column_map` answer in `{session_dir}/answers.json`, write an item for `column_map` to `{session_dir}/questions.json` with the mapping summary and the options `approve` and `correct` (a correction names the columns). Ask it, and write the answer. With no `checkpoints`, approve the proposed mapping. When the answer corrects the mapping, note the override columns. When the format is `UNRESOLVABLE`: with `checkpoints: true`, ask for the column names; else write the error to `{session_dir}/execution-log.md` and stop the phase.
   3. `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/survey_adapter.py apply --input '<survey>' --output '<session_dir>/survey-odi.csv' --raw-output '<session_dir>/survey-raw.csv'`. Add `--importance-col '<column>'` and `--satisfaction-col '<column>'` when the answer overrides them. Check that both files exist.
   4. `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/run_phase_6.py --input '<session_dir>/survey-odi.csv' --out '<session_dir>/p6-scores.json'`. It scores each need and writes `scored` and `top_opportunities`.
-  5. Start `opportunity-scorer` with `session_dir`, `checkpoints` and `scores_path` (`{session_dir}/p6-scores.json`). It writes `p6.json`. Wait for it.
+  5. Start `jtbd-market-discovery:opportunity-scorer` with `session_dir`, `checkpoints` and `scores_path` (`{session_dir}/p6-scores.json`). It writes `p6.json`. Wait for it.
   6. `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/report_exporter.py --output-dir '<session_dir>/reports' --session-id '<session_id>' opportunity --input '<session_dir>/p6.json'`. Put the options before the subcommand, because the other order exits 2.
-  When `run_phase_6.py` exits 1, write its message to `execution-log.md`, and start `opportunity-scorer` with no `scores_path`; the agent records the gap.
-- With no survey file, start `opportunity-scorer` with `session_dir`, `checkpoints` and the needs. No script runs, and the agent works from `p5.json`.
+  When `run_phase_6.py` exits 1, write its message to `execution-log.md`, and start `jtbd-market-discovery:opportunity-scorer` with no `scores_path`; the helper records the gap.
+- With no survey file, start `jtbd-market-discovery:opportunity-scorer` with `session_dir`, `checkpoints` and the needs. No script runs, and the helper works from `p5.json`.
 - CHECKPOINT: show the top 10 opportunities by ODI score. Offer: confirm or refine.
 - On confirm: mark Phase 6 complete.
 
 **Phase 7 — EVC calculation (2 dispatches and 1 script).**
-1. Start `evc-calculator` with `session_dir`, `checkpoints`, the EVC answers and `step: inputs`. For an input with no answer, give no value and no instruction, because the agent has the default of each input and the rule for the estimates of phase 4. It writes `{session_dir}/evc-input.json` and returns 1 line.
+1. Start `jtbd-market-discovery:evc-calculator` with `session_dir`, `checkpoints`, the EVC answers and `step: inputs`. For an input with no answer, give no value and no instruction, because the helper has the default of each input and the rule for the estimates of phase 4. It writes `{session_dir}/evc-input.json` and returns 1 line.
 2. `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/run_phase_7.py --input '<session_dir>/evc-input.json' --out '<session_dir>/evc-results.json' --p4 '<session_dir>/p4.json'`. When it exits 1, write its message to `execution-log.md`, do step 1 one more time with the message as `input_error`, and run the script again. When it exits 1 again, that is the second failure of ERROR HANDLING.
-3. Start `evc-calculator` with `session_dir`, `checkpoints` and `step: report`. It reads `evc-results.json` and writes `p7.json`.
-4. When the reply of step 3 ends with `RERUN: evc-input.json`, the agent changed an input and wrote a new `evc-input.json`. Run step 2 and step 3 one more time. Do not run them a third time, because a loop that is not bounded does not end.
+3. Start `jtbd-market-discovery:evc-calculator` with `session_dir`, `checkpoints` and `step: report`. It reads `evc-results.json` and `p1.json`, and writes `p7.json`.
+4. When the reply of step 3 ends with `RERUN: evc-input.json`, the helper changed an input and wrote a new `evc-input.json`. Run step 2 and step 3 one more time. Do not run them a third time, because a loop that is not bounded does not end.
 - Mark Phase 7 complete.
 
 **Phase 8 — segmentation (after Phase 7).**
 - Run this phase in sequence, after Phase 7 completes. It reads `p7.json` for the EVC overlay on segment economics, and an early run gives wrong segment data.
-- With a survey file: run `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/run_phase_8.py --input '<survey>' --segment-count '<segment_count>' --id-col 'respondent_id' --out '<session_dir>/p8-clusters.json'`. Use `4` for `<segment_count>` when nobody gave a value. When it exits 1, write its message to `execution-log.md`, and start the agent with no `clusters_path`.
-- Start `segmentation-analyst` with `session_dir`, `segment_count` and, when the script ran, `clusters_path` (`{session_dir}/p8-clusters.json`). It writes `p8.json`.
+- With a survey file: run `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/run_phase_8.py --input '<survey>' --segment-count '<segment_count>' --id-col 'respondent_id' --out '<session_dir>/p8-clusters.json'`. Use `4` for `<segment_count>` when nobody gave a value. When it exits 1, write its message to `execution-log.md`, and start the helper with no `clusters_path`.
+- Start `jtbd-market-discovery:segmentation-analyst` with `session_dir`, `segment_count` and, when the script ran, `clusters_path` (`{session_dir}/p8-clusters.json`). It writes `p8.json`.
 - CHECKPOINT: show the EVC summary and the top segment profiles. Offer: confirm or refine.
 - On confirm: mark Phase 8 complete.
 
 **Phase 9 — WTP validation.**
-- Only when the run has `wtp_survey_path` (an answer of a plugin run): read line 1 of the survey file with the Read tool (`limit: 1`), then run `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/run_phase_9.py --input '<wtp survey>' --p7 '<session_dir>/p7.json' --out '<session_dir>/wtp-results.json'`. When that line names the column `segment_id`, add `--p8 '<session_dir>/p8.json' --segment-column 'segment_id'`. When it exits 1 (for example, the file has no data), write its message to `execution-log.md`, and start the agent with no `wtp_results_path`; the agent works from estimates and records the gap.
-- Start `wtp-validator` with `session_dir` and, when the script ran, `wtp_results_path` (`{session_dir}/wtp-results.json`). Wait for `p9.json`.
+- Only when the run has `wtp_survey_path` (an answer of a plugin run): read line 1 of the survey file with the Read tool (`limit: 1`), then run `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/run_phase_9.py --input '<wtp survey>' --p7 '<session_dir>/p7.json' --out '<session_dir>/wtp-results.json'`. When that line names the column `segment_id`, add `--p8 '<session_dir>/p8.json' --segment-column 'segment_id'`. When it exits 1 (for example, the file has no data), write its message to `execution-log.md`, and start the helper with no `wtp_results_path`; the helper works from estimates and records the gap.
+- Start `jtbd-market-discovery:wtp-validator` with `session_dir` and, when the script ran, `wtp_results_path` (`{session_dir}/wtp-results.json`). Wait for `p9.json`.
 - CHECKPOINT: show the PASS/CHALLENGED/FAIL verdict and the validated WTP by segment. Offer: confirm or refine.
 - On confirm: mark Phase 9 complete.
 
 **Phase 10 — output assembly.**
 1. Not for `partial`: run `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/composite_scorer.py --session-dir '<session_dir>' --out '<session_dir>/composite-scores.json'`. When it exits 1, keep its message as the `composite_gap` for the dispatch.
-2. Start `output-assembler` with:
+2. Start `jtbd-market-discovery:output-assembler` with this JSON object as `args`:
    ```json
    { "session_dir": "<session_dir>", "market_area": "<market_area, or null>",
      "answers_path": "<answers_path, or null>", "mode": "<automated when a plugin-run block is present, else interactive>",
@@ -186,22 +186,23 @@ In a plugin run, add `case`, `run_id` and `answers` (the `answers_path`) to `run
 - With `checkpoints: true`, a checkpoint stops the run until the person answers:
   1. Set the phase status in `state.json` to `awaiting`.
   2. Write `{session_dir}/questions.json`: `{"summary": "<what to show the person, short>", "questions": [<1 item for each open question>]}`. An item has the shape of an item in `${CLAUDE_PLUGIN_ROOT}/questions/discover.json` (`input`, `question`, `type`, and `options` or `default`), and for a phase checkpoint `"input": "checkpoint"` with the options `continue` and `refine`.
-  3. Show the `summary`, ask each item (step 4 of `## Steps`), and write the answers to `{session_dir}/answers.json`. A reply that the person types in the chat is also an answer: write it to `answers.json` before you go on to the next phase.
-- A `continue` answer marks the phase complete. A `refine` answer, or an answer that refines a phase, starts the same phase agent again with the answer text in its dispatch. Then go to the checkpoint again.
-- When the reply of a phase agent ends with `QUESTIONS: <path>`, the agent needs an input its dispatch does not give. Read the file, ask each item, write `answers.json`, and start the same agent again with the answers.
+  3. Show the `summary`, ask each item (step 4 of `## Steps`), and write the answers to `{session_dir}/answers.json`. A reply that the person types in the chat is also an answer: write it to `answers.json` before you go on to the next phase. When that reply is not a command that starts this skill, start no helper and no script after it. End your reply with the line `Type /jtbd-market-discovery:discover continue to go on.`, because the tool grants of this skill end with the turn that started it, and a later start of a helper is refused or asks for a permission.
+- A `continue` answer marks the phase complete. A `refine` answer, or an answer that refines a phase, starts the same helper again with the answer text in its dispatch. Then go to the checkpoint again.
+- When the reply of a helper ends with `QUESTIONS: <path>`, the helper needs an input its dispatch does not give. Read the file, ask each item, write `answers.json`, and start the same helper again with the answers.
 - On a resume, read `{session_dir}/answers.json`. A phase with the status `awaiting` takes its answer from there.
+- When the arguments of the skill are `continue`, or `refine` and a text, they are no market area. They are the answer to the checkpoint of the phase with the status `awaiting`: write the answer to `answers.json`, and go on from that phase with `checkpoints: true`. When `answers.json` already holds an answer to that checkpoint, `continue` keeps it. Take the answers of step 2 from this conversation, and ask only for the ones that it does not hold.
 
 ### 4. ERROR HANDLING
 
-- If a phase agent or a script fails, log the error to `{session_dir}/execution-log.md`.
-- Retry once with the same agent or script.
+- If a helper or a script fails, log the error to `{session_dir}/execution-log.md`.
+- Retry once with the same helper or script.
 - If 2 consecutive failures and `checkpoints` is true: write the items for the failure to `questions.json`, ask them, and decide with the person.
-- If 2 consecutive failures with no `checkpoints`, and in any plugin run: never wait for guidance, because a plugin run has no person to answer. Log the failure, start output-assembler with `partial: true` and the other Phase 10 fields (with no `composite_path`), run `place-result` and the graph write as Phase 10 does, and stop.
+- If 2 consecutive failures with no `checkpoints`, and in any plugin run: never wait for guidance, because a plugin run has no person to answer. Log the failure, start `jtbd-market-discovery:output-assembler` with `partial: true` and the other Phase 10 fields (with no `composite_path`), run `place-result` and the graph write as Phase 10 does, and stop.
 - On resume: read `state.json`, find `current_phase`, and continue from there.
 
 ## Resuming a session
 
-Run the skill again. It finds the session with an unfinished `state.json` and continues from the next open phase. All earlier phase files stay in `.jtbd-market-discovery/{session}/`.
+Run the skill again, with `continue` when a checkpoint waits for an answer. It finds the session with an unfinished `state.json` and continues from the next open phase. All earlier phase files stay in `.jtbd-market-discovery/{session}/`.
 
 ## The 10 phases
 
@@ -223,7 +224,7 @@ Run the skill again. It finds the session with an unfinished `state.json` and co
 ```
 Phase 1 → required for all
 Phase 2 → requires Phase 1
-Phase 3 → requires Phase 2 (4 agents, one at a time)
+Phase 3 → requires Phase 2 (4 helpers, one at a time)
 Phase 4 → requires Phase 3
 Phase 5 → requires Phase 4 (survey design/fielding)
 Phase 6 → requires Phase 5 data
