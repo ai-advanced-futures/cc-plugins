@@ -29,7 +29,7 @@ When the arguments of the skill hold a fenced block with the info string `plugin
 
 ## Purpose
 
-Run the 10 phases with a fresh helper for each phase, so the context of each helper stays small. A helper cannot ask the person anything, so you ask in this conversation. You hold the state of the run in `{session_dir}/state.json` and the phase files, never in your own memory, because a compaction of the context erases the memory. If Claude Code compacts the context, read `state.json` again and resume from the last complete phase.
+Run the 10 phases with a fresh helper for each phase that has a helper, so the context of each helper stays small. A helper cannot ask the person anything, so you ask in this conversation. You hold the state of the run in `{session_dir}/state.json` and the phase files, never in your own memory, because a compaction of the context erases the memory. If Claude Code compacts the context, read `state.json` again and resume from the last complete phase.
 
 ## Steps
 
@@ -53,7 +53,7 @@ Run the 10 phases with a fresh helper for each phase, so the context of each hel
 
 ## Phases
 
-Each phase starts its helper with the `Skill` tool, as `jtbd-market-discovery:<helper>`. Give the dispatch fields in `args`, 1 line `key: value` for each field. Give a field whose value is an object (for example `answers`) as JSON on its line. Give it `session_dir`, `checkpoints` (the value of this run) and the fields the phase names. After the dispatch, wait for the phase file. When the file does not exist, go to ERROR HANDLING.
+Each phase that has a helper starts it with the `Skill` tool, as `jtbd-market-discovery:<helper>`. Give the dispatch fields in `args`, 1 line `key: value` for each field. Give a field whose value is an object (for example `answers`) as JSON on its line. Give it `session_dir`, `checkpoints` (the value of this run) and the fields the phase names. After the dispatch, wait for the phase file. When the file does not exist, go to ERROR HANDLING.
 To mark a phase complete, read `{session_dir}/state.json`, set `phases.<phase>.status` to `complete` and `completed_at` to the time from `jtbd_state.py now`, set `current_phase`, and write the file with the Write tool. Keep every other key.
 
 ### Dispatch fields
