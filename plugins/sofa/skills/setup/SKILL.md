@@ -120,7 +120,7 @@ The roles of a team use skills that no plugin gives: the skills in `references/f
 
 Ask with `AskUserQuestion`, at most 4 questions at a time. Skip a question that the repository already answers.
 
-1. Team prefix for session names.
+1. Team prefix for session names: 1 to 32 characters of `a-z`, `0-9`, `.`, `_` and `-`, with a small letter or a digit first.
 2. Risk appetite: `mvp` (pre-release, move fast), `early customers`, `established` (many customers).
 3. Roadmap backend and workspace from step 2.4. For Plan, confirm the profile and the retained GitHub Project. For legacy Product: board tool (GitHub Projects, Linear, Jira, files, none).
 4. Environments: for each one (dev, staging, prod), how to reach it, how to deploy, where the logs and metrics are. `none` is a valid answer.

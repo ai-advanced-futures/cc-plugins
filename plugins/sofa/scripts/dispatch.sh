@@ -254,6 +254,9 @@ mode="$head_mode"
 # Section 1 row: | Team prefix | `<prefix>` (session names are ...) |
 prefix="$(sed -n 's/^| *Team prefix *| *`\([^`]*\)`.*/\1/p' "$adlc" | head -1 || true)"
 [ -n "$prefix" ] || fail "no team prefix in $adlc"
+# The form of PREFIX_RE of sofa-automode (PLAN-STORY-1179). LC_ALL=C: in another locale a range can match a capital letter.
+printf '%s\n' "$prefix" | LC_ALL=C grep -Eqx '[a-z0-9][a-z0-9._-]{0,31}' ||
+  fail "the Team prefix row of $adlc has no valid prefix: $prefix. Use 1 to 32 characters of a-z, 0-9, \`.\`, \`_\` and -, with a small letter or a digit first; no session started"
 
 # Roles table: find the columns by header name, then the row of the role.
 # Output: model, effort, compact, style, separated by the unit separator byte
@@ -424,7 +427,7 @@ if [ -z "$resume" ]; then
   store_line="$(printf '%s\n' "$prompt" | grep -m1 '^Your store name is ' || true)"
   if [ -n "$store_line" ]; then
     store_name=''
-    if [[ "$store_line" =~ ^Your\ store\ name\ is\ ([A-Za-z0-9_-]+)\.(\ |$) ]]; then
+    if [[ "$store_line" =~ ^Your\ store\ name\ is\ ([A-Za-z0-9._-]+)\.(\ |$) ]]; then
       store_name="${BASH_REMATCH[1]}"
     fi
     if [ "$store_name" != "$name" ]; then

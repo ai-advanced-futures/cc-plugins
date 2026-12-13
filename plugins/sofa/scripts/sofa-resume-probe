@@ -38,7 +38,7 @@ from datetime import datetime, timezone
 HERE = os.path.dirname(os.path.abspath(__file__))
 KEY = "automode.resume-probe"
 SHORT_ID = re.compile(r"[0-9a-z]{8}")
-NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")
+NAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")  # the _NAME of sofa_state.py
 PROMPT = "Reply with the word ok, then stop. Run no tool."
 SETTINGS = '{"outputStyle":"default"}'
 
@@ -181,7 +181,8 @@ def main(argv=None):
     parser.add_argument("--settle", type=float, default=5, help="seconds between a resume and the read")
     args = parser.parse_args(argv)
     if not NAME.fullmatch(args.name):
-        print("sofa-resume-probe: --name must be a session name of a-z, 0-9 and -", file=sys.stderr)
+        print("sofa-resume-probe: --name must be a session name of a-z, 0-9, `.`, `_` and -, "
+              "with a small letter or a digit first", file=sys.stderr)
         return 2
     if not os.path.isdir(args.repo):
         print("sofa-resume-probe: --repo is not a folder", file=sys.stderr)
