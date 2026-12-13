@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.12.18
+
+- The `p4.json` example of the skill `phase-4-time-task-analysis` has `effort_baseline.hourly_rate` and `error_baseline.cost_per_error`, the 2 keys that phase 7 reads, and the other keys that phase 4 writes.
+
 ## 1.12.17
 
 - The 9 helpers of `discover` are forked skills, and the plugin has no `agents/` folder (D-1064). The skill starts each helper with the `Skill` tool, so a helper runs in the foreground in an interactive session too, and the next script of the skill starts only when the helper is done. A helper cannot run a command, start another helper or use a web tool. A setting or a script that names an agent such as `jtbd-market-discovery:job-identifier` in the `Agent` tool must use the `Skill` tool with the same name. When a run stops at a checkpoint and its turn is over, type `/jtbd-market-discovery:discover continue` to go on: a plain reply in the chat is saved, but it starts no phase.
