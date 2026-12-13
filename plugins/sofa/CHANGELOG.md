@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.9.21
+
+- With the lifecycle executor on, a restart reads the live sessions again after the Count check and does not stop a station that became busy. With the dispatch gate on, a start that is refused writes no launch record. A launch record that cannot be written now gives a warning, and the start goes on.
+
 ## 22.9.20
 
 - The refusal of `sofa-automode migrate` gives its command alone on the last line, with the full path of `sofa-state` and with quotation marks where the path needs them. You can paste it in a shell, also when the main folder has a space in its path.
