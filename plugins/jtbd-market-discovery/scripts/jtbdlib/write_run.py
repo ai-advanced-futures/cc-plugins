@@ -23,6 +23,8 @@ LEADING_STEP = re.compile(r"\s*(?:step\s*)?(\d+)\s*[.):]\s+(\S.*)", re.IGNORECAS
 # A number with no mark can also be a quantity ("9 hours to check each invoice"), so the text after it must agree
 # with the title of that step.
 BARE_STEP = re.compile(r"\s*(?:step\s+)?(\d+)\s+(\S.*)", re.IGNORECASE | re.DOTALL)
+# The number at the start of a step text, with any text after it (PLAN-STORY-1175).
+FIRST_NUMBER = re.compile(r"\s*(?:step\s*)?(\d+)", re.IGNORECASE)
 
 # The top list of p6.json. Its items come first, and an item with no rank takes its place in it as its rank.
 TOP_LIST = "top_opportunities"
@@ -38,6 +40,11 @@ def clean(text, limit=None) -> str:
 def starts(text, lead) -> bool:
     """True when `text` starts with `lead` and `lead` ends at the end of a word of `text`."""
     return text.startswith(lead) and not text[len(lead):len(lead) + 1].isalnum()
+
+
+def ends(text, tail) -> bool:
+    """True when `text` ends with `tail` and `tail` starts at the start of a word of `text`."""
+    return bool(tail) and text.endswith(tail) and not text[:-len(tail)][-1:].isalnum()
 
 
 def number(value):
@@ -366,6 +373,12 @@ class Build:
             title, rest = fold(page.title), fold(bare.group(2)).rstrip(" .\u2026")
             if starts(title, rest) or starts(rest, title):
                 return page
+        # Any other text between the number and the title: "1 - Check ...", "4 PLAN: Check ..." (PLAN-STORY-1175).
+        # The number and the full title at the end must name the same step.
+        first = FIRST_NUMBER.match(step)
+        page = self.steps.get(int(first.group(1))) if first else None
+        if page and ends(fold(step).rstrip(" .\u2026"), fold(page.title).rstrip(" .\u2026")):
+            return page
         raise DataError(f"the need {need.get('need_id') or clean(need.get('need'), 40)!r} names no step of p2.json")
 
     def make_outcomes(self):
