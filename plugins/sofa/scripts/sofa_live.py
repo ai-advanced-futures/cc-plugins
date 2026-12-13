@@ -5,6 +5,7 @@
 # `digest16(text)` is the first 16 hex digits of the SHA-256.
 # `write_parts(out_dir, parts, file_name)` writes each part as `json.dumps({"n", "html"})` in the file that `file_name(n)` names.
 # `sse_event(name, data)` and `stream_events(handler, step, pause, beat_every)` are the server-sent events of a local live server: the headers, the loop, a comment line after 15 seconds with no byte, and a quiet end when the client goes away.
+# `host_ok(handler, port)` is the `Host` check of the 2 local live servers: exactly 1 `Host` header, with the value `127.0.0.1:<port>` or `localhost:<port>`.
 # `join_parts_js(collection, id_expr, what)` gives the lines of a live artifact page that read the parts into `parts`.
 # `sofa-floor` loads it by its path (as it loads `sofa-state`) and keeps its names `LIVE_PART_BYTES` and `LIVE_ARTIFACT_JS`; the move changed no output of the floor.
 # Tests: `../tests/test_sofa_live.py` and `../tests/test_floor_views.py`.
@@ -16,7 +17,7 @@ It names neither dashboard. It holds only what both need to send a page its data
 - the split of a document into parts that fit one document of the artifact database, and the digest of a document;
 - the files that a writer sends to the artifact database (`write_parts`), and the batches that it sends
   them in (`plan_batches`);
-- the server-sent events of a local live server (`sse_event`, `stream_events`);
+- the server-sent events of a local live server (`sse_event`, `stream_events`), and its `Host` check (`host_ok`);
 - the script of a live artifact page that joins the parts again (`join_parts_js`).
 
 A dashboard keeps its own names (its collections, its state document, its file names) and passes them in. The move of this
@@ -103,6 +104,14 @@ def write_parts(out_dir, parts, file_name):
             f.write(json.dumps({"n": n, "html": part}))  # the bytes that split_parts counts (PLAN-STORY-783, decision 7)
         names.append(name)
     return names
+
+
+def host_ok(handler, port):
+    """True when the request of HANDLER (a `BaseHTTPRequestHandler`) names the local server at PORT: exactly 1 `Host`
+    header, with the value `127.0.0.1:<port>` or `localhost:<port>`. With 2 headers, the server cannot know which one
+    the sender means."""
+    hosts = handler.headers.get_all("Host") or []
+    return len(hosts) == 1 and hosts[0] in (f"127.0.0.1:{port}", f"localhost:{port}")
 
 
 def sse_event(name, data):

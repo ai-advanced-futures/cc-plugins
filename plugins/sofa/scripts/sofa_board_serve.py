@@ -235,9 +235,6 @@ def make_handler(live, port_of):
         def log_message(self, *args):
             return
 
-        def host_ok(self):
-            return (self.headers.get("Host") or "") in ("127.0.0.1:%d" % port_of(), "localhost:%d" % port_of())
-
         def reply(self, code, body, kind):
             self.send_response(code)
             self.send_header("Content-Type", kind)
@@ -247,7 +244,7 @@ def make_handler(live, port_of):
             self.wfile.write(body)
 
         def do_GET(self):
-            if not self.host_ok():
+            if not sofa_live.host_ok(self, port_of()):
                 self.send_error(403)
                 return
             path = urlsplit(self.path).path

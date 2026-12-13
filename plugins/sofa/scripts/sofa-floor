@@ -20,12 +20,14 @@ exception is the age of the snapshot against its age limit (CONVENTION-04, STORY
 docs/superpowers/specs/2026-11-26-STORY-452-the-terminal-view-the-published-artifact-and-the-local-live-page-read-the-same-snapshot-design.md.
 """
 import argparse
+import hmac
 import html
 import importlib.machinery
 import importlib.util
 import json
 import os
 import re
+import secrets
 import shlex
 import sqlite3
 import subprocess
@@ -34,8 +36,9 @@ import threading
 import time
 import unicodedata
 from datetime import datetime, timedelta, timezone
+from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, parse_qsl, quote, urlsplit
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 STATE = os.path.join(HERE, "sofa-state")
@@ -1956,6 +1959,13 @@ def needs_toggle(m):
             f'<span class="parts">{n} to decide · {k} to do</span></button>')
 
 
+def action_fields(m):
+    """The hidden fields of each action form of the local live page: the period that the page shows, and the page token
+    of the server (PLAN-STORY-1168)."""
+    return (f'<input type="hidden" name="select" value="{e(m.get("select_spec") or "")}">'
+            f'<input type="hidden" name="token" value="{e(m.get("action_token") or "")}">')
+
+
 def chore_item(m, x):
     """1 open chore in the To do group: a box, its words, its station and its work order, and Mark done. On the live
     page with hitl running, Mark done sends the request of STORY-464; else a click marks it and shows its line to paste."""
@@ -1967,8 +1977,7 @@ def chore_item(m, x):
         act = request_state_html(req, None)
     elif m["mode"] == "live" and m.get("hitl_live"):
         act = (f'<form class="action" method="post" action="chore"><input type="hidden" name="chore" value="{e(target)}">'
-               f'<input type="hidden" name="select" value="{e(m.get("select_spec") or "")}">'
-               '<button type="submit" class="opt">Mark done</button></form>')
+               f'{action_fields(m)}<button type="submit" class="opt">Mark done</button></form>')
     else:
         act = (f'<button type="button" class="opt" aria-pressed="false" '
                f'data-pick="{e(chore_line(target, x["station"]))}">Mark done</button>')
@@ -2020,7 +2029,7 @@ def factory_controls(m):
     if do is None:
         return '<span class="ctl muted">Start: /sofa:start in the main folder</span>'
     return (f'<form class="factory" method="post" action="factory"><input type="hidden" name="do" value="{do}">'
-            f'<input type="hidden" name="select" value="{e(m.get("select_spec") or "")}"><button type="submit" class="btn">'
+            f'{action_fields(m)}<button type="submit" class="btn">'
             f'{"Pause the factory" if do == "pause" else "Resume the factory"}</button></form>')
 
 
@@ -2122,8 +2131,8 @@ def need_acts(m, c):
         buttons = "".join(f'<button type="submit" name="option" value="{e(o["number"])}" '
                           f'class="opt{" recd" if o.get("recommended") else ""}">{label(o)}</button>' for o in opts)
         return (f'<form class="answer quick" method="post" action="answer" aria-label="Options of {e(c["id"])}">'
-                f'<input type="hidden" name="question" value="{e(c["id"])}"><input type="hidden" name="select" '
-                f'value="{e(m.get("select_spec") or "")}"><div class="acts">{line}{buttons}</div></form>')
+                f'<input type="hidden" name="question" value="{e(c["id"])}">'
+                f'{action_fields(m)}<div class="acts">{line}{buttons}</div></form>')
     buttons = "".join(f'<button type="button" class="opt{" recd" if o.get("recommended") else ""}" aria-pressed="false" '
                       f'data-pick="{e(answer_line(c["id"], o["number"], o.get("words")))}">{label(o)}</button>'
                       for o in opts)
@@ -2229,7 +2238,7 @@ def action_html(m, kind, target, line, label):
     field = "chore" if kind == "chore_done" else "session"
     action = "chore" if kind == "chore_done" else "restart"
     return (shown + f'<form class="action" method="post" action="{action}"><input type="hidden" name="{field}" '
-            f'value="{e(target)}"><input type="hidden" name="select" value="{e(m.get("select_spec") or "")}">'
+            f'value="{e(target)}">{action_fields(m)}'
             f'<button type="submit">{e(label)}</button></form>')
 
 
@@ -2270,10 +2279,9 @@ def answer_html(m, c, state=True):
         return shown + '<p class="muted">hitl does not run, so this page sends nothing. Answer in Slack or in the hitl session.</p>'
     radios = "".join(f'<label><input type="radio" name="option" value="{e(o["number"])}"> {e(o.get("words"))}'
                      + (' (recommended)' if o.get("recommended") else "") + '</label> ' for o in c["options"])
-    select = (m.get("select_spec") or "")
     return (shown + f'<details class="answer-more"><summary>{"Answer with a condition, or in your own words" if c["options"] else "Answer in your own words"}</summary>'
             f'<form class="answer" method="post" action="answer"><input type="hidden" name="question" '
-            f'value="{e(c["id"])}"><input type="hidden" name="select" value="{e(select)}"><fieldset>'
+            f'value="{e(c["id"])}">{action_fields(m)}<fieldset>'
             f'<legend>Your answer to {e(c["id"])}</legend>{radios}'
             f'<label>{"Or type" if c["options"] else "Type"} an answer <input type="text" name="typed" maxlength="500"></label> '
             '<label>Condition (optional) <input type="text" name="condition" maxlength="500"></label> '
@@ -3055,14 +3063,57 @@ def store_path(a):
     return os.path.join(sofa_state.main_folder(), ".sofa", "state.db")
 
 
+OLD_PAGE = ("Your action was not sent, because this page is not the page of the running server. Open the floor again, "
+            "then do the action again.")
+BODY_MAX = 8192  # bytes of the body of 1 action
+BODY_SECONDS = 5.0  # for the whole body of 1 action, so a body that does not end holds its thread no longer
+
+
+def body_length(handler):
+    """(the bytes to read, None), or (0, the HTTP code of the refusal), from `Content-Length`. No header is an empty
+    body. More than 1 header, or a value that is not only ASCII digits, gets 400. `int` gets at most 4 digits, because it
+    fails on more than 4300."""
+    values = handler.headers.get_all("Content-Length") or []
+    if not values:
+        return 0, None
+    if len(values) > 1 or not re.fullmatch("[0-9]+", values[0]):
+        return 0, 400
+    digits = values[0].lstrip("0") or "0"
+    if len(digits) > 4 or int(digits) > BODY_MAX:
+        return 0, 413
+    return int(digits), None
+
+
+def read_body(handler, size):
+    """(the body of SIZE bytes, None), or (b"", the HTTP code of the refusal): 408 when the bytes are not there in
+    BODY_SECONDS, 400 when the client ends the body before."""
+    body, end = b"", time.monotonic() + BODY_SECONDS
+    try:
+        while len(body) < size:
+            handler.connection.settimeout(max(0.001, end - time.monotonic()))
+            part = handler.rfile.read1(size - len(body))
+            if not part:
+                return b"", 400
+            body += part
+            if len(body) < size and time.monotonic() >= end:
+                return b"", 408
+    except OSError:  # no byte in time, or the client is gone
+        return b"", 408
+    finally:
+        handler.connection.settimeout(None)
+    return body, None
+
+
 class Live:
-    """The state of the live page: the last snapshot, and the hand-offs of the message log (only the type, the sender
-    station and the receiver station of a row; never its subject)."""
+    """The state of the live page: the last snapshot, the hand-offs of the message log (only the type, the sender
+    station and the receiver station of a row; never its subject), and the page token. Each start of the server makes a
+    new token. It is only in memory, in the page and in the events of the page: no output and no file has it."""
 
     def __init__(self, a):
         self.a, self.lock = a, threading.Lock()
         self.snap, self.error, self.version = None, None, 0
         self.db = store_path(a)
+        self.token = secrets.token_urlsafe(32)
         self.periods = {}  # STORY-453: select -> (snapshot, version, monotonic time of the take)
 
     def snapshot_for(self, select):
@@ -3101,6 +3152,7 @@ class Live:
         m = view_model(snap, datetime.now(timezone.utc), "live")
         m["requests"] = read_inbox(inbox_dir(self.db))
         m["select_spec"] = select or ""
+        m["action_token"] = self.token
         m["handoffs"] = self.latest(6)
         return m
 
@@ -3120,6 +3172,12 @@ class Live:
             return []
         finally:
             con.close()
+
+    def token_ok(self, body):
+        """True when BODY (the text of the body of an action) has exactly 1 `token` field, with the token of this
+        server. An empty field counts too."""
+        tokens = [v for k, v in parse_qsl(body, keep_blank_values=True) if k == "token"]
+        return len(tokens) == 1 and hmac.compare_digest(tokens[0].encode("utf-8"), self.token.encode("utf-8"))
 
     def action(self, kind, form):
         """The POST of a chore done or of a restart (STORY-464): 1 request file in the inbox of hitl, or a refusal. It
@@ -3171,35 +3229,79 @@ class Live:
 
 
 def make_handler(live):
+    """The handler class of the local live page (PLAN-STORY-1168). Each route answers only the address of the server
+    (`sofa_live.host_ok`), and an action needs the page token. The checks of a POST run in this order: `Host` (403),
+    the path (404), the body (413, 400, 408), `Origin` (403), the token (403 with OLD_PAGE), the values of the action.
+    The body is read before the first check, because a close with unread bytes can reset the connection, and then the
+    client does not see the refusal."""
+
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
             return
 
+        def host_ok(self):
+            return sofa_live.host_ok(self, self.server.server_address[1])
+
+        def origin_ok(self):
+            """A browser sends `Origin` with each POST of a form. With no `Origin`, the token alone decides."""
+            origins = self.headers.get_all("Origin") or []
+            return not origins or origins == ["http://" + self.headers["Host"]]
+
+        def html(self, code, page):
+            """Each HTML answer: no browser keeps it, because the page holds the token, and no other page shows it in a
+            frame."""
+            body = page.encode("utf-8")
+            self.send_response(code)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Security-Policy", "frame-ancestors 'none'")
+            self.end_headers()
+            if self.command != "HEAD":
+                self.wfile.write(body)
+
+        def refuse(self, code, words, link=""):
+            self.html(code, '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Factory Floor</title>'
+                      f'<style>{CSS}</style></head><body><main><div class="alert lvl-caution" role="status">{e(words)}'
+                      f'</div>{link}</main></body></html>\n')
+
+        def send_error(self, code, message=None, explain=None):
+            self.refuse(code, f"{int(code)} {HTTPStatus(code).phrase}")
+
         def do_GET(self):
+            if not self.host_ok():
+                self.send_error(403)
+                return
             url = urlsplit(self.path)
             select = select_spec(parse_qs(url.query))
             if url.path in ("/", "/index.html"):
-                body = live.page(select).encode("utf-8")
-                self.send_response(200)
-                self.send_header("Content-Type", "text/html; charset=utf-8")
-                self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
+                self.html(200, live.page(select))
             elif url.path == "/events":
                 self.events(select)
             else:
                 self.send_error(404)
 
         def do_POST(self):
+            size, refused = body_length(self)
+            body, refused = read_body(self, size) if refused is None else (b"", refused)
+            if not self.host_ok():
+                self.send_error(403)
+                return
             url = urlsplit(self.path)
             if url.path not in ("/answer", "/chore", "/restart", "/factory"):
                 self.send_error(404)
                 return
-            size = int(self.headers.get("Content-Length") or 0)
-            if size > 8192:
-                self.send_error(413)
+            if refused is not None:
+                self.send_error(refused)
                 return
-            form = parse_qs(self.rfile.read(size).decode("utf-8", "replace"))
+            if not self.origin_ok():
+                self.send_error(403)
+                return
+            text = body.decode("utf-8", "replace")
+            if not live.token_ok(text):
+                self.refuse(403, OLD_PAGE, '<p><a href="./">Open the floor</a></p>')
+                return
+            form = parse_qs(text)
             do = ((form.get("do") or [""])[0]).strip()
             if url.path == "/factory" and do not in FACTORY_LINES:
                 self.send_error(400)
@@ -3207,21 +3309,15 @@ def make_handler(live):
             code, words = (live.answer(form) if url.path == "/answer" else
                            live.action(do if url.path == "/factory" else
                                        "chore_done" if url.path == "/chore" else "restart", form))
-            back = "./" + (f"?select={((form.get('select') or [''])[0])}" if (form.get("select") or [""])[0] else "")
+            select = (form.get("select") or [""])[0]
+            back = "./" + (f"?select={quote(select, safe=':')}" if select else "")
             if code == 303:
                 self.send_response(303)
                 self.send_header("Location", back)
                 self.send_header("Content-Length", "0")
                 self.end_headers()
                 return
-            body = ('<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Factory Floor</title>'
-                    f'<style>{CSS}</style></head><body><main><div class="alert lvl-caution" role="status">{e(words)}'
-                    f'</div><p><a href="{e(back)}">Back to the floor</a></p></main></body></html>\n').encode("utf-8")
-            self.send_response(code)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
+            self.refuse(code, words, f'<p><a href="{e(back)}">Back to the floor</a></p>')
 
         def events(self, select=None):
             seen = {"version": -1, "last": live.last_id()}
