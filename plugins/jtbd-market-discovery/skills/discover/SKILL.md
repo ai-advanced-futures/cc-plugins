@@ -186,11 +186,23 @@ In a plugin run, add `case`, `run_id` and `answers` (the `answers_path`) to `run
 - With `checkpoints: true`, a checkpoint stops the run until the person answers:
   1. Set the phase status in `state.json` to `awaiting`.
   2. Write `{session_dir}/questions.json`: `{"summary": "<what to show the person, short>", "questions": [<1 item for each open question>]}`. An item has the shape of an item in `${CLAUDE_PLUGIN_ROOT}/questions/discover.json` (`input`, `question`, `type`, and `options` or `default`), and for a phase checkpoint `"input": "checkpoint"` with the options `continue` and `refine`.
-  3. Show the `summary`, ask each item (step 4 of `## Steps`), and write the answers to `{session_dir}/answers.json`. A reply that the person types in the chat is also an answer: write it to `answers.json` before you go on to the next phase. When that reply is not a command that starts this skill, start no helper and no script after it. End your reply with the line `Type /jtbd-market-discovery:discover continue to go on.`, because the tool grants of this skill end with the turn that started it, and a later start of a helper is refused or asks for a permission.
-- A `continue` answer marks the phase complete. A `refine` answer, or an answer that refines a phase, starts the same helper again with the answer text in its dispatch. Then go to the checkpoint again.
+  3. Show the `summary`, ask each item (step 4 of `## Steps`), and write the answers to `{session_dir}/answers.json`. When the person answers in a later message of the chat, see "A message after the stop" below.
+- This rule is for a turn with an answer of the `AskUserQuestion` tool [q: none] or with arguments of this skill, not for the turn of a plain reply. A `continue` answer marks the phase complete. A `refine` answer, or an answer that refines a phase, starts the same helper again with the answer text in its dispatch. Then go to the checkpoint again.
 - When the reply of a helper ends with `QUESTIONS: <path>`, the helper needs an input its dispatch does not give. Read the file, ask each item, write `answers.json`, and start the same helper again with the answers.
 - On a resume, read `{session_dir}/answers.json`. A phase with the status `awaiting` takes its answer from there.
-- When the arguments of the skill are `continue`, or `refine` and a text, they are no market area. They are the answer to the checkpoint of the phase with the status `awaiting`: write the answer to `answers.json`, and go on from that phase with `checkpoints: true`. When `answers.json` already holds an answer to that checkpoint, `continue` keeps it. Take the answers of step 2 from this conversation, and ask only for the ones that it does not hold.
+- When the arguments of the skill are `continue`, or `refine` and a text, they are no market area. They are the answer to the checkpoint of the phase with the status `awaiting`: write the answer to `answers.json`, and go on from that phase with `checkpoints: true`. When `answers.json` already holds an answer to that checkpoint, `continue` keeps it. Take the answers of step 2, and each answer that the person typed in the chat, from this conversation, and ask only for the ones that it does not hold.
+
+#### A message after the stop
+
+The tool grants of this skill end with the turn that started it. So after the run stops at a checkpoint, a message of the person that is not the command `/jtbd-market-discovery:discover` gets a reply with no tool call: no write of `answers.json` or `state.json`, no script and no helper. The run is not lost, because the command takes the answer from its arguments and from this conversation, and does each write itself.
+
+| Message of the person | Your full reply |
+|---|---|
+| `continue`, `yes`, `ok`, or an answer to a question of `questions.json` | `Type /jtbd-market-discovery:discover continue to go on.` |
+| A change, for example `refine <text>` | `Type /jtbd-market-discovery:discover refine <the text of the person> to go on.` |
+| A question about the results | The answer from this conversation, then the line of the first row |
+
+Do not tell the person to change a permission or a settings file, because the command needs no change.
 
 ### 4. ERROR HANDLING
 
