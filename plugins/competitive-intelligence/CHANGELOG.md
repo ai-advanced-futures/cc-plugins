@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.12.28
+
+- `/competitive-intelligence:vendor-archetype-classify` shows the error and stops when it cannot write its result. Before, the handoff file could keep the result of an earlier vendor.
+
 ## 1.12.27
 
 - `/competitive-intelligence:vendor-archetype-classify` shows the best-in-class pattern of the archetype. Before, the handoff file did not hold the pattern, so the reply could not show it.
