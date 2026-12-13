@@ -66,6 +66,9 @@ NO_RESTART = ("auth", "permission", "usage")
 BUDGET = 2
 AT_COUNT = 9  # the exit code of dispatch.sh: the role is at its Count (PLAN-STORY-1124)
 NO_START = 5  # the exit code of dispatch.sh: it started no session (a live copy of the name, or an unread state)
+TIMED_OUT = 124  # the code of run_ext: the command did not end in time, or it could not run
+NO_RETRY = (3, 4, NO_START, 6, AT_COUNT)  # the exit codes of dispatch.sh after which no second launch runs
+EVIDENCE = 200  # the maximum length of the evidence of an operation
 EXIT = {"confirmed": 0, "refused": 3, "held": 4, "failed": 4, "launched": 6}
 _APPROVED = re.compile(r"D-[0-9]{1,9}|PR [0-9]{1,9}|#[0-9]{1,9}")
 _SHORT = re.compile(r"[0-9a-f]{8}")
@@ -146,6 +149,16 @@ def live(row):
 def new_process(rows, station, old):
     """A live row of the name of STATION with another session ID than OLD."""
     return next((r for r in rows if r.get("name") == station and r.get("sessionId") != old and live(r)), None)
+
+
+def new_rows(rows, old_rows):
+    """The rows of ROWS that started after the read that gave OLD_ROWS. A row with a known job ID is not new, because
+    a `/clear` gives an old job a new session ID. A person starts an `interactive` session, so it is never
+    the launch. The name and the pid do not count: Claude Code can give a session another name, and a session that
+    started can have ended."""
+    before = {r[k] for r in old_rows for k in ("sessionId", "id") if r.get(k)}
+    return [r for r in rows if r.get("kind") != "interactive"
+            and r.get("sessionId") not in before and r.get("id") not in before]
 
 
 # --- the store reads of a request ---
@@ -283,7 +296,18 @@ def line(row):
 
 
 def evidence(*parts):
-    return " ".join(p for p in parts if p)[:200] or None
+    return " ".join(p for p in parts if p)[:EVIDENCE] or None
+
+
+def job_evidence(rc, new):
+    """The exit code and the job ID of each row of NEW. `more:<n>` counts the job IDs that do not fit, so that no
+    ID is cut."""
+    jobs = [f"job:{r.get('id') or r.get('sessionId')}" for r in new]
+    words, left = [f"exit:{rc}", *jobs], 0
+    while len(" ".join(words)) > EVIDENCE:
+        left += 1
+        words = [f"exit:{rc}", *jobs[:-left], f"more:{left}"]
+    return " ".join(words)
 
 
 # --- reconciliation (E10) ---
@@ -352,7 +376,7 @@ def run_ext(argv, env=None):
     try:
         return subprocess.run(argv, capture_output=True, text=True, timeout=60, env=env).returncode
     except (OSError, subprocess.TimeoutExpired):
-        return 124
+        return TIMED_OUT
 
 
 def wait_confirm(con, opid):
@@ -408,6 +432,22 @@ def count_restart(adlc, role, n):
     return state, result, evidence(f"exit:{rc}")
 
 
+def launch_proof(row, old_rows, rc):
+    """The launch proof (PLAN-STORY-1173): read the live sessions after a launch with the exit code RC, and return
+    (state, result, evidence), or None when no session started. An unknown result is a hold, because a second launch
+    can make a duplicate session."""
+    try:
+        new = new_rows(agents(), old_rows)
+    except Unread:
+        return "held", "launch-unknown", evidence(f"exit:{rc}")
+    own = len(new) == 1 and new[0].get("name") == row["station"] and live(new[0])
+    if (rc == 0 and len(new) <= 1) or own:
+        return "launched", None, evidence(f"exit:{rc}")
+    if new or rc == TIMED_OUT:
+        return "held", "launch-unknown", job_evidence(rc, new)
+    return None
+
+
 def do_restart(con, op, target, prompt_file, adlc, role, n):
     row = get(con, op)
     put(con, op, state="stopping", acted=1)
@@ -415,7 +455,8 @@ def do_restart(con, op, target, prompt_file, adlc, role, n):
     deadline = time.monotonic() + env_seconds("SOFA_LIFECYCLE_CONFIRM_WAIT", 60)
     while True:
         try:
-            still = live(row_of(agents(), row["expect_session"]))
+            rows = agents()
+            still = live(row_of(rows, row["expect_session"]))
         except Unread:
             still = True
         if not still:
@@ -430,9 +471,14 @@ def do_restart(con, op, target, prompt_file, adlc, role, n):
     for launch in (1, 2):
         put(con, op, state="launching", launches=launch)
         rc = run_ext(argv, env)
-        if rc == 0:
+        if rc == 0 and launch == 1:
             put(con, op, state="launched", evidence=evidence(f"exit:{rc}"))
             return wait_confirm(con, op)
+        # Launch 1 with a code of NO_RETRY started nothing. After launch 2, the session of launch 1 can be there too.
+        proof = launch_proof(row, rows, rc) if launch == 2 or rc not in NO_RETRY else None
+        if proof:
+            put(con, op, state=proof[0], result=proof[1], evidence=proof[2])
+            return wait_confirm(con, op) if proof[0] == "launched" else get(con, op)
         if rc == AT_COUNT:
             # The Count filled between the check and the start. A second start gives the same answer.
             put(con, op, state="held", result="stopped-at-count", evidence=evidence(f"exit:{rc}"))
@@ -442,17 +488,8 @@ def do_restart(con, op, target, prompt_file, adlc, role, n):
             # (PLAN-STORY-1002). Final: a second launch can stop a copy that works.
             put(con, op, state="held", result="stopped-no-launch", evidence=evidence(f"exit:{rc}"))
             return get(con, op)
-        if rc in (3, 4, 6):
-            put(con, op, state="failed", result="dispatch-failed", evidence=evidence(f"exit:{rc}"))
-            return get(con, op)
-        try:
-            rows = agents()
-        except Unread:
-            put(con, op, state="held", result="launch-unknown", evidence=evidence(f"exit:{rc}"))
-            return get(con, op)
-        if new_process(rows, row["station"], row["expect_session"]):
-            put(con, op, state="launched", evidence=evidence(f"exit:{rc}"))
-            return wait_confirm(con, op)
+        if rc in NO_RETRY:
+            break
     put(con, op, state="failed", result="dispatch-failed", evidence=evidence(f"exit:{rc}"))
     return get(con, op)
 
