@@ -13,6 +13,7 @@ import glob
 import json
 import os
 import pathlib
+import re
 import signal
 import sqlite3
 import subprocess
@@ -24,6 +25,7 @@ STUCK_WAIT = 60          # S1(d): seconds with no transcript write
 RETRY_LIMIT = 600        # S2: an open retry run is a stall only when it is older (deployment-6)
 AGE_LIMIT = 3600         # D14: the first entry of the episode is not older
 CALL_LIMIT = 120         # the time limit of the `claude agents` call and of each `record` call
+UUID = re.compile(r"[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")     # D12: the only ID form
 CUTS = ("stale_connection", "watchdog", "timed_out")
 STUCK, RETRY = "stuck", "retry"
 
@@ -36,6 +38,11 @@ class Stop(Exception):
 
 class Unread(Exception):
     """The transcript of 1 station cannot be read (D12)."""
+
+
+def is_uuid(text):
+    """D12: the full TEXT has the UUID form (`uuid.UUID()` also accepts other forms)."""
+    return isinstance(text, str) and UUID.fullmatch(text) is not None
 
 
 # --- time ---
@@ -77,7 +84,7 @@ def live_sessions():
     code, out = call([os.environ.get("SOFA_STALL_DETECT_CLAUDE") or "claude", "agents", "--json", "--all"])
     try:
         rows = json.loads(out) if code == 0 else None
-    except ValueError:
+    except (ValueError, RecursionError):
         rows = None
     if not isinstance(rows, list):
         raise Stop(5, "claude agents cannot be read; nothing written")
@@ -158,6 +165,8 @@ def cause_of(entry):
         return "auth"
     if status == 403:
         return "permission"
+    if entry["kind"] == STUCK and word == "rate_limit":        # the name of a reached usage limit, with status 429
+        return "usage"
     if isinstance(word, str) and ("usage" in word or "billing" in word):
         return "usage"
     return "other"
@@ -180,11 +189,12 @@ def error_entry(rec):
 
 
 def read_transcript(path):
-    """Read the main-session entries of 1 transcript (D4). Return (run, last, newest):
+    """Read the main-session entries of 1 transcript (D4). Return (run, last, retries):
     RUN is the list of the error and retry entries after the last transcript progress, in file order;
     LAST is the kind of the last `user` or `assistant` entry (an `isMeta` user entry does not count);
-    NEWEST is the kind of the newest entry of LAST or a retry record."""
-    run, last, newest = [], None, None
+    RETRIES is the list of the records of the open retry run (D6): the retry records after the last `user` or
+    `assistant` entry of LAST."""
+    run, last, retries = [], None, []
     try:
         with open(path, encoding="utf-8", errors="replace") as fh:
             for line in fh:
@@ -202,16 +212,17 @@ def read_transcript(path):
                 if entry is not None:
                     entry["at"], entry["uuid"] = parse_time(rec.get("timestamp")), rec.get("uuid")
                     run.append(entry)
-                    newest = entry
                     if entry["kind"] == STUCK:
-                        last = entry
+                        last, retries = entry, []
+                    else:
+                        retries.append(entry)
                 elif rec.get("type") in ("user", "assistant") and not (rec.get("type") == "user" and rec.get("isMeta")):
-                    last = newest = None
+                    last, retries = None, []
                     if is_progress(rec):
                         run = []                  # an entry that is not progress keeps the episode
     except OSError:
         raise Unread() from None
-    return run, last, newest
+    return run, last, retries
 
 
 def newer_work(folder, at):
@@ -228,8 +239,8 @@ def newer_work(folder, at):
 
 
 def episode(con, station, session, run, end, now):
-    """D9, D10, D14: the first entry and the generation of the episode that ends at the entry END of RUN.
-    None when the episode cannot be read, or when its first entry is older than the age limit."""
+    """D9, D10, D14: (first entry, generation, `opened_at` of the attempt) of the episode that ends at the entry END
+    of RUN. None when the episode cannot be read, or when its first entry is older than the age limit."""
     if end["at"] is None:
         return None
     generation, opened = attempt_of(con, station, session, end["at"])
@@ -237,28 +248,37 @@ def episode(con, station, session, run, end, now):
     if opened is not None:                                    # a new attempt ends the episode
         upto = [e for e in upto if e["at"] is not None and e["at"] >= opened]
     first = upto[0] if upto else None
-    if first is None or first["at"] is None or not isinstance(first["uuid"], str) or not first["uuid"]:
+    if first is None or first["at"] is None:
         return None
     if (now - first["at"]).total_seconds() > AGE_LIMIT:
         return None
-    return first, generation, upto
+    return first, generation, opened
+
+
+def request_key(session, first, kind):
+    """D9: the request key of a finding. Unread when the `uuid` of the first entry has no UUID form (D12)."""
+    if not is_uuid(first["uuid"]):
+        raise Unread()
+    return f"stall:{session}:{first['uuid']}:{kind}"
 
 
 def findings(con, station, session, path, now):
     """The stall findings of 1 live station: a list of (kind, cause, key, generation)."""
-    run, last, newest = read_transcript(path)
+    run, last, retries = read_transcript(path)
     out = []
     if last is not None and last["at"] is not None:                                     # S1
         idle = now.timestamp() - os.path.getmtime(path) >= STUCK_WAIT
         if idle and not newer_work(path[:-len(".jsonl")], last["at"]):
             ep = episode(con, station, session, run, last, now)
             if ep is not None:
-                out.append((STUCK, cause_of(last), f"stall:{session}:{ep[0]['uuid']}:{STUCK}", ep[1]))
-    if newest is not None and newest["kind"] == RETRY:                                  # S2
-        ep = episode(con, station, session, run, newest, now)
-        if ep is not None and (now - ep[0]["at"]).total_seconds() > RETRY_LIMIT:
-            opener = next(e for e in ep[2] if e["kind"] == RETRY)
-            out.append((RETRY, cause_of(opener), f"stall:{session}:{ep[0]['uuid']}:{RETRY}", ep[1]))
+                out.append((STUCK, cause_of(last), request_key(session, ep[0], STUCK), ep[1]))
+    if retries:                                                                         # S2
+        ep = episode(con, station, session, run, retries[-1], now)
+        if ep is not None:
+            mine = [e for e in retries if ep[2] is None or (e["at"] is not None and e["at"] >= ep[2])]
+            opener = mine[0]                                 # never empty: the newest record is in the attempt
+            if opener["at"] is not None and (now - opener["at"]).total_seconds() > RETRY_LIMIT:
+                out.append((RETRY, cause_of(opener), request_key(session, ep[0], RETRY), ep[1]))
     return out
 
 
@@ -288,12 +308,14 @@ def scan(a, now):
         con.execute("SELECT 1 FROM sessions LIMIT 1").fetchone()
         live = live_sessions()
         for station, session in stations(con, live):
-            path = transcript_of(a.projects, session)
-            if path is None:
-                continue                                                          # D12: not a stall
-            try:
+            try:                                              # D12: 1 bad station does not stop the scan
+                if not is_uuid(session):
+                    raise Unread()                                                # before a path is made
+                path = transcript_of(a.projects, session)
+                if path is None:
+                    continue                                                      # D12: not a stall
                 found = findings(con, station, session, path, now)
-            except (Unread, OSError):
+            except (Unread, OSError, ValueError, RecursionError):
                 print(f"{station} unread")
                 continue
             for kind, cause, key, generation in found:
