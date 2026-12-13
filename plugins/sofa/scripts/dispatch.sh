@@ -616,6 +616,10 @@ print(json.dumps(data, separators=(",", ":")))' "$settings" "${push_deny[@]}")" 
     for claude in 'claude' 'command claude' '*/claude'; do
       session_deny+=("Bash($claude rm *)")
     done
+    # Only the orchestrator requests a lifecycle operation (PLAN-STORY-1002 F7, ADR-0033, ADR-0047). The rules match
+    # the run form only: a `*` with no `/` before the name also refuses a grep or a commit message with the words.
+    # `sofa-lifecycle` refuses an argument before `request`, so the 2 rules need no form for it (D-12085).
+    session_deny+=("Bash(sofa-lifecycle request*)" "Bash(*/sofa-lifecycle request*)")
   fi
   # The support session also gets a rule that denies the Approve record write of
   # hitl, `sofa-state ask approve` (PLAN-STORY-1113, D-11900, ADR-0033), as the last
@@ -687,7 +691,7 @@ if [ -z "$resume" ]; then
   older_rc=0
   older="$(cd "$cwd" && python3 "$resume_helper" stop-older --name "$name" --settle "${DISPATCH_RESUME_SETTLE:-2}" --limit "${DISPATCH_RESUME_LIMIT:-30}" 2>&1)" || older_rc=$?
   if [ "$older_rc" -ne 0 ]; then
-    echo "dispatch.sh: a live session of $name still runs (${older:-no output}); no session started. Stop it with claude stop <job id> (claude agents --all shows it), then start again." >&2
+    echo "dispatch.sh: a live session of $name still runs (${older:-no output}); no session started. If the output says that a copy is busy, wait until it is idle, then start again. Else stop it with claude stop <job id> (claude agents --all shows it), then start again." >&2
     exit 5
   fi
   [ -z "$older" ] || printf '%s\n' "$older" >&2

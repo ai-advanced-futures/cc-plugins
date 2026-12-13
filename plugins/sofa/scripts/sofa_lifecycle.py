@@ -4,10 +4,12 @@ Each request is 1 run of the command. A run is the executor only while it holds 
 lifecycle operation is 1 row of `lifecycle_ops`, written before and after each external step (a stop, a launch).
 Each run reconciles the rows that are not final before it acts. A step that a read cannot prove is `held`, never
 done again. A restart counts the sessions of the role before the stop (PLAN-STORY-1149): at the Count of the role,
-and when the count cannot be read, the station is not stopped. The executor is off until `kv lifecycle.executor` is
+and when the count cannot be read, the station is not stopped. A busy copy of the name also holds a restart before
+the stop (PLAN-STORY-1002). The executor is off until `kv lifecycle.executor` is
 `on`; the build turns it on for no team.
 
-Commands: request, reconcile, show, release-hold, guard (the check of `dispatch.sh`).
+Commands: request, reconcile, show, release-hold, guard (the check of `dispatch.sh`). `request` is the first argument
+and has its own `--db`; the other commands have `--db` before their name.
 Exit codes: 0 confirmed, 2 bad argument, 3 refused, 4 held or failed, 5 unavailable, 6 launched, 7 guard refusal.
 
 Test hooks (environment): SOFA_LIFECYCLE_CLAUDE (the claude command), SOFA_LIFECYCLE_DISPATCH (the dispatch
@@ -63,6 +65,7 @@ RELOAD_ROLES = ("hitl", "requests", "monitoring")
 NO_RESTART = ("auth", "permission", "usage")
 BUDGET = 2
 AT_COUNT = 9  # the exit code of dispatch.sh: the role is at its Count (PLAN-STORY-1124)
+NO_START = 5  # the exit code of dispatch.sh: it started no session (a live copy of the name, or an unread state)
 EXIT = {"confirmed": 0, "refused": 3, "held": 4, "failed": 4, "launched": 6}
 _APPROVED = re.compile(r"D-[0-9]{1,9}|PR [0-9]{1,9}|#[0-9]{1,9}")
 _SHORT = re.compile(r"[0-9a-f]{8}")
@@ -154,6 +157,17 @@ def same_id(stored, full):
 
 def session_row(con, name):
     return con.execute("SELECT * FROM sessions WHERE name = ?", (name,)).fetchone()
+
+
+def busy_copy(con, station, session, rows):
+    """The live `busy` row of another session of STATION than SESSION, or None (PLAN-STORY-1002, "A busy copy of the
+    name"). The launch of a restart stops each other live session of the name, and a stop in the middle of a turn can
+    cut a write. The ids are the ids that `sofa_resume.py stop-older` keeps: the ids of the name in usage_logs that
+    no other name holds. The match is by session ID, because Claude Code renames a session."""
+    ids = {r["id"] for r in con.execute(
+        "SELECT id FROM usage_logs u WHERE name = ? AND NOT EXISTS "
+        "(SELECT 1 FROM sessions s WHERE s.id = u.id AND s.name <> u.name)", (station,))} - {session}
+    return next((r for r in rows if r.get("sessionId") in ids and live(r) and r.get("status") == "busy"), None)
 
 
 def find_caller():
@@ -423,6 +437,11 @@ def do_restart(con, op, target, prompt_file, adlc, role, n):
             # The Count filled between the check and the start. A second start gives the same answer.
             put(con, op, state="held", result="stopped-at-count", evidence=evidence(f"exit:{rc}"))
             return get(con, op)
+        if rc == NO_START:
+            # dispatch.sh started nothing, for example because a copy of the name got busy after the check
+            # (PLAN-STORY-1002). Final: a second launch can stop a copy that works.
+            put(con, op, state="held", result="stopped-no-launch", evidence=evidence(f"exit:{rc}"))
+            return get(con, op)
         if rc in (3, 4, 6):
             put(con, op, state="failed", result="dispatch-failed", evidence=evidence(f"exit:{rc}"))
             return get(con, op)
@@ -575,6 +594,10 @@ def request_steps(con, a, caller):
                 raise Stop(5, "unavailable: claude agents cannot be read; nothing written")
             if state is None and early:
                 state, result, proof = early
+            if state is None and a.kind == "restart":
+                copy = busy_copy(con, a.station, a.expect_session, rows)
+                if copy:
+                    state, result, proof = "held", "busy-copy", evidence(f"job:{copy.get('id')}")
             if state is None and k14(con, a):
                 state, result = "held", "shared-hold"                                           # K14
             if state is None and a.cause == "stall":
@@ -698,6 +721,7 @@ def build_parser():
     p.add_argument("--db")
     sub = p.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("request")
+    r.add_argument("--db")           # its own option: `main` refuses an argument before `request`
     r.add_argument("--request", required=True)
     r.add_argument("--station", required=True)
     r.add_argument("--kind", required=True)
@@ -719,10 +743,18 @@ def build_parser():
 
 
 def main(argv=None):
+    """Run 1 command. `request` must be the first argument (issue 4656, D-12085): the deny rules of `dispatch.sh`
+    match the text `sofa-lifecycle request`, so an argument between the 2 words passes them. The check is before the
+    first read of the store, so a refused run writes no row and makes no store file."""
+    argv = sys.argv[1:] if argv is None else argv
     try:
         a = build_parser().parse_args(argv)
     except SystemExit as e:
         return 2 if e.code else 0
+    if a.cmd == "request" and argv[0] != "request":
+        print("sofa-lifecycle: `request` must be the first argument: sofa-lifecycle request --db <path> ...",
+              file=sys.stderr)
+        return 2
     try:
         if a.cmd == "guard" and not os.path.exists(ss.db_path(a.db)):
             return 0                                     # no store: no row, no executor; make no store
@@ -745,4 +777,6 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    # The deny rules of `dispatch.sh` do not match this file, so a run of it does no operation (issue 4656).
+    print("sofa_lifecycle.py does no operation: run the command sofa-lifecycle", file=sys.stderr)
+    sys.exit(2)

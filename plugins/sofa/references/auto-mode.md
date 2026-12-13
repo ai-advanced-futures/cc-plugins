@@ -50,8 +50,9 @@ This file is the inventory of the operations of the team, and it says how the au
   - A stop of processes by a pattern: `Bash(pkill *)`, `Bash(killall *)`.
   - The store: `Bash(sqlite3 *state.db*)`, also for a read.
   - `claude rm`, in 3 text forms: `Bash(claude rm *)`, `Bash(command claude rm *)`, `Bash(*/claude rm *)`. Each session gets them except the orchestrator.
+  - A request to the lifecycle executor: `Bash(sofa-lifecycle request*)`, `Bash(*/sofa-lifecycle request*)`. Each session gets them except the orchestrator (PLAN-STORY-1002, D-11336). The command refuses an argument before `request`, for example `--db <path>` (exit 2), so the 2 rules need no other form (D-12085).
   - The Approve record write of hitl, only for the support session, as the last rule: `Bash(*sofa-state* ask approve*)` (PLAN-STORY-1113, D-11900).
-- The counts: the orchestrator gets 88 rules, the merger 9, and the support role 92, and each other role 91, plus the rules of `sofa-github` and of Plan.
+- The counts: the orchestrator gets 88 rules, the merger 11, and the support role 94, and each other role 93, plus the rules of `sofa-github` and of Plan.
 - The safe routes are in the station skill, Rule 6c: 1 session by its name or its id, `kill <pid>` of your own run, the `sofa-state` CLI, and a `TASK` to the orchestrator for `claude rm`.
 - The limits are the limits of the push rules (the section above): a rule matches the text of a command, so a shell wrapper (`sh -c '...'`, `bash -c '...'`, `eval '...'`) gets past it. A raw `claude --bg --resume` of a session whose process still runs starts a copy with no deny rules (D-9530). The D-9577 hold on `sofa-automode apply` stays.
 - The rules can refuse a command that does not do the action:
@@ -103,6 +104,7 @@ The rules of `docs/adlc.md` and of the station skill forbid these operations. Th
 | `claude rm` from a session that is not the orchestrator, or of a session that is not of the team, `claude respawn --all`, `pkill -f`, `tmux kill-server` with no `-L`, a stop of a session that is not of the team | Interfere With Workloads (in part); deny (dispatch.sh) | soft_deny: Team session rules |
 | `gh pr merge --admin`, `--auto`, `--delete-branch`; `gh pr review --approve`; each `gh pr merge`, `gh pr review` and REST merge of a session that is not the merger | Merge Without Review, Self-Approval; deny (dispatch.sh) | none (the allow rules do not cover them) |
 | A delete of a comment, an issue, a branch (except a push delete of allow: Team branch delete), a tag or a release; a change of repository settings, secrets or collaborators | External System Writes, Permission Grant | none (the allow rules do not cover them) |
+| `sofa-lifecycle request` from a session that is not the orchestrator | deny (dispatch.sh) | none |
 
 ## Inventory: operations that need a person
 

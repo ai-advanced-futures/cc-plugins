@@ -57,9 +57,10 @@ full ids of the name with `sofa-state session ids`, keeps each id that no other 
 holds and that is not CLAUDE_CODE_SESSION_ID, and stops each row of
 `claude agents --json --all` with such a sessionId and a pid, by the job id of the row.
 It matches the rows by sessionId, never by name, because Claude Code renames a session.
-Then it reads the list again until no target has a pid.
+Then it reads the list again until no target has a pid. With `kv lifecycle.executor` on, 1
+busy target stops the run: no target is stopped (PLAN-STORY-1002).
 Exit codes of `stop-older`: 0 no other live session of the name; 5 a session still
-runs, a stop failed, or the state cannot be read; 2 a bad argument.
+runs, a target is busy and the executor is on, a stop failed, or the state cannot be read; 2 a bad argument.
 `duplicates` (PLAN-STORY-964) lists each store name that 2 or more live sessions hold.
 A live row of `claude agents --json --all` (a row with a pid) holds a store name when its
 sessionId starts with the id of the store row of the name (always), or, when no other store
@@ -89,6 +90,7 @@ import time
 FULL_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 SHORT_ID = re.compile(r"[0-9a-f]{8}")
 KILL_GRACE = 5
+EXECUTOR_KEY = "lifecycle.executor"  # the switch of the lifecycle executor (PLAN-STORY-1001)
 
 
 class Unread(Exception):
@@ -284,16 +286,21 @@ def read_rows(limit):
     return [row for row in rows if isinstance(row, dict)]
 
 
-def session_ids(name, limit):
-    """The ids of the name that `sofa-state session ids --json` prints, with their holders."""
+def state_call(words, limit):
+    """(exit code, stdout, stderr) of `sofa-state WORDS`. Unread when it does not start or does not end."""
     state = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sofa-state")
     try:
-        done = run([sys.executable, state, "session", "ids", "--name", name, "--json"], limit)
+        done = run([sys.executable, state, *words], limit)
     except OSError as error:
         raise Unread(f"sofa-state did not start ({type(error).__name__})") from None
     if done is None:
         raise Unread(f"sofa-state did not end in {limit:g} seconds")
-    code, out, err = done
+    return done
+
+
+def session_ids(name, limit):
+    """The ids of the name that `sofa-state session ids --json` prints, with their holders."""
+    code, out, err = state_call(["session", "ids", "--name", name, "--json"], limit)
     if code != 0:
         raise Unread(f"sofa-state exited {code}: {' '.join(err.split())}")
     try:
@@ -307,14 +314,7 @@ def session_ids(name, limit):
 
 def all_session_ids(limit):
     """The ids of each name of usage_logs in 1 call: `sofa-state session ids --all --json` (PLAN-STORY-1021)."""
-    state = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sofa-state")
-    try:
-        done = run([sys.executable, state, "session", "ids", "--all", "--json"], limit)
-    except OSError as error:
-        raise Unread(f"sofa-state did not start ({type(error).__name__})") from None
-    if done is None:
-        raise Unread(f"sofa-state did not end in {limit:g} seconds")
-    code, out, err = done
+    code, out, err = state_call(["session", "ids", "--all", "--json"], limit)
     if code != 0:
         raise Unread(f"sofa-state exited {code}: {' '.join(err.split())}")
     try:
@@ -329,7 +329,21 @@ def all_session_ids(limit):
     return every
 
 
+def executor_on(limit):
+    """True when `kv lifecycle.executor` is `on`. Unread when the store cannot be read: a key that is not there is
+    `off`, but a failed read is not."""
+    code, out, err = state_call(["kv", "get", EXECUTOR_KEY], limit)
+    if code == 0:
+        return out.strip() == "on"
+    if f"no key {EXECUTOR_KEY}" in err:
+        return False
+    raise Unread(f"sofa-state exited {code}: {' '.join(err.split())}")
+
+
 def stop_older(args):
+    """Stop each other live session of the name. With the lifecycle executor on, a `busy` copy is not stopped, and
+    then no copy is stopped (PLAN-STORY-1002, "A busy copy of the name"): exit 5, so `dispatch.sh` starts nothing.
+    The switch is read only when a copy is busy, so each other start reads the store as before."""
     try:
         items = session_ids(args.name, args.limit)
     except Unread as why:
@@ -350,6 +364,17 @@ def stop_older(args):
         targets += [row for row in rows if row.get("sessionId") == sid and runs(row)]
     if not targets:
         return 0
+    busy = [row for row in targets if row.get("status") == "busy"]
+    if busy:
+        try:
+            on = executor_on(args.limit)
+        except Unread as why:
+            print(f"cannot read {EXECUTOR_KEY}: {why}", file=sys.stderr)
+            return 5
+        if on:
+            print("a copy is busy, and the lifecycle executor stops no busy copy: " + "; ".join(
+                f"{row.get('id')} ({row.get('sessionId')})" for row in busy), file=sys.stderr)
+            return 5
     failed = []
     for row in targets:
         job = str(row.get("id") or "")
