@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.9.29
+
+- The template rule "Cards go through decision-judge" and the orchestrator role now give 1 route for a card: decision-judge writes it, and the orchestrator forwards it unchanged to hitl in the same turn. The old text said that the orchestrator never sends a card to hitl, so a card could stop there and reach no person (PLAN-STORY-1185). `docs/adlc.md` gets a new template version, so `/sofa:start` asks you to approve its migration and waits for the merge of that pull request. Approve it. The migration finds the rule by its text, so a repository can have the rule at another number. When your rule names a decision of your team for another route, the migration keeps it.
+
 ## 22.9.28
 
 - With the dispatch gate on, stations that stall together now open a hold of the full factory when the route, the host or the account of 1 of them is `unknown`. Before, the gate dropped the unknown value, so the hold could be too small, and a station on another route could start. To get a smaller hold, set the store key `dispatch.account` or `dispatch.account.<station>`, and set `ANTHROPIC_BASE_URL` for a launch on `bedrock`, `vertex` or `foundry`.
