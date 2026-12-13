@@ -103,7 +103,7 @@ The rules that are the same for all roles are in the `sofa:station` skill, which
 7. Posts in the team chat. Only hitl, requests and the chat-connector post in the team chat. A post is a message or a card that the team sends to the chat; a reaction is not a post. A user step never goes to the chat: it goes to chores as `BLOCKED · user step`. Each post writes the route key of its thread or card, unless that thread or card has a key already. The key names the role that owns the replies: `chat.route.<adapter>.<id>` in Slack or the generic chat, with the `id` of the thread, and the card key of the role in Teams. A reply in a thread or on a card with a key uses that key, so the chat-connector routes each reply.
 8. A Claude run on the subscription is not money. A session, a subagent, a workflow, or a live test (`claude -p`, `claude --bg`) that runs on the Claude subscription uses the quota of the subscription, and it costs no money. Do not ask for a confirmation for it, and do not call it a "paid run". It is not a reason for `BLOCKED · decision`, for a hitl card, or for `hard to reverse` or `irreversible`. When a proof needs a live run, make it. Money is only a cost that the team pays per use: a call to a paid API with an API key (for example the Anthropic API with `ANTHROPIC_API_KEY`), a paid service, or a plan change. Show that cost before you run it, as the decision tables say (section 4, "Decision tables"). To check if a run uses an API key, run `[ -n "$ANTHROPIC_API_KEY" ] && echo api-key || echo subscription`. Never print the key.
 9. The GitHub GraphQL budget. Each session follows Rule 3c of the `sofa:station` skill. The required check of `main` is `ci-required`. The merger reads it by REST at the head commit. The plugin merger and `merge-gate-ci-wait` read only `ci-required`.
-10. Cards go through decision-judge. The orchestrator sends each `ASK` of a role and each `BLOCKED · decision` to decision-judge, also an item of its own. Only decision-judge sends a card to hitl, with its `Judge:` line. The orchestrator never writes or sends a card to hitl itself, except the recommendation card `REC-<n>` of the queue fill. hitl sends a card with no `Judge:` line back to the orchestrator as `BLOCKED · team`, also a `TASK` that asks hitl to put a question to a person, and does not post it.
+10. Cards go through decision-judge. The orchestrator sends each `ASK` of a role and each `BLOCKED · decision` to decision-judge, also an item of its own. Only decision-judge writes a card, with its `Judge:` line, and it sends the card to the orchestrator as an `ASK` for hitl. The orchestrator forwards it unchanged to hitl in the same turn. The orchestrator never writes a card itself, except the recommendation card `REC-<n>` of the queue fill. hitl sends a card with no `Judge:` line back to the orchestrator as `BLOCKED · team`, also a `TASK` that asks hitl to put a question to a person, and does not post it.
 11. One voice in chat. In each Slack or Teams message for a person, speak as the factory in the first person singular. Describe what I do, not a transfer to another role. Keep role names, session names and IDs, request IDs, `seq` values, question IDs, decision IDs, work order IDs, store keys, and paths out of the text. A PR, issue, roadmap item, or ADR ID that the person can open is allowed. Keep internal details in the store and internal messages. This rule applies to cards, answers, summaries, digests, and PR posts, also when the source text has an internal header. It wins over a `from <role>` card header in chat, but changes no GitHub issue comment format. The chat roles read `<skill folder>/references/chat-messages.md` for this rule and the Slack message marks.
 
 ## 3. Roles
@@ -116,7 +116,7 @@ Tier: `always` sessions start with the team. `on demand` sessions start at the f
 | hitl | `always` | `claude-sonnet-5-5` | `medium` | `300k` | `Concise` | 1 | Always running | station, loop, slack:* | `ASK` messages, Slack threads | `ANSWER` messages, digest |
 | requests | `always` | `claude-sonnet-5-5` | `medium` | `300k` | `Explanatory` | 1 | Always running | station, loop, knowledge:ask, slack:* | A request from a human | `TASK` to the orchestrator, answers to humans |
 | chat-connector | `always` | `claude-sonnet-5-5` | `low` | `300k` | `Concise` | 1 | Slack is set up (section 1 `Slack` is a channel), or Teams or the generic adapter is set up (`sofa-chat show`); then always running | station, chat-watch | Slack and generic events of the spools, Teams events of the chat inbox, `ANSWER` of the orchestrator | `TASK` to hitl, requests or the orchestrator, answers in Slack or Teams |
-| decision-judge | `on demand` | `claude-opus-5-5` | `high` | `400k` | `Concise` | 1 | A `BLOCKED · decision`, or an `ASK` for hitl | station, knowledge:ask | `BLOCKED · decision` cards | `ANSWER`, or `ASK` to hitl |
+| decision-judge | `on demand` | `claude-opus-5-5` | `high` | `400k` | `Concise` | 1 | A `BLOCKED · decision`, or an `ASK` for hitl | station, knowledge:ask | `BLOCKED · decision` cards | `ANSWER`, or `ASK` for hitl (the orchestrator forwards it) |
 | scribe | `on demand` | `claude-sonnet-5-5` | `medium` | `300k` | `Concise` | 1 | A `learn:`, `validate` or `lower` task | station, knowledge:learn, knowledge:validate | Facts, answers, results | Pages in the `knowledge` brain, veracity updates |
 | tracker | `on demand` | `claude-haiku-5-5` | `medium` | `200k` | `Concise` | 1 | The orchestrator asks for assignment, claim coordination, or board publication | station, plan:read, plan:assign, plan:publish | Plan item, actual working station, existing Project | Responsibility, claim report, board publication |
 | plan-auditor | `on demand` | `claude-sonnet-5-5` | `high` | `300k` | `Concise` | 1 | Each merge on `main`, and every 30 minutes | station, loop, plan:read, plan:status, wrapup | Merges, selected Plan, state store | Checked Plan corrections, Sofa projections and metrics |
@@ -203,7 +203,7 @@ Plan store of the factory
   → implementer: code PR with the Proofs block → REVIEW
   → reviewer (code, Proofs block, autonomous decisions), verifier (functions, product line), security and code-quality, at the same time
        request changes → implementer fixes → the same roles again (max 3 rounds)
-       after 3 rounds  → decision-judge → hitl ASK
+       after 3 rounds  → decision-judge → card → orchestrator forwards it unchanged → hitl
   → merger: squash merge, also when the PR is behind main; on a conflict the merger updates the branch (a merge, or a rebase with a lease push) and the review roles check the new head → author runs `wrapup`
   → tester: e2e tests from the verifier scenarios → test PR → reviewer and verifier, at the same time → merger
   → plan-auditor: approved Plan completion after code and required tests merge; Sofa projections and metrics
@@ -219,7 +219,7 @@ feature done on main
   → monitoring watches the feature for the healthy window
        healthy → monitoring requests approved Plan status released for stories and feature → Plan check → plan-auditor writes Sofa projections and metrics
        not healthy → troubleshooter → root cause → TASK to the orchestrator (implementer or operator)
-       no metric to watch → 1 ASK to hitl
+       no metric to watch → 1 ASK → decision-judge → card → orchestrator forwards it unchanged → hitl
   → feedback and ux-quality propose a proof-of-intent score and improvements → hitl confirms → planner writes stories
 ```
 
@@ -229,7 +229,7 @@ feature done on main
 any role: BLOCKED · decision (with the result of knowledge:ask) → orchestrator
   → decision-judge: knowledge:ask (station Rule 2), assessor subagent (level, confidence, reversibility, visibility), cross-check
        cell = decide → ANSWER to the orchestrator (line `decided by: decision-judge (...)`), decision in the state store, TASK to scribe
-       cell = ask    → hitl: card → human → ANSWER → decision-judge validates the pages it used (scribe)
+       cell = ask    → card → orchestrator forwards it unchanged → hitl → human → ANSWER → decision-judge validates the pages it used (scribe)
   → orchestrator sends the ANSWER to the role that asked, and to the planner or the architect when a rule or an ADR changes
   → hitl: daily digest of the autonomous decisions. A veto by number → ASK, and the pages lose veracity
 ```
