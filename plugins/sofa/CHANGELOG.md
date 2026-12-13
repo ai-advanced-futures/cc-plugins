@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.9.24
+
+- The hold message of `sofa-automode apply` and `sofa-automode migrate` gives the `sofa-resume-probe` command alone on the last line, with the full path of the program and with quotation marks where a word needs them. You can paste it in a shell. When `docs/adlc.md` gives no team prefix that the probe accepts, the message says so and gives no command.
+
 ## 22.9.23
 
 - With the dispatch gate on, the check of a restart compares the route, the host and the account of the next start. The check of a rescue and the check before a new work order compare the last launch record and the next start, and a hold on 1 of the 2 pauses them. `dispatch.sh` tries 1 more time to write a launch record that fails. When the second try also fails, a warning names the station, and the start goes on.
