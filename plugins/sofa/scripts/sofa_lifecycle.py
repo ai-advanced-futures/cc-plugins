@@ -548,11 +548,18 @@ def unavailable_record(con, a):
 
 def k14(con, a):
     """K14 (PLAN-STORY-1003), the last check, in the transaction of the checks: the dispatch gate. Paused gives
-    `shared-hold`; an admitted probe goes on. A request that K1 to K13 refuse never reaches K14."""
+    `shared-hold`; an admitted probe goes on. A request that K1 to K13 refuse never reaches K14.
+    The gate compares the next start (PLAN-STORY-1169). A respawn can have the route and the host of its launch
+    record or of this environment, so a rescue gives the 2 profiles; its account label is the one of the store now
+    (D-12183)."""
     if not gate.gate_on(con):
         return None
-    verdict, _hold, _scope = gate.check(con, a.station, "lifecycle", gate.last_profile(con, a.station),
-                                        request=a.request, generation=a.expect_generation)
+    coming = gate.next_start(con, a.station)
+    saved = None
+    if a.kind == "rescue" and coming is not None:
+        saved = dict(gate.last_profile(con, a.station), account=coming["account"])
+    verdict, _hold, _scope = gate.check(con, a.station, "lifecycle", coming, request=a.request,
+                                        generation=a.expect_generation, coming=saved)
     return "shared-hold" if verdict == "paused" else None
 
 

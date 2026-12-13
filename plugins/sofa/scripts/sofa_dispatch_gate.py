@@ -133,6 +133,15 @@ def route_host(env):
     return route, host
 
 
+def next_start(con, station):
+    """The profile of the next start of STATION from this process (PLAN-STORY-1169): the route and the host of its
+    environment, and the account label of the store. None when the station has no launch record (D-12179)."""
+    if last_profile(con, station) is None:
+        return None
+    route, host = route_host(os.environ)
+    return {"route": route, "host": host, "account": account_of(con, station)}
+
+
 def profile_of_record(con, rec):
     """The profile of 1 stall record (PLAN-STORY-1128 D1, D-12031): the last row of its station and generation at or
     before its time, else the last row of its station at or before its time. A --resume and a respawn open a
@@ -400,8 +409,10 @@ def healthy_progress(con, h, since):
 
 # --- the check of 1 dispatch (the caller holds BEGIN IMMEDIATE) ---
 
-def check(con, station, kind, profile, request=None, generation=None, dry_run=False):
-    """Return ('allowed'|'paused'|'probe', hold, scope). The caller commits (or rolls back on dry_run)."""
+def check(con, station, kind, profile, request=None, generation=None, dry_run=False, coming=None):
+    """Return ('allowed'|'paused'|'probe', hold, scope). The caller commits (or rolls back on dry_run).
+    COMING is an optional second profile: a hold applies when 1 of the 2 profiles is in its scope."""
+    profiles = [profile] if coming is None else [profile, coming]
     now = now_s()
     if not dry_run:
         evaluate(con, now)
@@ -410,7 +421,7 @@ def check(con, station, kind, profile, request=None, generation=None, dry_run=Fa
         if h["scope"] == EXECUTOR:
             if kind == "lifecycle":
                 found.append(h)
-        elif station != EXECUTOR and in_scope(h["scope"], profile):
+        elif station != EXECUTOR and any(in_scope(h["scope"], p) for p in profiles):
             found.append(h)
     if not found:
         return "allowed", None, None
@@ -531,6 +542,7 @@ def cmd_check(con, a):
     if a.kind == "launch" and lifecycle_launch(con, a.station):
         print("allowed lifecycle-op")
         return 0
+    coming = None
     if a.station == EXECUTOR:
         prof = None
     elif a.settings is not None or a.profile_from_env:
@@ -538,12 +550,16 @@ def cmd_check(con, a):
         prof = {"route": r, "host": h, "account": account_of(con, a.station)}
     else:
         prof = last_profile(con, a.station)
+        if a.kind == "task":
+            # The session that runs uses the launch record, and its next start uses `next_start` (D-12177). Limit:
+            # the environment is the one of the caller of this check (D-12178).
+            coming = next_start(con, a.station)
     gen = a.generation
     if gen is None and prof is not None and a.station != EXECUTOR:
         gen = prof.get("generation")
     tx(con)
     try:
-        verdict, hold, scope = check(con, a.station, a.kind, prof, a.request, gen, a.dry_run)
+        verdict, hold, scope = check(con, a.station, a.kind, prof, a.request, gen, a.dry_run, coming)
         con.rollback() if a.dry_run else con.commit()
     except BaseException:
         if con.in_transaction:

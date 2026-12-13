@@ -700,10 +700,10 @@ if [ -z "$resume" ]; then
   [ -z "$older" ] || printf '%s\n' "$older" >&2
 fi
 
-# The older session is stopped by now, so a profile that fails does not stop the start (D-12154).
+# The older session is stopped by now, so a profile that fails 2 times does not stop the start (D-12154).
 gate_rc=0
-gate_profile > /dev/null || gate_rc=$?
-[ "$gate_rc" -eq 0 ] || echo "dispatch.sh: warning: sofa-dispatch-gate profile exited $gate_rc; no profile row; the start goes on" >&2
+gate_profile > /dev/null || gate_profile > /dev/null || gate_rc=$?
+[ "$gate_rc" -eq 0 ] || echo "dispatch.sh: warning: sofa-dispatch-gate profile exited $gate_rc; no launch record; the dispatch gate can use an old profile for $name; the start goes on" >&2
 
 out="$(cd "$cwd" && "${cmd[@]}" 2>&1 || true)"
 
