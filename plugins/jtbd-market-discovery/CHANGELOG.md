@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.12.19
+
+- `write-run` finds the step of a need when its step text starts with the step number and ends with the full title of that step, for example `1 - Check the invoice` or `4 PLAN: Check the invoice`. Before, such a text stopped the run with "names no step of p2.json", and the run wrote no graph page.
+
 ## 1.12.18
 
 - The `p4.json` example of the skill `phase-4-time-task-analysis` has `effort_baseline.hourly_rate` and `error_baseline.cost_per_error`, the 2 keys that phase 7 reads, and the other keys that phase 4 writes.
