@@ -1,5 +1,11 @@
 # Changelog
 
+## 22.9.18
+
+- `sofa-stall-detect` scans each station, also after 1 bad transcript. A transcript with very deep JSON nesting, or with a `uuid` that is not in the UUID form, gives `<station> unread`, and the scan goes on. It accepts a session ID only in the UUID form, so a session ID with a path opens no file (PLAN-STORY-1157).
+- An API error with the name `rate_limit` is a reached usage limit and gets the cause `usage`, not `other`.
+- The 600 seconds of an open retry run start at the first retry record of that run. An older error or an older retry run of the same episode does not count. The detector stays off.
+
 ## 22.9.17
 
 - `sofa-state` gets the commands `pilot settings` and `pilot mark`, and the table `start_marks` (PLAN-STORY-1154). `pilot mark` records that a background job started with the 5 API stall watchdog values, and the lifecycle executor gets a function that reads this mark. No start of a station calls these commands yet, so each start works as before.
