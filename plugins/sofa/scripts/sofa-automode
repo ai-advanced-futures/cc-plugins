@@ -63,6 +63,7 @@ import argparse
 import json
 import os
 import re
+import shlex
 import signal
 import stat
 import subprocess
@@ -479,10 +480,12 @@ def cmd_migrate(args):
         raise Fail(f"--from {old} is the current Repository row of docs/adlc.md; no change", code=2)
     name = adlc_value(adlc_text(args.repo), "Repository")
     if old.lower() not in [n.lower() for n in repo_names(args.repo, name)]:
+        # A person pastes this command: each word is quoted, and the program has its full path (PLAN-STORY-1161).
+        save = shlex.join([str(HERE / "sofa-state"), "--db", str(args.repo / ".sofa" / "state.db"), "kv", "set",
+                           ALIAS_KEY, old])
         raise Fail(f"--from {old} is not a known name of this repository ({name}); no change. The entries with this "
                    "mark can be the rules of another factory. Only if it is an old name of this repository, save it "
-                   f"with sofa-state --db {args.repo}/.sofa/state.db kv set {ALIAS_KEY} {old}, then run migrate "
-                   "again.", code=2)
+                   f"with the command on the next line, then run migrate again.\n{save}", code=2)
     hold_check(args.repo)
     mark, lists = render(args.repo, args.bot, args.repo_alias, args.public_repo)
     notes = []
