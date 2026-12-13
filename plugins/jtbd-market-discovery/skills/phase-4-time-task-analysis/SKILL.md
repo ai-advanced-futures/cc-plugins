@@ -33,15 +33,30 @@ For each job step, quantify:
 
 ```json
 {
-  "target_user": "HR Manager",
-  "hourly_rate": 85,
-  "baseline_costs": {
-    "total_hours_per_month": 18,
-    "total_cost_per_month": 1530,
-    "by_step": [
-      {"step_id": "S01", "hours": 6, "cost": 510}
-    ]
-  }
+  "job": "Get to destinations on time",
+  "frequency": {"value": "daily", "numeric": 365, "confidence": "high", "source": "industry surveys"},
+  "time_baseline": {
+    "total_minutes": 45,
+    "breakdown": {"UNDERSTAND": 5, "PLAN": 10, "EXECUTE": 25, "ASSESS": 5},
+    "confidence": "medium",
+    "source": "customer interviews"
+  },
+  "effort_baseline": {
+    "people_involved": 1,
+    "hourly_rate": 35,
+    "labor_cost_per_execution": 26.25,
+    "confidence": "high"
+  },
+  "error_baseline": {
+    "error_rate_percent": 15,
+    "cost_per_error": 50,
+    "error_cost_per_execution": 7.50,
+    "confidence": "medium",
+    "source": "estimated from lateness frequency"
+  },
+  "total_cost_per_execution": 33.75,
+  "annual_cost_per_customer": 12318.75,
+  "high_impact_needs": []
 }
 ```
 
