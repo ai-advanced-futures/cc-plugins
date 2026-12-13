@@ -98,7 +98,7 @@ Risk metrics:
 5. **EFFORT BASELINE:**
    - Work out: "How many people are typically involved?"
    - Get headcount and roles
-   - Calculate person-hours: [TIME] × [PEOPLE]
+   - Add the time of each person in 1 execution. Write this sum, and not the elapsed time, to `time_baseline.total_minutes`, and make its `breakdown` add up to the same sum
    - Work out: "What's the typical hourly rate?"
      - Use role-based rates if multiple people
      - Industry averages are acceptable
@@ -145,13 +145,14 @@ Risk metrics:
 
 10. **SUMMARIZE BASELINE:**
     - Compile all metrics into baseline summary
-    - Calculate total cost per job execution:
-      - Labor: $X
-      - Errors: $Y
-      - Risk: $Z
-      - Total: $X + $Y + $Z
-    - Calculate annual cost (if frequency known):
-      - Total cost × Frequency × 365 (or 52, or 12)
+    - Calculate the 4 costs of `p4.json` from its other numbers:
+      - `labor_cost_per_execution = total_minutes / 60 × hourly_rate`
+      - `error_cost_per_execution = error_rate_percent / 100 × cost_per_error`
+      - `total_cost_per_execution = labor_cost_per_execution + error_cost_per_execution`
+      - `annual_cost_per_customer = total_cost_per_execution × frequency.numeric`
+    - `total_minutes` is the time of all people of 1 execution, so it already counts each person of `people_involved`
+    - `frequency.numeric` is the number of executions in 1 year, for example 365 for a daily job, 52 for a weekly job and 12 for a monthly job
+    - When step 8 gives a risk cost of 1 execution, add it to `total_cost_per_execution` too, and show it on its own line of the summary
     - This sets the economic ceiling for solutions
 
 11. **FINALIZE BASELINE DATA:**

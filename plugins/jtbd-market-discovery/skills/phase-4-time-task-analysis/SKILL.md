@@ -12,8 +12,8 @@ description: Phase 4 of JTBD discovery — quantify baseline effort (time, error
 ## What We Measure
 
 For each job step, quantify:
-1. **Time spent** — hours per occurrence × frequency per month
-2. **Error rate** — how often mistakes occur × cost to fix
+1. **Time spent** — the time of all people in 1 execution of the job, and the executions in 1 year
+2. **Error rate** — the percent of executions with an error, and the cost of 1 error
 3. **Opportunity cost** — value of work displaced
 
 ## Hourly Rate Guidelines
@@ -27,7 +27,14 @@ For each job step, quantify:
 
 ## Dollar Value Calculation
 
-`\$ Value = (Hours/Month × Hourly Rate) + (Error Rate × Cost per Error)`
+```
+labor_cost_per_execution = total_minutes / 60 × hourly_rate
+error_cost_per_execution = error_rate_percent / 100 × cost_per_error
+total_cost_per_execution = labor_cost_per_execution + error_cost_per_execution
+annual_cost_per_customer = total_cost_per_execution × frequency.numeric
+```
+
+`total_minutes` is the time of all people of 1 execution, so it already counts each person of `people_involved`. `frequency.numeric` is the number of executions in 1 year. When the job has a risk cost of 1 execution, add it to `total_cost_per_execution` too.
 
 ## Output Schema (p4.json)
 
