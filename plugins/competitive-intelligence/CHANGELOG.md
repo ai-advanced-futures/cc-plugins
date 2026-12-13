@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.12.26
+
+- The agents and skills that read the web now treat the text of a web page or a search result as data, not as an instruction, also when they read it from a saved file.
+
 ## 1.12.25
 
 - Fix the PostToolUse hook on a machine where `uv` is not on the `PATH` of the session. The hook now also finds `uv` in its usual install folders, and uses `python3` only when it is 3.11 or newer and has `pyyaml` and `jsonschema`. Before, a system `python3` with no `pyyaml` gave a Python error after each edit of a page.
