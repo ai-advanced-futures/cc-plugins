@@ -38,7 +38,7 @@ C4Container
         Container(user_skills, "User Skills", "Markdown", "discover, quick-validate, wtp-check — entry points for three workflow modes")
     }
     Rel(user, discover, "Invokes /jtbd-market-discovery:discover")
-    Rel(discover, helpers, "Starts one helper for each phase with the Skill tool; answers through answers.json")
+    Rel(discover, helpers, "Starts one helper for each phase except phase 5 with the Skill tool; answers through answers.json")
     Rel(discover, jtbd_state, "Reads/writes session state")
     Rel(helpers, jtbd_state, "Writes pN.json outputs")
     Rel(jtbd_state, session_store, "Atomic file writes")

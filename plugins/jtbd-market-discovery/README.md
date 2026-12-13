@@ -226,7 +226,7 @@ Do you only need to test a price?
 
 ## How it works
 
-The `discover` skill asks the questions in your conversation. It runs the phases itself, and it starts one fresh helper for each phase, one at a time. Between the starts, it runs the scripts with `uv run`. A helper is a forked skill: the `discover` skill starts it with the `Skill` tool and waits for its reply. Each helper reads its inputs from disk, writes its output to `.jtbd-market-discovery/<session>/pN.json`, and ends.
+The `discover` skill asks the questions in your conversation. It runs the phases itself, and it starts one fresh helper for each phase that has a helper, one at a time. Phase 5, the survey design, has no helper: the skill does it itself. Between the starts, it runs the scripts with `uv run`. A helper is a forked skill: the `discover` skill starts it with the `Skill` tool and waits for its reply. Each helper reads its inputs from disk, writes its output to `.jtbd-market-discovery/<session>/pN.json`, and ends.
 
 - **Small context.** Each helper uses about 5 to 10 thousand tokens. A single conversation that does all phases reaches about 143 thousand.
 - **Safe state.** The output of each phase is on disk. A run survives a context compaction.
