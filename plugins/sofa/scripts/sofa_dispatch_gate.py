@@ -161,11 +161,11 @@ def last_profile(con, station):
 
 
 def scope_of(profiles):
-    """G5: each key that is the same and known in each profile; else `factory`."""
-    if not profiles or any(p is None for p in profiles):
+    """G5: each key that is the same in each profile. With no such key, no profile or 1 unknown value: `factory`,
+    because the unknown key can be the key that the stations share (D-12251)."""
+    if not profiles or any(p is None or any(p[k] == "unknown" for k in KEYS) for p in profiles):
         return "factory"
-    keys = [f"{k}={profiles[0][k]}" for k in KEYS
-            if profiles[0][k] != "unknown" and all(p[k] == profiles[0][k] for p in profiles)]
+    keys = [f"{k}={profiles[0][k]}" for k in KEYS if all(p[k] == profiles[0][k] for p in profiles)]
     return ";".join(keys) if keys else "factory"
 
 
