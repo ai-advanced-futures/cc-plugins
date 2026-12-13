@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.12.17
+
+- The 9 helpers of `discover` are forked skills, and the plugin has no `agents/` folder (D-1064). The skill starts each helper with the `Skill` tool, so a helper runs in the foreground in an interactive session too, and the next script of the skill starts only when the helper is done. A helper cannot run a command, start another helper or use a web tool. A setting or a script that names an agent such as `jtbd-market-discovery:job-identifier` in the `Agent` tool must use the `Skill` tool with the same name. When a run stops at a checkpoint and its turn is over, type `/jtbd-market-discovery:discover continue` to go on: a plain reply in the chat is saved, but it starts no phase.
+
 ## 1.12.16
 
 - Fix the PostToolUse hook on a machine where `uv` is not on the `PATH` of the session. The hook now also finds `uv` in its usual install folders, and uses `python3` only when it is 3.11 or newer and has `pyyaml` and `jsonschema`. Before, a system `python3` with no `pyyaml` gave a Python error after each edit of a page.

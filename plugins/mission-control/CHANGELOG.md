@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.35.3
+
+- The back-stop hook no longer watches the agents of `jtbd-market-discovery`, because that plugin ships no agent now: its helpers are forked skills. The hook reads agent starts only, so it gives no warning or stop for these skills. With an older `jtbd-market-discovery` that still has agents, the hook no longer warns about, or stops, a start of one of them outside the mission plan.
+
 ## 3.35.2
 
 - Fix the PostToolUse hook on a machine where `uv` is not on the `PATH` of the session. The hook now also finds `uv` in its usual install folders, and uses `python3` only when it is 3.11 or newer and has `pyyaml` and `jsonschema`. Before, a system `python3` with no `pyyaml` gave a Python error after each edit of a page.
