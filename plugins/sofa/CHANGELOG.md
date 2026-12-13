@@ -1,5 +1,14 @@
 # Changelog
 
+## 22.9.22
+
+- The local live page of the floor (`/sofa:floor live server`) answers only its own address, and takes an action only from a page that the running server made.
+  
+  - An address with another name or another port gets the answer 403. Open the address that the command prints, or the same address with `localhost`. An SSH tunnel must use the same port at its 2 ends.
+  - A script that sends an action must first read the page, and send the value of its field `token` with the action. An action with no token, or with the token of an earlier server, gets the answer 403 and is not sent.
+  - After a new start of the server, an action of an old page says that it was not sent, and gives a link that opens the floor.
+  - An action with a body that is too long, that has no correct length, or that does not arrive in 5 seconds is refused.
+
 ## 22.9.21
 
 - With the lifecycle executor on, a restart reads the live sessions again after the Count check and does not stop a station that became busy. With the dispatch gate on, a start that is refused writes no launch record. A launch record that cannot be written now gives a warning, and the start goes on.
