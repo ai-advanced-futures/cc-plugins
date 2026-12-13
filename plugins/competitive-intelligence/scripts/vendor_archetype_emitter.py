@@ -123,6 +123,7 @@ def main(argv=None) -> int:
             "classification_path": f"{_OUT_SUBDIR}/{_ARTIFACT}",
             "archetype": out["archetype"],
             "seat_anchor": out["seat_anchor"],
+            "best_in_class_pattern": out["best_in_class_pattern"],
             "produced_at": produced_at,
             "done": True,
             "completed_skills": _COMPLETED_SKILLS,

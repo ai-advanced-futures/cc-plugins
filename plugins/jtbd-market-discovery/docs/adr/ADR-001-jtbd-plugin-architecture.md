@@ -425,11 +425,11 @@ The original v1.0 architecture specified a single sequential SKILL.md workflow. 
 
 ### Decision
 
-The `discover` skill runs the 10 phases in the main conversation (v1.9.0; it replaced an orchestrator agent). The skill:
-- Starts each phase as a fresh sub-agent with the `Agent` tool, one at a time, in the foreground (little context accumulates in the skill)
-- Runs the scripts with `uv run` between the agent starts. No agent has `Bash`, so no agent runs code that the model writes (D-266, FEATURE-26)
+The `discover` skill runs the 10 phases in the main conversation (v1.9.0; it replaced an orchestrator agent). Since PLAN-STORY-918 (2026-12-12), each helper of a phase is a forked skill of the plugin, not an agent. The skill:
+- Starts each phase as a fresh subagent, one at a time, in the foreground (little context accumulates in the skill). It starts each helper with the `Skill` tool: a helper has `context: fork` and `background: false`, so the turn of the skill waits for its reply. It starts no helper with the `Agent` tool
+- Runs the scripts with `uv run` between the helper starts. No helper has `Bash`, so no helper runs code that the model writes (D-266, FEATURE-26)
 - Persists all state to `.jtbd-market-discovery/{session}/pN.json` files (compact-resilient)
-- Runs Phase 3 with 4 agents (one per job-step group), one at a time, then runs `jtbd_state.py merge-needs`. An agent that runs in the background returns in a new turn that has no tool grant from the skill (D-377)
+- Runs Phase 3 with 4 helper starts (one per job-step group), one at a time, then runs `jtbd_state.py merge-needs`. An agent that runs in the background returns in a new turn that has no tool grant from the skill (D-377), and an agent goes to the background in an interactive session. So each helper is a forked skill
 - Runs Phase 8 after Phase 7, because segmentation reads `p7.json`
 - Can be resumed: re-reading `state.json` → resuming from `current_phase`
 
@@ -437,12 +437,12 @@ The `discover` skill runs the 10 phases in the main conversation (v1.9.0; it rep
 
 | Component | v1.0 | v1.2.0 |
 |-----------|------|--------|
-| Execution model | Sequential SKILL.md | Skill + fresh sub-agents |
+| Execution model | Sequential SKILL.md | Skill + fresh subagents (forked skills) |
 | State persistence | Context window only | `.jtbd/{session}/pN.json` files |
 | Context per session | ~143k tokens | ~5-10k tokens (skill only) |
-| Phase 3 | Sequential | 4 agents, one at a time |
+| Phase 3 | Sequential | 4 helper starts, one at a time |
 | Phases 7+8 | Sequential | Sequential: 8 after 7 |
-| Agent tools | Wide | `Read, Write` (`Glob` for two), no `Bash` |
+| Helper tools | Wide | The exact files in the `allowed-tools` line of each helper; `Bash` and `Agent` in its `disallowed-tools` line |
 | Resume capability | None | Re-read state.json, resume from current_phase |
 | Python helper | None | `scripts/jtbd_state.py` |
 
@@ -451,7 +451,7 @@ The `discover` skill runs the 10 phases in the main conversation (v1.9.0; it rep
 | Aspect | Pro | Con |
 |--------|-----|-----|
 | Context efficiency | 95% reduction in context usage | More complex orchestration logic |
-| Fresh context | Each phase starts clean | The skill starts the 4 Phase 3 agents one at a time, so Phase 3 is slower |
+| Fresh context | Each phase starts clean | The skill starts the 4 Phase 3 helpers one at a time, so Phase 3 is slower |
 | Resilience | Zero data loss across compaction events | File I/O dependency (disk required) |
 | Resume | Full session resume capability | State schema must be versioned |
 
