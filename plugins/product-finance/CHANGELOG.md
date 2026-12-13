@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.16.12
+
+- The description of 14 skills now says what the skill gives, when to use it ("Use when" with example requests), and which other skill to use for a near task. Before, most descriptions had 6 to 12 words and did not say when to use the skill. The description of `instrumentation-planner` did not change. No skill name and no skill body changed, so the user changes nothing.
+
 ## 0.16.11
 
 - `/product-finance:setup` can now run `result_name.py`, the script of the plugin that gives the time. Before, the command had no permission for it, so Claude Code refused the call, or asked the person to approve it. `assumptions.json` then had no `created_at` and no `updated_at`. The command now writes both times from the output of the script.

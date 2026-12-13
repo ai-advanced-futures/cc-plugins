@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.4.6
+
+- The skills `getting-prs-green`, `getting-prs-approved` and `getting-prs-merged` are removed from code-review. Only the pr-flow plugin holds them now. To drive a PR to green, approved or merged, install the pr-flow plugin and call `pr-flow:getting-prs-green`, `pr-flow:getting-prs-approved` or `pr-flow:getting-prs-merged`. The names `code-review:getting-prs-<x>` do not exist. code-review does not install pr-flow for you.
+- `references/loop-engine.md`, `references/base-sync.md` and `scripts/base_strict.py` are removed with the 3 skills, because no other part of code-review reads them. The pr-flow plugin holds them.
+- The texts of code-review that name the 3 skills now use the `pr-flow:` names and say that the pr-flow plugin gives them.
+- The description of `code-review:reviewing-prs` is shorter (636 characters, was 1,030, above the limit of 1,024). The skill does the same steps.
+- The description of `code-review:reviewing-goal-achievement` now says that only `code-review:reviewing-prs` calls it.
+
 ## 1.4.5
 
 - `getting-prs-green` Step 0 now checks for uncommitted changes to tracked files before it moves to the PR branch, and stops with the `tracked-changes` line. Before, it moved to the PR branch and ran `git reset --hard`, which deleted the changes. To continue, commit or stash the changes, then run the skill again (PLAN-STORY-830).

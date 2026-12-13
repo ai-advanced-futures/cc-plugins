@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.5.11
+
+- The 4 framework lenses now load as skills: `value-ip:helmer-7-powers`, `value-ip:blue-ocean-errc`, `value-ip:christensen-disruption` and `value-ip:moore-core-context`.
+  Before, each lens file was in `skills/lenses/<name>/`, one folder too deep, so Claude Code did not load it.
+  Each lens file is now in `skills/<name>/SKILL.md`, and the framework agents, `/value-ip:analyze` and the README read the new path.
+  The frontmatter name of each lens is now `value-ip:<folder>`. The old names (`value-ip:assess-7-powers`, `value-ip:apply-blue-ocean`, `value-ip:assess-disruption`, `value-ip:assess-core-context`) did not load, so no call of a skill changes.
+  The description of each lens, and of `value-ip:ip-extraction`, now says what the skill finds, when to use it, how it differs from the other lenses, and which agent reads it.
+  If a tool of yours reads `skills/lenses/<name>/SKILL.md`, change the path to `skills/<name>/SKILL.md`.
+  The output format of each lens now says that the `DEBATE POSITION` block is only for a run by a framework agent of `/value-ip:analyze`, so a direct call of a lens ends with no debate text.
+
 ## 1.5.10
 
 - Fix the PostToolUse hook on a machine where `uv` is not on the `PATH` of the session. The hook now also finds `uv` in its usual install folders, and uses `python3` only when it is 3.11 or newer and has `pyyaml` and `jsonschema`. Before, a system `python3` with no `pyyaml` gave a Python error after each edit of a page.

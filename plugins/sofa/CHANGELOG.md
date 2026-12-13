@@ -1,5 +1,13 @@
 # Changelog
 
+## 22.9.27
+
+- Three skills load less text. No step has a change of its text, and the user changes nothing.
+  
+  - `sofa:station`: about 8,100 words at the start of each session, where it had about 10,300. The steps of the 3 subsections of Rule 8 ("After the merger updates your branch", "A prep `TASK`" and "A prep drop `TASK`") are now in the new file `references/station/pr-author.md`. Rule 8 keeps each heading with a short text that says when the section applies and tells the author of the PR to read its section of the file in full before the first command. A citation of "station Rule 8" with a heading name still finds its section. The folder `skills/station/evals/` holds the test cases that compare the skill before and after this change.
+  - `/sofa:setup`: the skill file holds the default run, about 4,000 words, where it had about 10,300. The text of each optional step is now in 1 file of `references/setup/`: step 2.5 (the factory skills), step 4.5 (the auto mode rules), step 5a (Slack), step 5b (Teams), step 5c (a generic chat adapter), step 5.5 (the GitHub App), steps 5.6 and 5.6.1 (the publication), step 5.7 (the floor configuration), step 5.8 (the Board configuration), step 5.9 (the Definition of Done) and step 5.10 (messages from the other sessions). Each step keeps its heading and its number in the skill file, with the condition of the step and the name of its file, so a fix such as `/sofa:setup (step 5.8)` works as before. A run reads the file of a step only when it does that step. The skill file now also says what `<skill folder>` is.
+  - `sofa:readiness`: the list of the items (about 1,230 words) is now in the new file `references/readiness-items.md`. The skill file keeps the heading "The items" and names the file and the cases in which a run reads it: the user asks what an item means, or the script prints an item with no detail or no fix. A normal run reads only the output of `scripts/readiness.py`. The skill now has a `Read` grant for that 1 file, so a run with strict permissions can open it.
+
 ## 22.9.26
 
 - With the lifecycle executor on, a restart reads the live sessions after each launch that failed and after the second launch. When a launch can have started a session under another name, the station is held as `launch-unknown`, with the job IDs. The orchestrator role says how to find that session before a new start.

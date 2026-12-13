@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.12.15
+
+The description of each of the 33 skills now says what the skill does and when to use it. The description of a skill that a user starts gives 2 to 4 phrases that a user says. Where 2 skills are near, the description names the other skill and its task. The 3 runner skills (`marketing-brand-runner`, `marketing-funnel-runner`, `marketing-launch-runner`) each name their command and its result, and say that only a coach plugin calls them. No skill name and no skill body changed. You do nothing.
+
 ## 1.12.14
 
 ### Fixed

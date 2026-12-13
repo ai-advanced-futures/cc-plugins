@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.2
+
+- pr-flow is now the only plugin with the skills `pr-flow:getting-prs-green`, `pr-flow:getting-prs-approved` and `pr-flow:getting-prs-merged`. The code-review plugin does not hold them, so only 1 skill answers a request. The README says this.
+- `references/pr-flow.md` names `pr-flow:getting-prs-approved` by its full name.
+
 ## 0.1.1
 
 - `getting-prs-green` Step 0 now checks for uncommitted changes to tracked files before it moves to the PR branch, and stops with the `tracked-changes` line. Before, it moved to the PR branch and ran `git reset --hard`, which deleted the changes. To continue, commit or stash the changes, then run the skill again (PLAN-STORY-830).
