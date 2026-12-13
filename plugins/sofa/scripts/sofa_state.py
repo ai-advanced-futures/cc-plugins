@@ -504,6 +504,9 @@ CREATE TABLE IF NOT EXISTS effects (
 -- PLAN-STORY-1078, conventions-26: 1 row for each PR that waits for a review role, with the session that has its TASK.
 CREATE TABLE IF NOT EXISTS review_waits (
     pr INTEGER, role TEXT, session TEXT, since TEXT, PRIMARY KEY (pr, role));
+-- PLAN-STORY-1154: 1 row for each background job that got the watchdog values of WATCHDOG_ENV at its start.
+CREATE TABLE IF NOT EXISTS start_marks (
+    job TEXT PRIMARY KEY, station TEXT NOT NULL, max_wait_ms INTEGER NOT NULL, marked_at TEXT NOT NULL);
 """
 
 INTERACTION_KINDS = ["ask", "answer", "veto", "request", "defect"]
@@ -8783,7 +8786,7 @@ ROW_TABLES = {
                  "places": [("items", "session")],
                  "refs": [("items", "session"), ("heartbeats", "name"), ("usage", "session"),
                             ("usage_calls", "session"), ("usage_children", "session"), ("usage_logs", "name"),
-                            ("messages", "from_name"), ("messages", "to_name")]},
+                            ("messages", "from_name"), ("messages", "to_name"), ("start_marks", "station")]},
 }
 # The rows of each section of the snapshot: the query of build_snapshot (decisions_24h takes the time 24 hours ago).
 PLACE_QUERIES = {"queue": "SELECT item FROM queue ORDER BY position",
@@ -9104,6 +9107,105 @@ def cmd_session_remove(con, a):
 def cmd_session_rename(con, a):
     """Give 1 session whose name the snapshot guard refuses a new name."""
     change_row(con, a, "sessions", a.name, a.to)
+
+
+# --- the watchdog pilot and the start mark of a session (PLAN-STORY-999, PLAN-STORY-1154) ---
+
+# The 5 values of the pilot. No other file has a copy: `pilot settings`, `pilot mark` and the reader
+# `watchdog_values` of sofa_lifecycle.py use this constant.
+WATCHDOG_ENV = {
+    "CLAUDE_BYTE_STREAM_IDLE_TIMEOUT_MS": "180000",
+    "CLAUDE_STREAM_IDLE_TIMEOUT_MS": "300000",
+    "CLAUDE_STREAM_FIRST_BYTE_TIMEOUT_MS": "180000",
+    "CLAUDE_CODE_RETRY_WATCHDOG": "1",
+    "CLAUDE_CODE_RETRY_WATCHDOG_MAX_WAIT_MS": "600000",
+}
+WATCHDOG_MAX_WAIT_MS = int(WATCHDOG_ENV["CLAUDE_CODE_RETRY_WATCHDOG_MAX_WAIT_MS"])
+PILOT_KEY = "pilot.watchdog"
+_JOB = re.compile(r"[0-9a-f]{8}")
+
+
+def pilot_settings_json(a):
+    """The --settings value as an object. The message never holds the text: it can hold a secret."""
+    try:
+        data = json.loads(a.settings)
+    except (ValueError, RecursionError):
+        data = None
+    if not isinstance(data, dict):
+        raise UsageError(f"pilot {a.sub}: --settings is not a JSON object; nothing written", 2)
+    return data
+
+
+def watchdog_pilot(con):
+    """The pilot key as an object, or None when it is off. A bad key raises ValueError with the cause (no key text)."""
+    row = con.execute("SELECT value FROM kv WHERE key = ?", (PILOT_KEY,)).fetchone()
+    if row is None or row[0] == "off":
+        return None
+    try:
+        key = json.loads(row[0])
+    except (TypeError, ValueError, RecursionError):
+        raise ValueError("it is not JSON") from None
+    if not isinstance(key, dict) or set(key) != {"sessions", "env", "approved_by"}:
+        raise ValueError("it is not an object with exactly sessions, env and approved_by")
+    names = key["sessions"]
+    if not isinstance(names, list) or not names or not all(isinstance(n, str) and _NAME.fullmatch(n) for n in names):
+        raise ValueError("sessions is not a list of 1 or more session names")
+    if key["env"] != WATCHDOG_ENV:
+        raise ValueError("env is not exactly the 5 values of the pilot")
+    by = key["approved_by"]
+    if not isinstance(by, str) or not DECISION_ID_RE.fullmatch(by):
+        raise ValueError("approved_by is not a decision id")
+    if con.execute("SELECT 1 FROM decisions WHERE id = ?", (by,)).fetchone() is None:
+        raise ValueError("approved_by is not in the decision log")
+    return key
+
+
+def cmd_pilot_settings(con, a):
+    """Print the settings JSON of a fresh start: with the 5 values when the pilot names the station, else the text as
+    it came. A bad key or a store that cannot be read gives 1 warning and the text as it came, so it stops no start."""
+    data = pilot_settings_json(a)
+    out = a.settings
+    try:
+        key = watchdog_pilot(con) if con is not None else None
+        if key is not None and a.station in key["sessions"]:
+            env = data.get("env", {})
+            if not isinstance(env, dict):
+                raise ValueError("the env of --settings is not an object")
+            out = json.dumps({**data, "env": {**env, **WATCHDOG_ENV}})
+            print(f"dispatch.sh: {a.station} starts with the watchdog pilot values ({key['approved_by']})",
+                  file=sys.stderr)
+    except ValueError as e:
+        print(f"sofa-state: warning: {PILOT_KEY}: {e}; no pilot value set", file=sys.stderr)
+    except sqlite3.Error:
+        print(f"sofa-state: warning: {PILOT_KEY}: the store cannot be read; no pilot value set", file=sys.stderr)
+    print(out)
+
+
+def cmd_pilot_mark(con, a):
+    """Record that the job got the watchdog values. It reads the JSON that the session got, and not the key, because
+    the key can change after the start."""
+    env = pilot_settings_json(a).get("env")
+    if not isinstance(env, dict) or any(env.get(k) != v for k, v in WATCHDOG_ENV.items()):
+        print("no mark")
+        return
+    if not _JOB.fullmatch(a.job):
+        raise UsageError("pilot mark: --job is not 8 characters of 0-9a-f; nothing written", 2)
+    if not _NAME.fullmatch(a.station):
+        raise UsageError("pilot mark: --station is not a session name; nothing written", 2)
+    con.execute("BEGIN IMMEDIATE")
+    row = con.execute("SELECT station FROM start_marks WHERE job = ?", (a.job,)).fetchone()
+    if row is not None:
+        con.rollback()
+        if row["station"] != a.station:
+            raise UsageError(f"pilot mark: the job {a.job} has the mark of another station; nothing written", 2)
+        print(f"{a.job} has its mark; no change")
+        return
+    refuse_retired(con, a, "sessions", a.station, "--station")
+    refuse_private_key(con, "pilot mark", "sessions", a.station)
+    con.execute("INSERT INTO start_marks (job, station, max_wait_ms, marked_at) VALUES (?, ?, ?, ?)",
+                (a.job, a.station, WATCHDOG_MAX_WAIT_MS, a.at))
+    con.commit()
+    print(f"marked {a.job}")
 
 
 # --- output helpers ---
@@ -9907,6 +10009,18 @@ def build_parser():
               "is its holder (a read command)")
     sp.add_argument("--station", required=True)
     sp.add_argument("--json", action="store_true")
+    pw = group("pilot", "the watchdog pilot of a fresh start and its start mark (PLAN-STORY-1154)")
+    sp = leaf(pw, "settings", cmd_pilot_settings, "print the settings JSON of a fresh start, with the 5 watchdog values "
+              "when kv pilot.watchdog names the station, else as it came (a read command; exit 2 when the JSON is not "
+              "an object)")
+    sp.add_argument("--station", required=True)
+    sp.add_argument("--settings", required=True, help="the settings JSON of the start")
+    sp.set_defaults(read_only=True)
+    sp = leaf(pw, "mark", cmd_pilot_mark, "record that a job started with the 5 watchdog values; prints no mark when "
+              "the JSON does not hold them; exit 2 for a bad job ID or a job with the mark of another station")
+    sp.add_argument("--station", required=True)
+    sp.add_argument("--job", required=True, help="the 8 characters of the job ID")
+    sp.add_argument("--settings", required=True, help="the settings JSON that the session got")
     sp = leaf(i, "round", cmd_item_round, "print the round of a work order: 1, plus each reopen (a read command; exit "
               "2 when the work order has no row)")
     sp.add_argument("--id", required=True)

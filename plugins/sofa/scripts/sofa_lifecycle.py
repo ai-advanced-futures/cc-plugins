@@ -27,10 +27,12 @@ import time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 _spec = importlib.util.spec_from_file_location("sofa_state_for_lifecycle", os.path.join(HERE, "sofa_state.py"))
+assert _spec is not None and _spec.loader is not None
 ss = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(ss)
 _gspec = importlib.util.spec_from_file_location("sofa_dispatch_gate_for_lifecycle",
                                                 os.path.join(HERE, "sofa_dispatch_gate.py"))
+assert _gspec is not None and _gspec.loader is not None
 gate = importlib.util.module_from_spec(_gspec)
 _gspec.loader.exec_module(gate)
 
@@ -202,6 +204,21 @@ def attempts_used(con, station):
 
 def uncertain_effect(con, station):
     return con.execute("SELECT 1 FROM effects WHERE station = ? AND outcome = 'uncertain'", (station,)).fetchone()
+
+
+def watchdog_values(con, rows, station, session):
+    """`proven` when the process of SESSION started with the watchdog values of STATION, else `unknown`
+    (PLAN-STORY-1154). ROWS is the result of agents(). The start mark of the job is the proof. A copy of the session
+    has another job, so it is not proven. A `/clear` keeps the job, so the job ID is not compared with SESSION."""
+    hits = [r for r in rows if r.get("sessionId") == session]
+    job = hits[0].get("id") if len(hits) == 1 else None
+    if not isinstance(job, str) or not _SHORT.fullmatch(job):
+        return "unknown"
+    try:
+        mark = con.execute("SELECT station, max_wait_ms FROM start_marks WHERE job = ?", (job,)).fetchone()
+    except sqlite3.Error:
+        return "unknown"
+    return "proven" if mark is not None and tuple(mark) == (station, ss.WATCHDOG_MAX_WAIT_MS) else "unknown"
 
 
 # --- the lock (E3) ---
