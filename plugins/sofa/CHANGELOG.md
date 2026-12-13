@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.9.26
+
+- With the lifecycle executor on, a restart reads the live sessions after each launch that failed and after the second launch. When a launch can have started a session under another name, the station is held as `launch-unknown`, with the job IDs. The orchestrator role says how to find that session before a new start.
+
 ## 22.9.25
 
 - Each part of sofa accepts the same team prefixes: 1 to 32 characters of `a-z`, `0-9`, `.`, `_` and `-`, with a small letter or a digit first. `sofa-resume-probe` now accepts a name with `.` and `_`, `dispatch.sh` starts a session whose store name has a `.`, and the prefix question of `/sofa:setup` gives the form.
