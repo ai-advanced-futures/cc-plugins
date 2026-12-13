@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.9.17
+
+- `sofa-state` gets the commands `pilot settings` and `pilot mark`, and the table `start_marks` (PLAN-STORY-1154). `pilot mark` records that a background job started with the 5 API stall watchdog values, and the lifecycle executor gets a function that reads this mark. No start of a station calls these commands yet, so each start works as before.
+
 ## 22.9.16
 
 - The table `people` of the state store has a new column `teams_id`, the ID of the person in Microsoft Teams (the Entra object ID). `sofa-people list` shows it as its last column, and `list --json` gives the key `teams_id`.
