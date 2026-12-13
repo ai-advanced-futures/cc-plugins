@@ -656,21 +656,24 @@ print(json.dumps(s, separators=(",", ":")))' "$settings" "$name")" || fail "coul
 fi
 
 # PLAN-STORY-1003, D-11995: with `kv dispatch.gate` on, a launch (fresh or --resume) first
-# records its dispatch profile and asks the dispatch gate. Exit 8 of the gate (paused) stops the
-# start with exit 8. Exit 5 (the store cannot be read) stops the start with exit 8 only when the gate
-# read `dispatch.gate = on`; else 1 warning, and the start goes on. No store: the gate exits 0 and
-# makes no store. A launch of the lifecycle executor (SOFA_LIFECYCLE_OP) is not checked (L1).
+# asks the dispatch gate. Its dispatch profile is recorded directly before the call of claude, so a
+# start that the gate or stop-older refuses leaves no profile row (PLAN-STORY-1164). Exit 8 of the
+# gate (paused) stops the start with exit 8. Exit 5 (the store cannot be read) stops the start with
+# exit 8 only when the gate read `dispatch.gate = on`; else 1 warning, and the start goes on. No
+# store: the gate exits 0 and makes no store. A launch of the lifecycle executor (SOFA_LIFECYCLE_OP) is not checked (L1).
 # On --dry-run the 2 calls write nothing.
 gate_cmd="${DISPATCH_SOFA_DISPATCH_GATE:-$(cd "$(dirname "$0")" && pwd)/sofa-dispatch-gate}"   # test variable
 gate_dry=()
 [ "$dry_run" -eq 0 ] || gate_dry=(--dry-run)
 gate_resume=()
 [ -z "$resume" ] || gate_resume=(--resume)
+gate_profile() {
+  (cd "$cwd" && python3 "$gate_cmd" profile --station "$name" --settings "$settings" ${gate_resume[@]+"${gate_resume[@]}"} ${gate_dry[@]+"${gate_dry[@]}"})
+}
 gate_rc=0
-gate_out="$(cd "$cwd" && python3 "$gate_cmd" profile --station "$name" --settings "$settings" ${gate_resume[@]+"${gate_resume[@]}"} ${gate_dry[@]+"${gate_dry[@]}"} 2>&1 \
-  && python3 "$gate_cmd" check --station "$name" --kind launch --settings "$settings" ${gate_dry[@]+"${gate_dry[@]}"} 2>&1)" || gate_rc=$?
+gate_out="$(cd "$cwd" && python3 "$gate_cmd" check --station "$name" --kind launch --settings "$settings" ${gate_dry[@]+"${gate_dry[@]}"} 2>&1)" || gate_rc=$?
 # C1: a dry run prints the profile line of the gate (route, host and account, never a credential).
-[ "$dry_run" -eq 0 ] || printf '%s\n' "$gate_out" | grep '^profile ' >&2 || true
+[ "$dry_run" -eq 0 ] || gate_profile 2>&1 | grep '^profile ' >&2 || true
 case "$gate_rc" in
   0) ;;
   8) echo "dispatch.sh: paused by the dispatch gate: ${gate_out##*paused }; no session started" >&2; exit 8 ;;
@@ -696,6 +699,11 @@ if [ -z "$resume" ]; then
   fi
   [ -z "$older" ] || printf '%s\n' "$older" >&2
 fi
+
+# The older session is stopped by now, so a profile that fails does not stop the start (D-12154).
+gate_rc=0
+gate_profile > /dev/null || gate_rc=$?
+[ "$gate_rc" -eq 0 ] || echo "dispatch.sh: warning: sofa-dispatch-gate profile exited $gate_rc; no profile row; the start goes on" >&2
 
 out="$(cd "$cwd" && "${cmd[@]}" 2>&1 || true)"
 

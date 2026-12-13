@@ -584,6 +584,13 @@ def request_steps(con, a, caller):
             else:
                 adlc = a.adlc or default_adlc()
                 early = count_restart(adlc, role, n)
+                if early is None:
+                    # The Count check takes time: read the sessions again (PLAN-STORY-1164). This read is the last
+                    # step before BEGIN IMMEDIATE, so a new check before the stop goes before it.
+                    try:
+                        rows, unread = agents(), False
+                    except Unread:
+                        rows, unread = [], True
         now = ss.now_iso()
         con.execute("BEGIN IMMEDIATE")
         try:
