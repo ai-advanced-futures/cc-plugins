@@ -1,5 +1,12 @@
 # Changelog
 
+## 22.9.19
+
+- `dispatch.sh` gives each session that is not the orchestrator 2 more deny rules: `Bash(sofa-lifecycle request*)` and `Bash(*/sofa-lifecycle request*)`. A live session gets them at its next fresh start.
+- New stop: `sofa-lifecycle` refuses an argument before `request` with exit 2, and it writes nothing. A run of `sofa-lifecycle --db <path> request ...` worked before. Put `--db` after `request`: `sofa-lifecycle request --db <path> ...`. The other commands keep `--db` before their name.
+- A run of the file `sofa_lifecycle.py` by Python does no operation and exits 2. Run the command `sofa-lifecycle`.
+- When `lifecycle.executor` is `on`, a restart stops no busy copy of the station name. The request ends as `held` with the result `busy-copy`. When `dispatch.sh` exits 5 after the stop of the station, the request ends as `held` with the result `stopped-no-launch`, and the executor does no second start. When the executor is off, a fresh start stops the older sessions of the name as before.
+
 ## 22.9.18
 
 - `sofa-stall-detect` scans each station, also after 1 bad transcript. A transcript with very deep JSON nesting, or with a `uuid` that is not in the UUID form, gives `<station> unread`, and the scan goes on. It accepts a session ID only in the UUID form, so a session ID with a path opens no file (PLAN-STORY-1157).
