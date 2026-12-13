@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.12.21
+
+- When you type a plain reply such as `continue` at a checkpoint of `discover`, the run now replies only with the command to type. It starts no script and no helper, and it does not save the reply to a file. The command `/jtbd-market-discovery:discover continue` reads your reply from the conversation. Before, the run could ask for a permission or call a script that Claude Code refused.
+
 ## 1.12.20
 
 - ### Fixed
