@@ -75,7 +75,7 @@ Markdown, human-editable, read by **all** executor skills. Five sections:
    the ASD-STE100 voice rule that every line of review text obeys.
 2. **Deterministic gates (never re-flag)** — the repo's own lint/typecheck/CI/secret-scan
    commands, discovered at setup. A lens must never surface what a gate already owns; the
-   lifecycle skills run these as the CI-equivalent gate.
+   lifecycle skills of the pr-flow plugin run these as the CI-equivalent gate.
 3. **Repo invariants** — the mined, repo-specific rules.
 4. **Lens registry** — the authoritative list of active lenses, as a Markdown table
    (`| name | when | skill path |`; see `templates/the-bar.md` §4 for the row grammar), where
@@ -86,7 +86,7 @@ Markdown, human-editable, read by **all** executor skills. Five sections:
    `reviewing-goal-achievement`) run on every review and need no row.
 5. **PR flow** — the unattended-approval level (`advisory`, `owner-safe`, or `full`), the
    allowed paths, the code-owner protection, and the review route. `--approve` reads it before
-   it approves, and `getting-prs-approved` reads it before it asks for a review. No section means
+   it approves, and `pr-flow:getting-prs-approved` reads it before it asks for a review. No section means
    `owner-safe`. [references/pr-flow.md](references/pr-flow.md) gives the format.
 
 ## Half 2 — Execute
@@ -127,17 +127,18 @@ Shipped skills that run the review against the generated contract:
   `achieved`, `partially achieved`, `not achieved`, or `undetermined`. Every review runs it, and
   every report carries a `**Goal check:**` line. A `not achieved` verdict and an `undetermined`
   verdict each withhold `--approve`. The verdict alone is never a must-fix finding.
-- **`getting-prs-green`** — drives a single PR's checks to all-green: syncs the branch with its
-  base first (a stale branch's checks don't describe what merge will produce), then fetches the
-  failure logs, fixes, gates locally, and pushes — round after round until CI is green or a cap
-  or escalation stops it. Never merges, never approves, never suppresses a finding.
-- **`getting-prs-approved`** — drives a single PR to approval by answering every review comment,
-  running the contract's discovered gates as the CI-equivalent.
-- **`getting-prs-merged`** — drives an approved PR to merged.
 - **`scheduling-pr-reviews`** — routine review of open PRs on a cron cadence. Owns *when* and
   *which*; delegates the review **and the post** to `code-review:reviewing-prs` with the chosen
   posture's flags. It never states the Bar, never enumerates lenses, and never writes to GitHub
   itself.
+
+### The PR lifecycle skills are in the pr-flow plugin
+
+This plugin does not hold the skills `getting-prs-green`, `getting-prs-approved` and
+`getting-prs-merged`. The pr-flow plugin gives them. To drive a PR to green, approved or merged,
+install the pr-flow plugin and call `pr-flow:getting-prs-green`, `pr-flow:getting-prs-approved` or
+`pr-flow:getting-prs-merged`. The 3 skills read the gates and the PR flow section of the contract
+that `/code-review:setup` writes.
 
 ### Shared references
 
@@ -146,13 +147,11 @@ what it needs directly — one level deep, so nothing is reached only through an
 
 | File | Owned behaviour | Read by |
 |------|-----------------|---------|
-| `references/github-access.md` | Resolving `$REPO`/`$N`/`$HEAD_REF`/`$BASE_REF`, and the `gh`-vs-MCP probe | all five executor skills; `bootstrapping` for the `gh` probe |
-| `references/loop-engine.md` | The shared control loop: pacing, the GitHub-thread ledger, worker liveness, the local gate, escalation | the three `getting-prs-*` skills |
-| `references/pr-flow.md` | The format of the PR flow section of the contract, read by `scripts/pr_flow.py` | `reviewing-prs`, `getting-prs-approved`, `bootstrapping` |
-| `references/base-sync.md` | `update-branch` with the strict check, the conflict merge, worktree hygiene, the plain push | `getting-prs-green`, `getting-prs-merged` |
+| `references/github-access.md` | Resolving `$REPO`/`$N`/`$HEAD_REF`/`$BASE_REF`, and the `gh`-vs-MCP probe | `reviewing-prs`, `scheduling-pr-reviews`, `walking-through-prs`; `bootstrapping` for the `gh` probe |
+| `references/pr-flow.md` | The format of the PR flow section of the contract, read by `scripts/pr_flow.py` | `reviewing-prs`, `bootstrapping`; `pr-flow:getting-prs-approved` reads the copy of the pr-flow plugin |
 
 Skill-specific detail stays next to its skill: `reviewing-prs/references/posting.md` (loaded only
-when a posting flag is passed) and `getting-prs-approved/references/codeowners.md`.
+when a posting flag is passed).
 
 ## Half 3 — Explain
 
@@ -258,7 +257,7 @@ comments", and the same key posts your drafts as a comment review.
 /code-review:setup  ─writes─▶  .claude/code-review/contract.md + .claude/skills/reviewing-*
                                      │
                                      ▼
-        reviewing-prs (+ lifecycle skills) ─read the contract─▶ tailored review
+        reviewing-prs (+ pr-flow lifecycle skills) ─read the contract─▶ tailored review
 ```
 
 ## Templates (generator reference, not active skills)

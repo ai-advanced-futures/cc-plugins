@@ -1,6 +1,6 @@
 ---
 name: agentic-pricing-comms
-description: Six stakeholder communication templates for an agentic-pricing transition (Board, CFO, CS, Sales, Customer announcement, Internal FAQ) with the operator-grade-vs-Predictability-Architecture vocabulary rule. Auto-selects templates from a p15-trigger-event artifact.
+description: Drafts stakeholder messages for a change to agentic pricing from six templates (Board, CFO, Customer Success, Sales, customer announcement, internal FAQ). It keeps operator terms out of customer text. Use when the user asks to "announce the pricing change", "draft the board update on agentic pricing" or "write the pricing FAQ", or when sales-comp-gate-review hands off a `p15-trigger-event.json` file.
 audience: mixed
 ---
 

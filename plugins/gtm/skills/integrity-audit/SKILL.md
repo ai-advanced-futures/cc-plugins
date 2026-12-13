@@ -1,6 +1,6 @@
 ---
 name: integrity-audit
-description: Run a full Truth Tier audit on any marketing artifact — surface blocked claims and compute integrity score
+description: Audits one marketing artifact, such as a pitch deck, campaign copy or a sales email, against the Truth Tiers. It classifies each claim, blocks each Tier 5 claim with a rewrite, and writes `truth-tier-audit.json` with an integrity score. Use when the user asks "audit this copy", "check these claims" or "is this pitch honest". For the tier rules alone use integrity-truth-tier-system. For the ethics checklist use integrity-moral-marketing-principles.
 ---
 
 # GTM Audit

@@ -14,7 +14,7 @@ This skill makes a PR-review system in the repository it runs in. It writes thes
 - `REVIEW.md` — one marked block at the repo root, built from the contract (Step 5d).
 - `CLAUDE.md` — one marked router block (Step 5c).
 
-`code-review:reviewing-prs` and the lifecycle skills read the contract at review time. Show the
+`code-review:reviewing-prs` and the lifecycle skills of the pr-flow plugin read the contract at review time. Show the
 user only the draft checklist (Step 3) and the questions (Step 4).
 
 Read both templates before you generate: `${CLAUDE_PLUGIN_ROOT}/templates/the-bar.md` is the
@@ -236,8 +236,8 @@ confirmed answer unchanged into the contract or into `REVIEW.md`.
    comments), `owner-safe` (comments when the running account, one of its teams, or an email
    owner owns a changed path in CODEOWNERS), or `full` (only the protection globs stop it).
    Default: `owner-safe`.
-7. **Review route** — the people (`@login`) or teams (`@org/team`) that `getting-prs-approved`
-   asks for a review. Default: `none` (wait for the review request of GitHub, then escalate).
+7. **Review route** — the people (`@login`) or teams (`@org/team`) that `pr-flow:getting-prs-approved`
+   (a skill of the pr-flow plugin) asks for a review. Default: `none` (wait for the review request of GitHub, then escalate).
 
 ## Step 5 — Generate
 

@@ -1,6 +1,6 @@
 ---
 name: frameworks-plg-playbook
-description: Product-Led Growth playbook — freemium vs. trial model selection, time-to-value optimization, viral hook design, PQL definition, and expansion trigger mapping.
+description: Applies the Product-Led Growth (PLG) playbook. It selects freemium or free trial, shortens the time to value, designs viral hooks, defines the product-qualified lead (PQL) and maps the expansion triggers. Use when the user asks "freemium or free trial", "how do we go product-led", "what is our PQL" or "how do we shorten time to value". To choose between a product-led and a sales-led motion use marketing-gtm-funnel.
 ---
 
 # Product-Led Growth (PLG) Playbook

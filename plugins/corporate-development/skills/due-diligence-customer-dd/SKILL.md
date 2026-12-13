@@ -1,6 +1,6 @@
 ---
 name: due-diligence-customer-dd
-description: Evaluate customer satisfaction, retention, and business health indicators
+description: Assesses the customer base of an acquisition target from NPS, CSAT, churn, net dollar retention and engagement data. It gives satisfaction and retention scores, the concentration risks, the at-risk customers and a GO, CONDITIONAL or NO_GO gate. Use when the user asks "how healthy are the customers of the target", "is their churn a risk", or "does their revenue depend on a few customers". For the revenue and the margins of the target, use due-diligence-financial-dd.
 ---
 
 # Customer Due Diligence

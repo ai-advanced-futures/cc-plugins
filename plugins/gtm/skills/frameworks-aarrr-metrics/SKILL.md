@@ -1,6 +1,6 @@
 ---
 name: frameworks-aarrr-metrics
-description: Dave McClure's Pirate Metrics (AARRR) — five-stage growth funnel with metric definitions, bottleneck identification, and Aha Moment detection.
+description: Applies the AARRR Pirate Metrics of Dave McClure. It measures the five stages (Acquisition, Activation, Retention, Referral, Revenue), finds the bottleneck stage and names the Aha Moment. Use when the user asks "where do we lose users", "which funnel metric do we fix first" or "what is our Aha Moment". To find compounding growth use frameworks-growth-loops. To design a new funnel use marketing-gtm-funnel.
 ---
 
 # Pirate Metrics — AARRR (McClure)

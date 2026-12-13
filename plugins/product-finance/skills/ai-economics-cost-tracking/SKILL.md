@@ -1,6 +1,6 @@
 ---
 name: ai-economics-cost-tracking
-description: Track AI costs per interaction, per user, and as percentage of revenue
+description: Works out the cost of AI features from the total AI cost, the interactions, the active users and the revenue. It gives the cost per interaction, the cost per user per month, the AI cost as a percentage of revenue and the annual cost. Use when the user asks "what does our AI cost per user", "how much of our revenue goes to AI", or wants a cost breakdown by provider. For the value of AI use ai-economics-value-attribution, and for the return use ai-economics-roi-calculation.
 ---
 
 # AI Cost Tracking Skill

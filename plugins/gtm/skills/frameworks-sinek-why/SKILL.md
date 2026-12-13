@@ -1,6 +1,6 @@
 ---
 name: frameworks-sinek-why
-description: Simon Sinek's Golden Circle — start with Why to build belief-driven GTM that buyers follow before they fully understand the What.
+description: Applies the Golden Circle of Simon Sinek. It writes the Why, the How and the What of the business, tests that the Why is authentic and audits each GTM surface for messages that start with the product. Use when the user asks "what is our purpose", "why do we exist", "write our mission" or "our copy starts with features".
 ---
 
 # Golden Circle (Sinek)

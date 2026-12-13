@@ -3,7 +3,7 @@
   "displayName": "code-review",
   "version": "1.4.5",
   "types": "./types/index.d.ts",
-  "description": "Bootstraps a repo-tailored PR review system, executes contract-aware reviews and lifecycle skills, guides engineers through read-only Human in the Loop PR walkthroughs, and walks one PR chunk by chunk in a pane with /code-review:review-pane.",
+  "description": "Bootstraps a repo-tailored PR review system, executes contract-aware reviews, guides engineers through read-only Human in the Loop PR walkthroughs, and walks one PR chunk by chunk in a pane with /code-review:review-pane.",
   "author": {
     "name": "Yassel Piloto",
     "email": "yasselpiloto@gmail.com"

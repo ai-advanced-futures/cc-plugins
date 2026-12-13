@@ -1,6 +1,6 @@
 ---
 name: frameworks-moore-chasm
-description: Geoffrey Moore's Crossing the Chasm — navigate the technology adoption lifecycle and bridge the Chasm through beachhead market selection and the bowling pin strategy.
+description: Applies Crossing the Chasm of Geoffrey Moore. It finds the position in the technology adoption lifecycle, selects a beachhead market, defines the whole product and orders the next segments with the bowling pin strategy. Use when the user asks "why did growth stall after the early adopters", "which beachhead do we select" or "are we ready for the mainstream market". To test if users need the product use frameworks-pmf-signal.
 ---
 
 # Crossing the Chasm

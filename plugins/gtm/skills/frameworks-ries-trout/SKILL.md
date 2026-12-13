@@ -1,6 +1,6 @@
 ---
 name: frameworks-ries-trout
-description: Ries & Trout Positioning — own a single word in the prospect's mind and defend it relentlessly across all GTM surfaces.
+description: Applies the Positioning method of Ries and Trout. It finds the single word that the brand can own in the mind of the buyer, checks that no competitor owns it and tests it with a 6-word line. Use when the user asks "what one word do we own", "how do we differ from our competitors" or "our message says too many things". It starts from the mind of the buyer. To segment the market and select a target first use frameworks-kotler-stp.
 ---
 
 # Ries & Trout Positioning

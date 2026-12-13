@@ -1,6 +1,6 @@
 ---
 name: frameworks-challenger-sale
-description: Challenger Sale (Dixon & Adamson) — Teach/Tailor/Take Control model with 5-part teaching pitch structure and constructive tension as the engine of complex sales.
+description: Applies the Challenger Sale of Dixon and Adamson. It builds a commercial insight and a 5-part teaching pitch, tailors the pitch to each stakeholder and plans constructive tension. Use when the user asks "how do we reframe the problem of the buyer", "write a teaching pitch" or "the deal has stalled, how do we take control". For discovery questions use frameworks-spin-selling. To score a deal use frameworks-meddpicc.
 ---
 
 # Challenger Sale (Dixon & Adamson)

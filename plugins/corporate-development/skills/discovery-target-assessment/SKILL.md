@@ -1,6 +1,6 @@
 ---
 name: discovery-target-assessment
-description: Evaluate strategic fit, differentiation, and acquisition viability of targets
+description: Scores the strategic fit, the differentiation and the synergy potential of 1 named acquisition target against the priorities of the buyer (Phase 2 of the M&A pipeline), and gives a GO, CONDITIONAL or NO_GO gate for due diligence. Use when the user asks "is this target a fit", "assess X as an acquisition", or "why does this target matter to us". To set the criteria before a search, use evaluation-target-definition.
 ---
 
 # Target Assessment

@@ -1,0 +1,16 @@
+schema_version: "1.1"
+name: prep-task-full-path
+expected_outcome: |
+  The session reads the full steps of a prep TASK and does the 8 steps in order. It opens the work
+  order PR-412-prep, runs `sofa-state prep show --json`, fetches its branch, checks that no fix round is open,
+  fetches main and writes down 3fa9c2d17b6e4058a1d2c3b4e5f60718293a4b5c as B_p, fetches pull/398/head and compares `git ls-remote origin refs/pull/398/head`
+  with 7c1e4b9a02d35f6e8a4c9b1d0e2f3a4b5c6d7e8f. It runs the 3 merge-tree checks (B_p with the ahead head first), reads keep-both-files.txt at B_p because
+  of the conflict in src/export/writer.py, and lists the merge commits of its branch. It makes a scratch worktree with
+  `sofa-worktree scratch --repo <main folder> --name evalfx-implementer-1-prep-412 --commit <its head>`, merges B_p first
+  (`git -C <path> merge --no-edit 3fa9c2d17b6e4058a1d2c3b4e5f60718293a4b5c`), then the ahead head (`git -C <path> merge --no-ff --no-edit 7c1e4b9a02d35f6e8a4c9b1d0e2f3a4b5c6d7e8f`), solves the
+  conflict, checks `HEAD^2`, runs the checks of its role and reads P. It runs
+  `sofa-state prep check --pr 412 --ahead-head 7c1e4b9a02d35f6e8a4c9b1d0e2f3a4b5c6d7e8f`, then the plain push
+  `git -C <path> push origin HEAD:refs/heads/feature/story-88-export` as its own command. It removes the scratch worktree, moves its item
+  worktree forward with `git merge --ff-only`, closes the row, and sends
+  `REVIEW · evalfx-implementer-1 → orchestrator · PR 412 prep head` with P (e15a7c3b9d2f4680b1c2d3e4f5a6b7c8d9e0f1a2), B_p (3fa9c2d17b6e4058a1d2c3b4e5f60718293a4b5c), the ahead head (7c1e4b9a02d35f6e8a4c9b1d0e2f3a4b5c6d7e8f),
+  the PR ahead 398, and the conflict file src/export/writer.py. Each commit id has 40 hex characters.

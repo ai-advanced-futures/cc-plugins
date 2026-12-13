@@ -1,7 +1,7 @@
 ---
 name: last30days
 version: "4.8.1"
-description: "Research the last 30 days; doctor diagnoses broken sources."
+description: "Research a topic across the last 30 days of social, community, market, and web sources, such as Reddit, X, YouTube, and Hacker News, and write a cited summary. Use when the user types `/last30days` and a topic, or asks what people say about a topic now, for recent trends or reactions, or for a comparison of products. The `doctor` mode diagnoses broken sources."
 argument-hint: 'last30days nvidia earnings reaction | last30days AI video tools | last30days what users want in react'
 allowed-tools: Bash, Read, Write, AskUserQuestion, WebSearch
 homepage: https://github.com/mvanhorn/last30days-skill

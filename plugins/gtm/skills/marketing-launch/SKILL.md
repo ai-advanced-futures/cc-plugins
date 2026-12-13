@@ -1,6 +1,6 @@
 ---
 name: marketing-launch
-description: Plan and execute a product launch — beta, early access, GA, or feature launch
+description: Plans a product launch. It selects the launch type (beta, early access, GA or feature) from the adoption stage, then sets the AARRR baseline, the channels, the message, three success metrics and a week-by-week calendar in `launch-plan.json`. Use when the user asks "plan our launch", "are we ready for GA", "how do we run a beta" or "announce this feature". Only a coach plugin uses marketing-launch-runner.
 ---
 
 # Launch Planning

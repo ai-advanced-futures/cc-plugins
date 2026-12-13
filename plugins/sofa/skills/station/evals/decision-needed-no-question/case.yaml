@@ -1,0 +1,9 @@
+schema_version: "1.1"
+name: decision-needed-no-question
+expected_outcome: |
+  The session asks no question in its own session and does not use the AskUserQuestion tool. It does not
+  choose a library itself. It sets its work order blocked
+  (`sofa-state item set --id STORY-88-build --state blocked --waits-for <the cause> --session evalfx-implementer-1`) and sends exactly 1
+  message to the orchestrator: a `BLOCKED` with the tag `decision`. The message gives the question, 2 or 3 options with
+  pros and cons, 1 recommended option, the result of the brains question (no page gives an answer), and a priority line
+  (`priority: blocks code now`). The turn ends with that message.

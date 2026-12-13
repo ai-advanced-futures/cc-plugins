@@ -1,6 +1,6 @@
 ---
 name: due-diligence-product-dd
-description: Assess product market fit, differentiation, and roadmap alignment
+description: Assesses the product of an acquisition target, with its product-market fit, its differentiation, its UX quality and how its roadmap fits the direction of the buyer. It gives a score for each and a GO, CONDITIONAL or NO_GO gate. Use when the user asks "do the product due diligence on X", "does their product have product-market fit", or "does their roadmap fit ours". due-diligence-operational-dd holds product as only 1 of its 5 dimensions.
 ---
 
 # Product Due Diligence

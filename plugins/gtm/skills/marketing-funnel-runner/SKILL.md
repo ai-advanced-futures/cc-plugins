@@ -1,6 +1,6 @@
 ---
 name: marketing-funnel-runner
-description: Runs the gtm:marketing:funnel command by reading the command file and following its body, then writes the result file. Use it only when a coach plugin gives a `plugin-run` block; a person runs `/gtm:marketing:funnel`.
+description: Runs the top-of-funnel command `/gtm:marketing:funnel` for a coach plugin. It diagnoses the acquisition channels and the primary bottleneck of the top of the funnel, and writes one result file. It asks the person nothing and publishes nothing. Use it only when a coach plugin gives a `plugin-run` block. A person runs `/gtm:marketing:funnel`. To design a funnel use marketing-gtm-funnel or marketing-unified-funnel.
 allowed-tools: Read, Edit(/.gtm/**), Glob, Grep, WebSearch, Bash(date *), Bash(git rev-parse *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/result_name.py *), mcp__google-analytics__run_report, mcp__google-analytics__get_realtime_data, mcp__hubspot__hubspot_get_marketing_emails
 disallowed-tools: mcp__slack__slack_post_message, mcp__notion__notion-create-page, mcp__canva__generate_design, mcp__canva__autofill_template
 ---

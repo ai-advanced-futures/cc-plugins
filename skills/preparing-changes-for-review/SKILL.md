@@ -1,6 +1,6 @@
 ---
 name: preparing-changes-for-review
-description: Prepare an implementation for review by checking scope, affected callers, documentation, and the repository's required checks before a push or review request.
+description: "Prepare an implementation for review by checking scope, affected callers, documentation, and the repository's required checks. Use after implementation and before a push or a review request, or when the author checks are missing or stale after a fix. This skill gives the author checks. verifying-acceptance runs the product against its criteria, and reviewing-and-resolving-findings judges the change."
 ---
 
 # Prepare changes for review

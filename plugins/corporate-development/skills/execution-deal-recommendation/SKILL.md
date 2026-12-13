@@ -1,6 +1,6 @@
 ---
 name: execution-deal-recommendation
-description: Synthesize findings and provide GO/NO_GO recommendation with executive summary
+description: Combines the findings of all earlier phases into a GO, CONDITIONAL or NO_GO recommendation with an executive memo (Phase 6 of the M&A pipeline). It gives strategic fit, financial attractiveness and operational feasibility scores, an overall deal score, the deal breakers and the conditions. Use when the user asks "do we do this deal", "give me the go or no-go on X", or "write the deal memo".
 ---
 
 # Deal Recommendation

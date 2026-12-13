@@ -1,6 +1,6 @@
 ---
 name: frameworks-spin-selling
-description: Neil Rackham's SPIN Selling — four question types for complex sales discovery, with Implication questions as the engine of urgency creation and a structured discovery call script output.
+description: Applies SPIN Selling of Neil Rackham. It writes Situation, Problem, Implication and Need-payoff questions and a script for a discovery call. Use when the user asks "prepare a discovery call", "which questions do I ask the buyer" or "how do I make the buyer see the urgency". To score a deal use frameworks-meddpicc. For the teaching pitch use frameworks-challenger-sale.
 ---
 
 # SPIN Selling (Rackham)

@@ -1,6 +1,6 @@
 ---
 name: value-ip:ip-extraction
-description: Methodology for identifying and articulating IP claims that survive all 4 framework tests
+description: 'Finds IP claim candidates in an artifact, keeps only the claims that pass all 4 framework tests (Helmer, Blue Ocean, Christensen, Moore), and writes each claim in a fixed form. Use when the user asks "what is the IP here", "is this IP or only a feature", or "write the IP claims of this". The 4 lens skills each score one framework; this skill joins their results. The synthesizer of /value-ip:analyze reads this file.'
 ---
 
 # IP Extraction Methodology

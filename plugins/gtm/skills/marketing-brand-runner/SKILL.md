@@ -1,6 +1,6 @@
 ---
 name: marketing-brand-runner
-description: Runs the gtm:marketing:brand command by reading the command file and following its body, then writes the result file. Use it only when a coach plugin gives a `plugin-run` block; a person runs `/gtm:marketing:brand`.
+description: Runs the brand command `/gtm:marketing:brand` for a coach plugin. It builds the brand identity and the messaging with their proof points, and writes one result file. It asks the person nothing and publishes nothing. Use it only when a coach plugin gives a `plugin-run` block. A person runs `/gtm:marketing:brand`. For brand guidance in a conversation use marketing-brand-identity.
 allowed-tools: Read, Edit(/.gtm/**), Glob, Grep, WebSearch, Bash(date *), Bash(git rev-parse *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/result_name.py *)
 disallowed-tools: mcp__slack__slack_post_message, mcp__notion__notion-create-page, mcp__canva__generate_design, mcp__canva__autofill_template
 ---

@@ -1,6 +1,6 @@
 ---
 name: analysis-cohort-analysis
-description: Perform cohort retention and revenue analysis for customer lifecycle insights
+description: Analyzes retention and revenue by customer cohort, from the start date, the first MRR and the current MRR of each customer. It gives a retention matrix, GRR and NRR for each cohort, the churn patterns and the LTV by cohort. Use when the user asks "how do our cohorts retain", "what is our NRR by cohort", or "where do customers churn". For one LTV and one CAC of the full customer base, use calculations-unit-economics.
 ---
 
 # Cohort Analysis Skill

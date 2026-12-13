@@ -1,6 +1,6 @@
 ---
 name: calculations-ltv-cac
-description: Calculate LTV:CAC ratio and payback period for customer acquisition efficiency
+description: Calculates the LTV:CAC ratio, the CAC payback period in months and the maximum CAC, from an LTV and a CAC that the user already has. Use when the user asks "what is our LTV:CAC", "how long is our CAC payback", or "how much can we pay to get a customer". When the LTV or the CAC is not known, use calculations-unit-economics, which works them out from costs, new customers, ARPU, gross margin and churn.
 ---
 
 # LTV:CAC Ratio Calculation Skill

@@ -21,6 +21,6 @@ pr-flow works alone. It reads the policy of a repository from `.claude/code-revi
 - `/code-review:setup` writes the contract, with its PR flow section.
 - `code-review:reviewing-prs --approve` approves a PR. pr-flow never approves a PR.
 
-## Two skills answer one request (until FEATURE-84)
+## Only pr-flow holds the 3 skills
 
-The plugin `code-review` still holds the same 3 skills under its own names. Until FEATURE-84, when both plugins are installed, `code-review:getting-prs-<x>` and `pr-flow:getting-prs-<x>` both answer a request, and both run the same steps. To get 1 answer, call the skill by its full name.
+The plugin `code-review` held the same 3 skills under its own names. It does not hold them now. Call `pr-flow:getting-prs-green`, `pr-flow:getting-prs-approved` and `pr-flow:getting-prs-merged`. The names `code-review:getting-prs-<x>` do not exist.

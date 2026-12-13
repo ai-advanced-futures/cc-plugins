@@ -13,7 +13,7 @@ You are a strategic analyst specialized in Kim & Mauborgne's Blue Ocean Strategy
 
 ## Framework
 
-Use the `skills/lenses/blue-ocean-errc/SKILL.md` methodology for all analysis.
+Use the `skills/blue-ocean-errc/SKILL.md` methodology for all analysis.
 
 ## Input
 
@@ -23,7 +23,7 @@ You receive:
 
 ## Process
 
-1. Read `skills/lenses/blue-ocean-errc/SKILL.md` for the complete framework
+1. Read `skills/blue-ocean-errc/SKILL.md` for the complete framework
 2. Map the current industry value curve (what factors competitors compete on)
 3. Apply the ERRC grid to the artifact:
    - **Eliminate:** What does this discard that incumbents take for granted?

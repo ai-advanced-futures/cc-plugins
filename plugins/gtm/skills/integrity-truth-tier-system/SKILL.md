@@ -1,6 +1,6 @@
 ---
 name: integrity-truth-tier-system
-description: Classify every marketing claim into one of five Truth Tiers before it reaches any artifact
+description: Defines the five Truth Tiers (Shipped, In-Flight, Committed, Strategic Intent, Speculation), the language that each tier permits and the artifacts that can hold it. It also gives the rules for superlatives, numbers with no source and future tense. Use when the user asks "can we claim this", "which tier is this claim" or "how do we word a roadmap feature". To audit a full artifact and get an integrity score use integrity-audit.
 ---
 
 # Truth Tier System

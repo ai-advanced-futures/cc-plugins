@@ -1,6 +1,6 @@
 ---
 name: marketing-brand-identity
-description: Build complete brand identity — purpose, voice, positioning, and narrative architecture
+description: Builds the full brand identity with five frameworks in sequence (Sinek, Ries and Trout, StoryBrand, Aaker, Pine). It gives the brand identity, the messaging architecture, a voice guide and a purpose statement. Use when the user asks "build our brand", "define our voice and positioning" or "create a messaging framework". For one framework alone use its frameworks-* skill. Only a coach plugin uses marketing-brand-runner.
 ---
 
 # Brand Identity

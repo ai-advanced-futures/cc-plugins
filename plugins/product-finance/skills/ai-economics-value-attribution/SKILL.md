@@ -1,6 +1,6 @@
 ---
 name: ai-economics-value-attribution
-description: Attribute business value to AI features including revenue, productivity, and retention
+description: Puts a money value on what AI features bring, from AI-enabled revenue, premium pricing, hours saved, the churn difference, expansion revenue and faster time to value. Use when the user asks "how much revenue comes from AI", "what value do our AI features create", or must justify AI spend to a CFO or a board. It counts no cost. For the cost use ai-economics-cost-tracking, and for the return use ai-economics-roi-calculation.
 ---
 
 # AI Value Attribution Skill

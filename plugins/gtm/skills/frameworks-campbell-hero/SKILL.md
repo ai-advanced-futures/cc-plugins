@@ -1,6 +1,6 @@
 ---
 name: frameworks-campbell-hero
-description: Joseph Campbell's Hero's Journey applied to brand narrative — cast the customer as hero, the brand as mentor, and compress the 17-stage monomyth into a 5-stage marketing story arc.
+description: Applies the Hero's Journey of Joseph Campbell to brand narrative. It writes a 5-stage story arc with the customer as hero and the brand as mentor. Use when the user asks for a "brand story", a "customer transformation story" or a story for a campaign or an advertisement. For a short message script for a homepage, an email or a one-liner use frameworks-miller-storybrand.
 ---
 
 # Hero's Journey in Brand Narrative (Campbell)

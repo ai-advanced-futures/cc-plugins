@@ -1,6 +1,6 @@
 ---
 name: sales-pitch
-description: Build a pitch deck and narrative using Challenger Sale structure and StoryBrand overlay
+description: Builds a pitch deck outline and its narrative. It uses the 5-part teaching pitch of the Challenger Sale with a StoryBrand overlay, and gives each capability claim a Truth Tier, in `pitch-deck.json`. Use when the user asks "build a pitch deck", "write our sales pitch" or "prepare the customer presentation". For the teaching pitch method alone use frameworks-challenger-sale.
 ---
 
 # Pitch Construction

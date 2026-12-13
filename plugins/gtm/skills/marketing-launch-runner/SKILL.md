@@ -1,6 +1,6 @@
 ---
 name: marketing-launch-runner
-description: Runs the gtm:marketing:launch command by reading the command file and following its body, then writes the result file. Use it only when a coach plugin gives a `plugin-run` block; a person runs `/gtm:marketing:launch`.
+description: Runs the launch command `/gtm:marketing:launch` for a coach plugin. It builds the launch plan with its channels, their year-one targets and the growth motion, and writes one result file. It asks the person nothing and publishes nothing. Use it only when a coach plugin gives a `plugin-run` block. A person runs `/gtm:marketing:launch`. For launch guidance in a conversation use marketing-launch.
 allowed-tools: Read, Edit(/.gtm/**), Glob, Grep, WebSearch, Bash(date *), Bash(git rev-parse *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/result_name.py *), mcp__ahrefs__get_keyword_ideas, mcp__ahrefs__get_search_volume
 disallowed-tools: mcp__slack__slack_post_message, mcp__notion__notion-create-page, mcp__canva__generate_design, mcp__canva__autofill_template
 ---

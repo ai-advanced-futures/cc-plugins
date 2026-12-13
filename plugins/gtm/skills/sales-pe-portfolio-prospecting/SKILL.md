@@ -1,6 +1,6 @@
 ---
 name: sales-pe-portfolio-prospecting
-description: Research PE firm portfolio companies, filter by ICP, enrich via Apollo, score on AI signals and PE urgency, and output a ranked lead list
+description: Builds a ranked lead list from the portfolio of a private equity (PE) firm. It researches the portfolio companies, filters them by the ICP, enriches them through Apollo, and scores the ICP fit, the AI signals and the PE urgency. Use when the user names a PE firm, or asks "find leads in this portfolio" or "which portfolio companies do we target". For prospecting with no PE firm use sales-prospecting.
 ---
 
 # PE Portfolio Prospecting

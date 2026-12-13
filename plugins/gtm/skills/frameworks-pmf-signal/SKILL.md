@@ -1,6 +1,6 @@
 ---
 name: frameworks-pmf-signal
-description: Sean Ellis Product-Market Fit Signal — 40% Rule, survey methodology, retention curve analysis, and the PMF gate that prohibits scaling before fit is confirmed.
+description: Applies the Product-Market Fit (PMF) test of Sean Ellis. It runs the "very disappointed" survey, reads the retention curve, scores the qualitative signals and gives a PMF verdict that gates more GTM spend. Use when the user asks "do we have product-market fit", "are we ready to scale" or "how do we run a PMF survey". To select the market segment to win next use frameworks-moore-chasm.
 ---
 
 # Product-Market Fit Signal (Sean Ellis)

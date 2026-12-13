@@ -176,7 +176,7 @@ plugins/value-ip/
 ├── skills/
 │   ├── setup/, learn/, ask/      # The graph skills
 │   ├── ip-extraction/SKILL.md    # IP claim extraction methodology
-│   └── lenses/               # Four framework SKILL.md files
+│   └── helmer-7-powers/, blue-ocean-errc/, christensen-disruption/, moore-core-context/  # The 4 framework lens skills
 ├── tests/                    # pytest test suite (55 tests)
 ├── SKILL.md                  # Root plugin skill (auto-activation triggers)
 └── README.md                 # This file
@@ -196,7 +196,7 @@ VALUE_IP_REQUIRE_LINKML=1 pytest tests/ -q -rs
 
 ### Adding a Framework Lens
 
-1. Create `skills/lenses/<name>/SKILL.md` — defines the analytical framework
+1. Create `skills/<name>/SKILL.md` with the frontmatter `name: value-ip:<name>` — defines the analytical framework. Claude Code loads a skill only from a folder directly below `skills/`.
 2. Create `agents/<name>-agent.md` — dispatch instructions for the lens agent
 3. Add the agent to the dispatch list in `commands/analyze.md`
 4. Update `ip_extractor.py` if the new lens contributes to IP claim scoring

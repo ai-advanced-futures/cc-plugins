@@ -1,6 +1,6 @@
 ---
 name: frameworks-aaker-brand-equity
-description: David Aaker's Brand Identity System — build a multi-dimensional brand identity across four perspectives, distinguishing core from extended identity, anchored by a brand essence word.
+description: Applies the Brand Identity System of David Aaker. It describes the brand as product, person, symbol and organization, separates the core identity from the extended identity, and gives one brand essence word. Use when the user asks "what is our brand personality", "apply the Aaker brand identity model" or "what is our brand essence". For the one word to own against competitors use frameworks-ries-trout. For the full brand identity with five frameworks use marketing-brand-identity.
 ---
 
 # Aaker Brand Identity System

@@ -1,7 +1,7 @@
 # The PR flow section of the contract
 
 Section 5 of `.claude/code-review/contract.md` tells two skills what they can do with no person
-present. `reviewing-prs --approve` reads it before it approves. `getting-prs-approved` Step 1 reads
+present. `reviewing-prs --approve` reads it before it approves. `pr-flow:getting-prs-approved` Step 1 reads
 it before it asks for a review. `scripts/pr_flow.py` is the only reader. For `approve` and `route`, it reads the contract from the
 **base branch** of the PR, as GitHub reads CODEOWNERS. So a PR that changes section 5 does not
 change the gate of its own approval: the new section applies after it merges.
@@ -50,6 +50,6 @@ withholds when the script must read the file list.
 
 ## The review route
 
-`getting-prs-approved` Step 1 asks the `Review route` entries. With no route, it waits 1 wake for
+`pr-flow:getting-prs-approved` Step 1 asks the `Review route` entries. With no route, it waits 1 wake for
 the review request that GitHub makes from CODEOWNERS, then escalates. It never asks other people,
 and it stops on a draft PR. A review or a review request of a bot account does not count as a person asked.

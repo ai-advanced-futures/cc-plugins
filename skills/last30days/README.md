@@ -3,7 +3,7 @@
 This folder contains `last30days` version 4.8.1 from
 [mvanhorn/last30days-skill](https://github.com/mvanhorn/last30days-skill/tree/28fc8d4f40f8a9b53278e562075b78fe333ee417/skills/last30days).
 It includes the Python engine and reference files, not only the skill prompt.
-The instructions are unchanged. [NOTICE](NOTICE) lists the source commit and
+The instructions are unchanged, and the `description` line says when to use the skill. [NOTICE](NOTICE) lists the source commit and
 Python lint and safety fixes. [LICENSE](LICENSE) holds the upstream MIT license.
 
 ## Use

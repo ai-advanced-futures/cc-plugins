@@ -1,6 +1,6 @@
 ---
 name: discovery-deal-sourcing
-description: Identify, qualify, and pipeline acquisition targets from market data
+description: Finds, qualifies and ranks acquisition targets from an investment thesis, search criteria and data sources (Phase 1 of the M&A pipeline). It gives each target a fit score, an acquisition viability score, a synergy score, a pipeline stage and a GO, CONDITIONAL or NO_GO gate. Use when the user asks "find acquisition targets in X", "who can we acquire", or "build a target list". To assess 1 named target, use discovery-target-assessment.
 ---
 
 # Deal Sourcing

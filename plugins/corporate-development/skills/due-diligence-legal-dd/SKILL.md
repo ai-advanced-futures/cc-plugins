@@ -1,6 +1,6 @@
 ---
 name: due-diligence-legal-dd
-description: Review contracts, compliance, and legal risks
+description: Reviews the contracts, the compliance and the legal risks of an acquisition target. It gives contract risk, compliance and litigation risk scores, the change-of-control provisions, the contracts to negotiate again and a GO, CONDITIONAL or NO_GO gate. Use when the user asks "do the legal due diligence on X", "which contracts have a change-of-control clause", or "does the target comply with GDPR".
 ---
 
 # Legal Due Diligence

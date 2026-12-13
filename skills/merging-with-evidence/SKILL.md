@@ -1,6 +1,6 @@
 ---
 name: merging-with-evidence
-description: Merge an authorized change only after checking current revision-bound approvals, required checks, and repository integration evidence, then verify that the merge landed.
+description: "Merge an authorized change only after checking current revision-bound approvals, required checks, and repository integration evidence, then verify that the merge landed. Use in the merge phase, when a reviewed change is ready and a user or repository policy asks for the merge. Review and fix rounds belong to reviewing-and-resolving-findings. Plan and release records after the merge belong to reconciling-delivery-and-release."
 ---
 
 # Merge with evidence

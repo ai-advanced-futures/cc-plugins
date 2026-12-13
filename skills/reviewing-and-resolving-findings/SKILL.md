@@ -1,6 +1,6 @@
 ---
 name: reviewing-and-resolving-findings
-description: Review a change against repository policy, resolve evidenced findings, and repeat the required review after fixes until blocking findings are cleared or work is blocked.
+description: "Review a change against repository policy, resolve evidenced findings, and repeat the required review after fixes until blocking findings are cleared or work is blocked. Use in the review phase, when a prepared change needs a review, when review findings need fixes, or when a new revision needs a recheck. The author checks before the review belong to preparing-changes-for-review."
 ---
 
 # Review and resolve findings

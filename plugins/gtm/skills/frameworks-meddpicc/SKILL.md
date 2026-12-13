@@ -1,6 +1,6 @@
 ---
 name: frameworks-meddpicc
-description: MEDDPICC opportunity qualification — 8 dimensions scored 0-2, forecastability gate at 12/16, Champion test, and gap-closing actions for each dimension.
+description: Applies MEDDPICC opportunity qualification. It scores 8 dimensions of a deal from 0 to 2, tests the Champion, decides if the deal can go into the forecast and gives an action for each gap. Use when the user asks "is this deal real", "qualify this opportunity", "can we forecast this deal" or "run a deal review". It scores one deal. For discovery questions use frameworks-spin-selling. For the teaching pitch use frameworks-challenger-sale.
 ---
 
 # MEDDPICC

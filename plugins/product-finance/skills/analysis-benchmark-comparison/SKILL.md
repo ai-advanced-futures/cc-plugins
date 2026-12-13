@@ -1,6 +1,6 @@
 ---
 name: analysis-benchmark-comparison
-description: Compare financial metrics against industry benchmarks and stage-appropriate targets
+description: Compares the financial metrics of a company with the benchmarks for its stage (early, growth, scale or mature). It gives a quartile rank against peers, the gaps to best in class and the order of the improvements. Use when the user asks "how do our metrics compare", "is our NRR good for our stage", or wants targets for a stage. It takes the metrics as inputs, so use a calculations skill first when a metric is missing.
 ---
 
 # Benchmark Comparison Skill

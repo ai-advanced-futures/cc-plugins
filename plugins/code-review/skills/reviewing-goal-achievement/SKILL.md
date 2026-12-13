@@ -1,6 +1,6 @@
 ---
 name: reviewing-goal-achievement
-description: Compares a PR's stated goal with its diff and returns one verdict — achieved, partially achieved, not achieved, or undetermined. Reads the goal from the PR title and body, from every issue the PR closes with a fixes/closes/resolves keyword, from any plan or spec the diff changes, and from the commit bodies. Built into code-review. Runs on every review, with a contract or without one. /code-review:setup never generates this lens.
+description: Compares a PR's stated goal with its diff and returns one verdict — achieved, partially achieved, not achieved, or undetermined. Reads the goal from the PR title and body, from every issue the PR closes with a fixes/closes/resolves keyword, from any plan or spec the diff changes, and from the commit bodies. Built into code-review. Only code-review:reviewing-prs calls it, on every review, with a contract or without one. /code-review:setup never generates this lens.
 allowed-tools:
   - Read
   - Glob

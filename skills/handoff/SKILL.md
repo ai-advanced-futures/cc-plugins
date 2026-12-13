@@ -1,6 +1,6 @@
 ---
 name: handoff
-description: Compact the current conversation into a handoff document for another agent to pick up. Optionally send it to a named Claude session.
+description: "Compact the current conversation into a handoff document that another agent can continue from, with references to the artifacts and a list of suggested skills. Optionally send it to a named Claude session. Use when the user says \"hand this off\", \"write a handoff\", or \"continue this in a new session\", or wants to pass the work to another agent or session."
 argument-hint: "[@session-name] What will the next session be used for?"
 ---
 

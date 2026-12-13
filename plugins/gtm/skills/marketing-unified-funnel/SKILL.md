@@ -1,6 +1,6 @@
 ---
 name: marketing-unified-funnel
-description: Design the MQL→SAL→SQL handoff system and revenue math connecting marketing and sales
+description: Designs the handoff between marketing and sales. It sets the criteria from MQL to SAL to SQL, the SLAs, the rejection rules and the revenue math. Use when the user asks "sales rejects our leads", "define the lead handoff", "write an SLA for marketing and sales" or "how many leads do we need for the revenue target". For the stage definitions and the motion choice use marketing-gtm-funnel.
 ---
 
 # Unified Revenue Funnel

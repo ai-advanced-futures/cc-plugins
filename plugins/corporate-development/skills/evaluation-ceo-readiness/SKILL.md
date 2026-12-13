@@ -1,6 +1,6 @@
 ---
 name: evaluation-ceo-readiness
-description: Evaluate CEO candidate readiness through the 3 A's framework (Attitude, Aptitude, Action)
+description: Holds the method to judge if a candidate is ready to be CEO, with the 3 A's framework (Attitude, Aptitude, Action) across 5 contexts (self, proxy, team, board and profile). The result is a CEO readiness report with a readiness rating, a score for each A and a development plan. Use when the user asks "is this person ready to be CEO", "assess our CEO succession candidates", or plans executive development. Phase 0 of the M&A pipeline also uses it.
 ---
 
 # CEO Readiness Assessment

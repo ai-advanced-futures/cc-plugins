@@ -1,6 +1,6 @@
 ---
 name: execution-integration-planning
-description: Create detailed post-acquisition integration roadmap and day-100 plan
+description: Writes the integration plan for an acquisition after a GO decision, from the deal data and the due diligence findings (Phase 5 of the M&A pipeline). It gives a 100-day roadmap with milestones, the workstreams, the cost and resource estimate, the risks and the communication plan. Use when the user asks "write the 100-day plan for X", "how do we integrate the target", or "plan the integration".
 ---
 
 # Integration Planning

@@ -1,6 +1,6 @@
 ---
 name: verifying-acceptance
-description: Verify implemented acceptance criteria by running the actual product through its user interface and recording criterion-specific evidence for the tested revision.
+description: "Verify implemented acceptance criteria by running the actual product through its user interface and recording criterion-specific evidence for the tested revision. Use after implementation, when a criterion has no current evidence, when a user asks if a change does what was promised, or when a new revision makes earlier evidence stale. The author checks and test suites belong to preparing-changes-for-review."
 ---
 
 # Verify acceptance

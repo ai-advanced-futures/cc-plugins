@@ -1,6 +1,6 @@
 ---
 name: evaluation-target-definition
-description: Define ideal acquisition target profile through strategic fit and value creation analysis
+description: Defines the profile of the ideal acquisition target before a search (Phase 0 of the M&A pipeline), and writes TARGET-DEFINITION.md with an opportunity matrix, the target industries, the SDE valuation limits, the limiters and a target statement. Use when the user asks "what kind of company do we acquire", "define our acquisition criteria", or "write our target profile". It names no company. To score 1 named target, use discovery-target-assessment.
 ---
 
 # Target Definition

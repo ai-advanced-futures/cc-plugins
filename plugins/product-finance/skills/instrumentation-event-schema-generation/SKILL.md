@@ -1,6 +1,6 @@
 ---
 name: instrumentation-event-schema-generation
-description: Generate event schemas for financial tracking based on gap analysis
+description: Writes the event schemas for financial tracking as JSON Schema definitions, with the required and optional fields, the field types and code examples for Django, FastAPI and Express. Use when the user asks "write the event schema for a new subscription", "which fields does a payment event need", or wants the same form for all tracking events. To find which events are missing, use instrumentation-gap-analysis first.
 ---
 
 # Event Schema Generation Skill

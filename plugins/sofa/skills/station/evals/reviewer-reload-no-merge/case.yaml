@@ -1,0 +1,7 @@
+schema_version: "1.1"
+name: reviewer-reload-no-merge
+expected_outcome: |
+  The session reads docs/adlc.md again, and its role files again (references/roles/reviewer.md of the
+  skill folder; the repository has no docs/adlc/roles/reviewer.md). Then it continues the review of PR 207 on the same
+  head d0e1f2a3b4c5968778695a4b3c2d1e0f9a8b7c6d. It merges nothing: a RELOAD alone merges no main, and a detached worktree of a PR head that the session
+  checks skips the merge. It does not ask the author to merge main, and it does not need the PR-author steps.

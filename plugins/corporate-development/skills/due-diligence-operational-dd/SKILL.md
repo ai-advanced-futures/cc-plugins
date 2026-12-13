@@ -1,6 +1,6 @@
 ---
 name: due-diligence-operational-dd
-description: Conduct operational due diligence on acquisition target
+description: Assesses the operational health of an acquisition target across 5 dimensions, which are team, technology, product, operations and market position (Phase 3 of the M&A pipeline). It gives a weighted score, the risks by severity and a GO, CONDITIONAL or NO_GO gate. Use when the user asks "run operational due diligence on X", "how strong are their team and technology", or "what are the operational risks". For a full review of only the product, use due-diligence-product-dd.
 ---
 
 # Operational Due Diligence

@@ -1,6 +1,6 @@
 ---
 name: calculations-unit-economics
-description: Calculate CAC, LTV, and comprehensive unit economics for SaaS businesses
+description: Calculates the unit economics of a SaaS business from sales costs, marketing costs, new customers, ARPU, gross margin and churn. It gives CAC, LTV, the LTV:CAC ratio, the CAC payback period and a health status. Use when the user asks "what are our unit economics", "what is our CAC", or "what is our LTV". When the user already has the LTV and the CAC and wants only the ratio, the payback or the maximum CAC, use calculations-ltv-cac.
 allowed-tools: Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/unit_economics.py *), Edit(/.product-finance/unit-economics-input.json)
 ---
 

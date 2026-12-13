@@ -1,6 +1,6 @@
 ---
 name: calculations-magic-number
-description: Calculate Magic Number (sales efficiency) with annualization logic
+description: Calculates the Magic Number, the sales efficiency of a SaaS business, from the net new ARR of a quarter and the sales and marketing spend of the quarter before. It gives the figure, its meaning and an investment recommendation. Use when the user asks "what is our magic number", "is our sales and marketing spend efficient", or "are we ready to scale go-to-market". For CAC, LTV and CAC payback use calculations-unit-economics.
 ---
 
 # Magic Number Calculation Skill

@@ -1,6 +1,6 @@
 ---
 name: sales-pipeline
-description: Build pipeline stage playbooks with MEDDPICC scoring and champion development
+description: Builds a playbook for each pipeline stage, with entry and exit criteria, key activities, a MEDDPICC scorecard and the Champion test, in `pipeline-playbook.json`. Use when the user asks "define our pipeline stages", "what are the exit criteria of each stage" or "which deals can go into the forecast". It covers the full pipeline. To score one deal in depth use frameworks-meddpicc.
 ---
 
 # Pipeline Playbooks

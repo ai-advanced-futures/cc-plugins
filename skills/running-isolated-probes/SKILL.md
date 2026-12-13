@@ -1,6 +1,6 @@
 ---
 name: running-isolated-probes
-description: Run live probes, subprocess tests, and negative controls with isolated resources, bounded execution, verified descendant cleanup, and secret-safe evidence.
+description: "Run live probes, subprocess tests, and negative controls with isolated resources, bounded execution, verified descendant cleanup, and secret-safe evidence. Use when an experiment or a live check starts child processes, uses credentials or shared services, or can leave resources behind. This skill makes the run safe. proving-technical-assumptions decides what to prove."
 ---
 
 # Run isolated probes

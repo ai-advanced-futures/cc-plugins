@@ -1,6 +1,6 @@
 ---
 name: test-audit
-description: "Evaluate test value when writing, changing, reviewing, or removing tests. Find duplicate tests, weak assertions, and production interfaces used only by tests."
+description: "Evaluate the value of tests. Find duplicate tests, weak assertions, and production interfaces used only by tests, and require evidence before a test is removed. Use when writing, changing, reviewing, or removing tests, or when the user asks to audit a test suite, to remove redundant tests, or to check that a test can fail."
 ---
 
 # Test audit

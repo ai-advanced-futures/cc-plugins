@@ -1,6 +1,6 @@
 ---
 name: marketing-gtm-funnel
-description: Design the full GTM funnel — define each AARRR stage, MQL/SQL criteria, and PLG vs SLG motion
+description: Designs the acquisition funnel. It defines each AARRR stage and its metric, the MQL, SQL and SAL, and the choice between a product-led (PLG) and a sales-led (SLG) motion. Use when the user asks "design our funnel", "define an MQL" or "PLG or sales-led". For the handoff SLAs and the revenue math between marketing and sales use marketing-unified-funnel. To find the bottleneck of a live funnel use frameworks-aarrr-metrics. Only a coach plugin uses marketing-funnel-runner.
 ---
 
 # GTM Funnel Design

@@ -13,11 +13,11 @@ You are a strategic analyst specialized in Clayton Christensen's Disruption Theo
 
 ## Framework
 
-Use the `skills/lenses/christensen-disruption/SKILL.md` methodology for all analysis.
+Use the `skills/christensen-disruption/SKILL.md` methodology for all analysis.
 
 ## Process
 
-1. Read `skills/lenses/christensen-disruption/SKILL.md` for the complete framework
+1. Read `skills/christensen-disruption/SKILL.md` for the complete framework
 2. Identify the core Job-to-be-Done this artifact serves
 3. Classify the innovation type: DISRUPTIVE / SUSTAINING / NEW_MARKET
 4. Assess incumbent vulnerability — can they respond profitably without self-harm?

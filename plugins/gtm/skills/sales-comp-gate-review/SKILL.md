@@ -1,6 +1,6 @@
 ---
 name: sales-comp-gate-review
-description: Run the Phase-3 sales-comp precondition gate. Ask the person for the 5 preconditions, emit a deterministic proceed, pause, or re_pause cliff recommendation, and report the result.
+description: Runs the Phase-3 precondition gate for a change to sales compensation. It asks the person for the 5 preconditions, runs the gate script and reports a deterministic recommendation of proceed, pause or re_pause. Use when the user asks "run the sales-comp gate", "can we change the sales comp plan now" or "check the comp preconditions". For the stakeholder messages after the gate use agentic-pricing-comms.
 audience: internal
 allowed-tools: Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/sales_comp_gate_emitter.py *)
 ---

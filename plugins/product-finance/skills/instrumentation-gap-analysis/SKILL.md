@@ -1,6 +1,6 @@
 ---
 name: instrumentation-gap-analysis
-description: Identify missing tracking and instrumentation for financial metrics
+description: Finds the tracking that a codebase lacks for financial metrics such as MRR, churn, CAC, LTV and AI cost. It gives the instrumentation that exists, the missing events, the metrics that each gap affects, a coverage score and an order of work. Use when the user asks "which tracking do we lack", "can we calculate MRR from our events", or sets up financial tracking for the first time. For the full plan with report files, use the command /product-finance:instrumentation.
 ---
 
 # Instrumentation Gap Analysis Skill

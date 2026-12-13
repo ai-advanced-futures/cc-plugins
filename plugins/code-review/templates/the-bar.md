@@ -3,7 +3,7 @@
 # PR review contract
 
 The single source of truth for PR review in this repo. People can edit it. The executor skills
-(`reviewing-prs` and the lifecycle skills) and every generated `reviewing-<concern>` lens read
+(`reviewing-prs` and the lifecycle skills of the pr-flow plugin) and every generated `reviewing-<concern>` lens read
 this file. Five sections: **the Bar**, **Deterministic gates**, **Repo invariants**, the
 **Lens registry**, and the **PR flow**.
 
@@ -146,7 +146,7 @@ source keep their exact spelling.
 
 The repo's own mechanical checks. A lens does not report what one of these gates owns, because
 the gate already reports it. `reviewing-prs` uses this list as its hard-exclusion set. The
-lifecycle skills (`getting-prs-approved`, `getting-prs-merged`) run these commands as the
+lifecycle skills of the pr-flow plugin (`pr-flow:getting-prs-approved`, `pr-flow:getting-prs-merged`) run these commands as the
 CI-equivalent gate before they call a PR green.
 
 <!-- bootstrapping records the exact commands found at setup time, one per line, each
@@ -215,7 +215,7 @@ skill) and `code-review:reviewing-goal-achievement`, run on every review. They n
 ## 5. PR flow
 
 `references/pr-flow.md` of the code-review plugin gives the format. `reviewing-prs --approve` and
-`getting-prs-approved` Step 1 read this section with `scripts/pr_flow.py`. No section gives the
+`pr-flow:getting-prs-approved` Step 1 read this section with `scripts/pr_flow.py`. No section gives the
 defaults below.
 
 - Unattended approval: owner-safe

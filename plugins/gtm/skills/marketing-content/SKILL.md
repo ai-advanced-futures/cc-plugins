@@ -1,6 +1,6 @@
 ---
 name: marketing-content
-description: Build a content strategy and calendar aligned to funnel stages, SEO data, and brand voice
+description: Builds a content strategy and a 30-day content calendar by funnel stage (TOFU, MOFU, BOFU), with the SEO keywords, the brand voice and the Truth Tier limit of each stage. Use when the user asks "plan our content", "build a content calendar", "which keywords do we target" or "what do we publish for each funnel stage". It plans the content. It does not write the posts.
 ---
 
 # Content Strategy

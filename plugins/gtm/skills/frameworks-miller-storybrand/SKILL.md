@@ -1,6 +1,6 @@
 ---
 name: frameworks-miller-storybrand
-description: Donald Miller's StoryBrand SB7 framework — clarify your message by positioning the customer as hero and the brand as guide, across all 7 story parts.
+description: Applies the StoryBrand SB7 framework of Donald Miller. It writes a brand script in 7 parts with the customer as hero and the brand as guide. Use when the user asks "make our message clear", "write our one-liner", "write a brand script" or "fix the homepage copy". For a long story arc of the change of the customer use frameworks-campbell-hero.
 ---
 
 # StoryBrand SB7 (Miller)

@@ -107,7 +107,7 @@ Create `debate-context/` in the work folder for all intermediate files.
 3. **christensen-agent** → writes `debate-context/christensen-analysis.md`
 4. **moore-agent** → writes `debate-context/moore-analysis.md`
 
-Pass each agent the full path of its lens file, `${CLAUDE_PLUGIN_ROOT}/skills/lenses/<lens>/SKILL.md`, where `<lens>` is `helmer-7-powers`, `blue-ocean-errc`, `christensen-disruption` or `moore-core-context`.
+Pass each agent the full path of its lens file, `${CLAUDE_PLUGIN_ROOT}/skills/<lens>/SKILL.md`, where `<lens>` is `helmer-7-powers`, `blue-ocean-errc`, `christensen-disruption` or `moore-core-context`.
 
 After the four dispatches return, build two lists from this run's dispatch results: `ran`, each framework whose agent returned and wrote its analysis file in this run, and `skipped`, every other framework. Skip each framework in `skipped` and continue (`framework_failure_policy` `skip_and_continue`): set its `framework_results` entry to `"skipped"`.
 

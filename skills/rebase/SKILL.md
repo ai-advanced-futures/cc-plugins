@@ -1,6 +1,6 @@
 ---
 name: rebase
-description: Rebase the current branch — onto the latest default branch, onto a branch you name, or resume a rebase in progress
+description: "Rebase the current branch onto the latest default branch or onto a branch you name, or resume a rebase in progress, and guide the user through each conflict. Only the user starts it, with `/rebase`, `/rebase` and a branch name, or `/rebase --continue`. Use it when a branch is behind its base, or when a rebase stopped on a conflict."
 argument-hint: "[branch|--continue]"
 disable-model-invocation: true
 model: sonnet

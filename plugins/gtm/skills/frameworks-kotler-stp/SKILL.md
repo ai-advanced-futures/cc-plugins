@@ -1,6 +1,6 @@
 ---
 name: frameworks-kotler-stp
-description: Philip Kotler's Segmentation-Targeting-Positioning framework for disciplined market entry and competitive differentiation.
+description: Applies the Segmentation, Targeting, Positioning sequence of Philip Kotler. It divides the market into segments, scores them, selects the target segment and writes a positioning statement for it. Use when the user asks "how do we segment the market", "which segment do we target" or "write our positioning statement". It starts from the market. To find the one word to own in the mind of the buyer use frameworks-ries-trout.
 ---
 
 # Kotler STP Framework

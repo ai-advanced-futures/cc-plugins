@@ -1,6 +1,6 @@
 ---
 name: delivering-work
-description: Carry an authorized development task through requirements, planning, specification, implementation, review, and release in one session. Resume from existing evidence; use individual phase skills for a bounded assignment.
+description: "Carry an authorized development task through requirements, planning, specification, implementation, review, and release in one session, and choose the next phase from existing evidence. Use when a user asks to deliver, build, or finish a task end to end, to resume unfinished delivery work, or when repository instructions route standalone work here. For one bounded assignment, use the skill of that phase alone."
 ---
 
 # Delivering work

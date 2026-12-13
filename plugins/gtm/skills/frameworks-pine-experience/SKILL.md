@@ -1,6 +1,6 @@
 ---
 name: frameworks-pine-experience
-description: Pine & Gilmore's Experience Economy — progress from commodity to transformation through deliberate experience staging, unlocking premium pricing at each level.
+description: Applies the Experience Economy of Pine and Gilmore. It finds where the offer is on the progression from commodity to good, service, experience and transformation, selects a target stage, and designs the customer experience and the pricing basis for that stage. Use when the user asks "how do we charge a premium", "we compete only on price" or "how do we make the product an experience".
 ---
 
 # Experience Economy (Pine & Gilmore)

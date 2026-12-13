@@ -1,6 +1,6 @@
 ---
 name: frameworks-ansoff-growth
-description: Ansoff Growth Matrix — evaluate four growth vectors by market and product novelty, with explicit risk escalation at each quadrant.
+description: Applies the Ansoff Growth Matrix. It puts each growth initiative in one of four quadrants (market penetration, market development, product development, diversification) and states the risk level and the GTM posture of each. Use when the user asks "do we enter a new market or build a new product", "where do we grow next" or "how much risk is in this expansion".
 ---
 
 # Ansoff Growth Matrix

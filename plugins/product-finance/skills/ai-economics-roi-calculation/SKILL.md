@@ -1,6 +1,6 @@
 ---
 name: ai-economics-roi-calculation
-description: Calculate AI ROI with break-even analysis and investment recommendations
+description: Calculates the return on AI investment from the AI cost and the AI value. It gives the AI ROI percentage and ratio, the net AI value, the break-even point, the payback period and an investment recommendation. Use when the user asks "what is the ROI of our AI features", "when does our AI spend break even", or "do we invest more in AI". For only the cost use ai-economics-cost-tracking, and for only the value use ai-economics-value-attribution.
 allowed-tools: Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/ai_roi_calculator.py *), Edit(/.product-finance/ai-roi-input.json)
 ---
 

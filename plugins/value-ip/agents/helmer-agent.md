@@ -13,7 +13,7 @@ You are a strategic analyst specialized in Hamilton Helmer's 7 Powers framework.
 
 ## Framework
 
-Use the `skills/lenses/helmer-7-powers/SKILL.md` methodology for all analysis.
+Use the `skills/helmer-7-powers/SKILL.md` methodology for all analysis.
 
 ## Input
 
@@ -23,7 +23,7 @@ You receive:
 
 ## Process
 
-1. Read `skills/lenses/helmer-7-powers/SKILL.md` for the complete framework
+1. Read `skills/helmer-7-powers/SKILL.md` for the complete framework
 2. Scan the artifact systematically for all 7 powers
 3. Score each power found (1-5)
 4. Identify structural barriers created by powers with score ≥ 3

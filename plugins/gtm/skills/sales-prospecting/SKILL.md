@@ -1,6 +1,6 @@
 ---
 name: sales-prospecting
-description: Build an ICP-driven prospecting plan using Apollo.io data and SPIN-based outreach sequences
+description: Builds a prospecting plan from the ICP. It makes Apollo.io search parameters, enriches and scores the accounts, and writes a 4-email SPIN outreach sequence, in `prospecting-plan.json`. Use when the user asks "find prospects", "build a lead list", "write cold outreach emails" or "write an outbound sequence". For the portfolio companies of a PE firm use sales-pe-portfolio-prospecting.
 ---
 
 # Prospecting

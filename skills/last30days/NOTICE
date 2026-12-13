@@ -10,7 +10,8 @@ bird-search files. The upstream root LICENSE is copied here as LICENSE.
 The bird-search license remains at scripts/lib/vendor/bird-search/LICENSE.
 README.md and this NOTICE describe this repository's copy.
 
-The skill instructions and references are unchanged. The Python files have
+The skill instructions and references are unchanged, with one exception: the
+`description` line of SKILL.md now says when to use the skill. The Python files have
 lint fixes for this repository's F and E9 checks: remove unused imports and
 one unused assignment, add missing typing.Any imports, rename a loop variable
 that shadows dataclasses.field, and remove an f-string prefix with no fields.

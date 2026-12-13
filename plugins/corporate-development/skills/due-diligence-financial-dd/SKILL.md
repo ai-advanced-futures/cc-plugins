@@ -1,6 +1,6 @@
 ---
 name: due-diligence-financial-dd
-description: Analyze unit economics, revenue quality, and financial health
+description: Scores the financial health of an acquisition target from its revenue, margins, CAC, LTV, churn and retention (Phase 4 of the M&A pipeline). It gives unit economics, revenue quality and profitability scores, the revenue risks and a GO, CONDITIONAL or NO_GO gate. Use when the user asks "do the financial due diligence on X" or "are their unit economics healthy". It judges a company to buy. For the metrics of the product of the user, use the calculators of the product-finance plugin.
 ---
 
 # Financial Due Diligence

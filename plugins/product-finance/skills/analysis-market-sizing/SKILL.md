@@ -1,6 +1,6 @@
 ---
 name: analysis-market-sizing
-description: Perform TAM/SAM/SOM market sizing analysis with multiple methodologies
+description: Sizes a market as TAM, SAM and SOM, with a top-down, a bottom-up or a value theory method. It gives the 3 figures, the revenue opportunity by segment and a health assessment. Use when the user asks "size the market for X", "what is our TAM", "how big is this opportunity", or prepares a pitch. It looks at the market, and the other analysis skills look at the metrics of the company.
 ---
 
 # Market Sizing Analysis Skill

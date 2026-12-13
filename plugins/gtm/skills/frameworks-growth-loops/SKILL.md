@@ -1,6 +1,6 @@
 ---
 name: frameworks-growth-loops
-description: Compounding Growth Loops — map loop types (viral/content/paid/data), model Input→Action→Output→Reinvestment, calculate loop multiplier, and design constraint experiments.
+description: Applies the Growth Loop model. It maps the viral, content, paid and data loops, calculates the loop multiplier and designs an experiment on the main constraint. Use when the user asks "how do we get compounding growth", "what is our viral loop" or "why does growth need more spend each month". For a measurement of each stage of a linear funnel use frameworks-aarrr-metrics.
 ---
 
 # Compounding Growth Loops

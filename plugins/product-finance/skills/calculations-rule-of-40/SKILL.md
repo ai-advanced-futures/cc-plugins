@@ -1,6 +1,6 @@
 ---
 name: calculations-rule-of-40
-description: Calculate the Rule of 40 against a target of 40, 50 or 60, with the weighted score, a sourced ladder and reference lines
+description: Calculates the Rule of 40 (growth % plus margin %) and grades it against a target of 40, 50 or 60, with the weighted score, a sourced ladder and reference lines. Use when the user asks "what is our Rule of 40", "do we meet the Rule of 40", or wants the gap to each bar or the trend from the period before.
 allowed-tools: Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/rule_of_40.py *), Edit(/.product-finance/rule-of-40-input.json)
 ---
 

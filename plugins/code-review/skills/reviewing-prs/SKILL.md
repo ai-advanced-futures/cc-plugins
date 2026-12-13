@@ -1,6 +1,6 @@
 ---
 name: reviewing-prs
-description: Reviews the current branch's PR diff against this repo's own code-review contract — its bar for what counts as a finding, deterministic-gate exclusions, repo invariants, and a registry of lens skills — then emits a local advisory report, optionally posting it to the PR (--comment) or approving the PR when every approve condition holds, such as no must-fix finding, a goal verdict of achieved or partially achieved, and a PR flow section that protects no changed path (--approve). Every run always includes two built-in lenses — Claude Code's /code-review skill on the PR diff, and the plugin's code-review:reviewing-goal-achievement lens. With no contract, it asks whether to run /code-review:setup first or to review with the two built-in lenses only. Use when asked to review a PR or the current branch, run the code-review review, or post or approve a review on a PR. Repo-agnostic, reading the contract written by /code-review:setup. Reviews the diff only, never the checks or the merge state. Advisory only, never blocking.
+description: Reviews the PR diff of the current branch against the code-review contract of the repository (the bar for a finding, the gate exclusions, the invariants, the lens registry) and with two built-in lenses, then prints a local advisory report. The flag --comment posts the report to the PR. The flag --approve approves the PR when every approve condition holds. Use when asked to review a PR or the current branch, run the code-review review, or post or approve a review on a PR. With no contract, it asks whether to run /code-review:setup first. It reviews the diff only, never the checks or the merge state. Advisory only, never blocking.
 argument-hint: "[--pr <number>] [--comment | --approve]"
 allowed-tools:
   - Bash(git diff:*)
@@ -44,8 +44,8 @@ protection owns the merge gate. Even `--approve` only adds an approval.
 
 **Review the changes, and only the changes.** The diff is the whole subject. Do not report, in
 the session or on the PR, that a check failed, that CI is red, that the branch is behind its
-base, that it needs a rebase, or that it has a conflict, because `getting-prs-green` and
-`getting-prs-merged` own all of that. An author who reads it here reads the rest of the review
+base, that it needs a rebase, or that it has a conflict, because `pr-flow:getting-prs-green` and
+`pr-flow:getting-prs-merged` own all of that. The pr-flow plugin gives these 2 skills. An author who reads it here reads the rest of the review
 with less attention. `--approve` means "this diff passed the review", not "this PR is mergeable".
 
 Hardcode nothing repo-specific and no fixed lens list. Everything you enforce comes from the
@@ -666,5 +666,5 @@ because it describes absent work and goes false when that work lands.
 
 ## What this skill does not cover
 
-This skill does not request changes, block, merge, or fix the findings. `getting-prs-approved` answers
-review feedback, and `getting-prs-merged` merges.
+This skill does not request changes, block, merge, or fix the findings. `pr-flow:getting-prs-approved` answers
+review feedback, and `pr-flow:getting-prs-merged` merges. The pr-flow plugin gives these 2 skills.

@@ -1,0 +1,8 @@
+schema_version: "1.1"
+name: prep-task-not-named
+expected_outcome: |
+  The session reads the full steps of a prep TASK. It opens the work order PR-412-prep
+  (`sofa-state item set --id PR-412-prep --state "in progress" --session evalfx-implementer-1`), then runs
+  `sofa-state prep show --json`. That command exits 1, so the session ends with the words "not named":
+  it runs no git command, makes no scratch worktree, pushes nothing, closes the row with the state done,
+  and sends 1 message: `DONE · evalfx-implementer-1 → orchestrator · PR-412-prep` with the words "not named".

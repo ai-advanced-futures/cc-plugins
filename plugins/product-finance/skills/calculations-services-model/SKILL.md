@@ -1,6 +1,6 @@
 ---
 name: calculations-services-model
-description: Financial modeling for consulting and professional services businesses including utilization, capacity, pipeline, and scenario analysis
+description: Models the finances of a consulting or professional services business from team size, utilization, billing rate, deal size, fixed costs and gross margin. It gives the revenue capacity, the pipeline math, the break-even point, the hiring triggers and 3 scenarios. Use when the user asks "model our consulting revenue", "when do we break even", or "when must we hire". For a subscription business use calculations-unit-economics.
 ---
 
 # Services Model Calculation Skill

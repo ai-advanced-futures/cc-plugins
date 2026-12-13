@@ -1,6 +1,6 @@
 ---
 name: integrity-moral-marketing-principles
-description: Ethical marketing principles that ensure every GTM artifact is truthful, defensible, and trust-building
+description: Gives the five moral marketing principles and their checklist. They cover evidence, urgency, social proof, competitor references and emotional appeals. Use when the user asks "is this tactic ethical", "can we say this about a competitor" or "is this urgency honest". To classify a claim by its evidence use integrity-truth-tier-system. To audit a full artifact use integrity-audit.
 ---
 
 # Moral Marketing Principles

@@ -1,6 +1,6 @@
 ---
 name: execution-pipeline
-description: Run the complete 7-phase M&A pipeline end-to-end with context-efficient phase isolation and parallel Phase 3+4
+description: Holds the method of the full M&A pipeline for 1 target, from Phase 0 (acquisition readiness) to Phase 6 (deal decision). Each of the 7 phases runs in its own agent, and a NO_GO gate before Phase 6 stops the run. Use when the user asks "run the full pipeline on X", "take this target through all phases", or "evaluate this acquisition end to end". The command /corporate-development:pipeline runs this pipeline. For 1 phase only, use the skill or the command of that phase.
 ---
 
 # M&A Pipeline Orchestration

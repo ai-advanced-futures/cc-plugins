@@ -1,6 +1,6 @@
 ---
 name: instrumentation-migration-planning
-description: Generate database migrations and implementation phasing for financial tracking
+description: Writes the database migrations and the phased implementation plan to store financial events, from the database type and the events to track. It gives the table designs, the indexes, the phases, an effort estimate and the rollback steps. Use when the user asks "write the migration for the financial events table", "how do we store the tracking events", or "plan the rollout of the tracking". For the fields of an event, use instrumentation-event-schema-generation.
 ---
 
 # Migration Planning Skill
