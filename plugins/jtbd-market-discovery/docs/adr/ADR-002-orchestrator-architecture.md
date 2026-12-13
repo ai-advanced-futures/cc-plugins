@@ -20,7 +20,7 @@ A new orchestrator pattern was designed to solve all three problems. Since v1.9.
 
 ## Decision
 
-**Orchestrator Pattern:** The `discover` skill (consuming ~5-10k tokens) starts each phase as a fresh subagent, one at a time, in the foreground. It starts each helper with the `Skill` tool: a helper is a forked skill of the plugin (`context: fork`, `background: false`), so the turn of `discover` waits for its reply. It starts no helper with the `Agent` tool. Between the starts, it runs the scripts of the plugin with `uv run`. All state is persisted to disk. The skill re-reads state on resume.
+**Orchestrator Pattern:** The `discover` skill (consuming ~5-10k tokens) starts each phase that has a helper as a fresh subagent, one at a time, in the foreground. Phase 5, the survey design, has no helper: the skill does that phase itself. It starts each helper with the `Skill` tool: a helper is a forked skill of the plugin (`context: fork`, `background: false`), so the turn of `discover` waits for its reply. It starts no helper with the `Agent` tool. Between the starts, it runs the scripts of the plugin with `uv run`. All state is persisted to disk. The skill re-reads state on resume.
 
 ---
 

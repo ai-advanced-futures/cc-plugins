@@ -426,7 +426,7 @@ The original v1.0 architecture specified a single sequential SKILL.md workflow. 
 ### Decision
 
 The `discover` skill runs the 10 phases in the main conversation (v1.9.0; it replaced an orchestrator agent). Since PLAN-STORY-918 (2026-12-12), each helper of a phase is a forked skill of the plugin, not an agent. The skill:
-- Starts each phase as a fresh subagent, one at a time, in the foreground (little context accumulates in the skill). It starts each helper with the `Skill` tool: a helper has `context: fork` and `background: false`, so the turn of the skill waits for its reply. It starts no helper with the `Agent` tool
+- Starts each phase that has a helper as a fresh subagent, one at a time, in the foreground (little context accumulates in the skill). Phase 5, the survey design, has no helper: the skill does that phase itself. It starts each helper with the `Skill` tool: a helper has `context: fork` and `background: false`, so the turn of the skill waits for its reply. It starts no helper with the `Agent` tool
 - Runs the scripts with `uv run` between the helper starts. No helper has `Bash`, so no helper runs code that the model writes (D-266, FEATURE-26)
 - Persists all state to `.jtbd-market-discovery/{session}/pN.json` files (compact-resilient)
 - Runs Phase 3 with 4 helper starts (one per job-step group), one at a time, then runs `jtbd_state.py merge-needs`. An agent that runs in the background returns in a new turn that has no tool grant from the skill (D-377), and an agent goes to the background in an interactive session. So each helper is a forked skill
