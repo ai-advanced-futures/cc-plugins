@@ -1,5 +1,10 @@
 # Changelog
 
+## 22.9.25
+
+- Each part of sofa accepts the same team prefixes: 1 to 32 characters of `a-z`, `0-9`, `.`, `_` and `-`, with a small letter or a digit first. `sofa-resume-probe` now accepts a name with `.` and `_`, `dispatch.sh` starts a session whose store name has a `.`, and the prefix question of `/sofa:setup` gives the form.
+- New stop: `dispatch.sh` now refuses a team prefix that has a capital letter or another character outside this form, or more than 32 characters. It exits 2 and starts no session. If your prefix is refused, stop the team with `/sofa:stop` first, then correct the `Team prefix` row of `docs/adlc.md`. After the change of the row, `/sofa:stop` does not find the sessions with the old prefix.
+
 ## 22.9.24
 
 - The hold message of `sofa-automode apply` and `sofa-automode migrate` gives the `sofa-resume-probe` command alone on the last line, with the full path of the program and with quotation marks where a word needs them. You can paste it in a shell. When `docs/adlc.md` gives no team prefix that the probe accepts, the message says so and gives no command.
