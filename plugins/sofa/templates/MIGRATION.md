@@ -2,6 +2,8 @@
 
 The `sofa:start` skill reads this file when `docs/adlc.md` has a lower `sofa-template-version` than `templates/ADLC.md`. Apply each step from the version of the file to the current version, in order. Keep each value and each repository rule of the file. Do each step in place in `docs/adlc.md`, and keep each custom line. Do not write `docs/adlc.md` again from `templates/ADLC.md`, with a script or by hand, because that loses the custom lines of the repository. Ask the user only for the values that a step marks `ask`.
 
+When a step adds a row to section 9, write the date of today in the column `Date`, in the form `YYYY-MM-DD`. Never write `<date>` there, also when another row has it.
+
 The floor configuration `.claude/sofa-floor.json` has its own revision, not a step of this file. To move it from revision 1 to revision 2 (sofa 22.6.131, PLAN-STORY-667): first update the sofa plugin on each station of the factory, because an older plugin stops on a revision 2 file. Then run `sofa-state floor migrate --write` in a worktree, and merge the file in a PR.
 
 ## 41 → 42
@@ -16,7 +18,7 @@ Only decision-judge writes a card, and the orchestrator forwards it unchanged to
    - New: `` The orchestrator never writes a card itself, except the recommendation card `REC-<n>` of the queue fill. ``
 2. Skip item 1 when the rule already says that decision-judge writes the card and the orchestrator forwards it to hitl. Such a rule can name an old sentence in a statement that it replaces that sentence: keep the statement.
 3. When a rule of the repository gives the old route in its own words, show that rule and the template rule in the migration PR, and change its route to the route of the template. When the rule names a decision of the team for another route, keep the rule, and write in it that it replaces the template rule "Cards go through decision-judge". When no rule gives the route of a card, add the template rule after the last rule of the section, with the next free number.
-4. Section 3, the row that starts with `| decision-judge |`, and the flow blocks: replace each old text with its new text. Keep a repository line that has its own text and gives the same route as item 1. Change the route of each other line as item 3 says.
+4. Section 3, the row that starts with `| decision-judge |`, and the flow blocks: replace each old text with its new text. Keep a repository line that has its own text and gives the same route as item 1. Change the route of each other line as item 3 says. When item 3 keeps a rule of the team for another route, change none of these lines, and name them in the migration PR.
    - Old: `` `ANSWER`, or `ASK` to hitl ``
    - New: `` `ANSWER`, or `ASK` for hitl (the orchestrator forwards it) ``
    - Old: `` after 3 rounds  → decision-judge → hitl ASK ``
@@ -25,8 +27,8 @@ Only decision-judge writes a card, and the orchestrator forwards it unchanged to
    - New: `` no metric to watch → 1 ASK → decision-judge → card → orchestrator forwards it unchanged → hitl ``
    - Old: `` cell = ask    → hitl: card → human ``
    - New: `` cell = ask    → card → orchestrator forwards it unchanged → hitl → human ``
-5. Check each file in `docs/adlc/roles/`, because a repository role wins over the plugin role. When a line says that decision-judge sends its card to hitl itself, or that the orchestrator sends no card to hitl, change it to the route of item 1. When the line names a decision of the team for another route, keep it, and write in it which plugin text it replaces.
-6. Section 9: add the row `Migrated to sofa template version 42; decision-judge writes each card and the orchestrator forwards it`.
+5. Check each file in `docs/adlc/roles/`, because a repository role wins over the plugin role. When a line says that decision-judge sends its card to hitl itself, or that the orchestrator sends no card to hitl, change it to the route of item 1. When the line names a decision of the team for another route, keep it, and write in it which plugin text it replaces. Still do items 1 and 4, and name in the migration PR each text of `docs/adlc.md` that gives another route than this line.
+6. Section 9: add the row `Migrated to sofa template version 42; decision-judge writes each card and the orchestrator forwards it`. When item 3 keeps a rule, or item 5 keeps a line, of the team for another route, add this row in its place: `Migrated to sofa template version 42; the team keeps its own route for a card`.
 7. Set `<!-- sofa-template-version: 42 -->`.
 
 ## 40 → 41
