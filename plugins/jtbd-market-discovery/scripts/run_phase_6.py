@@ -20,6 +20,7 @@ The second form runs after the helper `opportunity-scorer`. It sets the `categor
 """
 import argparse
 import json
+import math
 import sys
 from collections import Counter
 from pathlib import Path
@@ -68,8 +69,8 @@ def set_categories(path):
         if not isinstance(needs, list) or not all(isinstance(need, dict) for need in needs):
             raise ValueError("%s: `%s` is not a list of needs" % (path, name))
         scores = pd.to_numeric(pd.Series([need.get("opportunity_score") for need in needs], dtype=object))
-        if scores.isna().any():
-            raise ValueError("%s: a need of `%s` has no opportunity_score" % (path, name))
+        if not scores.map(math.isfinite).all():
+            raise ValueError("%s: a need of `%s` has no finite opportunity_score" % (path, name))
         if not needs:
             continue
         frame = pd.DataFrame({"importance": 0, "satisfaction": 0, "opportunity_score": scores})
@@ -80,8 +81,11 @@ def set_categories(path):
     counts = Counter(need["category"] for need in data["scored"])
     data["distribution"] = {label.lower().replace(" ", "_"): counts[label] for label in reversed(CATEGORIES)}
     part = target.with_name(target.name + ".part")
-    part.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
-    part.replace(target)
+    try:
+        part.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+        part.replace(target)
+    finally:
+        part.unlink(missing_ok=True)  # it stays only after a write that failed
     return len(data["scored"]), changed
 
 
