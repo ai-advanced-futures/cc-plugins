@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.12.29
+
+- PLAN-STORY-1190: When `/competitive-intelligence:vendor-archetype-classify` cannot write its result, the reply says how to correct the cause and that only the write failed. It gives no hint of the archetype.
+
 ## 1.12.28
 
 - `/competitive-intelligence:vendor-archetype-classify` shows the error and stops when it cannot write its result. Before, the handoff file could keep the result of an earlier vendor.
