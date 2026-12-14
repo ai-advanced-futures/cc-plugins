@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.9.36
+
+- When the `Team prefix` row of `docs/adlc.md` has no valid prefix, the hold message of `sofa-automode apply` and `sofa-automode migrate` says so and gives the permitted form. Before, a prefix of 33 to 51 characters got a probe command. With no `docs/adlc.md`, the message names the missing file.
+
 ## 22.9.35
 
 - Correction of 22.9.30: with the lifecycle executor on (`kv lifecycle.executor`), a wait does not end each `held child-unknown`. Some child processes do not end while the session lives, for example an MCP server. Until a later version of sofa knows these processes, almost each live session gives `child-unknown`. Keep the executor off until then. The orchestrator role now says to ask the person when only such processes hold the request, and not to repeat it.
