@@ -132,10 +132,10 @@ def shared_skills(cell, main_folder, role):
     if not paths:
         return ""
     one = len(paths) == 1
-    return ("3. Shared skills of your role: read %s and follow %s in the work of your role. This prompt and the "
-            "hook come first, then your role files, then a shared skill. Do not do a step of a shared skill that "
-            "this prompt, the hook or a role file does not permit. Put each difference in your report to the "
-            "station." % (", ".join(paths), "its procedure" if one else "their procedures"))
+    return ("3. Shared skills of your role: read %s before the first step of your work, and follow %s in the "
+            "work of your role. This prompt and the hook come first, then your role files, then a shared skill. Do "
+            "not do a step of a shared skill that this prompt, the hook or a role file does not permit. Put each "
+            "difference in your report to the station." % (", ".join(paths), "its procedure" if one else "their procedures"))
 
 
 def read_prompt(plugin_root):

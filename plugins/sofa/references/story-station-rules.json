@@ -56,6 +56,8 @@
       "^git branch(?:\\s+(?:-[arv]+|--all|--remotes|--verbose|--show-current|--no-color))*$",
       "^git branch(?=\\s)(?=.*\\s(?:--list|-(?!-)[A-Za-z]*l[A-Za-z]*|--show-current|--contains|--no-contains|--merged|--no-merged|--points-at)(?=[\\s=]|$))(?!.*\\s(?:-(?!-)[A-Za-z]*[dDmMcCfut][A-Za-z]*|--delete|--move|--copy|--force|--set-upstream-to\\S*|--unset-upstream|--edit-description|--track\\S*|--no-track|--create-reflog)(?=\\s|$))",
       "^git worktree list(?=\\s|$)",
+      "^git stash list(?=\\s|$)",
+      "^git apply(?=\\s)(?=.*\\s--check(?=\\s|$))(?:\\s+(?:--check|-R|--reverse|-v|--verbose|-p[0-9]+|--recount|--unidiff-zero|--ignore-whitespace|--ignore-space-change))*(?:\\s+[^-\\s>][^\\s>]*)*(?:\\s+[0-9]?>{1,2}(?:\\s*\\S+)?)?$",
       "^git worktree remove(?:\\s+-\\S+)*\\s+/(?:private/)?tmp/sofa-worktrees/\\w[\\w.-]*/\\w[\\w.-]*/?$",
       "^git remote(?:\\s+(?:-v|--verbose))?$",
       "^git remote get-url(?=\\s|$)",
@@ -242,6 +244,7 @@
           "^printenv (?:SOFA_STORY|SOFA_SESSION_NAME)$",
           "^pwd$",
           "^ls(?=\\s|$)",
+          "^grep(?=\\s|$)",
           "^date(?=\\s|$)"
         ],
         "deny": [

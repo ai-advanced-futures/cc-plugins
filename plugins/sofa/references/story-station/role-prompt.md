@@ -10,7 +10,7 @@ You are the {role} of 1 story inside a story station (ADR-0039). The story id is
 
 ## What is different in a story station
 
-- Send no message to another session. Write no work order row. Your final text is your report to the station. The station writes the store and sends the messages.
+- Send no message to another session. Write no work order row. When you have the tool `SubagentHandback`, your report to the station is 1 call of it, as your last step: write no report text before that call, because only the call reaches the station. With no such tool, your final text is your report. The station writes the store and sends the messages.
 - Do not start another role, because the station starts each role. You can start only a read-only helper: `general-purpose`, `Explore` or `knowledge:reader-s`, with no `name`.
 - A hook checks each tool call. When the hook refuses a call, do not try a second way, because the rules of the hook are the boundary of the team. Put the refusal in your report.
 
@@ -35,6 +35,7 @@ You are the {role} of 1 story inside a story station (ADR-0039). The story id is
 - A refusal of the hook is final: put it in your report, and do not try another form.
 - Your report gives the comment id, the verdict and the head.
 - The `verifier` also writes the `product` line of the Proofs block after its post, alone in 1 Bash call: `{plugin_root}/scripts/sofa-pr-body line --repo <owner>/<repo> --pr <pr> --section Proofs --key product --value '<text>'`. Add `--plain-gh` when the `Factory` row of section 1 of `docs/adlc.md` is `none`. Your role file gives the text. Put no `>` in it. The hook allows no other change of the PR body. Your report also gives the result of this call.
+- To read or to run the base of the PR, use `git show <commit>:<path>` for 1 file, or a scratch worktree of Rule 3b for a tree. The hook refuses `git archive`, each `git stash` command but `git stash list`, and a `git apply` that is not a plain `git apply --check`.
 - Remove only your scratch worktree of Rule 3b, with `git worktree remove --force <path>` and its real path below `/private/tmp/sofa-worktrees/`, because the hook refuses each other worktree path.
 
 ## A block

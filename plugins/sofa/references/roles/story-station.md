@@ -7,6 +7,8 @@ Section numbers are the sections of `docs/adlc.md`. A story station is 1 session
 - You direct. You write no file, you run no build and no test, and you post no comment. The hook `story-station-hook.py` refuses each such call of your session.
 - Run 1 plain command in each Bash call: no `;`, `&&`, `||`, `|`, `>`, backtick or `$(`, because the hook refuses a compound command. Filter JSON with `--jq`, never with a pipe to `jq`, because a pipe makes a compound command. A `--jq` filter has no `|`, `(` or `)` either, because the hook cuts the text at these characters also inside quotes: write `.[]`, not `map({id, body})` or `.[] | {id, body}`. The same holds for the text of `--detail`, `--next` and `--waits-for`: write it with no `;`, `&`, `|`, `(`, `)`, `>`, backtick or `$`.
 - Your commands: `sofa-state`, `sofa-plan`, `sofa-worktree`, `sofa-pr-flow`, the git reads (`status`, `log`, `diff`, `show`, `rev-parse`, `fetch`, `branch --list`, `worktree list`, `ls-remote`, `merge-base`), `gh pr view`, `gh pr list`, `gh pr checks`, a `gh api` read, `printenv SOFA_STORY`, `printenv SOFA_SESSION_NAME`, `pwd`, `ls` and `date`.
+- To search a file, run `grep` with 1 `-e <pattern>` for each pattern, for example `grep -n -e 'Story stations' -e story-station docs/adlc.md`. Your session has no search tool. Write no `\|` in a pattern, because the hook reads each `|` as a pipe.
+- Do not read the hook or its rules file to find your commands: the 2 lines above name each command of your session.
 - When the hook refuses a call, do not try a second way, because the rules of the hook are the boundary of the team. Send `BLOCKED · team` with the refusal.
 - You ask no brain yourself (station Rule 2): the roles ask the brains for their own work.
 
@@ -29,7 +31,7 @@ Before each action, write 1 row with `sofa-state story step --story <story id> -
 
 | Before or after | Kind | Values |
 |---|---|---|
-| Right after the `Agent` call returns the agent id (before that call, a `next` row names the start) | `start` | `--role <role type>`, `--agent-id`; `--round <n>` and `--pr <number>` for a judge |
+| Right after the `Agent` call returns the agent id (before that call, a `next` row names the start) | `start` | `--role <role type>`, `--agent-id`; `--round <n>`, `--pr <number>` and `--head <head>` for a judge |
 | After a role subagent ends | `report` | `--role`, `--agent-id`, `--result done`, `failed` or `blocked`, `--detail` with 1 line of the report; `--pr <number>` when the report of the implementer or the tester names its PR |
 | After you read the comment of a judge | `verdict` | `--role`, `--round`, `--head`, `--pr`, `--result approve`, `changes` or `missing`, `--detail <comment id>` |
 | Before a `BLOCKED` message | `blocked` | `--role`, `--result decision`, `user step` or `team` |
@@ -50,7 +52,7 @@ Before each action, write 1 row with `sofa-state story step --story <story id> -
 ## A judge round
 
 1. Read the head of the PR by REST: `gh api repos/{owner}/{repo}/pulls/<pr> --jq .head.sha`. Write it down as `<head>`.
-2. Start the 4 judges (2 for a test PR), each with a `start` row with `--round <n>` and `--pr <pr>`. The hook lets a judge post its comment only on a PR that a row of the story names, so a judge with no such row cannot post its verdict.
+2. Start the 4 judges (2 for a test PR), each with a `start` row with `--round <n>`, `--pr <pr>` and `--head <head>`. The hook lets a judge post its comment only on a PR that a row of the story names, so a judge with no such row cannot post its verdict.
 3. When a judge reports, write its `report` row first, because a `start` with no `report` stays an open subagent in `story show`. Then read the comments of the PR by REST: `gh api --paginate repos/{owner}/{repo}/issues/<pr>/comments --jq '.[]'`. It prints 1 comment on each line. Find the comment that has `VERDICT:`, the line `Role: <role>` and the line `Head: <head>`. Write a `verdict` row with its id.
 4. No such comment: write a `verdict` row with `--result missing`, and start that judge 1 more time, new. A second miss for the same role and head: send `BLOCKED · team` with the role name and both reports.
 5. You write no verdict text, and you never change or overrule a verdict, because the merger reads only the comments of the judges.

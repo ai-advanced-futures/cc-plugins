@@ -651,6 +651,13 @@ print(json.dumps(s, separators=(",", ":")))' "$settings" "$name")" || fail "coul
     settings="$("$story_cmd" settings --settings "$settings" --story="$story")" || fail "story-station settings failed for story $story; no session started"
     agents_json="$("$story_cmd" agents --adlc "$adlc" --main-folder "$top")" || fail "story-station agents failed for $adlc; no session started"
     "$story_cmd" check --settings "$settings" --agents "$agents_json" >&2 || fail "story-station check found a fault in the settings or the agents of story $story; no session started"
+    # The first line of the prompt of a story station: the path of its role file. In the live run of 2026-12-14 the
+    # prompt named no role file: the station ran 3 Bash commands that the hook refused, listed the plugin folder to
+    # find the file, and read the hook to find its commands. The role file of the repository comes second, when it
+    # is a file of the main folder.
+    story_role="$(cd "$(dirname "$0")/.." && pwd)/references/roles/story-station.md"
+    [ ! -f "$top/docs/adlc/roles/story-station.md" ] || story_role="$story_role, then $top/docs/adlc/roles/story-station.md"
+    prompt="A hook checks each tool call of this session. Before your first Bash call, read your role file with the Read tool: $story_role. It lists your commands."$'\n'"$prompt"
   fi
   cmd+=(--settings "$settings")
   [ -z "$agents_json" ] || cmd+=(--agents "$agents_json")

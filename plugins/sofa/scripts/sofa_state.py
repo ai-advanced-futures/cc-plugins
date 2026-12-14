@@ -1699,8 +1699,11 @@ def story_summary(rows):
     for r in rows:
         if r["kind"] == "verdict" and head is not None and r["head"] == head:
             verdicts[r["role"]] = {"result": r["result"], "comment": r["detail"], "id": r["id"], "at": r["at"]}
+    # The id of the row of the next text: a row after it (a wait, a message) can make the text old (live run of
+    # 2026-12-14: `next:` named the start of a judge while the last row was `wait merge`).
+    next_id = next((r["id"] for r in reversed(rows) if r["next"] is not None), None)
     return {"last": rows[-1] if rows else None, "open": open_starts, "round": last_of("round"), "head": head,
-            "verdicts": verdicts, "next": last_of("next")}
+            "verdicts": verdicts, "next": last_of("next"), "next_id": next_id}
 
 
 def cmd_story_show(con, a):
@@ -1726,7 +1729,11 @@ def cmd_story_show(con, a):
     for role in STORY_JUDGES:
         v = summary["verdicts"].get(role)
         print(f"verdict {role}: " + (f"{v['result']} {plain(v['comment'] or '-')}" if v else "-"))
-    print(f"next: {plain(summary['next'] or '-')}")
+    if summary["next"] is None:
+        print("next: -")
+    else:
+        newer = "" if summary["next_id"] == last["id"] else f", before the last row {last['id']}"
+        print(f"next: {plain(summary['next'])} (row {summary['next_id']}{newer})")
 
 
 def cmd_story_stuck(con, a):
@@ -2145,10 +2152,16 @@ def is_source_author(by):
 def basis_since(con, at):
     """The time from which a decision needs a basis: the first time that a sofa-state with the basis rule wrote to
     this store. An older row has no basis and passes the check."""
-    row = con.execute("SELECT value FROM kv WHERE key = 'decision.basis.since'").fetchone()
+    return rule_since(con, "decision.basis.since", at)
+
+
+def rule_since(con, key, at):
+    """The value of the store key KEY: the time of the first call of a sofa-state with the rule of that key on this
+    store. The first call writes AT. So a rule starts in a store at the update of that team, not at a fixed date."""
+    row = con.execute("SELECT value FROM kv WHERE key = ?", (key,)).fetchone()
     if row is None:
-        con.execute("INSERT OR IGNORE INTO kv (key, value) VALUES ('decision.basis.since', ?)", (at,))
-        row = con.execute("SELECT value FROM kv WHERE key = 'decision.basis.since'").fetchone()
+        con.execute("INSERT OR IGNORE INTO kv (key, value) VALUES (?, ?)", (key, at))
+        row = con.execute("SELECT value FROM kv WHERE key = ?", (key,)).fetchone()
     return row["value"]
 
 
@@ -2249,6 +2262,7 @@ def cmd_decision_check(con, a):
         raise UsageError("decision check: the body is empty; nothing checked.", code=2)
     root = a.root or main_folder()
     since = basis_since(con, a.at)
+    risky_since = rule_since(con, "decision.risky.since", a.at)
     con.commit()
     block = decision_block(body)
     findings, checked, folders = [], 0, None
@@ -2277,6 +2291,17 @@ def cmd_decision_check(con, a):
         judge = JUDGE_REF_RE.search(line)
         if judge and source_decision_fault(con, judge.group(1)) is None:
             continue
+        # A risky subject needs the mark of station Rule 7 on its line. The reviewer found such a line with no mark
+        # only in its read of the body (live run of 2026-12-14, PLAN-STORY-1206), after this check had passed it: that
+        # cost 1 review round. A row from before the first run of this rule on the store (the key
+        # `decision.risky.since`) passes, so a PR that is open at the update of the team merges.
+        subjects = risky_subjects(row["decided_by"], row["summary"])
+        if subjects and (row["at"] or "") >= risky_since and not CITE_ONLY_RE.search(line):
+            findings.append(f"{decision_id} names a risky subject ({', '.join(subjects)}) and its line has no "
+                            "`· judge <D-id>` of a decision of decision-judge or of a person, and no "
+                            "`· cite only: <reason>`: send BLOCKED · decision, then write the mark on the line "
+                            "(station Rule 7)")
+            continue
         if (row["at"] or "") < since:
             continue
         if not row["basis"]:
@@ -2300,6 +2325,8 @@ def cmd_decision_check(con, a):
 
 
 HEAD_COMMIT_RE = re.compile(r"[0-9a-f]{40}")
+# The mark of a line whose decision only names a risky subject (station Rule 7): `· cite only: <reason>`.
+CITE_ONLY_RE = re.compile(r"·[ \t]*cite only:[ \t]*\S")
 
 
 # STORY-226: the subjects of a self-logged decision that go to decision-judge before the PR opens (D-10454).

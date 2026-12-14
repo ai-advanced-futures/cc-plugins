@@ -18,7 +18,7 @@ A repository can change a colour, or give a colour to a role that is only in tha
 | Role | Colour |
 |---|---|
 | orchestrator | `purple` |
-| story-station | `purple` |
+| story-station | `green` |
 | hitl | `yellow` |
 | requests | `yellow` |
 | chat-connector | `yellow` |
