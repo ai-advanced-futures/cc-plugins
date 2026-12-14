@@ -1,5 +1,16 @@
 # Changelog
 
+## 22.9.30
+
+- With the lifecycle executor on (`kv lifecycle.executor`), a rescue, a restart and a fallback of a station that has child work now stop before each action with exit 4.
+  
+  - `held child-work`: the station has a running subagent, a background command or a monitor of its own, or its last checkpoint names child work.
+  - `held child-unknown`: the executor cannot prove that there is no child work, for example after a Workflow run, with a child process that it does not know, or when it cannot read the transcript or the processes.
+  - The 3 monitors of the plugin are not child work. A wait script of your repository gives `child-unknown`.
+  - What to do: wait until the child work ended, then make a new request. Such a hold takes no probe place of the dispatch gate and writes no stall record.
+  
+  Rule 6c of the station skill now names `sofa-lifecycle request`: a role that is not the orchestrator asks the orchestrator for the lifecycle operation.
+
 ## 22.9.29
 
 - The template rule "Cards go through decision-judge" and the orchestrator role now give 1 route for a card: decision-judge writes it, and the orchestrator forwards it unchanged to hitl in the same turn. The old text said that the orchestrator never sends a card to hitl, so a card could stop there and reach no person (PLAN-STORY-1185). `docs/adlc.md` gets a new template version, so `/sofa:start` asks you to approve its migration and waits for the merge of that pull request. Approve it. The migration finds the rule by its text, so a repository can have the rule at another number. When your rule names a decision of your team for another route, the migration keeps it.
