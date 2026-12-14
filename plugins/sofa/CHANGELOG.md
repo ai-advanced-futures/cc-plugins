@@ -1,5 +1,13 @@
 # Changelog
 
+## 22.9.37
+
+- With the lifecycle executor on (`kv lifecycle.executor`), the check for child work now knows 2 more processes of Claude Code, and it sees 1 more sign.
+  
+  - A monitor of the plugin holds no request, also when Claude Code runs it in a shell. The process `caffeinate -i -t 300`, which Claude Code starts while it works, holds no request either.
+  - A tool call with no result in the transcript now gives `held child-unknown` with the evidence `call`, because the command can still run. What to do: for a busy session, make a new request when it is idle. In a stopped session no result comes, so the orchestrator sends the question to decision-judge, and a person decides if the station starts by hand.
+  - The orchestrator role now sends 4 questions for a person to decision-judge, not straight to the person.
+
 ## 22.9.36
 
 - When the `Team prefix` row of `docs/adlc.md` has no valid prefix, the hold message of `sofa-automode apply` and `sofa-automode migrate` says so and gives the permitted form. Before, a prefix of 33 to 51 characters got a probe command. With no `docs/adlc.md`, the message names the missing file.
