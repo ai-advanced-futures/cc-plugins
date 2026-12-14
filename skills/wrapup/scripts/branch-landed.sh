@@ -32,7 +32,7 @@
 #
 # Stdout is one line of evidence, naming the upstream commit when it can find it.
 #
-# Run this against a FRESHLY FETCHED remote ref (`git fetch origin <default>` first).
+# Run this against a FRESHLY FETCHED remote ref (`git fetch origin` first).
 # A stale local default branch has not seen the squash commit and reads NOT-CONTAINED.
 #
 # Limits, by design. The verdict is one-way: CONTAINED is proof the work landed,

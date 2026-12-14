@@ -18,7 +18,7 @@ set -uo pipefail
 [ $# -eq 2 ] || { echo "usage: head-on-remote.sh <remote> <rev>" >&2; exit 64; }
 remote=$1
 sha=$(git rev-parse --verify --quiet "$2^{commit}") || { echo "INCONCLUSIVE: cannot resolve '$2'"; exit 2; }
-refs=$(git ls-remote "$remote" 'refs/pull/*/head' 'refs/merge-requests/*/head' 2>/dev/null) || {
+refs=$(git ls-remote -- "$remote" 'refs/pull/*/head' 'refs/merge-requests/*/head' 2>/dev/null) || {
   echo "INCONCLUSIVE: git ls-remote $remote failed"; exit 2; }
 hit=$(printf '%s\n' "$refs" | awk -v s="$sha" '$1 == s { print $2; exit }')
 if [ -n "$hit" ]; then echo "PUSHED: $hit on $remote is ${sha:0:12}"; exit 0; fi

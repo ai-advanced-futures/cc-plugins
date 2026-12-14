@@ -8,7 +8,7 @@ description: >-
   returns to the default branch and pulls). Destructive
   — hard-stops on uncommitted work, unpushed commits, or an in-progress merge/rebase. If the PR is
   still open, drive it to green first with a PR-driving skill (e.g. relay:refining-prs).
-allowed-tools: AskUserQuestion(*), Read(*), ExitWorktree(*), Bash(git rev-parse *), Bash(git remote set-head *), Bash(git symbolic-ref *), Bash(git branch *), Bash(git worktree *), Bash(git status *), Bash(git config --get *), Bash(git fetch *), Bash(git ls-remote *), Bash(git checkout *), Bash(git pull *), Bash(pwd), Bash("${CLAUDE_SKILL_DIR}/scripts/branch-landed.sh" *), Bash("${CLAUDE_SKILL_DIR}/scripts/head-on-remote.sh" *)
+allowed-tools: AskUserQuestion(*), Read(*), ExitWorktree(*), Bash(git rev-parse *), Bash(git remote set-head *), Bash(git symbolic-ref *), Bash(git branch *), Bash(git worktree *), Bash(git status *), Bash(git config --get *), Bash(git fetch origin), Bash(git fetch --prune origin), Bash(git ls-remote --heads -- origin *), Bash(git checkout *), Bash(git pull origin HEAD), Bash(pwd), Bash("${CLAUDE_SKILL_DIR}/scripts/branch-landed.sh" *), Bash("${CLAUDE_SKILL_DIR}/scripts/head-on-remote.sh" origin *)
 ---
 
 # wrapup — tear down a finished work session
@@ -53,10 +53,11 @@ Record all five of these before you touch anything. Step 4 destroys the state so
 - **Default branch:** run `git remote set-head origin -a`, then read
   `git symbolic-ref --short refs/remotes/origin/HEAD` (strip the `origin/`). Do the refresh first,
   because `symbolic-ref` is a local read: if the upstream renamed its default branch, it returns the
-  old name with exit 0 and no warning, and a plain `git fetch` or `git pull` does not correct it.
+  old name with exit 0 and no warning, and a plain fetch or pull does not correct it.
   Every later step would then use the wrong branch. If the refresh and the read both fail, use the
   one of `main` or `master` that `git branch -r` shows. Do not assume `main`, because many
-  repositories use `master`.
+  repositories use `master`. Write down whether the refresh failed, because a pull below then does
+  not run.
 - **Are you in a worktree?** Run this command, which prints two lines:
 
   ```
@@ -83,9 +84,9 @@ Then branch on what you found:
     lock), item 5 (prune) and item 6 (remove the worktree). Skip the detach and the delete,
     because the branch is the default branch.
   - Not in a worktree: there is nothing to tear down. Check that `git status --porcelain` is
-    empty first, because a pull onto a dirty tree can fail or conflict. If it is clean, run
-    `git pull origin <default-branch>` then `git fetch --prune origin`; if it is dirty, report the
-    changes and stop without pulling. Go to step 5 and report `nothing-to-remove`.
+    empty first, because a pull onto a dirty tree can fail or conflict. If it is clean, do items 3
+    and 4 of step 4 path B; if it is dirty, report the changes and stop without pulling. Go to
+    step 5 and report `nothing-to-remove`.
 - **Detached HEAD** (`git rev-parse --abbrev-ref HEAD` printed `HEAD`). A previous run of this
   skill probably stopped between detaching and removing the worktree, so the branch is already
   gone. Record the sha with `git rev-parse HEAD`. Apply only the first two gates of step 2. The
@@ -118,16 +119,17 @@ Each gate must pass. When one fails, list what failed and stop.
     - **Empty output:** the branch never had an upstream. The work exists only locally, so the gate
       fails.
     - **It prints a ref:** the branch was pushed, and its remote-tracking ref is gone. A deleted
-      remote branch does this, and so does `git fetch --prune` in any worktree, because remote refs
-      are shared. The work is not local-only. Find out if the local head was pushed. Run this
-      script of the skill by its absolute path, with no `bash` prefix and no variable:
+      remote branch does this, and so does `git fetch --prune origin` in any
+      worktree, because remote refs are shared. The work is not local-only. Find out if the local
+      head was pushed. Run this script of the skill by its absolute path, with no `bash` prefix and
+      no variable:
 
       ```
       "${CLAUDE_SKILL_DIR}/scripts/head-on-remote.sh" origin <branch>
       ```
 
       It reads the pull request heads (GitHub) and the merge request heads (GitLab) of the
-      remote with 1 `git ls-remote`. The host keeps these refs after the merge deletes the branch.
+      remote with 1 remote call. The host keeps these refs after the merge deletes the branch.
       The exit code is the verdict:
       - **Exit 0, PUSHED.** A request head on the remote is the local head. The gate passes. Keep
         the evidence line for the report. Step 3 then works as for a branch with an upstream.
@@ -149,7 +151,7 @@ evidence the skill has that the work landed.
 First refresh the ref you are about to compare against:
 
 ```
-git fetch origin <default-branch>
+git fetch origin
 ```
 
 Nothing earlier in the skill fetched, and a local default branch that has not seen the squash
@@ -193,8 +195,8 @@ Two properties of the check go into your report:
 - A branch that was squash-merged and then reverted reads CONTAINED. The changes did land, and the
   revert is a later act. Step 2 already proved every commit is on the remote, so nothing is lost.
 
-**On exit 1 or exit 2, gather evidence and ask.** Run `git ls-remote --heads origin <branch>` and
-read it in this order:
+**On exit 1 or exit 2, gather evidence and ask.** Run
+`git ls-remote --heads -- origin refs/heads/<branch>` and read it in this order:
 - **Exit code nonzero** (128 on an unreachable remote, bad auth, wrong remote name): the result is
   inconclusive. Stop and report. An unreachable remote prints nothing on stdout, the same as a
   deleted branch, so "gone" from it would delete unmerged work after a short network failure.
@@ -208,8 +210,8 @@ confirmation before you continue to step 4. This is the one place the skill asks
 
 ## 4. Tear down the checkout you are in
 
-Take path A if step 1 found a worktree, path B if it did not. Skip this whole step if step 1
-already reported there was nothing to tear down.
+Take path A if step 1 found a worktree, path B if it did not. If step 1 already reported there was
+nothing to tear down, do only the items of this step that step 1 named.
 
 ### Path A — you are in a worktree: remove it from inside
 
@@ -259,9 +261,13 @@ directory no longer exists. Write the report from what you already recorded.
 2. `git branch -d <branch>`. Here a refusal is real, because HEAD is on the default branch. Step 3
    already answered whether the work landed: on exit 0 run `git branch -D <branch>`; on exit 1 or 2
    you already asked the user.
-3. `git pull origin <default-branch>`.
+3. `git pull origin HEAD`. `HEAD` is the default branch of the remote.
+   - If `git remote set-head origin -a` failed in step 1, do not pull. The default branch can have
+     a new name, and the pull then merges the new branch into the old one.
+   - If you did not pull, or the pull failed (for example with `couldn't find remote ref HEAD`),
+     write down the cause and go on with item 4. Do not try another pull.
 4. `git fetch --prune origin` to remove the stale remote-tracking ref. Keep it a separate command,
-   because `git pull --prune origin <default-branch>` does not prune the deleted branch: a refspec
+   because a pull that names a ref does not prune the deleted branch: a refspec
    on the command line limits the prune to refs that match it.
 
 If the branch is already gone when you get to it, that is a success.
@@ -277,6 +283,9 @@ Confirm with this evidence:
   branch evidence line — keeping that branch was the correct outcome.
 - Path B: `git branch --list <branch>` is empty, `git worktree list` no longer shows the path,
   `git rev-parse --abbrev-ref HEAD` is the default branch, and `git status` reports up to date.
+- If path B item 3 did not pull, or its pull failed, `git status` can report that the branch is
+  behind. That is not an incomplete teardown. Report the path, then "`<default-branch>` is not
+  updated" and the cause.
 
 **If a check fails, the teardown is not complete.** Say what is left (a branch, a worktree that is
 not removed, a checkout on the wrong branch). Do not tell the user that the session is safe to
