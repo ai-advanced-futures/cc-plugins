@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.9.39
+
+- `sofa-lifecycle jobs` counts a session whose start time is not a number, as it does for a session with no start time. Before, such a start time stopped the command with a traceback.
+
 ## 22.9.38
 
 - With the lifecycle executor on, an idle session can keep the evidence `call` (a tool call with no result), and each new request then gives the same hold. The orchestrator role now sends this case to decision-judge, as for a stopped session, and does not repeat the request.
