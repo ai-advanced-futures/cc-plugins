@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.9.40
+
+- `sofa-lifecycle jobs` also counts a session whose start time is `true`, `false` or `NaN`. Before, it left such a session out with no message.
+
 ## 22.9.39
 
 - `sofa-lifecycle jobs` counts a session whose start time is not a number, as it does for a session with no start time. Before, such a start time stopped the command with a traceback.
