@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.12.32
+
+- ### Fixed
+  
+  - The plugin writes its session files more safely. The content of the files does not change.
+
 ## 1.12.31
 
 - ### Fixed
