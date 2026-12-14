@@ -18,6 +18,8 @@ For each job step, quantify:
 
 ## Hourly Rate Guidelines
 
+Use this table only for an estimate. A rate that the person gave wins.
+
 | Segment | Typical Hourly Rate |
 |---------|---------------------|
 | B2C consumer | \$20-40/hr |
@@ -51,12 +53,14 @@ annual_cost_per_customer = total_cost_per_execution × frequency.numeric
   "effort_baseline": {
     "people_involved": 1,
     "hourly_rate": 35,
+    "hourly_rate_source": "estimate",
     "labor_cost_per_execution": 26.25,
     "confidence": "high"
   },
   "error_baseline": {
     "error_rate_percent": 15,
     "cost_per_error": 50,
+    "cost_per_error_source": "estimate",
     "error_cost_per_execution": 7.50,
     "confidence": "medium",
     "source": "estimated from lateness frequency"

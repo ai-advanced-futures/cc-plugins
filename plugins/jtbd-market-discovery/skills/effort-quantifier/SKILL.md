@@ -17,12 +17,13 @@ Read each file with the Read tool. Do not use a shell command or a script to lis
 
 Establish baseline quantification for time, frequency, and effort metrics that will enhance survey data and enable economic value calculations.
 
-You cannot ask the person anything. Work out each answer from the market area, the earlier phase files and your own domain knowledge, and mark an uncertain value as an estimate. The person corrects it at the checkpoint of the skill.
+You cannot ask the person anything. Work out each answer that your dispatch does not give from the market area, the earlier phase files and your own domain knowledge, and mark an uncertain value as an estimate. The person corrects it at the checkpoint of the skill.
 
 ## Input
 
 - **customer_needs**: Needs list from Phase 3 (from `{session_dir}/p3.json`)
-- **job_context**: Job statement and steps
+- **market_area** and **job_context**: the market area and the job statement (from `{session_dir}/p1.json`), and the steps (from `{session_dir}/p2.json`). Read both files. A time, a number of people or a volume that the market area gives wins over your estimate.
+- **labor_rate** and **average_error_cost** (optional): the figures of the person, each as `{"value": ..., "settled_by": ...}` in your dispatch. A figure that the dispatch gives wins over each estimate, also when it looks too high or too low. Copy its `value` as written.
 
 ## Injected Directives
 
@@ -99,7 +100,8 @@ Risk metrics:
    - Work out: "How many people are typically involved?"
    - Get headcount and roles
    - Add the time of each person in 1 execution. Write this sum, and not the elapsed time, to `time_baseline.total_minutes`, and make its `breakdown` add up to the same sum
-   - Work out: "What's the typical hourly rate?"
+   - When the dispatch gives `labor_rate`, its `value` is the hourly rate of all people of the execution. Make no rate for a role, and go to the labor cost
+   - Else work out: "What's the typical hourly rate?"
      - Use role-based rates if multiple people
      - Industry averages are acceptable
    - Document: Total labor cost per job execution
@@ -107,7 +109,8 @@ Risk metrics:
 6. **ERROR BASELINE:**
    - Work out: "How often do errors occur when doing [JOB]?"
    - Get error rate (% of executions)
-   - Work out: "What's the typical impact of an error?"
+   - When the dispatch gives `average_error_cost`, its `value` is the cost of 1 error. Make no other cost of an error, and go to the error cost per execution
+   - Else work out: "What's the typical impact of an error?"
      - Time to fix (hours)
      - Financial cost
      - Customer impact
@@ -156,7 +159,8 @@ Risk metrics:
     - This sets the economic ceiling for solutions
 
 11. **FINALIZE BASELINE DATA:**
-    - `effort_baseline.hourly_rate` is 1 number: the blended hourly rate of all people of 1 execution (labor cost of 1 execution / hours of 1 execution). `error_baseline.cost_per_error` is 1 number: the cost of 1 error. Phase 7 uses both.
+    - `effort_baseline.hourly_rate` is 1 number: the blended hourly rate of all people of 1 execution (labor cost of 1 execution / hours of 1 execution). `error_baseline.cost_per_error` is 1 number: the cost of 1 error. A figure of the dispatch replaces the number that you work out. Phase 7 uses both.
+    - `effort_baseline.hourly_rate_source` and `error_baseline.cost_per_error_source` say where the 2 numbers come from: the `settled_by` of the dispatch (`person` or `recommended`), or `estimate` when the dispatch gives no figure.
     - Write output to `{session_dir}/p4.json`:
       ```json
       {
@@ -181,12 +185,14 @@ Risk metrics:
         "effort_baseline": {
           "people_involved": 1,
           "hourly_rate": 35,
+          "hourly_rate_source": "estimate",
           "labor_cost_per_execution": 26.25,
           "confidence": "high"
         },
         "error_baseline": {
           "error_rate_percent": 15,
           "cost_per_error": 50,
+          "cost_per_error_source": "estimate",
           "error_cost_per_execution": 7.50,
           "confidence": "medium",
           "source": "estimated from lateness frequency"
@@ -307,12 +313,14 @@ Write it with the `Write` tool to `{session_dir}/p4.json`. When your dispatch co
     "effort_baseline": {
         "people_involved": 1,
         "hourly_rate": 35,
+        "hourly_rate_source": "estimate",
         "labor_cost_per_execution": 26.25,
         "confidence": "high"
     },
     "error_baseline": {
         "error_rate_percent": 15,
         "cost_per_error": 50,
+        "cost_per_error_source": "estimate",
         "error_cost_per_execution": 7.50,
         "confidence": "medium",
         "source": "<source>"
