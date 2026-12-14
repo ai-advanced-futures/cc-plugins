@@ -76,7 +76,7 @@ Find the machine values of this start. They go in the start prompts and not in `
 When the state store has the GitHub App values, `dispatch.sh` gives each new session the App identity (`sofa-github settings`): each `gh` and each `git` of the session acts as `<slug>[bot]`. Only a fresh start with `dispatch.sh` gives a session these settings. A `claude -p --resume` does not keep the `--settings` env of its first start (proven). Whether `claude --bg --resume`, the resume path of `dispatch.sh`, keeps it is not yet proven. So after the App setup (`sofa:setup`, step 5.5), stop the team and start it again.
 
 1. Pull `main` in the main folder. Read `docs/adlc.md`. Make sure `.git/info/exclude` has the line `.sofa/`. Run `<skill folder>/scripts/sofa-state init` from the main folder.
-2. If `ListAgents` shows a live session with the orchestrator name, tell the user that the team runs, and how to open it (item 5). Stop, because a second orchestrator starts a second team.
+2. If `ListAgents` shows a live session with the orchestrator name, tell the user that the team runs, and how to open it (item 6). Stop, because a second orchestrator starts a second team.
 3. Write this start prompt to a temporary file, with the machine values of this step, and start the orchestrator from the main folder with `<skill folder>/scripts/dispatch.sh --adlc docs/adlc.md --role orchestrator --prompt-file <file>`:
 
    ```
@@ -90,9 +90,23 @@ When the state store has the GitHub App values, `dispatch.sh` gives each new ses
    ```
 
 4. Wait for the `DONE` message from the orchestrator. It names the live sessions: the orchestrator, each `always` role (the `chat-connector` only when Slack, Teams or the generic adapter is set up: section 1 `Slack` is a channel, or `sofa-chat show` prints `"teams": true` or `"generic": true`), monitoring when section 1 `Environments` names logs or metrics, and `board-writer` when the kv value `board.live.url` is set. The other roles are `on demand`: the orchestrator starts each one at its first trigger.
-5. Tell the user which sessions run (the names from the `DONE`), and how to work with the team:
+5. File the pending tasks. When the list of step 2.5 has a line, send 1 request with `SendMessage` (load it with ToolSearch first) to `<prefix>-requests` (the form of `/sofa:request`), with `<n>` as the number of lines:
+
+   ```
+   REQUEST · <launcher name> → <prefix>-requests · terminal
+   From: <git config user.name>
+   Pending setup tasks of the team start: <n>. Route each task by its kind. Ask no question about the list.
+   <the lines of the list>
+   ```
+
+   Put no secret, no token and no path outside the main folder in it. When the send fails (no `"success":true`, or a notice that the message is held or refused), send it 1 more time. The request is not filed when `<prefix>-requests` is not live (`ListAgents`) or the second send fails. With no line in the list, send no request.
+6. Tell the user which sessions run (the names from the `DONE`), and how to work with the team:
    - `claude agents --cwd <main folder>` shows the sessions of this repository in their role colours. Open the orchestrator, hitl or requests from there, or with `claude attach <name>`.
    - `/sofa:status` opens the dashboard; `/sofa:floor` publishes the floor artifact or opens its live page; `/sofa:request <text>` gives the team new work.
-   - The pending tasks: each line of step 2.5, with no change. With no line, say that no setup task is pending.
 
-   Then this session has no more work.
+   Then tell the user 1 of these 3 results of item 5. Do not tell the user to fix a filed task with `/sofa:setup`, because the team routes it now.
+   - Filed: `Pending setup tasks: <n>, filed as 1 request to <prefix>-requests.`, then 1 line for each task with its id and kind, then `requests replies in this session.`
+   - Not filed: say that the request was not sent and why. Show the full request text and the line `$ /sofa:request <text>`, which sends it later. Say that the next `/sofa:start` or `/sofa:setup` finds each task again.
+   - No line in the list: say that the team has no pending setup task.
+
+   Then this session has no more work, except to show the reply of requests.

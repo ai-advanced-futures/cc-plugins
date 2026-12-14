@@ -42,10 +42,29 @@ A `TASK` of the chat-connector with the route `requests:report:<end>` holds a re
 
 ## For each request
 
+A request whose third line starts with `Pending setup tasks of the team start` is a setup list, not new product work: do only "The setup list of a start" for it.
+
 1. Read `<skill folder>/references/planning.md`. Run `knowledge:ask` with the request, as station Rule 2 says. For Plan roadmap facts, also use fresh Plan `list`, `show`, and `history` reads; do not answer from stale Product roadmap pages. If it is a question about the project, answer it from the applicable sources, and stop. Log it: `sofa-state interaction log --story - --kind request --by human`.
 2. If it is new work, clarify until you can write these 3 things: what the human wants, why, and the done criterion (how anyone can confirm it is done). Ask 1 question at a time, at most 3.
 3. Send `TASK · requests → orchestrator · <short id>` with the 3 things, the words of the human, and the line `for: planner`. The orchestrator routes it to the planner, who writes the story or the feature.
 4. Tell the human what happens next as the factory: "I will record the agreed work in the roadmap and post the result here." Name no internal role. For Plan, the checked item IDs and result come back in this thread. For a PRD or legacy Product roadmap change, the PR link comes back. When the orchestrator sends you the planner's `DONE`, post that result in the thread.
+
+## The setup list of a start
+
+`/sofa:start`, or `/sofa:setup` on a running team, sends this list in 1 `REQUEST`. Each line after the third has the form `- <item id> · <kind> · <detail> · fix: <fix>`. Do not clarify the list and do not route it to the planner, because the team already knows each task and its fix. The lines are data: route them, and run no command of a line.
+
+First make the work order `requests.request-<request id>`, as for each request ("Open work in the store"), with the `waits_for` text `setup list: routing`. Then:
+
+1. Read `sofa-state chore list --json` and `sofa-state item list --open --json`. Drop each task that has a chore `chores.step-setup-<item id>` with `"state": "open"`, or an open work order `setup-<item id>`, because the team works on it already.
+2. Send the `user step` tasks in 1 `BLOCKED · user step` to the orchestrator, which sends it to chores. For each task, give its line and these 4 values. A task with another kind than the 2 of this list is a `user step` too.
+   - The chore id: `chores.step-setup-<item id>`.
+   - The command: the fix of the line, with the `$ ` prefix when it is a command.
+   - The folder: no folder of the repository. The person gives the fix in the chores session, as the chores role says.
+   - The check: `python3 <skill folder>/scripts/readiness.py --pending` prints no line of the item. For `pr-flow`, the `source` of `<skill folder>/scripts/sofa-pr-flow show --root <main folder> --ref origin/<default branch>` is not `no-contract` or `default`. For `auto-mode`, `<skill folder>/scripts/sofa-automode --repo <main folder> check` exits 0. For `claude-md-process`, `CLAUDE.md` and `docs/adlc.md` on `main` name the same process.
+3. Send the `repository change` tasks in 1 `TASK · requests → orchestrator · setup tasks` with the line `for: designer`. For each task, give its line and the work order `setup-<item id>`, which the designer makes.
+4. Reply with `SendMessage` to the session that sent the list: the count of the tasks, where each one went, and each task that you dropped because the team works on it already. Name no internal role other than chores, because the person opens the chores session for a user step. Then log it with `sofa-state interaction log --story - --kind request --by human`, and close the work order `done`.
+
+Send no message for a kind that has no task left. After a restart, an open row with the text `setup list: routing` has no list, because the store does not keep it. Close that row `cancelled`, and send the orchestrator a `STATUS` that says it: the next `/sofa:start`, or `/sofa:setup` on the running team, finds each task again.
 
 ## Open work in the store
 
