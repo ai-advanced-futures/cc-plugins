@@ -1,0 +1,11 @@
+The publisher process of the tracker publishes each change of Plan to the board. It needs no `SYNC`, and no session checks a preview before an apply. The old texts said that the tracker applies a preview after a `SYNC` of the orchestrator, so a team could wait for a message that nobody sends. This step changes only section 1, section 5, section 9, and the role files in `docs/adlc/roles/` when present. It changes no text of the legacy Product backend, and it starts no session.
+
+1. Section 1, the paragraph that starts with `Keep the GitHub Project and its bindings.`: replace the old text with the new text. Skip this item when the paragraph already says that the tracker publishes Plan with no `SYNC`, or when the team has no such paragraph.
+   - Old: `` it previews, then it applies that preview after a `SYNC` of the orchestrator. ``
+   - New: `` its publisher process (`sofa-publish start`) publishes each Plan change, with no `SYNC` and with no check of a preview by a session. ``
+2. Section 5, the row of the message types that starts with `` | `SYNC` | ``: replace the row with the new text. Find the row by its first cell, because a repository can have other words in the second cell. When the second cell has words of the repository about the legacy Product backend, keep these words, and change only the part about Plan to `` Plan needs no `SYNC`. ``
+   - Old: `` | `SYNC` | The tracker updates the existing Project from Plan; legacy Product copies roadmap files on `main` to the board. | ``
+   - New: `` | `SYNC` | Legacy Product only: the tracker copies the roadmap files on `main` to the board. Plan needs no `SYNC`. | ``
+3. Find each other sentence of `docs/adlc.md` and of the files in `docs/adlc/roles/` that says that a publication of Plan waits for a `SYNC`, or that the tracker checks a preview before an apply of Plan. Change it to the rule of item 1, because a repository role wins over the plugin role. Keep a row of section 9 as it is, because it is history. When the sentence names a decision of the team for another rule, keep it, and write in it which plugin text it replaces.
+4. Section 9: add the row `Migrated to sofa template version {to}; a Plan publication needs no SYNC`.
+5. Set `<!-- sofa-template-version: {to} -->`.

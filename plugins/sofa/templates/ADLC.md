@@ -51,7 +51,7 @@ The rows `Board tool` and `Board publisher` name the GitHub Project of the Plan 
 
 Follow `<skill folder>/references/planning.md` for the selected backend and each Plan operation. The Plan profile and its store are in the main checkout of the factory machine, never in a worktree. Run Plan through `<skill folder>/scripts/sofa-plan --repo <main folder> <Plan command args>`, because the wrapper resolves the installed Plan and binds the absolute profile. A Plan claim tells the sessions of the team which station holds an item. A claim of another station blocks the affected work: do not take it over, and run no raw `bd` command.
 
-Keep the GitHub Project and its bindings. Publication is optional: `/sofa:setup` verifies the target and records local approval as `references/publication.md` specifies. The board rows alone do not enable writes. Only the tracker writes the board, as the factory App: it previews, then it applies that preview after a `SYNC` of the orchestrator. Disabled or failed publication does not stop local Plan work.
+Keep the GitHub Project and its bindings. Publication is optional: `/sofa:setup` verifies the target and records local approval as `references/publication.md` specifies. The board rows alone do not enable writes. Only the tracker writes the board, as the factory App: its publisher process (`sofa-publish start`) publishes each Plan change, with no `SYNC` and with no check of a preview by a session. Disabled or failed publication does not stop local Plan work.
 
 This template prefers Plan for a new factory. An existing factory with no backend row stays legacy Product; explicit `product` also selects legacy Product. A template update does not import or activate Plan, because the conversion is a separate change that the user approves (`references/planning.md`, "Conversion of a legacy Product factory"). After a conversion, the Product roadmap files are historical input, not a second live plan.
 
@@ -352,7 +352,7 @@ Types:
 | `ANSWER` | The answer to an `ASK` or to a `BLOCKED · decision`. From decision-judge it has the line `decided by:` |
 | `BLOCKED` | Cannot continue. Give the cause, where the work is, and 1 tag: `user step`, `decision` or `team`. A `user step` gives the commands, the folder and the check (station Rule 5). |
 | `STATUS` | From the orchestrator: give your state. As a reply: 1 line with what you do now and the next step |
-| `SYNC` | The tracker updates the existing Project from Plan; legacy Product copies roadmap files on `main` to the board. |
+| `SYNC` | Legacy Product only: the tracker copies the roadmap files on `main` to the board. Plan needs no `SYNC`. |
 | `RETRO` | User wants a team change |
 | `RELOAD` | `docs/adlc.md` or a role file changed. Read them again |
 | `PAUSE` | From the orchestrator: finish the turn, push the branch, send `STATUS`, then idle. With `now`: stop at once |
