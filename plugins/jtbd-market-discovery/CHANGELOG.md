@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.12.29
+
+- A typed `/jtbd-market-discovery:discover continue` now applies a change that you typed in the chat before it. The run starts the same phase again with your change, and stops at the same checkpoint. Before, the run could go on with the old result.
+
 ## 1.12.28
 
 - `run_phase_6.py --categories` stops with 1 error line and the exit code 1 when a score is not a finite number, for example `Infinity` or `1e999`, and `p6.json` does not change. Before, such a need got the category `nan` and no count in `distribution`. If `p6.json` has such a score, correct the score and run the command again.
