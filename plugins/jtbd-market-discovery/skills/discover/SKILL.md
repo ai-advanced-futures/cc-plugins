@@ -194,7 +194,7 @@ In a plugin run, add `case`, `run_id` and `answers` (the `answers_path`) to `run
 
 #### A message after the stop
 
-The tool grants of this skill end with the turn that started it. So after the run stops at a checkpoint, a message of the person that is not the command `/jtbd-market-discovery:discover` gets a reply with no tool call: no write of `answers.json` or `state.json`, no script and no helper. The run is not lost, because the command takes the answer from its arguments and from this conversation, and does each write itself.
+The tool grants of this skill end with the turn that started it. The run also stops when the person closes the question of a checkpoint with Esc: the tool result then says that the person rejected the question, and the next message of the person is a message after the stop. So after the run stops at a checkpoint, a message of the person that is not the command `/jtbd-market-discovery:discover` gets a reply with no tool call: no write of `answers.json` or `state.json`, no script and no helper. The run is not lost, because the command takes the answer from its arguments and from this conversation, and does each write itself.
 
 | Message of the person | Your full reply |
 |---|---|
