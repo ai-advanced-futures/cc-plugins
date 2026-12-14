@@ -4,7 +4,7 @@ from __future__ import annotations
 import copy
 import uuid
 
-from . import PlanError, model
+from . import NoTextError, PlanError, model
 from .sources import PRD
 
 EDITABLE = {"title", "description", "status", "tags", "aliases", "protected", "resource", "sources",
@@ -39,6 +39,12 @@ class Service:
         if record.get("drift"):
             raise PlanError(self.workspace.drift_message(record["id"], record["drift"][0]))
         return record
+
+    @staticmethod
+    def _no_security(record):
+        """A SecurityFinding takes no link, drift accept or owner after create (issue 4910)."""
+        if model.record_type(record) == "SecurityFinding":
+            raise NoTextError(model.SECURITY_NO_TEXT)
 
     def _holds(self, record):
         claim = record["fields"].get("claim")
@@ -179,10 +185,23 @@ class Service:
             raise PlanError("claim expired; renew or expire it before changing work")
         self._require_claim_token(record, claim_token)
 
+    @staticmethod
+    def _security_input(title, description, body, links, traces, values):
+        """Refuse each input of a new SecurityFinding that is not on the allow list, before the lock (issue 4910)."""
+        relations = set(links or {}) - {"item"}
+        fields = set(values or {}) - set(model.SECURITY_INPUT)
+        if title or description or body is not None or traces or relations or fields:
+            raise NoTextError(model.SECURITY_NO_TEXT)
+
     def new(self, kind, title, description="", body=None, links=None, traces=None, values=None, request_id=None):
         kind = model.type_name(kind)
         if kind == "Run":
             raise PlanError("new Run is not a planning operation; import preserves existing Run evidence")
+        if kind == "SecurityFinding":
+            self._security_input(title, description, body, links, traces, values)
+            title = None
+        settable = set(model.SECURITY_INPUT) if kind == "SecurityFinding" else EDITABLE | set(
+            model.BUG_INPUT if kind == "Bug" else ())
         payload = {"type": kind, "title": title, "description": description, "body": body,
                    "links": links or {}, "traces": traces or [], "values": values or {}}
         with self.workspace.lock():
@@ -195,10 +214,15 @@ class Service:
                       "generated": {"by": self.actor, "at": model.timestamp()}}
             if kind in model.WORK_TYPES:
                 fields["state"] = "backlog"
+            if kind in model.RECORD_TYPES:
+                # The default is not in the payload, so a replay of the same request gives the same fingerprint.
+                fields["found_at"] = model.record_time()
             for key, value in (values or {}).items():
-                if key not in EDITABLE:
+                if key not in settable:
                     raise PlanError(f"new cannot set {key}; use the dedicated operation")
                 fields[key] = value
+            if kind == "SecurityFinding":
+                fields["title"] = model.security_title(fields.get("severity"), fields["found_at"])
             for relation, targets in (links or {}).items():
                 if relation not in model.RELATIONS - {"traces"}:
                     raise PlanError(f"unsupported relation {relation}")
@@ -220,22 +244,38 @@ class Service:
                       "body": body if body is not None else description, "revision": 0, "events": []}
             return self._save(record, records, "new", payload, request_id, fingerprint, creating=True)
 
-    def edit(self, identifier, field, value, expected=None, request_id=None, claim_token=None):
+    def edit(self, identifier, field, value, expected=None, request_id=None, claim_token=None, approved_by=None):
         if field == "lifecycle":
             field = "status"
-        if field not in EDITABLE and field != "body":
-            raise PlanError(f"cannot set {field}; state, owner, claims, and relationships have dedicated operations")
         with self.workspace.lock():
             records = self._records()
             record = self._one(records, identifier)
+            kind = model.record_type(record)
+            # The SecurityFinding refusal comes first, so each field but closed_at gets the no-text line (issue 4910).
+            if kind == "SecurityFinding" and field != "closed_at":
+                raise NoTextError(model.SECURITY_NO_TEXT)
+            if field not in EDITABLE and field not in {"body", "closed_at"}:
+                raise PlanError(f"cannot set {field}; state, owner, claims, and relationships have dedicated operations")
+            if approved_by is not None and field != "closed_at":
+                raise PlanError("--approved-by goes only with closed_at")
+            if field == "closed_at":
+                if kind not in model.RECORD_TYPES:
+                    raise PlanError("closed_at belongs to Bug and SecurityFinding records")
+                if approved_by is None or model.approval_kind(approved_by) is None:
+                    raise PlanError("closed_at needs --approved-by with the close evidence")
             payload = {"id": record["id"], "field": field, "value": value, "claim_token": claim_token}
+            if approved_by is not None:
+                payload["approved_by"] = approved_by
             request_id, fingerprint, replay = self._request(records, "set", payload, request_id)
             if replay:
                 return replay
             self._revision(record, expected)
             self._holder(record, claim_token)
             candidate = copy.deepcopy(record)
-            if field == "body":
+            if field == "closed_at":
+                # closed_at and closed_by are 1 write; closed_by is never set alone.
+                candidate["fields"].update(closed_at=value, closed_by=approved_by)
+            elif field == "body":
                 candidate["body"] = value
             elif value is None:
                 candidate["fields"].pop(field, None)
@@ -249,6 +289,7 @@ class Service:
         with self.workspace.lock():
             records = self._records()
             record = self._one(records, identifier)
+            self._no_security(record)
             payload = {"id": record["id"], "relation": relation, "target": target, "remove": remove,
                        "claim_token": claim_token}
             request_id, fingerprint, replay = self._request(records, "link", payload, request_id)
@@ -301,6 +342,7 @@ class Service:
         with self.workspace.lock():
             records = self._records()
             record = self._one(records, identifier)
+            self._no_security(record)
             payload = {"id": record["id"], "target": target, "approved_by": approved_by, "claim_token": claim_token}
             request_id, fingerprint, replay = self._request(records, "accept-drift", payload, request_id)
             if replay:
@@ -326,6 +368,7 @@ class Service:
         with self.workspace.lock():
             records = self._records()
             record = self._one(records, identifier, kind)
+            self._no_security(record)
             payload = {"id": record["id"], "owner": wanted}
             request_id, fingerprint, replay = self._request(records, "assign", payload, request_id)
             if replay:

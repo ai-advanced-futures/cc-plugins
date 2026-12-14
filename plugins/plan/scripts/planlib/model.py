@@ -16,9 +16,13 @@ from . import PlanError
 
 SCHEMA_VERSION = 1
 WORK_TYPES = ("Epic", "Feature", "Story", "Task")
-TYPES = ("Project", "Milestone", *WORK_TYPES, "AcceptanceCriterion", "Run")
-PREFIXES = dict(zip(TYPES, ("PROJECT", "MILESTONE", "EPIC", "FEATURE", "STORY", "TASK", "CRITERION", "RUN")))
-FOLDERS = dict(zip(TYPES, ("projects", "milestones", "epics", "features", "stories", "tasks", "criteria", "runs")))
+# Records about work, like a criterion or a run: no state, claim, owner, parent, milestone or blocker (ADR-0059).
+RECORD_TYPES = ("Bug", "SecurityFinding")
+TYPES = ("Project", "Milestone", *WORK_TYPES, "AcceptanceCriterion", "Run", *RECORD_TYPES)
+PREFIXES = dict(zip(TYPES, ("PROJECT", "MILESTONE", "EPIC", "FEATURE", "STORY", "TASK", "CRITERION", "RUN",
+                            "BUG", "SECURITY"), strict=True))
+FOLDERS = dict(zip(TYPES, ("projects", "milestones", "epics", "features", "stories", "tasks", "criteria", "runs",
+                           "bugs", "security-findings"), strict=True))
 LEVELS = {kind: index for index, kind in enumerate(WORK_TYPES)}
 STATES = ("backlog", "ready", "claimed", "in_progress", "in_review", "blocked", "done", "released", "cancelled")
 CLOSED = {"done", "released", "cancelled"}
@@ -35,6 +39,23 @@ APPROVALS = tuple((kind, re.compile(pattern)) for kind, pattern in (
     ("issue", r"#\d+"), ("decision", r"D-\d{3,}"),
     ("answer", r"ANSWER:[A-Za-z0-9._-]+"), ("url", r"https?://\S+"),
 ))
+RECORD_TIME = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z\Z")
+# A YAML load makes a datetime of these values, so the CLI gives them as text.
+TIME_FIELDS = ("found_at", "closed_at")
+FOUND_IN = ("pr", "main")
+SEVERITIES = ("low", "medium", "high")
+CWE = re.compile(r"CWE-\d{1,5}\Z")
+RECORD_ITEM_TYPES = ("Story", "Feature")
+# A record of RECORD_TYPES holds none of these. state gives its own error in validate.
+RECORD_FORBIDDEN = ("claim", "owner", "parent", "milestone", "blocked_by", "discovered_from", "traces", "spec", "size")
+# The fields that the CLI can give at create, beside --item. found_at and found_in are not editable after create.
+BUG_INPUT = ("found_at", "found_in")
+SECURITY_INPUT = ("severity", "found_at", "reference")
+# The 1 allow list of a SecurityFinding (issue 4910): the input fields, the close fields, and the fields that Plan
+# writes itself. new, set and validate read it. Each other field is free text that the record must not hold.
+SECURITY_FIELDS = frozenset({*SECURITY_INPUT, "item", "closed_at", "closed_by",
+                             "type", "status", "generated", "title", "description"})
+SECURITY_NO_TEXT = "a SecurityFinding holds no free text; put the detail in the private place that the security role names"
 
 
 def utcnow() -> datetime:
@@ -43,6 +64,16 @@ def utcnow() -> datetime:
 
 def timestamp(now: datetime | None = None) -> str:
     return (now or utcnow()).astimezone(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
+
+
+def record_time(now: datetime | None = None) -> str:
+    """The time form of found_at and closed_at: YYYY-MM-DDTHH:MM:SSZ."""
+    return (now or utcnow()).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def security_title(severity, found_at) -> str:
+    """The title that Plan writes on a SecurityFinding. It holds no text of a person."""
+    return f"Security finding {severity} {found_at}"
 
 
 def parse_time(value) -> datetime | None:
@@ -77,7 +108,7 @@ def type_name(value: str) -> str:
     for kind in TYPES:
         if key in {kind.lower(), PREFIXES[kind].lower()}:
             return kind
-    raise PlanError(f"unknown type {value!r}; use project, milestone, epic, feature, story, task, criterion, or run")
+    raise PlanError(f"unknown type {value!r}; use project, milestone, epic, feature, story, task, criterion, run, bug, or security-finding")
 
 
 def state_name(value: str) -> str:
@@ -320,6 +351,63 @@ def shape_errors(records: list[dict]) -> list[str]:
     return errors
 
 
+def record_errors(record: dict, records: list[dict]) -> list[str]:
+    """1 error for each bad field of a Bug or a SecurityFinding (ADR-0059, PLAN-STORY-1227)."""
+    identifier, fields, kind = record["id"], record["fields"], record["fields"]["type"]
+    errors = []
+
+    def bad(field, text):
+        errors.append(f"{identifier}: {field} {text}")
+
+    found = fields.get("found_at")
+    if not isinstance(found, str) or not RECORD_TIME.fullmatch(found) or parse_time(found) is None:
+        bad("found_at", "is required in the form YYYY-MM-DDTHH:MM:SSZ")
+    closed = fields.get("closed_at")
+    if "closed_at" in fields:
+        if not isinstance(closed, str) or not RECORD_TIME.fullmatch(closed) or parse_time(closed) is None:
+            bad("closed_at", "must have the form YYYY-MM-DDTHH:MM:SSZ")
+        else:
+            opened, ended = parse_time(found), parse_time(closed)
+            if opened is not None and ended is not None and ended < opened:
+                bad("closed_at", "is before found_at")
+        try:
+            if not isinstance(fields.get("closed_by"), str) or approval_kind(fields["closed_by"]) is None:
+                raise PlanError("missing")
+        except PlanError:
+            bad("closed_by", "is required with closed_at: a PR URL, #number, D-id, ANSWER id, card link, or URL")
+    elif "closed_by" in fields:
+        bad("closed_by", "needs closed_at")
+    if kind == "Bug" and fields.get("found_in") not in FOUND_IN:
+        bad("found_in", "is required: pr or main")
+    if kind == "SecurityFinding":
+        if fields.get("severity") not in SEVERITIES:
+            bad("severity", "is required: low, medium, or high")
+        if "reference" in fields and (not isinstance(fields["reference"], str) or not CWE.fullmatch(fields["reference"])):
+            bad("reference", "must have the form CWE-<1 to 5 digits>")
+    if fields.get("item") is not None:
+        try:
+            if record_type(resolve(records, fields["item"])) not in RECORD_ITEM_TYPES:
+                bad("item", "must link a Story or a Feature")
+        except PlanError as exc:
+            bad("item", f"is not valid: {exc}")
+    for field in RECORD_FORBIDDEN:
+        if field in fields:
+            bad(field, f"is not a field of a {kind}")
+    if kind == "SecurityFinding":
+        handled = {*RECORD_FORBIDDEN, "state"}
+        for field in sorted(set(fields) - SECURITY_FIELDS - handled):
+            bad(field, "is not a field of a SecurityFinding; " + SECURITY_NO_TEXT)
+        if fields.get("status", "draft") != "draft":
+            bad("status", "of a SecurityFinding is draft")
+        if fields.get("description", ""):
+            bad("description", "of a SecurityFinding is empty; " + SECURITY_NO_TEXT)
+        if fields.get("title", "").strip() and fields["title"] != security_title(fields.get("severity"), found):
+            bad("title", "of a SecurityFinding is the title that Plan writes")
+        if record.get("body"):
+            bad("body", "of a SecurityFinding is empty; " + SECURITY_NO_TEXT)
+    return errors
+
+
 def validate(records: list[dict], retired: list[str] = ()) -> tuple[list[str], list[str]]:
     errors, warnings = shape_errors(records), []
     if errors:
@@ -353,6 +441,9 @@ def validate(records: list[dict], retired: list[str] = ()) -> tuple[list[str], l
             names[name] = identifier
             if name in retired:
                 errors.append(f"{identifier}: identity {name!r} is retired")
+        if kind in RECORD_TYPES:
+            errors.extend(record_errors(record, records))
+            continue
         if fields.get("owner") is not None and not ACTOR.fullmatch(str(fields["owner"])):
             errors.append(f"{identifier}: owner must be an actor")
         claim = fields.get("claim")

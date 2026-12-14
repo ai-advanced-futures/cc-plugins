@@ -15,12 +15,39 @@ The following table gives the planned item types and their roles:
 | Story | One user's action and benefit | Feature parent, inherited or explicit Milestone, optional narrower traces, and spec |
 | Task | Engineering work within a Story | Higher-level parent and optional narrower traces |
 | Criterion | One acceptance result with its own ID | Exactly 1 work item through `item` |
+| Bug | A record of 1 bug, found in an open PR or on `main` | An optional Story or Feature through `item` |
+| SecurityFinding | A record of 1 security finding, with no free text | An optional Story or Feature through `item` |
 
 The CLI assigns new IDs in the form `PLAN-TYPE-NN`, such as `PLAN-STORY-01`. An imported item retains its Product ID. Typed numeric selectors use the ID's number suffix. A command's returned ID is the input for later commands. A Criterion is an item with its own ID, not a checkbox hidden in a Feature or Story body.
 
 `parent` makes a tree of higher-level work. `milestone` names the phase. `blocked_by` names work that must close first. `owner` names the responsible actor. A claim names the actor that temporarily holds work. Ownership and a claim are separate: assignment is not a claim or a state transition. A bare owner name maps to `human:NAME`; `-` clears the owner. Explicit actor forms remain available.
 
 PRD references keep their source identity, such as `prd:/capabilities/CAPABILITY-03.md`. Plan code captures the source hash. A Story without a direct trace uses its parent's requirement context. A later change to a parent Milestone does not change existing children automatically.
+
+## Bug and SecurityFinding records
+
+A Bug (`PLAN-BUG-<n>`) and a SecurityFinding (`PLAN-SECURITY-<n>`) are records about work, like a Criterion or a Run (ADR-0059). They have no work state, claim, owner, parent, milestone, blocker, trace, spec or size. `ready` lists no record, and `claim` and a state change with `status` refuse them. The read form of `status` gives the record.
+
+The fields of both types:
+
+- `found_at`: required, in the form `YYYY-MM-DDTHH:MM:SSZ`. `new` writes the time of `new` when the command does not give it.
+- `closed_at`: optional, in the same form, and not before `found_at`. A record with no `closed_at` is open.
+- `closed_by`: the close evidence, in an approval form (a PR URL, `#<n>`, `D-<n>`, an ANSWER id, a card link or a URL). It is required with `closed_at`, and is not set without it. `set ID closed_at VALUE --approved-by EVIDENCE` writes the 2 fields in 1 write.
+- `item`: optional, a Story or a Feature.
+
+The fields of a Bug: a `title`, and `found_in`: `pr` (found in an open PR, before the merge) or `main` (found after the merge). `found_at` and `found_in` cannot change after create.
+
+The fields of a SecurityFinding: `severity` (`low`, `medium` or `high`, required) and `reference` (optional, the form `CWE-<1 to 5 digits>`). A SecurityFinding holds no free text (issue 4910). Plan writes the title `Security finding <severity> <found_at>`. `new` takes only `severity`, `found_at`, `reference`, `item` and `--request-id`. After create, Plan takes only the close. Each other input exits 2 before any store write, with the line `plan: a SecurityFinding holds no free text; put the detail in the private place that the security role names`. `check` gives 1 error for each field that is not on the allow list.
+
+Example commands (`cli.md` gives the full form):
+
+```
+plan new bug --title "<short text>" --set found_in=main --item PLAN-STORY-<n>
+plan new security-finding --set severity=medium --set reference=CWE-79 --item PLAN-STORY-<n>
+plan set PLAN-BUG-<n> closed_at <time> --approved-by <PR URL>
+```
+
+No publisher sends these records: `board`, `github` and `jira` make no item and no issue for them. A record with an `item` adds no line to the issue of that item, and does not make that issue due.
 
 ## Beads link limits
 

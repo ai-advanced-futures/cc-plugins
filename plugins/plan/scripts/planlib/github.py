@@ -59,7 +59,9 @@ WORK = set(model.WORK_TYPES)
 DATES = {"planned_start_date": "Planned start", "planned_end_date": "Planned end",
          "actual_start_date": "Actual start", "actual_end_date": "Actual end"}
 CLOSED = {"done", "released", "cancelled"}
-REFERENCE_KINDS = "|".join(sorted({*model.PREFIXES.values(), *(kind.upper() for kind in TRACE_TYPES),
+# A Bug or a SecurityFinding is never published (ADR-0059), so its prefix is not a reference kind of a body.
+REFERENCE_KINDS = "|".join(sorted({*(prefix for kind, prefix in model.PREFIXES.items() if kind not in model.RECORD_TYPES),
+                                 *(kind.upper() for kind in TRACE_TYPES),
                                  "CAP", "REQUIREMENT", "AC"}, key=len, reverse=True))
 REFERENCE_ID = re.compile(r"(?i:(?:RUN-\d{8}-\d{6}-[0-9a-f]{4}|(?:PLAN-)?(?:" + REFERENCE_KINDS + r")-\d+))")
 REFERENCE_NAME = re.compile(r"(?:[A-Z][A-Z0-9]*(?:-[A-Za-z0-9]+)+|(?i:(?:PLAN-)?(?:" + REFERENCE_KINDS + r")-[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*))\Z")
@@ -896,6 +898,9 @@ class _PublicationText:
         self.ambiguous_references = set()
         canonical = {}
         self._labels, self._label_reads, self._reads = {}, {}, []
+        # A Bug or a SecurityFinding is never published (ADR-0059): its ID in a body stays plain text, and it is no
+        # reference, so its title never reaches an issue and its change makes no issue due.
+        records = [record for record in records if record["fields"].get("type") not in model.RECORD_TYPES]
         for record in [*records, *pages]:
             source = (record.get("path") or "").startswith("prd:/")
             if record.get("path"):
@@ -1904,7 +1909,7 @@ def _wanted(workspace, records, record, found, snapshot, config, display, criter
             "milestone": milestone_id, "type": fields["type"], "managed_labels": sorted(wanted)}
 
 
-RENDER = "2"  # PLAN-STORY-988 decision 1: a new value with each change of the render source; a test pins that source
+RENDER = "3"  # PLAN-STORY-988 decision 1: a new value with each change of the render source; a test pins that source
 
 
 def _plan_side(workspace, records, record, config, display, criteria_by_item):

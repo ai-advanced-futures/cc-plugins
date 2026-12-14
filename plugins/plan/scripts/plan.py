@@ -18,7 +18,7 @@ from pathlib import Path
 
 import yaml
 
-from planlib import ItemError, PlanError, model
+from planlib import ItemError, NoTextError, PlanError, model
 from planlib.proc import scrub
 from planlib.beads import BeadsError, has_marker
 from planlib.migration import apply as import_snapshot, preview
@@ -103,7 +103,8 @@ def parser():
     new = command("new", "create one typed record in backlog")
     new.add_argument("--request-id", help="repeat-safe identity for this exact operation")
     new.add_argument("type")
-    new.add_argument("--title", required=True)
+    new.add_argument("--title", help="required for each type but security-finding, whose title Plan writes")
+    new.set_defaults(new_parser=new)
     new.add_argument("--description", default="")
     new.add_argument("--body-file", type=Path)
     for key in ("parent", "milestone", "item", "target-date", "spec", "size"):
@@ -115,6 +116,7 @@ def parser():
     setter.add_argument("id")
     setter.add_argument("field")
     setter.add_argument("value")
+    setter.add_argument("--approved-by", help="with closed_at: the close evidence, in the form of status --approved-by")
     token_options(setter)
     body = command("body", "replace record text without writing a Markdown file", mutation=True)
     body.add_argument("id")
@@ -236,6 +238,13 @@ def parser():
             leaf.add_argument(flag, default=argparse.SUPPRESS, **extra)
         leaf.add_argument("--request-id")
     return root
+
+
+def _security_type(name):
+    try:
+        return model.type_name(name) == "SecurityFinding"
+    except PlanError:
+        return False
 
 
 def target(parts):
@@ -517,7 +526,7 @@ def execute(args):
             key, separator, raw = item.partition("=")
             if not separator:
                 raise PlanError("--set requires FIELD=YAML")
-            values[key] = value(raw)
+            values[key] = raw if key in model.TIME_FIELDS else value(raw)
         for key in ("target_date", "spec", "size"):
             if getattr(args, key):
                 values[key] = getattr(args, key)
@@ -526,8 +535,12 @@ def execute(args):
     common = {"expected": args.expected_revision, "request_id": args.request_id}
     if command in {"set", "body"}:
         field = args.field if command == "set" else "body"
-        data = value(args.value) if command == "set" else args.file.read_text(encoding="utf-8")
-        return service.edit(args.id, field, data, claim_token=args.claim_token, **common), 0
+        if command == "set":
+            data = args.value if field in model.TIME_FIELDS else value(args.value)
+            return service.edit(args.id, field, data, claim_token=args.claim_token, approved_by=args.approved_by,
+                                **common), 0
+        return service.edit(args.id, field, args.file.read_text(encoding="utf-8"), claim_token=args.claim_token,
+                            **common), 0
     if command in {"link", "unlink"}:
         return service.link(args.id, args.relation, args.target, remove=command == "unlink", claim_token=args.claim_token, **common), 0
     if command == "accept-drift":
@@ -643,8 +656,15 @@ def push_seconds(raw):
 
 def main(argv=None):
     args = parser().parse_args(argv)
+    if args.command == "new" and args.title is None and not _security_type(args.type):
+        # --title is optional in the parser only for a SecurityFinding; each other type keeps the old refusal.
+        args.new_parser.error("the following arguments are required: --title")
     try:
         result, code = execute(args)
+    except NoTextError as exc:
+        # Issue 4910: a refusal of free text, before any store write. The exit code is the one of a usage error.
+        print(f"plan: {exc}", file=sys.stderr)
+        return 2
     except (PlanError, BeadsError, OSError, ValueError) as exc:
         # The text of an error can hold the credentials of a URL, a token, or the home path (PLAN-STORY-675, issue 2860).
         reply = {"error": scrub(str(exc), paths=False), "success": False}

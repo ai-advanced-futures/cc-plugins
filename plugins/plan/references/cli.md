@@ -94,13 +94,14 @@ The following table gives the command forms after the prefix:
 | `server move [--timeout SECONDS]` | Move an embedded store to the server form, 1 time, with the team stopped; `--timeout` is the limit of each `bd` child (default 1800). The server form goes in the marker `.beads/dolt/plan-store.json`, a file that git ignores; the tracked `.beads/metadata.json` does not change | `moved: true`, `records`, `head_before`, `server`, and `backup` with `pushed` |
 | `prd` | Read PRD summary rows | IDs, paths, types, titles, descriptions, and hashes |
 | `prd ID` | Read one full PRD page | Requirement fields, body, relationships, and hash |
-| `new TYPE --title TEXT` | Create an item | Assigned ID in `record.id` |
+| `new TYPE --title TEXT` | Create an item. A `security-finding` takes no `--title`: Plan writes its title (see `roadmap-model.md`) | Assigned ID in `record.id` |
 | `list` or `list --type TYPE` | List Plan items | Candidate IDs and existing children; `--milestone ID` filters the phase. In the server form, the command reads with no store lock when the server answers, and it tries again for `PLAN_READ_RETRY` seconds before it waits for the store lock |
 | `show ID` or `show TYPE NUMBER` | Read an item | Stored fields, links, criteria, and body. In the server form, the command reads with no store lock when the server answers, and it tries again for `PLAN_READ_RETRY` seconds before it waits for the store lock |
 | `link ID REL TARGET` | Add a supported relationship | Stored relationship |
 | `unlink ID REL TARGET` | Remove a supported relationship | Remaining relationships |
 | `accept-drift ID TARGET --actor ACTOR [--approved-by REF]` | Accept a reviewed change of 1 traced PRD page | The new hash in the trace; the history event keeps the approval and both hashes |
 | `set ID FIELD VALUE` | Change a supported non-work-state field | Stored value; `lifecycle` maps to page `status` |
+| `set ID closed_at TIME --approved-by EVIDENCE` | Close a Bug or a SecurityFinding. `TIME` has the form `YYYY-MM-DDTHH:MM:SSZ`, and is not before `found_at`. `EVIDENCE` has the form of `status --approved-by` | Stored `closed_at` and `closed_by`, in 1 write |
 | `body ID --file PATH` | Store agreed body text | Stored body |
 | `check` | Check the Plan model and source links | Errors, warnings, and completion result. In the server form, the command reads with no store lock when the server answers, and it tries again for `PLAN_READ_RETRY` seconds before it waits for the store lock |
 | `ready` | List available work | Eligible items with no live claim; `--type TYPE` and `--milestone ID` filter the result. In the server form, the command reads with no store lock when the server answers, and it tries again for `PLAN_READ_RETRY` seconds before it waits for the store lock |
@@ -668,6 +669,22 @@ $ uv run ${CLAUDE_PLUGIN_ROOT}/scripts/plan.py --workspace PROFILE new Criterion
 
 A Feature criterion uses `--item FEATURE_ID` in the same way.
 Every criterion gets its own returned ID.
+
+Record a bug that a role found on `main`, and a security finding (ADR-0059).
+`found_at` is the time of `new` when `--set found_at=TIME` is not given.
+A Bug takes `found_in=pr` or `found_in=main`.
+A SecurityFinding takes only `severity`, `found_at`, `reference` and `--item`, and no text:
+
+```bash
+$ uv run ${CLAUDE_PLUGIN_ROOT}/scripts/plan.py --workspace PROFILE new bug --title "<short text>" --set found_in=main --item PLAN-STORY-<n>
+$ uv run ${CLAUDE_PLUGIN_ROOT}/scripts/plan.py --workspace PROFILE new security-finding --set severity=medium --set reference=CWE-79 --item PLAN-STORY-<n>
+```
+
+Close a record with its evidence:
+
+```bash
+$ uv run ${CLAUDE_PLUGIN_ROOT}/scripts/plan.py --workspace PROFILE set PLAN-BUG-<n> closed_at <time> --approved-by <PR URL>
+```
 
 ## Result handling
 
