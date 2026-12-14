@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.9.34
+
+- With the lifecycle executor on, `sofa-lifecycle jobs --station <name>` lists each session that an unclear restart can have started, and says who owns it. The orchestrator makes a new request only when each session has an owner or ended.
+
 ## 22.9.33
 
 - PLAN-STORY-1189: the texts about a board publication of Plan name no `SYNC` and no check of a preview.
