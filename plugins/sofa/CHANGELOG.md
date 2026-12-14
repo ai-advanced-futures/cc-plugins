@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.9.41
+
+- The `wrapup` factory skill moves to `ai-advanced-futures/cc-plugins` at `7f5295d0d450ec375d0b9d2bdfc5740665dfc7db` (PLAN-STORY-936, D-12333). Its `allowed-tools` permits the git commands that read from the remote only in the fixed form of its steps. When the refresh of the default branch fails, `wrapup` does not pull, and its report says that the local default branch is not updated. A first `/sofa:setup` installs the new pin. `/sofa:readiness` does not report an older `wrapup` that is already in a repository: to move it, run `DISABLE_TELEMETRY=1 npx --yes skills@1.8.1 add 'ai-advanced-futures/cc-plugins#7f5295d0d450ec375d0b9d2bdfc5740665dfc7db' --skill wrapup -a claude-code -a codex -y` in a worktree of that repository, and merge the result. A machine with a personal copy in `~/.claude/skills/wrapup` keeps the old text until the person moves that copy away (D-10711).
+
 ## 22.9.40
 
 - `sofa-lifecycle jobs` also counts a session whose start time is `true`, `false` or `NaN`. Before, it left such a session out with no message.
