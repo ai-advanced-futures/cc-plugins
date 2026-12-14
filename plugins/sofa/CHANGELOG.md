@@ -1,5 +1,17 @@
 # Changelog
 
+## 22.10.1
+
+- Story station: corrections from the first live run on a real story.
+  
+  - New stop: `sofa-state decision check` (the merge gate of the merger) now fails a line of `## Autonomous decisions` whose decision names a risky subject (the list of `sofa-state decision risky`) and has no `· judge <D-id>` and no `· cite only: <reason>` (station Rule 7). It applies only to a decision that is logged after the first run of the new check on the store of the team (the key `decision.risky.since`), so a PR that is open at the update merges. To pass, send `BLOCKED · decision` and write the mark on the line.
+  - The station hook lets the station session run a plain `grep`, because that session has no `Grep` tool. It lets a judge run `git stash list` and a plain `git apply --check`. Each form of these commands that can write stays refused.
+  - The start prompt of a story station starts with 1 line that gives the path of its role file and tells the station to read it before its first Bash call.
+  - The role prompt of a role subagent tells it to read its shared skills before the first step of its work, to report with 1 `SubagentHandback` call, and how a judge reads the base of a PR.
+  - The orchestrator gives a story station the number of its story as its number: `<prefix>-story-station-1206` for `PLAN-STORY-1206`.
+  - The colour of a story station is `green` (it was `purple`). A repository can set another colour in `docs/adlc/colours.md`.
+  - The `start` row of a judge holds the head, and `sofa-state story show` prints the row id of its `next` text and says when a later row exists.
+
 ## 22.10.0
 
 - The quality card of the floor gives the escape rate and the security findings (PLAN-STORY-719, ADR-0059). The snapshot counts the `Bug` and `SecurityFinding` records of the Plan store: for each period and the period before, the Bug records found and those with `found_in: main` (`25% (1 of 4)`), and the SecurityFinding records closed of found (`3 of 4`), each with a level. A period that starts before the first record of its type shows `Not measured`, and a Product factory shows `Not measured` as before. The snapshot keeps only numbers, never a record id or a text. The fix rate keeps its source, the bug work orders of the team store.
