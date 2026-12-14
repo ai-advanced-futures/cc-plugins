@@ -199,7 +199,7 @@ The 10 phases:
 9. WTP validation
 10. Output generation
 
-To continue a run, start `discover` again. The skill reads `state.json` and starts at the first phase that is not complete. When the run waits at a checkpoint and its turn is over, type `/jtbd-market-discovery:discover continue`, or `refine` and your text. A plain reply in the chat starts no phase and saves nothing, because the permissions of the skill end with its turn. The run replies with the command to type, and the command reads your reply from the conversation. When you close the question of a checkpoint with Esc in the permission mode `acceptEdits`, a plain `continue` can still make the run go on by itself and pass the checkpoint, so type the command.
+To continue a run, start `discover` again. The skill reads `state.json` and starts at the first phase that is not complete. When the run waits at a checkpoint and its turn is over, type `/jtbd-market-discovery:discover continue`, or `refine` and your text. A plain reply in the chat starts no phase and saves nothing, because the permissions of the skill end with its turn. The run replies with the command to type, and the command reads your reply from the conversation. When you close the question of a checkpoint with Esc in the permission mode `acceptEdits`, a plain `continue` can still make the run go on by itself and pass the checkpoint, so type the command. The command needs no new allow rule. If a reply tells you to add one to your settings, do not add it.
 
 ### quick-validate
 
