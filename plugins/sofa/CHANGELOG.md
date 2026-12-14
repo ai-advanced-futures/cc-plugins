@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.10.2
+
+- When `claude --bg` gives no session id, `dispatch.sh` prints 1 line with the exit code and the line count of the claude output, not the output, because the output can name a model of `ANTHROPIC_DEFAULT_<FAMILY>_MODEL`. Run the start in a terminal to see the output.
+
 ## 22.10.1
 
 - Story station: corrections from the first live run on a real story.
