@@ -48,7 +48,7 @@ RUNNER_CALLS = {
     "jtbd-market-discovery": {
         "composite_scorer.py": {},
         "jtbd_graph.py": {"before": ["--root"], "first": ["write-run"]},
-        "jtbd_state.py": {"before": ["--root"], "first": ["finished", "merge-needs", "now", "place-result", "select", "wtp-folder"]},
+        "jtbd_state.py": {"before": ["--root"], "first": ["finished", "merge-needs", "now", "place-result", "refine-p4", "select", "wtp-folder"]},
         "report_exporter.py": {},
         "run_phase_6.py": {},
         "run_phase_7.py": {},

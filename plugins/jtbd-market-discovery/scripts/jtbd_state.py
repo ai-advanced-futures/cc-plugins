@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import itertools
 import json
+import re
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -254,6 +255,177 @@ def merge_needs(session_dir: Path, batches: int = 4) -> int:
     return len(merged)
 
 
+# The 4 costs of p4.json. Each one is calculated, so no change names it.
+COSTS = ("effort_baseline.labor_cost_per_execution", "error_baseline.error_cost_per_execution",
+         "total_cost_per_execution", "annual_cost_per_customer")
+RISK_COST = "risk_baseline.risk_cost_per_execution"
+FREQUENCY_WORDS = {"daily": 365, "weekly": 52, "monthly": 12, "quarterly": 4, "multiple times per day": None}
+# A new value at one of these paths sets `<path>_source` to "person".
+SOURCED = ("effort_baseline.hourly_rate", "error_baseline.cost_per_error")
+# A number or a text that copies a calculated cost under a name of the helper.
+_COPY = re.compile(r"annual_|cost_breakdown|total_cost|labor_cost|error_cost|person_hours|\w+_formula$")
+_RATE = re.compile(r"(\w+_)?hourly_rate")
+_CHANGE = re.compile(r"([+*-]?)(\d+(?:\.\d+)?)")
+
+
+def _is_number(value) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _at(data, path: str):
+    """The value at a path with dots, or None. A part of digits is an index in a list."""
+    for part in path.split("."):
+        if isinstance(data, list):
+            data = data[int(part)] if part.isdigit() and int(part) < len(data) else None
+        else:
+            data = data.get(part) if isinstance(data, dict) else None
+    return data
+
+
+def _put(data: dict, path: str, value) -> None:
+    parent, _, key = path.rpartition(".")
+    holder = _at(data, parent) if parent else data
+    holder[int(key) if isinstance(holder, list) else key] = value
+
+
+def _tidy(value: float, digits: int = 4) -> int | float:
+    value = round(value, digits)
+    return int(value) if value == int(value) else value
+
+
+def _remove_keys(node, match, path: str = "") -> list[str]:
+    """Remove each key for which match(path, key) is true, at each depth. Returns the paths."""
+    gone = []
+    if isinstance(node, dict):
+        for key in list(node):
+            here = f"{path}.{key}" if path else key
+            if match(here, key):
+                del node[key]
+                gone.append(here)
+            else:
+                gone += _remove_keys(node[key], match, here)
+    elif isinstance(node, list):
+        for index, item in enumerate(node):
+            gone += _remove_keys(item, match, f"{path}.{index}")
+    return gone
+
+
+def _numbers(node) -> list[float]:
+    """The numbers of a map or of a list of maps of minutes."""
+    if isinstance(node, dict):
+        node = list(node.values())
+    return [n for item in node for n in (_numbers(item) if isinstance(item, (dict, list)) else [item]) if _is_number(n)]
+
+
+def _costs(data: dict) -> tuple:
+    """The 4 costs of COSTS, calculated from the estimates of p4.json."""
+    risk = _at(data, RISK_COST)
+    labor = _tidy(data["time_baseline"]["total_minutes"] / 60 * data["effort_baseline"]["hourly_rate"])
+    error = _tidy(data["error_baseline"]["error_rate_percent"] / 100 * data["error_baseline"]["cost_per_error"])
+    total = _tidy(labor + error + (risk if _is_number(risk) else 0))
+    return labor, error, total, _tidy(total * data["frequency"]["numeric"], 2)
+
+
+def refine_p4(session_dir: Path, changes: list[str]) -> list[str]:
+    """Apply the changes of the person to p4.json. Returns the lines to print.
+
+    A change is `path=value`. The value is a number (`90`), or a change of the old number (`+4`, `-4`, `*2`).
+    `frequency.value` takes a word of FREQUENCY_WORDS. The changes apply in their order. Only the named
+    estimates change. The 4 costs and the parts of the breakdown are calculated again. Raises ValueError,
+    with no write, for a bad file, an unknown path, a calculated path or a bad value.
+    """
+    try:
+        data = read_phase_output(4, session_dir)
+    except json.JSONDecodeError as err:
+        raise ValueError(f"p4.json is not JSON: {err}") from err
+    if not isinstance(data, dict):
+        raise ValueError(f"p4.json not found in {session_dir}")
+    needed = ("time_baseline.total_minutes", "effort_baseline.hourly_rate", "error_baseline.error_rate_percent",
+              "error_baseline.cost_per_error", "frequency.numeric")
+    missing = [path for path in needed if not _is_number(_at(data, path))]
+    if missing:
+        raise ValueError(f"p4.json has no number at {', '.join(missing)}")
+    old = json.loads(json.dumps(data))
+    named: list[str] = []
+    for change in changes:
+        path, sign, value = change.partition("=")
+        path, value = path.strip(), value.strip()
+        if not sign or not path or not value:
+            raise ValueError(f"{change!r} is not path=value")
+        if path in COSTS or _COPY.match(path.rpartition(".")[2]):
+            raise ValueError(f"{path} is a calculated cost: change the estimate behind it")
+        if path == "frequency.value":
+            word = value.lower()
+            if word not in FREQUENCY_WORDS:
+                raise ValueError(f"frequency.value takes one of: {', '.join(FREQUENCY_WORDS)}; "
+                                 "for another frequency, set frequency.numeric")
+            data["frequency"]["value"] = word
+            if FREQUENCY_WORDS[word]:
+                data["frequency"]["numeric"] = FREQUENCY_WORDS[word]
+        else:
+            before = _at(data, path)
+            if not _is_number(before):
+                raise ValueError(f"p4.json has no number at {path}")
+            match = _CHANGE.fullmatch(value)
+            if not match:
+                raise ValueError(f"{value!r} is not a number, +number, -number or *number")
+            number = float(match[2])
+            after = {"": number, "+": before + number, "-": before - number, "*": before * number}[match[1]]
+            if after < 0 or (path in ("time_baseline.total_minutes", "frequency.numeric") and after == 0):
+                raise ValueError(f"{path} cannot be {_tidy(after)}")
+            if path.endswith("_percent") and after > 100:
+                raise ValueError(f"{path} cannot be more than 100")
+            _put(data, path, _tidy(after))
+            if path.startswith("time_baseline.breakdown."):
+                parts = data["time_baseline"]["breakdown"]
+                data["time_baseline"]["total_minutes"] = _tidy(sum(_numbers(parts)))
+            elif path == "time_baseline.total_minutes" and isinstance(data["time_baseline"].get("breakdown"), dict):
+                ratio = after / before if before else 0
+                parts = data["time_baseline"]["breakdown"]
+                if ratio and all(_is_number(n) for n in parts.values()):
+                    for key in parts:
+                        parts[key] = _tidy(parts[key] * ratio)
+            elif path == "frequency.numeric":
+                data["frequency"]["value"] = f"{_tidy(after)} times per year"
+        if path not in named:
+            named.append(path)
+        if path in SOURCED:
+            _put(data, f"{path}_source", "person")
+
+    removed = []
+    if _at(old, "effort_baseline.hourly_rate") != _at(data, "effort_baseline.hourly_rate"):
+        removed += _remove_keys(data["effort_baseline"],
+                                lambda path, key: path.count(".") > 1 and bool(_RATE.fullmatch(key)), "effort_baseline")
+    minutes, old_minutes = data["time_baseline"]["total_minutes"], old["time_baseline"]["total_minutes"]
+    if minutes != old_minutes:
+        for key, part in list(data["time_baseline"].items()):
+            if key != "breakdown" and isinstance(part, (dict, list)) and _numbers(part):
+                was = sum(_numbers(old["time_baseline"][key]))
+                if abs(was - old_minutes) < 0.01 and abs(sum(_numbers(part)) - minutes) >= 0.01:
+                    del data["time_baseline"][key]
+                    removed.append(f"time_baseline.{key}")
+    removed += _remove_keys(data, lambda path, key: path not in COSTS and bool(_COPY.match(key)))
+
+    probability, event = _at(data, "risk_baseline.probability_percent"), _at(data, "risk_baseline.cost_per_event")
+    if _is_number(probability) and _is_number(event) and {"risk_baseline.probability_percent",
+                                                          "risk_baseline.cost_per_event"} & set(named):
+        _put(data, RISK_COST, _tidy(probability / 100 * event))
+    for path, value in zip(COSTS, _costs(data)):
+        _put(data, path, value)
+    warnings = [f"warning {path}: the file had {_at(old, path)}, but its own estimates gave {value} before this change"
+                for path, value in zip(COSTS, _costs(old))
+                if _is_number(_at(old, path)) and abs(_at(old, path) - value) > max(0.01, value * 0.005)]
+
+    log = data.setdefault("checkpoint_changes", [])
+    shown = named + [p for p in ("time_baseline.total_minutes", "frequency.value", "frequency.numeric", RISK_COST)
+                     if p not in named and _at(old, p) != _at(data, p)]
+    log += [{"path": p, "before": _at(old, p), "after": _at(data, p)} for p in shown]
+    write_phase_output(4, data, session_dir)
+    return ([f"changed {p}: {_at(old, p)} -> {_at(data, p)}" for p in shown]
+            + [f"calculated {p}: {_at(old, p)} -> {_at(data, p)}" for p in COSTS]
+            + [f"removed {p}: a copy that is out of date" for p in removed] + warnings)
+
+
 def _load_result_name():
     """The module result_name.py beside this file (a byte copy in each producer plugin)."""
     import importlib.util
@@ -325,6 +497,8 @@ def main(argv: list[str] | None = None) -> int:
     `now`: print the UTC time to the second, as `YYYY-MM-DDTHH:MM:SSZ`.
     `merge-needs --session-dir <dir> [--batches 4]`: merge p3-batch-1.json to p3-batch-N.json into
     p3.json with the ids N001, N002, ...; print `needs=<n>`. Exit 1 for a missing or bad batch file.
+    `refine-p4 --session-dir <dir> --set path=value [--set ...]`: change only the named estimates of p4.json,
+    calculate its costs again, and print each change. Exit 1, with no write, for a bad file or a bad change.
     `place-result --draft <file> --base <git root> [--session-dir <dir>]`: set run.finished_at to now
     and write the result file, then print its path. With `--session-dir` the file is `result.json` in
     that folder (`result-2.json`, `result-3.json` when the name is taken). Without it (a halt) the file
@@ -346,6 +520,9 @@ def main(argv: list[str] | None = None) -> int:
     merge = sub.add_parser("merge-needs", help="merge the p3 batch files into p3.json")
     merge.add_argument("--session-dir", required=True, type=Path)
     merge.add_argument("--batches", type=int, default=4)
+    refine = sub.add_parser("refine-p4", help="change the named estimates of p4.json and calculate its costs again")
+    refine.add_argument("--session-dir", required=True, type=Path)
+    refine.add_argument("--set", required=True, action="append", dest="changes", metavar="PATH=VALUE")
     place = sub.add_parser("place-result", help="name and write the result file of a run")
     place.add_argument("--draft", required=True, type=Path)
     place.add_argument("--base", required=True, type=Path)
@@ -354,6 +531,13 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "merge-needs":
         try:
             print(f"needs={merge_needs(args.session_dir, args.batches)}")
+        except ValueError as err:
+            print(f"jtbd_state.py: {err}", file=sys.stderr)
+            return 1
+        return 0
+    if args.command == "refine-p4":
+        try:
+            print("\n".join(refine_p4(args.session_dir, args.changes)))
         except ValueError as err:
             print(f"jtbd_state.py: {err}", file=sys.stderr)
             return 1

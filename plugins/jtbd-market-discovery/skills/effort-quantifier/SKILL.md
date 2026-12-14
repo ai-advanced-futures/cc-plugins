@@ -134,7 +134,7 @@ Risk metrics:
    - If YES:
      - Probability of adverse event
      - Cost of adverse event
-   - Calculate: Risk cost per execution
+   - Calculate: Risk cost per execution. Write it to `risk_baseline.risk_cost_per_execution` of `p4.json`, because a later change at the checkpoint reads it there
    - Example: 1% failure rate × 10,000 USD incident = 100 USD/execution
 
 9. **PRIORITY NEEDS DEEP-DIVE:**
