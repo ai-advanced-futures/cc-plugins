@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.12.31
+
+- ### Fixed
+  
+  - `discover`: a refine at the checkpoint of phase 1 or phase 2 changes only the parts that you name, for example the person who does the job or 1 job step. The run no longer writes the job statement, the trigger, the situations or the other steps again. When your change makes another part doubtful, the checkpoint names that part and keeps its text.
+
 ## 1.12.30
 
 - ### Fixed
