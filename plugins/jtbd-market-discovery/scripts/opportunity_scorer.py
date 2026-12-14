@@ -194,8 +194,10 @@ def categorize_opportunities(
     # Add gap as a diagnostic column (does not drive categorization)
     df['gap'] = df[importance_col] - df[satisfaction_col]
 
+    scores = df[opportunity_col]
+    small = scores.abs() < 1e15  # a larger float has no decimals, and round(6) of it can overflow to inf
     df['category'] = pd.cut(
-        df[opportunity_col].round(6),  # 8.2 + (8.2 - 1.4) is 14.999999999999998 as a float
+        scores.where(~small, scores.where(small).round(6)),  # 8.2 + (8.2 - 1.4) is 14.999999999999998 as a float
         bins=[-float("inf"), 10.0, 12.0, 15.0, float("inf")],
         labels=CATEGORIES,
         right=False,

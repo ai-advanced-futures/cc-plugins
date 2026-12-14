@@ -39,6 +39,38 @@ from scripts.opportunity_scorer import (  # noqa: E402
 )
 
 TOP_N = 20
+RATINGS = ("importance", "satisfaction")
+NEED_COLUMNS = ("need_id", "need", "need_statement")
+
+
+def _refusal(raw, number):
+    """Why a rating cell is refused, or None for a finite number."""
+    if isinstance(raw, str) and not raw.strip() or pd.isna(raw):
+        return "is blank"
+    if pd.isna(number):
+        return "is not a number (%r)" % raw
+    if not math.isfinite(number):
+        return "is not finite (%s)" % raw
+    return None
+
+
+def check_ratings(df):
+    """Raise ValueError (1 line) when a rating is blank, not a number or not finite. Names the first, in file order."""
+    columns = [col for col in RATINGS if col in df.columns]  # score_needs_dataframe names a missing column
+    numbers = {col: pd.to_numeric(df[col], errors="coerce") for col in columns}
+    names = [col for col in NEED_COLUMNS if col in df.columns]
+    refused = []
+    for row in range(len(df)):
+        for col in columns:
+            why = _refusal(df[col].iloc[row], numbers[col].iloc[row])
+            if why:
+                need = next((str(df[n].iloc[row]) for n in names if not pd.isna(df[n].iloc[row])), None)
+                need = " ".join(need.split()) if need else need  # a line break in a quoted need keeps 1 line
+                where = "need %s (data row %d)" % (need, row + 1) if need else "data row %d" % (row + 1)
+                refused.append("%s %s for %s" % (col, why, where))
+    if refused:
+        more = "; %d ratings are refused" % len(refused) if len(refused) > 1 else ""
+        raise ValueError("%s%s; the survey file needs a finite rating in each cell" % (refused[0], more))
 
 
 def _records(frame):
@@ -49,6 +81,7 @@ def _records(frame):
 def run(input_path, out_path):
     """Score the file and write the result. Returns (rows, top)."""
     df = pd.read_csv(input_path)
+    check_ratings(df)
     scored = categorize_opportunities(score_needs_dataframe(df))
     top = get_top_opportunities(scored, n=TOP_N)
     payload = {"scored": _records(scored), "top_opportunities": _records(top)}

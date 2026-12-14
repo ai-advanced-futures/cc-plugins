@@ -58,7 +58,7 @@ Use the result file that the dispatch names. When the dispatch names none, estim
    - With a `scores_path`: read it. Use its numbers and its categories as they are. Never estimate a number that the file gives, because the file holds the exact result of the script.
    - With no `scores_path` and an expert-estimate source in `{session_dir}/p5.json`: take importance and satisfaction from `p5.json`, score each need by the formula, and set `data_source` to `ai_estimated`.
    - With no `scores_path` and no estimates: when `checkpoints` is true, write an item for `survey_data_path` to `{session_dir}/questions.json` (the shape of an item in `${CLAUDE_PLUGIN_ROOT}/questions/discover.json`), end your reply with the line `QUESTIONS: {session_dir}/questions.json`, and stop. Otherwise stop and say that the survey file is missing.
-   - When the run says a script failed, record that as a gap in `p6.json` and work from the estimates.
+   - When the run says a script failed, record that as a gap in `p6.json` and work from the estimates. This rule comes before the rule of no estimates: when `p5.json` has no estimates, estimate the importance and the satisfaction of each need of `p3.json` yourself, score each need by the formula, and set `data_source` to `ai_estimated`. Do not ask for the survey file, and do not stop, because the survey file is there and the person corrects it and answers refine.
 
 3. **DATA QUALITY CHECK:**
    - Verify sample size (minimum 50 responses)
