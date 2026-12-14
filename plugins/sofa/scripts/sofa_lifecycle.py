@@ -9,8 +9,9 @@ the stop (PLAN-STORY-1002). Child work of the session holds each kind of request
 prove is also held (PLAN-STORY-1152). The executor is off until `kv lifecycle.executor` is
 `on`; the build turns it on for no team.
 
-Commands: request, reconcile, show, release-hold, guard (the check of `dispatch.sh`). `request` is the first argument
-and has its own `--db`; the other commands have `--db` before their name.
+Commands: request, reconcile, show, release-hold, guard (the check of `dispatch.sh`), jobs. `request` is the first
+argument and has its own `--db`; the other commands have `--db` before their name.
+`jobs` reads who owns each session after `held launch-unknown`: 0 clear, 4 unaccounted, 6 wait (PLAN-STORY-1193).
 Exit codes: 0 confirmed, 2 bad argument, 3 refused, 4 held or failed, 5 unavailable, 6 launched, 7 guard refusal.
 
 Test hooks (environment): SOFA_LIFECYCLE_CLAUDE (the claude command), SOFA_LIFECYCLE_DISPATCH (the dispatch
@@ -180,12 +181,16 @@ def session_row(con, name):
     return con.execute("SELECT * FROM sessions WHERE name = ?", (name,)).fetchone()
 
 
+def own_ids(con, station):
+    """The session IDs of STATION that `sofa_resume.py stop-older` takes: the `own` ids of `id_item` in sofa_state.py."""
+    return {i["id"] for i in ss.name_ids(con, station) if i["own"]}
+
+
 def busy_copy(con, station, session, rows):
     """The live `busy` row of another session of STATION than SESSION, or None (PLAN-STORY-1002, "A busy copy of the
     name"). The launch of a restart stops each other live session of the name, and a stop in the middle of a turn can
-    cut a write. The ids are the ids that `sofa_resume.py stop-older` keeps: the `own` ids of `id_item` in
-    sofa_state.py. The match is by session ID, because Claude Code renames a session."""
-    ids = {i["id"] for i in ss.name_ids(con, station) if i["own"]} - {session}
+    cut a write. The match is by session ID, because Claude Code renames a session."""
+    ids = own_ids(con, station) - {session}
     return next((r for r in rows if r.get("sessionId") in ids and live(r) and r.get("status") == "busy"), None)
 
 
@@ -305,10 +310,15 @@ def evidence(*parts):
     return " ".join(p for p in parts if p)[:EVIDENCE] or None
 
 
+def job_key(row):
+    """The name of ROW in `job:<id>` of an evidence, and in the lines of `jobs`."""
+    return row.get("id") or row.get("sessionId")
+
+
 def job_evidence(rc, new):
     """The exit code and the job ID of each row of NEW. `more:<n>` counts the job IDs that do not fit, so that no
     ID is cut."""
-    jobs = [f"job:{r.get('id') or r.get('sessionId')}" for r in new]
+    jobs = [f"job:{job_key(r)}" for r in new]
     words, left = [f"exit:{rc}", *jobs], 0
     while len(" ".join(words)) > EVIDENCE:
         left += 1
@@ -904,6 +914,69 @@ def cmd_show(con, a):
     print(json.dumps(out))
 
 
+JOB_WAIT = 300  # seconds after the hold in which a session of a launch writes its store row (PLAN-STORY-1193)
+ENDED = ("done", "stopped", "failed")
+
+
+def job_class(con, station, row):
+    """(class, detail) of the session ROW, by its session ID and never by its name."""
+    sid = row.get("sessionId") or ""
+    names = [r["name"] for r in con.execute("SELECT name, id FROM sessions") if same_id(r["id"], sid)]
+    ended = not live(row) and row.get("state") in ENDED
+    if len(names) > 1 and not ended:
+        return "unaccounted", "shared:" + ",".join(sorted(names))
+    if len(names) == 1:
+        return ("station", station) if names[0] == station else ("other-station", names[0])
+    if ended:
+        return "ended", row["state"]
+    if sid in own_ids(con, station):
+        return "older-copy", station
+    return "unaccounted", "no-store-row"
+
+
+def cmd_jobs(con, a):
+    """The account of the sessions of a `held launch-unknown` (PLAN-STORY-1193). It stops and starts nothing. A
+    request that a check refused has `acted` 0, so it does not hide the hold."""
+    op = con.execute("SELECT * FROM lifecycle_ops WHERE station = ? AND acted = 1 ORDER BY created_at DESC, rowid DESC",
+                     (a.station,)).fetchone()
+    if op is None or (op["state"], op["result"]) != ("held", "launch-unknown"):
+        raise Stop(2, "jobs: the last operation of the station is not held launch-unknown")
+    start, end = ss.parse_iso(op["created_at"]).timestamp(), ss.parse_iso(op["updated_at"]).timestamp() + JOB_WAIT
+    if time.time() < end:
+        print("wait: run the command again after " + time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(end)))
+        return 6
+    try:
+        rows = agents()
+    except Unread:
+        raise Stop(5, "unavailable: claude agents cannot be read") from None
+    named = [w[4:] for w in (op["evidence"] or "").split() if w.startswith("job:")]
+    found = {}
+    for r in rows:
+        key = job_key(r)
+        at = r.get("startedAt")
+        inside = r.get("kind") != "interactive" and (at is None or start <= at / 1000 <= end)
+        if r.get("id") in named or r.get("sessionId") in named or inside:
+            found[key] = r
+    lines = []
+    for key in [*found, *(j for j in named if j not in found)]:
+        r = found.get(key)
+        kind, detail = job_class(con, a.station, r) if r else ("unaccounted", "not-listed")
+        if kind == "unaccounted" and key in a.checked and not detail.startswith("shared:"):
+            kind = "checked"
+        lines.append((kind, f"job:{key} {kind} {detail}"))
+    srow, att = session_row(con, a.station), ss.open_attempt(con, a.station)
+    mine = next((r["sessionId"] for r in rows if srow and same_id(srow["id"], r.get("sessionId") or "")), None)
+    if mine is None:
+        lines.append(("unaccounted", "store-row unaccounted not-listed"))
+    bad = any(k == "unaccounted" for k, _ in lines)
+    cause = "stopped" if op["cause"] == "stall" else op["cause"]
+    print("unaccounted: make no request" if bad else
+          f"clear: --cause {cause} --expect-session {mine} --expect-generation {att['generation'] if att else 0}")
+    for _, text in lines:
+        print(text)
+    return 4 if bad else 0
+
+
 def cmd_release_hold(con, a):
     if not _APPROVED.fullmatch(a.approved_by or ""):
         raise Stop(2, "--approved-by is D-<n>, PR <n> or #<n>")
@@ -952,6 +1025,9 @@ def build_parser():
     s = sub.add_parser("show")
     s.add_argument("--station")
     s.add_argument("--open", action="store_true")
+    j = sub.add_parser("jobs")
+    j.add_argument("--station", required=True)
+    j.add_argument("--checked", action="append", default=[])
     h = sub.add_parser("release-hold")
     h.add_argument("--station", required=True)
     h.add_argument("--approved-by", required=True)
@@ -983,9 +1059,8 @@ def main(argv=None):
             row = cmd_request(con, a)
             print(line(row))
             return EXIT.get(row["state"], 4)
-        {"reconcile": cmd_reconcile, "show": cmd_show, "release-hold": cmd_release_hold,
-         "guard": cmd_guard}[a.cmd](con, a)
-        return 0
+        return {"reconcile": cmd_reconcile, "show": cmd_show, "release-hold": cmd_release_hold,
+         "guard": cmd_guard, "jobs": cmd_jobs}[a.cmd](con, a) or 0
     except Stop as e:
         print(f"sofa-lifecycle: {e.line}", file=sys.stderr if e.code != 0 else sys.stdout)
         return e.code
