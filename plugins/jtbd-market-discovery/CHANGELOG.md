@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.12.33
+
+- A survey file with a blank, NaN or infinite rating, or a rating that is text, now stops `run_phase_6.py` with 1 line that names the column and the need. Before, phase 6 gave scores with a gap and no message.
+  Phase 6 then shows that line and says that the scores are estimates. To use the survey, correct the named rating in the survey file and answer refine.
+  A score of about 1.8e302 or more now gets a category, not `nan`.
+
 ## 1.12.32
 
 - ### Fixed
