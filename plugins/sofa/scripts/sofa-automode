@@ -141,8 +141,6 @@ def store_value(repo, key):
 
 PROBE_KEY = "automode.resume-probe"
 POSTER = "Approved public issue writes"
-# The form of --name in sofa-resume-probe.
-PROBE_NAME_RE = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
 
 
 def hold_check(repo):
@@ -152,16 +150,18 @@ def hold_check(repo):
         tail = "no change"
         if hint:
             try:
-                name = adlc_value(adlc_text(repo), "Team prefix") + "-resume-probe"
-            except Fail:
-                name = ""
-            if PROBE_NAME_RE.fullmatch(name):
+                prefix = adlc_value(adlc_text(repo), "Team prefix")
+                problem = ("the Team prefix row of docs/adlc.md has no valid prefix. Use 1 to 32 characters of a-z, 0-9, `.`, `_` "
+                           "and -, with a small letter or a digit first.")
+            except Fail as e:  # no docs/adlc.md
+                prefix, problem = "", f"{e}."
+            if PREFIX_RE.fullmatch(prefix):
                 # A person pastes this command: each word is quoted, and the program has its full path (PLAN-STORY-1171).
-                command = shlex.join([str(HERE / "sofa-resume-probe"), "--repo", str(repo), "--name", name, "--if-new"])
+                command = shlex.join([str(HERE / "sofa-resume-probe"), "--repo", str(repo), "--name",
+                                      f"{prefix}-resume-probe", "--if-new"])
                 tail += f". Run the resume probe with the command on the next line.\n{command}"
             else:
-                tail += (". This message has no probe command: the resume probe takes a session name of a-z, 0-9, `.`, `_` and -, "
-                         "and the Team prefix row of docs/adlc.md gives no such name.")
+                tail += f". This message has no probe command: {problem}"
         raise Fail(f"the D-9577 hold applies: its end condition is not met ({cause}); {tail}", code=3)
 
     db = repo / ".sofa" / "state.db"
