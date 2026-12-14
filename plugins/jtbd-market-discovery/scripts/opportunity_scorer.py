@@ -26,6 +26,9 @@ from typing import Literal
 
 import pandas as pd
 
+# The categories of a need, from the lowest score band to the highest.
+CATEGORIES = ["Overserved", "Appropriately Served", "Underserved", "Severely Underserved"]
+
 
 def calculate_opportunity_score(
     importance: float,
@@ -192,9 +195,9 @@ def categorize_opportunities(
     df['gap'] = df[importance_col] - df[satisfaction_col]
 
     df['category'] = pd.cut(
-        df[opportunity_col],
+        df[opportunity_col].round(6),  # 8.2 + (8.2 - 1.4) is 14.999999999999998 as a float
         bins=[-float("inf"), 10.0, 12.0, 15.0, float("inf")],
-        labels=["Overserved", "Appropriately Served", "Underserved", "Severely Underserved"],
+        labels=CATEGORIES,
         right=False,
     ).astype(str)
 

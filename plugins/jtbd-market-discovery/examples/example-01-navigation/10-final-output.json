@@ -79,7 +79,7 @@
         "satisfaction": 4.2,
         "gap": 5.3,
         "opportunity_score": 14.8,
-        "category": "severely_underserved",
+        "category": "underserved",
         "step": 5,
         "phase": "PLAN"
       },
@@ -90,7 +90,7 @@
         "satisfaction": 3.9,
         "gap": 5.2,
         "opportunity_score": 14.3,
-        "category": "severely_underserved",
+        "category": "underserved",
         "step": 5,
         "phase": "PLAN"
       },
@@ -101,7 +101,7 @@
         "satisfaction": 4.0,
         "gap": 4.9,
         "opportunity_score": 13.8,
-        "category": "severely_underserved",
+        "category": "underserved",
         "step": 5,
         "phase": "PLAN"
       },
@@ -112,7 +112,7 @@
         "satisfaction": 3.8,
         "gap": 5.0,
         "opportunity_score": 13.8,
-        "category": "severely_underserved",
+        "category": "underserved",
         "step": 9,
         "phase": "EXECUTE"
       },
@@ -123,7 +123,7 @@
         "satisfaction": 4.1,
         "gap": 4.6,
         "opportunity_score": 13.3,
-        "category": "severely_underserved",
+        "category": "underserved",
         "step": 8,
         "phase": "EXECUTE"
       },
@@ -174,10 +174,10 @@
     ]
   },
   "opportunities": {
-    "severely_underserved_count": 6,
-    "underserved_count": 3,
-    "appropriately_served_count": 11,
-    "overserved_count": 0,
+    "severely_underserved_count": 1,
+    "underserved_count": 8,
+    "appropriately_served_count": 4,
+    "overserved_count": 7,
     "strategic_focus": [
       "Smart Departure Time Calculator (addresses needs 029, 031, 030)",
       "Proactive Traffic Intelligence (addresses needs 033, 054, 055)",
@@ -389,7 +389,7 @@
       "payback_months": 11
     },
     "next_steps": [
-      "Build MVP focusing on top 6 severely underserved needs",
+      "Build MVP focusing on the top 6 needs by score",
       "Launch beta with 50 Crisis Avoiders for validation",
       "A/B test pricing ($69 vs $79)",
       "Integrate with brainstorm plugin for feature ideation",
@@ -397,7 +397,7 @@
     ]
   },
   "integration_prompts": {
-    "brainstorm": "Given this JTBD analysis, brainstorm solution concepts that address the top 3 severely underserved needs (departure time estimation, traffic prediction accuracy, proactive rerouting) for Crisis Avoiders segment who experience acute pain from late arrivals.",
+    "brainstorm": "Given this JTBD analysis, brainstorm solution concepts that address 3 of the top needs by score (departure time estimation, traffic prediction accuracy, proactive rerouting) for Crisis Avoiders segment who experience acute pain from late arrivals.",
     "prd": "Create a PRD for a premium navigation app targeting Crisis Avoiders (professionals, parents, healthcare workers) who need guaranteed on-time arrival. Focus on smart departure time calculator, proactive traffic alerts, and adaptive route management. Target pricing: $69/month with $1,361/month EVC.",
     "design": "Design the smart departure time calculator feature that accounts for parking time, destination-specific delays, and personal driving patterns. Target Crisis Avoiders who need 95%+ on-time arrival accuracy for high-stakes trips."
   }

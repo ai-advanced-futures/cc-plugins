@@ -11,7 +11,7 @@ Opportunity Score = Importance + max(Importance - Satisfaction, 0)
 - **15-20:** Severely Underserved (acute pain)
 - **12-15:** Underserved (significant opportunity)
 - **10-12:** Appropriately Served (incremental improvements)
-- **<10:** Overserved or Low Importance (don't focus here)
+- **<10:** Overserved (well served or low importance: don't focus here)
 
 ---
 
@@ -22,11 +22,11 @@ Based on survey data from 87 respondents (file 05-survey-data.csv):
 | Rank | Need | Need ID | Importance | Satisfaction | Gap | Opp Score | Category |
 |------|------|---------|------------|--------------|-----|-----------|----------|
 | 1 | Minimize time to estimate departure time | 031 | 9.2 | 3.1 | 6.1 | **15.3** | Severely Underserved |
-| 2 | Reduce likelihood of arriving late | 035 | 9.5 | 4.2 | 5.3 | **14.8** | Severely Underserved |
-| 3 | Minimize error in travel time estimation | 029 | 9.1 | 3.9 | 5.2 | **14.3** | Severely Underserved |
-| 4 | Ensure accuracy of traffic predictions | 033 | 8.9 | 4.0 | 4.9 | **13.8** | Severely Underserved |
-| 5 | Minimize time to receive reroute suggestions | 061 | 8.8 | 3.8 | 5.0 | **13.8** | Severely Underserved |
-| 6 | Reduce likelihood of unexpected traffic | 055 | 8.7 | 4.1 | 4.6 | **13.3** | Severely Underserved |
+| 2 | Reduce likelihood of arriving late | 035 | 9.5 | 4.2 | 5.3 | **14.8** | Underserved |
+| 3 | Minimize error in travel time estimation | 029 | 9.1 | 3.9 | 5.2 | **14.3** | Underserved |
+| 4 | Ensure accuracy of traffic predictions | 033 | 8.9 | 4.0 | 4.9 | **13.8** | Underserved |
+| 5 | Minimize time to receive reroute suggestions | 061 | 8.8 | 3.8 | 5.0 | **13.8** | Underserved |
+| 6 | Reduce likelihood of unexpected traffic | 055 | 8.7 | 4.1 | 4.6 | **13.3** | Underserved |
 | 7 | Minimize delay before traffic alerts | 054 | 8.5 | 4.3 | 4.2 | **12.7** | Underserved |
 | 8 | Ensure effectiveness of reroutes | 068 | 8.4 | 4.4 | 4.0 | **12.4** | Underserved |
 | 9 | Minimize discrepancy in predicted vs actual time | 069 | 8.3 | 4.5 | 3.8 | **12.1** | Underserved |
@@ -34,12 +34,12 @@ Based on survey data from 87 respondents (file 05-survey-data.csv):
 | 11 | Minimize likelihood of missing turns | 045 | 8.0 | 5.2 | 2.8 | **10.8** | Appropriately Served |
 | 12 | Minimize effort to factor in parking time | 034 | 7.9 | 5.3 | 2.6 | **10.5** | Appropriately Served |
 | 13 | Minimize time to identify route options | 022 | 7.8 | 5.5 | 2.3 | **10.1** | Appropriately Served |
-| 14 | Reduce frequency of lane confusion | 046 | 7.7 | 5.6 | 2.1 | **9.8** | Appropriately Served |
-| 15 | Ensure clarity of turn instructions | 048 | 7.6 | 5.8 | 1.8 | **9.4** | Appropriately Served |
-| 16 | Minimize time to decide between routes | 038 | 7.4 | 6.0 | 1.4 | **8.8** | Appropriately Served |
-| 17 | Reduce likelihood of second-guessing route | 039 | 7.2 | 6.2 | 1.0 | **8.2** | Appropriately Served |
-| 18 | Minimize anxiety about route choice | 042 | 7.0 | 6.5 | 0.5 | **7.5** | Appropriately Served |
-| 19 | Minimize time to confirm destination details | 005 | 7.2 | 7.0 | 0.2 | **7.4** | Appropriately Served |
+| 14 | Reduce frequency of lane confusion | 046 | 7.7 | 5.6 | 2.1 | **9.8** | Overserved |
+| 15 | Ensure clarity of turn instructions | 048 | 7.6 | 5.8 | 1.8 | **9.4** | Overserved |
+| 16 | Minimize time to decide between routes | 038 | 7.4 | 6.0 | 1.4 | **8.8** | Overserved |
+| 17 | Reduce likelihood of second-guessing route | 039 | 7.2 | 6.2 | 1.0 | **8.2** | Overserved |
+| 18 | Minimize anxiety about route choice | 042 | 7.0 | 6.5 | 0.5 | **7.5** | Overserved |
+| 19 | Minimize time to confirm destination details | 005 | 7.2 | 7.0 | 0.2 | **7.4** | Overserved |
 | 20 | Reduce likelihood of incorrect destination entry | 002 | 7.1 | 7.2 | -0.1 | **7.1** | Overserved |
 
 ---
@@ -48,17 +48,17 @@ Based on survey data from 87 respondents (file 05-survey-data.csv):
 
 ### Severely Underserved (Scores 15-20)
 
-**6 needs identified** - These are the "must-have" features for Crisis Avoiders
+**1 need identified** (031). With the 5 needs that come next by score, it is in the top 6: the "must-have" features for Crisis Avoiders
 
-**Common themes:**
+**Common themes of the top 6:**
 - Time estimation accuracy (needs 029, 031, 033)
-- Real-time adaptation (needs 061, 054, 055)
+- Real-time adaptation (needs 061, 055)
 - Late arrival prevention (need 035)
 
 **Strategic implication:**
 Product must excel in these 6 areas to justify premium pricing. These are table-stakes for Crisis Avoiders segment.
 
-**Estimated value creation:**
+**Estimated value creation (top 6 needs by score):**
 - Combined baseline cost: $1,226/month (from file 04)
 - 80% improvement = $981/month value
 - Supports $60-75/month pricing (6-8% of value)
@@ -67,9 +67,9 @@ Product must excel in these 6 areas to justify premium pricing. These are table-
 
 ### Underserved (Scores 12-15)
 
-**3 needs identified** - Important but less acute
+**8 needs identified** - 5 of them are in the top 6 above. The other 3 (054, 068, 069) are important but less acute
 
-**Common themes:**
+**Common themes of the other 3:**
 - Reroute effectiveness
 - Arrival time accuracy
 - Traffic delay handling
@@ -77,7 +77,7 @@ Product must excel in these 6 areas to justify premium pricing. These are table-
 **Strategic implication:**
 Secondary features that differentiate from basic free apps. Nice-to-have for Balanced Users, less critical for Crisis Avoiders.
 
-**Estimated value creation:**
+**Estimated value creation (the other 3 needs):**
 - Combined baseline cost: $313/month
 - 60% improvement = $188/month value
 
@@ -85,12 +85,11 @@ Secondary features that differentiate from basic free apps. Nice-to-have for Bal
 
 ### Appropriately Served (Scores 10-12)
 
-**9 needs identified** - Incremental improvements
+**4 needs identified** (022, 030, 034, 045) - Incremental improvements
 
 **Common themes:**
-- Navigation execution (turns, lanes)
+- Navigation execution (turns)
 - Route planning efficiency
-- Interface clarity
 
 **Strategic implication:**
 Don't invest heavily here. Free apps (Google Maps, Waze) already serve these needs reasonably well. Feature parity sufficient.
@@ -99,7 +98,7 @@ Don't invest heavily here. Free apps (Google Maps, Waze) already serve these nee
 
 ### Overserved (Scores <10)
 
-**Low-priority or well-served by existing solutions**
+**7 needs identified** (002, 005, 038, 039, 042, 046, 048) - Low-priority or well-served by existing solutions
 
 **Strategic implication:**
 Ignore for MVP. May become relevant for feature expansion later.
@@ -160,14 +159,14 @@ Ignore for MVP. May become relevant for feature expansion later.
                 │
     ┌───────────┼───────────┐
     │           │           │
-    │  SEVERELY │           │
-    │  UNDERSERVED│         │
-    │  (Top 6)  │           │
+    │  TOP 6    │           │
+    │  NEEDS    │           │
+    │           │           │
     │  •••••••  │           │
     │           │           │
 ────┼───────────┼───────────┼──── Satisfaction
 Low │           │  •••      │ High
-(1-4)│           │(Underserved)│(7-10)
+(1-4)│           │(Overserved)│(7-10)
     │           │           │
     │           │           │
     └───────────┼───────────┘
@@ -176,7 +175,7 @@ Low │           │  •••      │ High
 ```
 
 **Strategic Sweet Spot:** Upper-left quadrant (High Importance, Low Satisfaction)
-- 6 needs in "Severely Underserved" zone
+- Top 6 needs by score: 1 Severely Underserved and 5 Underserved
 - Target for MVP features
 
 ---
@@ -185,7 +184,7 @@ Low │           │  •••      │ High
 
 ### Tier 1: Must-Have (MVP Features)
 **Needs:** 029, 031, 033, 035, 054, 055, 061
-**Why:** Severely underserved, high value creation
+**Why:** The top 7 needs by score (1 severely underserved, 6 underserved), high value creation
 **Impact:** Directly addresses Crisis Avoiders' acute pain
 
 **Key Features:**
@@ -208,7 +207,7 @@ Low │           │  •••      │ High
 
 ### Tier 2: Nice-to-Have (V1.1)
 **Needs:** 068, 069, 030
-**Why:** Underserved but less acute
+**Why:** Underserved (068, 069) or just below the cut (030), and less acute
 **Impact:** Differentiates from basic free apps
 
 **Key Features:**
@@ -224,7 +223,7 @@ Low │           │  •••      │ High
 
 ### Tier 3: Feature Parity (V2.0)
 **Needs:** 045, 046, 048, 022, 038, 039
-**Why:** Appropriately served by competitors
+**Why:** Appropriately served (022, 045) or overserved (038, 039, 046, 048) by competitors
 **Impact:** Table-stakes, not differentiators
 
 **Key Features:**
@@ -238,7 +237,7 @@ Low │           │  •••      │ High
 ## Competitive Opportunity Gap Analysis
 
 ### vs Google Maps (Free)
-- Google serves needs 11-20 well (Appropriately Served)
+- Google serves needs 11-20 well (Appropriately Served or Overserved)
 - Google underserves needs 1-10 (our opportunity)
 - **Gap:** Accuracy, proactive alerts, reliability
 

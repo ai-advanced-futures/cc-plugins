@@ -43,12 +43,12 @@
 **Top Opportunity:** [Need statement] (Score: X.X/20)
 
 **Market Characterization:**
-- X severely underserved needs (score >14)
+- X severely underserved needs (score 15-20)
 - Primary value cluster: [Theme]
 - Total addressable value: $X per customer/year
 
 **Target Segment:** [Segment name] (X% of market)
-- Avg importance: X.X/10 (severely underserved)
+- Avg importance: X.X/10
 - EVC: $X/year per customer
 - Optimal price: $X/month (25% of EVC, 4x ROI)
 
@@ -166,19 +166,19 @@ Claude: Analyzing survey data...
 
 Calculating opportunity scores for 85 needs across 87 respondents:
 
-**Top 10 Opportunities (Severely Underserved):**
+**Top 10 Opportunities:**
 
 1. N034: Minimize time to estimate departure time
    - Avg Importance: 9.3/10
    - Avg Satisfaction: 3.2/10
-   - Opportunity Score: 15.3 (9.3 + (9.3 - 3.2))
+   - Opportunity Score: 15.4 (9.3 + (9.3 - 3.2))
    - Status: SEVERELY UNDERSERVED
 
 2. N012: Reduce likelihood of arriving late due to traffic
    - Avg Importance: 9.1/10
    - Avg Satisfaction: 3.4/10
    - Opportunity Score: 14.8
-   - Status: SEVERELY UNDERSERVED
+   - Status: UNDERSERVED
 
 [Continues for all 85 needs...]
 ```

@@ -11,10 +11,17 @@ The input is the file that `survey_adapter.py apply` wrote: a CSV with the colum
 `get_top_opportunities(n=20)` of `scripts/opportunity_scorer.py` and writes
 `{"scored": [...], "top_opportunities": [...]}` to --out. Exit 0: the file is written, and one line
 `rows=<n> top=<n>` is on stdout. Exit 1: an input error (1 line on stderr, no file). Exit 2: usage.
+
+usage: uv run ${CLAUDE_PLUGIN_ROOT}/scripts/run_phase_6.py --categories '<session_dir>/p6.json'
+
+The second form runs after the helper `opportunity-scorer`. It sets the `category` of each need of `scored` and
+`top_opportunities` from its `opportunity_score`, with the cuts of `categorize_opportunities`, and counts
+`distribution` again. It changes no score. Exit 0: 1 line `rows=<n> changed=<n>`. Exit 1: the file does not change.
 """
 import argparse
 import json
 import sys
+from collections import Counter
 from pathlib import Path
 
 if __package__ in (None, ""):  # run by path: uv run ${CLAUDE_PLUGIN_ROOT}/scripts/<file>.py
@@ -23,6 +30,7 @@ if __package__ in (None, ""):  # run by path: uv run ${CLAUDE_PLUGIN_ROOT}/scrip
 import pandas as pd  # noqa: E402
 
 from scripts.opportunity_scorer import (  # noqa: E402
+    CATEGORIES,
     categorize_opportunities,
     get_top_opportunities,
     score_needs_dataframe,
@@ -48,14 +56,49 @@ def run(input_path, out_path):
     return len(scored), len(top)
 
 
+def set_categories(path):
+    """Set the category of each scored need of p6.json, and the distribution, from its score. Returns (rows, changed)."""
+    target = Path(path)
+    data = json.loads(target.read_text(encoding="utf-8"))
+    if not isinstance(data, dict) or not isinstance(data.get("scored"), list) or not data["scored"]:
+        raise ValueError("%s has no list `scored`" % path)
+    changed = 0
+    for name in ("scored", "top_opportunities"):
+        needs = data.get(name) or []
+        if not isinstance(needs, list) or not all(isinstance(need, dict) for need in needs):
+            raise ValueError("%s: `%s` is not a list of needs" % (path, name))
+        scores = pd.to_numeric(pd.Series([need.get("opportunity_score") for need in needs], dtype=object))
+        if scores.isna().any():
+            raise ValueError("%s: a need of `%s` has no opportunity_score" % (path, name))
+        if not needs:
+            continue
+        frame = pd.DataFrame({"importance": 0, "satisfaction": 0, "opportunity_score": scores})
+        labels = [str(label) for label in categorize_opportunities(frame)["category"]]
+        for need, label in zip(needs, labels):
+            changed += need.get("category") != label
+            need["category"] = label
+    counts = Counter(need["category"] for need in data["scored"])
+    data["distribution"] = {label.lower().replace(" ", "_"): counts[label] for label in reversed(CATEGORIES)}
+    part = target.with_name(target.name + ".part")
+    part.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+    part.replace(target)
+    return len(data["scored"]), changed
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="run_phase_6.py", description=__doc__.splitlines()[0])
-    parser.add_argument("--input", required=True, help="the ODI-mapped survey CSV")
-    parser.add_argument("--out", required=True, help="the result file")
+    parser.add_argument("--input", help="the ODI-mapped survey CSV")
+    parser.add_argument("--out", help="the result file")
+    parser.add_argument("--categories", help="the p6.json of the helper: set each category from its score")
     args = parser.parse_args(argv)  # exits 2 on a usage error
+    if bool(args.categories) == bool(args.input or args.out) or bool(args.input) != bool(args.out):
+        parser.error("give --input and --out, or only --categories")
     try:
+        if args.categories:
+            print("rows=%d changed=%d" % set_categories(args.categories))
+            return 0
         rows, top = run(args.input, args.out)
-    except (OSError, ValueError, KeyError, pd.errors.ParserError) as err:
+    except (OSError, OverflowError, TypeError, ValueError, KeyError, pd.errors.ParserError) as err:
         print("run_phase_6.py: %s" % err, file=sys.stderr)
         return 1
     print("rows=%d top=%d" % (rows, top))

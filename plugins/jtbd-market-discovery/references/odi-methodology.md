@@ -180,10 +180,10 @@ Opportunity Score = Importance + max(Importance - Satisfaction, 0)
 ```
 
 **Interpretation:**
-- **15-20:** Extremely underserved (HIGH OPPORTUNITY!)
-- **10-15:** Underserved (significant opportunity)
-- **5-10:** Appropriately served (table stakes, maintain parity)
-- **0-5:** Overserved or irrelevant (don't invest here)
+- **15-20:** Severely Underserved (HIGH OPPORTUNITY!)
+- **12-15:** Underserved (significant opportunity)
+- **10-12:** Appropriately Served (table stakes, maintain parity)
+- **<10:** Overserved (well served or low importance: don't invest here)
 
 ### Alternative: Multiplicative Formula
 
@@ -205,14 +205,13 @@ Opportunity Score = Importance × (Importance - Satisfaction)
 - Invest here to differentiate and capture value
 
 **Overserved Needs (Low Opportunity):**
-- Low importance to customers
-- High satisfaction with current solutions
-- **These are feature bloat**
-- Don't invest - customers don't care
+- Low importance to customers, or high satisfaction with current solutions
+- **More investment here is feature bloat**
+- Don't invest - customers don't ask for more
 
 **Appropriately Served (Table Stakes):**
 - High importance to customers
-- High satisfaction with current solutions
+- Satisfaction a little below importance
 - **These are competitive necessities**
 - Maintain parity but don't differentiate here
 
@@ -230,16 +229,16 @@ Opportunity Score = Importance × (Importance - Satisfaction)
 
 | Need | Importance | Satisfaction | Opportunity | Interpretation |
 |------|------------|--------------|-------------|----------------|
-| Minimize time to identify traffic delays | 9.2 | 3.1 | 15.3 | Extremely underserved |
-| Determine alternative routes during congestion | 8.8 | 3.5 | 14.1 | Extremely underserved |
-| Reduce uncertainty about arrival time | 9.0 | 4.2 | 12.8 | Underserved |
-| Minimize fuel consumption during travel | 5.2 | 7.8 | 5.2 | Appropriately served |
-| Determine scenic routes available | 3.1 | 6.5 | 3.1 | Overserved (or irrelevant) |
+| Minimize time to identify traffic delays | 9.2 | 3.1 | 15.3 | Severely Underserved |
+| Determine alternative routes during congestion | 8.8 | 3.5 | 14.1 | Underserved |
+| Reduce uncertainty about arrival time | 9.0 | 4.2 | 13.8 | Underserved |
+| Minimize fuel consumption during travel | 5.2 | 7.8 | 5.2 | Overserved |
+| Determine scenic routes available | 3.1 | 6.5 | 3.1 | Overserved |
 
 **Insights:**
 - Real-time traffic detection is the #1 opportunity (high importance, low satisfaction)
 - Scenic routes are overserved (low importance, customers don't care much)
-- Fuel efficiency is table stakes (important but already well-served)
+- Fuel efficiency is overserved too (satisfaction is above importance)
 
 ### Team Coverage Example - Complete Analysis
 
@@ -251,16 +250,16 @@ Opportunity Score = Importance × (Importance - Satisfaction)
 
 | Need | Importance | Satisfaction | Opportunity | Interpretation |
 |------|------------|--------------|-------------|----------------|
-| Minimize likelihood of coverage gaps during critical periods | 9.2 | 2.8 | 15.6 | Extremely underserved |
-| Determine conflicting absences with critical deadlines | 9.1 | 3.2 | 15.0 | Extremely underserved |
-| Reduce time to identify backup resources | 8.5 | 4.0 | 12.5 | Underserved |
-| Minimize time to approve simple requests | 6.8 | 7.5 | 6.8 | Appropriately served |
-| Determine employee personal preferences for coverage | 4.2 | 5.8 | 4.2 | Low opportunity |
+| Minimize likelihood of coverage gaps during critical periods | 9.2 | 2.8 | 15.6 | Severely Underserved |
+| Determine conflicting absences with critical deadlines | 9.1 | 3.2 | 15.0 | Severely Underserved |
+| Reduce time to identify backup resources | 8.5 | 4.0 | 13.0 | Underserved |
+| Minimize time to approve simple requests | 6.8 | 7.5 | 6.8 | Overserved |
+| Determine employee personal preferences for coverage | 4.2 | 5.8 | 4.2 | Overserved |
 
 **Insights:**
 - Proactive gap detection is the #1 opportunity
 - Conflict identification with deadlines is critical
-- Simple approval workflows are already good enough (table stakes)
+- Simple approval workflows are already good enough (overserved)
 
 ---
 

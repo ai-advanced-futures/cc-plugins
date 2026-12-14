@@ -130,9 +130,11 @@ Find the first phase that is not complete, and run its branch.
   3. `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/survey_adapter.py apply --input '<survey>' --output '<session_dir>/survey-odi.csv' --raw-output '<session_dir>/survey-raw.csv'`. Add `--importance-col '<column>'` and `--satisfaction-col '<column>'` when the answer overrides them. Check that both files exist.
   4. `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/run_phase_6.py --input '<session_dir>/survey-odi.csv' --out '<session_dir>/p6-scores.json'`. It scores each need and writes `scored` and `top_opportunities`.
   5. Start `jtbd-market-discovery:opportunity-scorer` with `session_dir`, `checkpoints` and `scores_path` (`{session_dir}/p6-scores.json`). It writes `p6.json`. Wait for it.
-  6. `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/report_exporter.py --output-dir '<session_dir>/reports' --session-id '<session_id>' opportunity --input '<session_dir>/p6.json'`. Put the options before the subcommand, because the other order exits 2.
-  When `run_phase_6.py` exits 1, write its message to `execution-log.md`, and start `jtbd-market-discovery:opportunity-scorer` with no `scores_path`; the helper records the gap.
-- With no survey file, start `jtbd-market-discovery:opportunity-scorer` with `session_dir`, `checkpoints` and the needs. No script runs, and the helper works from `p5.json`.
+  6. Set the categories, as the item below says.
+  7. `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/report_exporter.py --output-dir '<session_dir>/reports' --session-id '<session_id>' opportunity --input '<session_dir>/p6.json'`. Put the options before the subcommand, because the other order exits 2.
+  When `run_phase_6.py` of step 4 exits 1, write its message to `execution-log.md`, and start `jtbd-market-discovery:opportunity-scorer` with no `scores_path`; the helper records the gap.
+- With no survey file, start `jtbd-market-discovery:opportunity-scorer` with `session_dir`, `checkpoints` and the needs. The helper works from `p5.json` and writes `p6.json`. Wait for it, then set the categories, as the next item says.
+- Set the categories: after the helper wrote `p6.json`, and before you read it, run `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/run_phase_6.py --categories '<session_dir>/p6.json'`. It sets the category of each need from its score, so the same scores always give the same categories. When it exits 1, write its message to `execution-log.md`, and go on with the `p6.json` of the helper.
 - CHECKPOINT: show the top 10 opportunities by ODI score. Offer: confirm or refine.
 - On confirm: mark Phase 6 complete.
 

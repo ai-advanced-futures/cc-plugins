@@ -76,7 +76,7 @@ This example includes all phases of the discovery process:
 
 ## Key Findings
 
-### Top 3 Opportunities (Severely Underserved)
+### Top 3 Opportunities
 
 1. **Minimize time it takes to estimate departure time**
    - Importance: 9.2/10 | Satisfaction: 3.1/10 | Opportunity: 15.3
@@ -130,7 +130,7 @@ This example includes all phases of the discovery process:
 
 **Product Strategy:**
 1. Focus on Crisis Avoiders segment (acute pain, high WTP)
-2. Build features addressing top 10 severely underserved needs
+2. Build features addressing the top 10 needs by score
 3. Emphasize reliability, accuracy, and real-time adaptation
 4. Position as premium alternative to free apps
 
@@ -187,7 +187,7 @@ The final output (10-final-output.json) integrates with:
 **Brainstorm Plugin:**
 ```
 Given this JTBD analysis [attach 10-final-output.json], brainstorm solution concepts
-that address the top 3 severely underserved needs for Crisis Avoiders segment.
+that address the top 3 needs by score for Crisis Avoiders segment.
 ```
 
 **PRD Plugin:**

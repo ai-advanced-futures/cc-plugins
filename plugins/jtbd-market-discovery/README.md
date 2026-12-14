@@ -305,7 +305,7 @@ Read(/<answers path>)
 ```
 <!-- caller-grants:end -->
 
-The skills `discover` and `wtp-check` use the file tools to write only in `.jtbd-market-discovery/`: their grant is `Edit(/.jtbd-market-discovery/**)`, so each other file tool write asks you. Their scripts write the pages of a run in `docs/jtbd/`. Some scripts also take a path and write there, and the `Bash` rule of each script does not limit that path: `run_phase_6.py` to `run_phase_9.py` (`--out`), `survey_adapter.py` (`--output` and `--raw-output`), `report_exporter.py` (`--output-dir`), `jtbd_graph.py` (`--root` and `init`) and `jtbd_state.py` (`--base` and `--session-dir`). The skills `learn` and `quick-validate` can write any path in the project, because their grant is `Write`.
+The skills `discover` and `wtp-check` use the file tools to write only in `.jtbd-market-discovery/`: their grant is `Edit(/.jtbd-market-discovery/**)`, so each other file tool write asks you. Their scripts write the pages of a run in `docs/jtbd/`. Some scripts also take a path and write there, and the `Bash` rule of each script does not limit that path: `run_phase_6.py` to `run_phase_9.py` (`--out`), `run_phase_6.py` (`--categories`), `survey_adapter.py` (`--output` and `--raw-output`), `report_exporter.py` (`--output-dir`), `jtbd_graph.py` (`--root` and `init`) and `jtbd_state.py` (`--base` and `--session-dir`). The skills `learn` and `quick-validate` can write any path in the project, because their grant is `Write`.
 
 ## Troubleshooting
 

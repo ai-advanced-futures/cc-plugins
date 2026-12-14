@@ -344,15 +344,15 @@ However, over many trips, patterns emerge:
 
 Based on initial analysis, steps 5, 8, and 9 have the highest opportunity scores:
 
-| Step | Avg Importance | Avg Satisfaction | Opportunity Category |
-|------|----------------|------------------|----------------------|
-| Step 5: Estimate travel time | 9.2 | 3.1 | Severely Underserved |
-| Step 8: Monitor conditions | 8.9 | 4.0 | Severely Underserved |
-| Step 9: Adapt route | 8.8 | 3.8 | Severely Underserved |
-| Step 7: Navigate to destination | 8.5 | 5.2 | Underserved |
-| Step 4: Identify routes | 7.8 | 5.8 | Underserved |
-| Step 11: Evaluate efficiency | 6.5 | 4.9 | Appropriately Served |
-| Step 1: Determine destination | 7.2 | 7.5 | Appropriately Served |
+| Step | Avg Importance | Avg Satisfaction | Opportunity Score | Opportunity Category |
+|------|----------------|------------------|-------------------|----------------------|
+| Step 5: Estimate travel time | 9.2 | 3.1 | **15.3** | Severely Underserved |
+| Step 8: Monitor conditions | 8.9 | 4.0 | **13.8** | Underserved |
+| Step 9: Adapt route | 8.8 | 3.8 | **13.8** | Underserved |
+| Step 7: Navigate to destination | 8.5 | 5.2 | **11.8** | Appropriately Served |
+| Step 4: Identify routes | 7.8 | 5.8 | **9.8** | Overserved |
+| Step 11: Evaluate efficiency | 6.5 | 4.9 | **8.1** | Overserved |
+| Step 1: Determine destination | 7.2 | 7.5 | **7.2** | Overserved |
 
 → Focus product development on Steps 5, 8, and 9 for maximum impact
 

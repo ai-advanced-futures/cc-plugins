@@ -91,6 +91,7 @@ The skills `discover` and `wtp-check` run these scripts. No helper has `Bash`, s
 | Script | Phase | Input | Result file |
 |---|---|---|---|
 | `run_phase_6.py` | 6 | the ODI-mapped survey CSV | `p6-scores.json` |
+| `run_phase_6.py --categories` | 6 | the `p6.json` of the helper | the same `p6.json`, with each `category` and the `distribution` set from the scores |
 | `run_phase_7.py` | 7 | `evc-input.json` and `p4.json` | `evc-results.json` |
 | `run_phase_8.py` | 8 | the survey CSV and the segment count | `p8-clusters.json` |
 | `run_phase_9.py` | 9 | the WTP survey CSV and `p7.json` | `wtp-results.json` |
@@ -166,8 +167,8 @@ Job Statement,Job Step,Customer Need,Importance (1-10),Satisfaction (1-10),Respo
 
 ```csv
 Customer Need,Job Step,Importance,Satisfaction,Opportunity,Rank,Interpretation
-"Minimize time to identify conflicting absences","UNDERSTAND - Identify upcoming absence requests",9.2,3.1,15.3,1,"Extremely underserved"
-"Determine alternative routes during congestion","REVISE - Reset route as needed",8.8,3.5,14.1,2,"Extremely underserved"
+"Minimize time to identify conflicting absences","UNDERSTAND - Identify upcoming absence requests",9.2,3.1,15.3,1,"Severely Underserved"
+"Determine alternative routes during congestion","REVISE - Reset route as needed",8.8,3.5,14.1,2,"Underserved"
 ...
 ```
 

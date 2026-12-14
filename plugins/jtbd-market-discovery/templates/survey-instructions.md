@@ -326,10 +326,10 @@ Opportunity Score = Importance + max(Importance - Satisfaction, 0)
 
 | Score | Interpretation | Action |
 |-------|----------------|--------|
-| **15-20** | Extremely underserved | **HIGH PRIORITY** - Innovate here |
-| **10-15** | Underserved | Significant opportunity, invest here |
-| **5-10** | Appropriately served | Table stakes, maintain parity |
-| **0-5** | Overserved or irrelevant | Don't invest, low ROI |
+| **15-20** | Severely Underserved | **HIGH PRIORITY** - Innovate here |
+| **12-15** | Underserved | Significant opportunity, invest here |
+| **10-12** | Appropriately Served | Table stakes, maintain parity |
+| **<10** | Overserved | Well served or low importance: don't invest, low ROI |
 
 ### Calculation Example
 
@@ -343,7 +343,7 @@ Opportunity Score = Importance + max(Importance - Satisfaction, 0)
 ```
 Opportunity = 9.2 + max(9.2 - 3.1, 0)
             = 9.2 + 6.1
-            = 15.3 (Extremely underserved!)
+            = 15.3 (Severely Underserved)
 ```
 
 **Python implementation:**
@@ -423,13 +423,13 @@ Segment: Enterprise (>1000 employees)
 Top Need: "Minimize likelihood of coverage gaps during critical periods"
 - Importance: 9.8
 - Satisfaction: 2.1
-- Opportunity: 17.5 (extremely underserved)
+- Opportunity: 17.5 (Severely Underserved)
 
 Segment: Small Business (<100 employees)
 Top Need: "Minimize time to approve simple absence requests"
 - Importance: 8.1
 - Satisfaction: 6.5
-- Opportunity: 9.6 (appropriately served)
+- Opportunity: 9.7 (Overserved)
 
 Insight: Enterprise has much stronger need for predictive gap detection.
 Small businesses are satisfied with simple approval workflows.

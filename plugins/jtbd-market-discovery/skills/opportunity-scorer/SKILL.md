@@ -33,11 +33,11 @@ Opportunity Score Formula (Tony Ulwick):
 
   Opportunity = Importance + max(Importance - Satisfaction, 0)
 
-Score interpretation:
-- 15-20: Extremely high opportunity (top priority)
-- 12-15: High opportunity (strong targets)
-- 10-12: Moderate opportunity (consider)
-- <10: Low opportunity (ignore for now)
+The category of a need comes only from its score. A score on a cut is in the higher band:
+- 15-20: Severely Underserved (top priority)
+- 12-15: Underserved (strong targets)
+- 10-12: Appropriately Served (consider)
+- <10: Overserved (ignore for now)
 
 Key insight: High importance + low satisfaction = underserved need
 </odi_algorithm>
@@ -55,7 +55,7 @@ Use the result file that the dispatch names. When the dispatch names none, estim
    - Read `${CLAUDE_PLUGIN_ROOT}/skills/phase-6-opportunity-scoring/odi-scoring.md` with the Read tool
 
 2. **READ THE SCORES:**
-   - With a `scores_path`: read it. Use its numbers as they are. Never estimate a number that the file gives, because the file holds the exact result of the script.
+   - With a `scores_path`: read it. Use its numbers and its categories as they are. Never estimate a number that the file gives, because the file holds the exact result of the script.
    - With no `scores_path` and an expert-estimate source in `{session_dir}/p5.json`: take importance and satisfaction from `p5.json`, score each need by the formula, and set `data_source` to `ai_estimated`.
    - With no `scores_path` and no estimates: when `checkpoints` is true, write an item for `survey_data_path` to `{session_dir}/questions.json` (the shape of an item in `${CLAUDE_PLUGIN_ROOT}/questions/discover.json`), end your reply with the line `QUESTIONS: {session_dir}/questions.json`, and stop. Otherwise stop and say that the survey file is missing.
    - When the run says a script failed, record that as a gap in `p6.json` and work from the estimates.
@@ -69,9 +69,9 @@ Use the result file that the dispatch names. When the dispatch names none, estim
 4. **IDENTIFY TOP OPPORTUNITIES:**
    - Filter needs with opportunity score ≥ 12
    - Typical distribution:
-     - Extremely high (15-20): 5-10 needs
-     - High (12-15): 10-15 needs
-     - Moderate (10-12): 15-20 needs
+     - Severely Underserved (15-20): 5-10 needs
+     - Underserved (12-15): 10-15 needs
+     - Appropriately Served (10-12): 15-20 needs
    - Select the top 15-20 needs for further analysis
 
 5. **SEGMENT-SPECIFIC ANALYSIS:**
@@ -110,19 +110,19 @@ TOP 10 OPPORTUNITIES:
 
 1. Minimize time to identify traffic delays
    Importance: 9.2 | Satisfaction: 3.1 | Gap: 6.1
-   Opportunity: 15.3 (EXTREMELY HIGH)
+   Opportunity: 15.3 (Severely Underserved)
 
 2. Determine alternative routes during congestion
    Importance: 8.8 | Satisfaction: 3.5 | Gap: 5.3
-   Opportunity: 14.1 (HIGH)
+   Opportunity: 14.1 (Underserved)
 
 ... (8 more)
 
 Score Distribution:
-  Extremely High (15-20): 8 needs
-  High (12-15): 12 needs
-  Moderate (10-12): 18 needs
-  Low (<10): 47 needs
+  Severely Underserved (15-20): 8 needs
+  Underserved (12-15): 12 needs
+  Appropriately Served (10-12): 18 needs
+  Overserved (<10): 47 needs
 
 Next Steps:
 1. Proceed to Phase 7: EVC Calculation (economic value)
@@ -164,7 +164,7 @@ Next Steps:
 
 **Required — the skill reads this for Phases 7 and 8.**
 
-Write phase output to `{session_dir}/p6.json` before signaling completion. Write it with the `Write` tool. When your dispatch context has no `session_dir`, stop and say so. Its shape. `top_opportunities` holds the top needs. `scored` holds each scored need, the top needs too. Write the category of each need under `category`, with 1 of these 4 labels: `Overserved`, `Appropriately Served`, `Underserved`, `Severely Underserved`.
+Write phase output to `{session_dir}/p6.json` before signaling completion. Write it with the `Write` tool. When your dispatch context has no `session_dir`, stop and say so. Its shape. `top_opportunities` holds the top needs. `scored` holds each scored need, the top needs too. Write the category of each need under `category`, with 1 of these 4 labels: `Overserved`, `Appropriately Served`, `Underserved`, `Severely Underserved`. After you, the skill runs a script that sets each `category` and the `distribution` again from the scores.
 
 ```
 {
