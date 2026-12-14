@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.10.0
+
+- The quality card of the floor gives the escape rate and the security findings (PLAN-STORY-719, ADR-0059). The snapshot counts the `Bug` and `SecurityFinding` records of the Plan store: for each period and the period before, the Bug records found and those with `found_in: main` (`25% (1 of 4)`), and the SecurityFinding records closed of found (`3 of 4`), each with a level. A period that starts before the first record of its type shows `Not measured`, and a Product factory shows `Not measured` as before. The snapshot keeps only numbers, never a record id or a text. The fix rate keeps its source, the bug work orders of the team store.
+
 ## 22.9.43
 
 - board-writer: the Limits line and step 5 now give 1 rule. When the owner shared the Board artifact (`read` is `users`, `org` or `public`), board-writer publishes the refresh with `shared_live` and does not hold it. It still never changes who can see the artifact.
