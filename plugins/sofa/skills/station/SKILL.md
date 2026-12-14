@@ -159,12 +159,13 @@ These rules apply only when `sofa-state attempt show --station <your name>` prin
 
 ## Rule 6c — Other sessions and the store
 
-`dispatch.sh` gives each session deny rules for 4 actions (ADR-0033), because each action can reach the work of other sessions. Use the safe route of each:
+`dispatch.sh` gives each session deny rules for 4 actions (ADR-0033), and each role that is not the orchestrator a deny rule for a fifth action (ADR-0047), because each action can reach the work of other sessions. Use the safe route of each:
 
 - A restart or a stop of a session: 1 session by its name or its id (`claude stop <job id>`, then a fresh start of `dispatch.sh`), not `claude respawn --all`, because that restarts each session of the machine.
 - A stop of your own run: `kill <pid>`, with the process id that you started or read (`$!`, `pgrep -f`, `ps`), not `pkill` or `killall`, because a pattern can match the runs of another session.
 - The store: the `sofa-state` CLI, also for a read, not `sqlite3`, because a raw write goes past the checks of `sofa-state`.
 - `claude rm`: only the orchestrator runs it. Another role sends a `TASK` suggestion to the orchestrator.
+- `sofa-lifecycle request`: only the orchestrator runs it. Another role asks the orchestrator, with a `TASK` suggestion, for the lifecycle operation of the station.
 
 When a deny rule refuses a command, use the safe route above, because the same command in another form (a shell wrapper, an alias, a full path) goes past the boundary that the rule keeps.
 

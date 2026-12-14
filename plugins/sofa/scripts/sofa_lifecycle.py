@@ -5,7 +5,8 @@ lifecycle operation is 1 row of `lifecycle_ops`, written before and after each e
 Each run reconciles the rows that are not final before it acts. A step that a read cannot prove is `held`, never
 done again. A restart counts the sessions of the role before the stop (PLAN-STORY-1149): at the Count of the role,
 and when the count cannot be read, the station is not stopped. A busy copy of the name also holds a restart before
-the stop (PLAN-STORY-1002). The executor is off until `kv lifecycle.executor` is
+the stop (PLAN-STORY-1002). Child work of the session holds each kind of request: K15 reads it, and what K15 cannot
+prove is also held (PLAN-STORY-1152). The executor is off until `kv lifecycle.executor` is
 `on`; the build turns it on for no team.
 
 Commands: request, reconcile, show, release-hold, guard (the check of `dispatch.sh`). `request` is the first argument
@@ -22,10 +23,12 @@ import importlib.util
 import json
 import os
 import re
+import shlex
 import sqlite3
 import subprocess
 import sys
 import time
+from datetime import datetime, timezone
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 _spec = importlib.util.spec_from_file_location("sofa_state_for_lifecycle", os.path.join(HERE, "sofa_state.py"))
@@ -37,6 +40,11 @@ _gspec = importlib.util.spec_from_file_location("sofa_dispatch_gate_for_lifecycl
 assert _gspec is not None and _gspec.loader is not None
 gate = importlib.util.module_from_spec(_gspec)
 _gspec.loader.exec_module(gate)
+_dspec = importlib.util.spec_from_file_location("sofa_stall_detect_for_lifecycle",
+                                                os.path.join(HERE, "sofa_stall_detect.py"))
+assert _dspec is not None and _dspec.loader is not None
+detect = importlib.util.module_from_spec(_dspec)
+_dspec.loader.exec_module(detect)
 
 TABLES = """
 CREATE TABLE IF NOT EXISTS lifecycle_ops (
@@ -175,11 +183,9 @@ def session_row(con, name):
 def busy_copy(con, station, session, rows):
     """The live `busy` row of another session of STATION than SESSION, or None (PLAN-STORY-1002, "A busy copy of the
     name"). The launch of a restart stops each other live session of the name, and a stop in the middle of a turn can
-    cut a write. The ids are the ids that `sofa_resume.py stop-older` keeps: the ids of the name in usage_logs that
-    no other name holds. The match is by session ID, because Claude Code renames a session."""
-    ids = {r["id"] for r in con.execute(
-        "SELECT id FROM usage_logs u WHERE name = ? AND NOT EXISTS "
-        "(SELECT 1 FROM sessions s WHERE s.id = u.id AND s.name <> u.name)", (station,))} - {session}
+    cut a write. The ids are the ids that `sofa_resume.py stop-older` keeps: the `own` ids of `id_item` in
+    sofa_state.py. The match is by session ID, because Claude Code renames a session."""
+    ids = {i["id"] for i in ss.name_ids(con, station) if i["own"]} - {session}
     return next((r for r in rows if r.get("sessionId") in ids and live(r) and r.get("status") == "busy"), None)
 
 
@@ -494,7 +500,166 @@ def do_restart(con, op, target, prompt_file, adlc, role, n):
     return get(con, op)
 
 
-# --- the checks of a request (K1 to K13) ---
+# --- child work (K15, PLAN-STORY-1152) ---
+
+# The monitors of `monitors/monitors.json`: the script and each argument. The start of the role makes them again, so
+# they are not child work. This list names no script of 1 repository, because the plugin is public.
+STANDING = (
+    ("chat-watch", "watch", "--root", "."),
+    ("sofa-publish", "--repo", ".", "watch"),
+    ("sofa-publish", "--repo", ".", "watch", "--provider", "jira"),
+)
+_PYTHON = re.compile(r"(?:/[^`$;&|<>()\n]*/)?[Pp]ython[0-9.]*")
+_SCRIPT = re.compile(r"(?:\$\{CLAUDE_PLUGIN_ROOT\}|/[^`$;&|<>()\n]*)/scripts/([a-z-]+)")
+_CHILD_ID = re.compile(r"[A-Za-z0-9._:-]{1,64}")
+_TASK_ID = re.compile(r"<task-id>([^<]+)</task-id>")
+_ENDED = re.compile(r"<status>(?:completed|failed|stopped|killed)</status>")
+_TASK_TEXT = re.compile(r"<(?:summary|event|note|result)>")    # the text of a task, which can hold each other tag
+WORK, UNKNOWN = "child-work", "child-unknown"
+
+
+def standing(words):
+    """WORDS is the command of 1 monitor of STANDING. The folder of the plugin is not compared, because a session can
+    run an older version. Each argument is compared: `sofa-publish --repo . run` is work."""
+    script = _SCRIPT.fullmatch(words[1]) if len(words) > 1 and _PYTHON.fullmatch(words[0]) else None
+    return script is not None and (script[1], *words[2:]) in STANDING
+
+
+def standing_command(text):
+    """`standing` for the command of a Bash call. A command of 2 lines or with a shell operator is not standing."""
+    try:
+        return isinstance(text, str) and "\n" not in text.strip() and standing(shlex.split(text))
+    except ValueError:
+        return False
+
+
+def ended_task(rec):
+    """The task ID of a `<task-notification>` record with an end status, else None. Claude Code writes the
+    notification as a user record with a text content or as a `queued_command` attachment. The same tag in a tool
+    result is text that a command printed, so it is not an end. An `<event>` with no status is not an end."""
+    if rec.get("type") == "user":
+        msg = rec.get("message")
+        text = msg.get("content") if isinstance(msg, dict) else None
+    else:
+        att = rec.get("attachment")
+        text = att.get("prompt") if isinstance(att, dict) and att.get("type") == "queued_command" else None
+    if not isinstance(text, str) or not text.startswith("<task-notification>"):
+        return None
+    head = _TASK_TEXT.split(text, maxsplit=1)[0]
+    task = _TASK_ID.search(head)
+    return task[1] if task and _ENDED.search(head) else None
+
+
+def started_task(call, result):
+    """What the good RESULT (`toolUseResult`) of CALL (a tool_use block, {} when it is not known) started:
+    (finding, kind, id) or None. The ID is None when the result gives none: such a start can never be proven ended."""
+    r = result if isinstance(result, dict) else {}
+    name, given = call.get("name"), call.get("input") if isinstance(call.get("input"), dict) else {}
+    if r.get("resumedAgentId"):                         # SendMessage starts a finished subagent again
+        return WORK, "agent", r["resumedAgentId"]
+    if r.get("backgroundTaskId"):                       # also with no `run_in_background` in the call
+        return None if standing_command(given.get("command")) else (WORK, "shell", r["backgroundTaskId"])
+    if name == "Workflow":                              # its `tool_use` is already a finding
+        return None
+    if r.get("agentId") and (r.get("status") == "async_launched" or "background" in r):
+        return WORK, "agent", r["agentId"]
+    if r.get("agentId") or r.get("status") == "async_launched":
+        return UNKNOWN, "agent", None
+    if name == "Monitor":
+        return UNKNOWN, "monitor", r.get("taskId")
+    if given.get("run_in_background"):
+        return UNKNOWN, "shell", None
+    return None
+
+
+def transcript_signals(path):
+    """The findings (result, evidence) of the transcript PATH, and the time of its last progress record (the epoch
+    when it has none)."""
+    found, calls, running, progress = [], {}, {}, datetime.fromtimestamp(0, timezone.utc)
+    for rec in detect.records(path):
+        if detect.is_progress(rec):
+            progress = detect.parse_time(rec.get("timestamp")) or progress
+        running.pop(ended_task(rec), None)
+        for block in detect.content(rec):
+            if not isinstance(block, dict):
+                continue
+            if rec.get("type") == "assistant" and block.get("type") == "tool_use":
+                calls[str(block.get("id"))] = block
+                if block.get("name") == "Workflow":
+                    found.append((UNKNOWN, "workflow"))
+            elif rec.get("type") == "user" and block.get("type") == "tool_result":
+                call, result = calls.pop(str(block.get("tool_use_id")), {}), rec.get("toolUseResult")
+                if block.get("is_error"):
+                    continue
+                if call.get("name") == "TaskStop":
+                    if isinstance(result, dict):
+                        running.pop(str(result.get("task_id")), None)
+                    continue
+                start = started_task(call, result)
+                if start is None:
+                    continue
+                finding, kind, task = start
+                if isinstance(task, str) and _CHILD_ID.fullmatch(task):
+                    running[task] = (finding, f"{kind}:{task}")
+                else:
+                    found.append((UNKNOWN, kind))
+    return found + list(running.values()), progress
+
+
+def process_signals(pid):
+    """A finding for each child process of PID that is not a standing child. `ps` gets no option that prints the
+    environment of a process. The evidence names the pid only, because a command line can hold a secret."""
+    try:
+        run = subprocess.run(["ps", "-A", "-ww", "-o", "pid=,ppid=,command="], capture_output=True, text=True,
+                             errors="replace", timeout=60)
+        rows = [line.split(None, 2) for line in run.stdout.splitlines() if line.strip()]
+        table = [(int(r[0]), int(r[1]), r[2] if len(r) > 2 else "") for r in rows]
+    except (OSError, subprocess.TimeoutExpired, ValueError, IndexError):
+        raise Unread() from None
+    if run.returncode != 0 or pid not in [p for p, _, _ in table]:
+        raise Unread()
+    return [(UNKNOWN, f"pid:{child}") for child, parent, command in table
+            if parent == pid and not standing(command.split())]
+
+
+def checkpoint_signals(con, station):
+    """A finding for each open work order of STATION whose current checkpoint has a `child_work` value."""
+    closed = ",".join("?" * len(ss.CLOSED_STATES))
+    return [(WORK, f"checkpoint:{r[0]}") for r in con.execute(
+        "SELECT i.id FROM items i JOIN checkpoints c ON c.work_order = i.id "
+        "WHERE i.session = ? AND (i.state IS NULL OR i.state NOT IN (%s)) AND COALESCE(c.child_work, '') <> '' "
+        "AND c.seq = (SELECT MAX(seq) FROM checkpoints WHERE work_order = i.id) ORDER BY i.id" % closed,
+        (station, *ss.CLOSED_STATES))]
+
+
+def child_work(con, station, target):
+    """K15: (state, result, evidence) when TARGET (its row of `claude agents`) has child work or when 1 signal cannot
+    be read, else None. A failed read is `child-unknown`, never a `Stop`, because exit 5 writes a record of the
+    dispatch gate. `child-work` goes before `child-unknown`, because it names work that is there."""
+    found = checkpoint_signals(con, station)
+    try:
+        path = detect.transcript_of(str(ss.logs_root()), target["sessionId"])
+        if path is None:
+            raise Unread()
+        signals, progress = transcript_signals(path)
+        found += signals
+        if detect.newer_work(path[:-len(".jsonl")], progress, strict=True):
+            found.append((WORK, "files"))
+    except (Unread, detect.Unread, OSError):
+        found.append((UNKNOWN, "transcript"))
+    if live(target):
+        try:
+            found += process_signals(target["pid"])
+        except Unread:
+            found.append((UNKNOWN, "processes"))
+    for result in (WORK, UNKNOWN):
+        parts = [proof for kind, proof in found if kind == result]
+        if parts:
+            return "held", result, evidence(*parts)
+    return None
+
+
+# --- the checks of a request (K2 to K13; `fallback-unsafe` of K12 comes after K15) ---
 
 def check_request(con, a, caller, rows, unread):
     """Return (state, result) of the first check that fails, or (None, target row) when each check passes."""
@@ -530,8 +695,6 @@ def check_request(con, a, caller, rows, unread):
         return "refused", "not-idle"                                                           # K12
     if uncertain_effect(con, a.station):
         return "held", "effect-uncertain"                                                      # K13
-    if a.kind == "fallback":
-        return "held", "fallback-unsafe"                                                       # K12 (fallback)
     return None, target
 
 
@@ -585,7 +748,7 @@ def unavailable_record(con, a):
 
 def k14(con, a):
     """K14 (PLAN-STORY-1003), the last check, in the transaction of the checks: the dispatch gate. Paused gives
-    `shared-hold`; an admitted probe goes on. A request that K1 to K13 refuse never reaches K14.
+    `shared-hold`; an admitted probe goes on. A request that K1 to K13 or K15 refuse never reaches K14.
     The gate compares the next start (PLAN-STORY-1169). A respawn can have the route and the host of its launch
     record or of this environment, so a rescue gives the 2 profiles; its account label is the one of the store now
     (D-12183)."""
@@ -617,24 +780,24 @@ def request_steps(con, a, caller):
         except Unread:
             rows, unread = [], True
         adlc = role = n = None
-        early = None      # (state, result, evidence) of a restart that must not go to the stop
-        if a.kind == "restart":
-            state, result = check_request(con, a, caller, rows, unread)
+        child = None      # the result of K15 (PLAN-STORY-1152)
+        state, target = check_request(con, a, caller, rows, unread)
+        early = (state, target, None) if state else None   # (state, result, evidence) that must not go to the stop
+        if a.kind == "restart" and early is None:
             role, n = role_and_n(con, a.station)
-            if state:
-                early = (state, result, None)
-            elif not role:
+            if not role:
                 early = ("refused", "no-role", None)
             else:
                 adlc = a.adlc or default_adlc()
                 early = count_restart(adlc, role, n)
-                if early is None:
-                    # The Count check takes time: read the sessions again (PLAN-STORY-1164). This read is the last
-                    # step before BEGIN IMMEDIATE, so a new check before the stop goes before it.
-                    try:
-                        rows, unread = agents(), False
-                    except Unread:
-                        rows, unread = [], True
+        if early is None:
+            child = child_work(con, a.station, target)                                          # K15
+            # The Count check and K15 take time: read the sessions again (PLAN-STORY-1164). This read is the last
+            # step before BEGIN IMMEDIATE, so a new check before the stop goes before it.
+            try:
+                rows, unread = agents(), False
+            except Unread:
+                rows, unread = [], True
         now = ss.now_iso()
         con.execute("BEGIN IMMEDIATE")
         try:
@@ -649,6 +812,10 @@ def request_steps(con, a, caller):
                 copy = busy_copy(con, a.station, a.expect_session, rows)
                 if copy:
                     state, result, proof = "held", "busy-copy", evidence(f"job:{copy.get('id')}")
+            if state is None and child:
+                state, result, proof = child                                                    # K15
+            if state is None and a.kind == "fallback":
+                state, result = "held", "fallback-unsafe"                                       # K12 (fallback)
             if state is None and k14(con, a):
                 state, result = "held", "shared-hold"                                           # K14
             if state is None and a.cause == "stall":

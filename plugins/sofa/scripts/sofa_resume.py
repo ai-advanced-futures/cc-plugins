@@ -21,7 +21,7 @@
 # It runs no `claude stop` and writes nothing.
 #
 # `sofa_resume.py stop-older --name <name>` and `sofa-state session ids --name <name> [--json]` (PLAN-STORY-768, spec `docs/superpowers/specs/2026-12-04-PLAN-STORY-768-sofa-a-fresh-start-stops-each-older-live-session-of-the-store-name-by-its-id-design.md`): `dispatch.sh` with no `--resume` runs `stop-older` after the dry-run exit and before the start.
-# `session ids` reads the full ids of the name in `usage_logs` (oldest first; `--json` adds `at` and `holders`, the other `sessions` rows that name the id), opens the store read-only, and prints nothing for a missing store.
+# `session ids` reads the full ids of the name in `usage_logs` (oldest first; `--json` adds `at`, `holders`, the other `sessions` rows that name the id, and `own`, true when `holders` is empty or holds only the name), opens the store read-only, and prints nothing for a missing store.
 # `session ids --all [--json]` (PLAN-STORY-1021) reads the ids of each name of `usage_logs` in 1 call: with `--json`, 1 JSON object with a key for each name (Python `sorted` order) and the items of the per-name form; with no `--json`, `<name> <id>` lines. A missing store gives `{}`.
 # `stop-older` keeps each id that no other name holds and that is not `CLAUDE_CODE_SESSION_ID`, reads `claude agents --json --all`, runs `claude stop <job id>` for each row with a `pid`, and reads again until no such row has a `pid`.
 # A failure at any step exits 5, and `dispatch.sh` then starts no session and exits 5.
@@ -298,8 +298,15 @@ def state_call(words, limit):
     return done
 
 
+def is_ids(items):
+    """ITEMS is a list of `id_item` of sofa_state.py. An item with no `own` is not one, so that no reader takes
+    a missing `own` as an answer."""
+    return isinstance(items, list) and all(isinstance(i, dict) and isinstance(i.get("id"), str)
+                                           and isinstance(i.get("own"), bool) for i in items)
+
+
 def session_ids(name, limit):
-    """The ids of the name that `sofa-state session ids --json` prints, with their holders."""
+    """The ids of the name that `sofa-state session ids --json` prints, with `holders` and `own`."""
     code, out, err = state_call(["session", "ids", "--name", name, "--json"], limit)
     if code != 0:
         raise Unread(f"sofa-state exited {code}: {' '.join(err.split())}")
@@ -307,7 +314,7 @@ def session_ids(name, limit):
         items = json.loads(out)
     except ValueError:
         raise Unread("sofa-state gave no JSON") from None
-    if not isinstance(items, list) or not all(isinstance(i, dict) and isinstance(i.get("id"), str) for i in items):
+    if not is_ids(items):
         raise Unread("sofa-state gave no list of ids")
     return items
 
@@ -321,10 +328,7 @@ def all_session_ids(limit):
         every = json.loads(out)
     except ValueError:
         raise Unread("sofa-state gave no JSON") from None
-    if not isinstance(every, dict) or not all(
-            isinstance(k, str) and isinstance(v, list)
-            and all(isinstance(i, dict) and isinstance(i.get("id"), str) for i in v)
-            for k, v in every.items()):
+    if not isinstance(every, dict) or not all(is_ids(v) for v in every.values()):
         raise Unread("sofa-state gave no map of ids")
     return every
 
@@ -350,8 +354,7 @@ def stop_older(args):
         print(f"cannot read the session ids of {args.name}: {why}", file=sys.stderr)
         return 5
     me = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
-    kept = [i["id"] for i in items
-            if i["id"] != me and all(h == args.name for h in (i.get("holders") or []))]
+    kept = [i["id"] for i in items if i["id"] != me and i["own"]]
     if not kept:
         return 0
     try:
@@ -580,7 +583,7 @@ def duplicates(args):
     found = 0
     not_jobs = []
     for name in sorted(ids):
-        known = {i["id"] for i in ids[name] if all(h == name for h in (i.get("holders") or []))}
+        known = {i["id"] for i in ids[name] if i["own"]}
         held = []
         for row in live:
             sid = str(row.get("sessionId") or "")

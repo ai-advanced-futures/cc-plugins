@@ -188,13 +188,10 @@ def error_entry(rec):
     return None
 
 
-def read_transcript(path):
-    """Read the main-session entries of 1 transcript (D4). Return (run, last, retries):
-    RUN is the list of the error and retry entries after the last transcript progress, in file order;
-    LAST is the kind of the last `user` or `assistant` entry (an `isMeta` user entry does not count);
-    RETRIES is the list of the records of the open retry run (D6): the retry records after the last `user` or
-    `assistant` entry of LAST."""
-    run, last, retries = [], None, []
+def records(path):
+    """Each main-session record of 1 transcript, in file order. Unread when the file or 1 line cannot be read. K15 of
+    `sofa_lifecycle.py` reads the same records (PLAN-STORY-1152). It reads line by line, because a transcript can
+    have hundreds of megabytes."""
     try:
         with open(path, encoding="utf-8", errors="replace") as fh:
             for line in fh:
@@ -202,39 +199,54 @@ def read_transcript(path):
                     continue
                 try:
                     rec = json.loads(line)
-                except ValueError:
+                except (ValueError, RecursionError):
                     raise Unread() from None
                 if not isinstance(rec, dict):
                     raise Unread()
-                if rec.get("isSidechain"):
-                    continue
-                entry = error_entry(rec)
-                if entry is not None:
-                    entry["at"], entry["uuid"] = parse_time(rec.get("timestamp")), rec.get("uuid")
-                    run.append(entry)
-                    if entry["kind"] == STUCK:
-                        last, retries = entry, []
-                    else:
-                        retries.append(entry)
-                elif rec.get("type") in ("user", "assistant") and not (rec.get("type") == "user" and rec.get("isMeta")):
-                    last, retries = None, []
-                    if is_progress(rec):
-                        run = []                  # an entry that is not progress keeps the episode
+                if not rec.get("isSidechain"):
+                    yield rec
     except OSError:
         raise Unread() from None
+
+
+def read_transcript(path):
+    """Read the main-session entries of 1 transcript (D4). Return (run, last, retries):
+    RUN is the list of the error and retry entries after the last transcript progress, in file order;
+    LAST is the kind of the last `user` or `assistant` entry (an `isMeta` user entry does not count);
+    RETRIES is the list of the records of the open retry run (D6): the retry records after the last `user` or
+    `assistant` entry of LAST."""
+    run, last, retries = [], None, []
+    for rec in records(path):
+        entry = error_entry(rec)
+        if entry is not None:
+            entry["at"], entry["uuid"] = parse_time(rec.get("timestamp")), rec.get("uuid")
+            run.append(entry)
+            if entry["kind"] == STUCK:
+                last, retries = entry, []
+            else:
+                retries.append(entry)
+        elif rec.get("type") in ("user", "assistant") and not (rec.get("type") == "user" and rec.get("isMeta")):
+            last, retries = None, []
+            if is_progress(rec):
+                run = []                  # an entry that is not progress keeps the episode
     return run, last, retries
 
 
-def newer_work(folder, at):
-    """S1(c): a file below `subagents/` or `workflows/` of the session is newer than AT."""
+def newer_work(folder, at, strict=False):
+    """S1(c): a file below `subagents/` or `workflows/` of the session is newer than AT. A folder that is not there
+    has no file. With STRICT, each other failed read is Unread; without it, the read skips the file or the folder."""
+    def failed(err):
+        if strict and not isinstance(err, FileNotFoundError):
+            raise Unread()
+
     for sub in ("subagents", "workflows"):
-        for root, _, files in os.walk(os.path.join(folder, sub)):
+        for root, _, files in os.walk(os.path.join(folder, sub), onerror=failed):
             for name in files:
                 try:
                     if os.path.getmtime(os.path.join(root, name)) > at.timestamp():
                         return True
-                except OSError:
-                    continue
+                except OSError as err:
+                    failed(err)
     return False
 
 

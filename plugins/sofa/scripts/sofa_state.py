@@ -907,19 +907,38 @@ def cmd_session_list(con, a):
                        "last_heartbeat", "free_since", "colour"])
 
 
+def id_item(name, row, holders):
+    """1 id of the session NAME in usage_logs. `own` is the 1 rule for the ids of a session: an id that a sessions row
+    of another name holds is not an id of NAME (PLAN-STORY-1152). `sofa_resume.py` reads `own` from
+    `session ids --json`, and the busy copy check of `sofa_lifecycle.py` reads it from `name_ids`."""
+    return {"id": row["id"], "at": row["at"], "holders": sorted(holders), "own": all(h == name for h in holders)}
+
+
+def id_holders(con):
+    """Each id of a sessions row: the names of its rows."""
+    holders = {}
+    for r in con.execute("SELECT id, name FROM sessions"):
+        holders.setdefault(r["id"], []).append(r["name"])
+    return holders
+
+
+def name_ids(con, name):
+    """The `id_item` of each id that usage_logs holds for NAME, oldest first."""
+    holders = id_holders(con)
+    return [id_item(name, r, holders.get(r["id"], []))
+            for r in con.execute("SELECT id, at FROM usage_logs WHERE name = ? ORDER BY at, id", (name,))]
+
+
 def cmd_session_ids(con, a):
     """Print each full session id that usage_logs holds for the name, oldest first (PLAN-STORY-768). With --json,
-    each item also has `holders`: the names of the sessions rows that hold the id. con is None when there is no
-    store: then the name has no ids."""
+    each item also has `holders`, the names of the sessions rows that hold the id, and `own`. con is None when there is
+    no store: then the name has no ids."""
     if getattr(a, "all", False):
         return session_ids_all(con, a)
     items = []
     if con is not None:
         try:
-            rows = con.execute("SELECT id, at FROM usage_logs WHERE name = ? ORDER BY at, id", (a.name,)).fetchall()
-            for r in rows:
-                holders = sorted(h for (h,) in con.execute("SELECT name FROM sessions WHERE id = ?", (r["id"],)))
-                items.append({"id": r["id"], "at": r["at"], "holders": holders})
+            items = name_ids(con, a.name)
         except sqlite3.OperationalError as e:
             if "no such table" not in str(e):
                 raise
@@ -938,13 +957,10 @@ def session_ids_all(con, a):
     out = {}
     if con is not None:
         try:
-            holders = {}
-            for r in con.execute("SELECT id, name FROM sessions"):
-                holders.setdefault(r["id"], []).append(r["name"])
+            holders = id_holders(con)
             grouped = {}
             for r in con.execute("SELECT name, id, at FROM usage_logs ORDER BY at, id"):
-                grouped.setdefault(r["name"], []).append(
-                    {"id": r["id"], "at": r["at"], "holders": sorted(holders.get(r["id"], []))})
+                grouped.setdefault(r["name"], []).append(id_item(r["name"], r, holders.get(r["id"], [])))
             out = {name: grouped[name] for name in sorted(grouped)}
         except sqlite3.OperationalError as e:
             if "no such table" not in str(e):
