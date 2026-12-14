@@ -30,6 +30,7 @@ if __package__ in (None, ""):  # run by path: uv run ${CLAUDE_PLUGIN_ROOT}/scrip
 
 import pandas as pd  # noqa: E402
 
+from scripts.jtbd_state import replace_text  # noqa: E402
 from scripts.opportunity_scorer import (  # noqa: E402
     CATEGORIES,
     categorize_opportunities,
@@ -80,12 +81,7 @@ def set_categories(path):
             need["category"] = label
     counts = Counter(need["category"] for need in data["scored"])
     data["distribution"] = {label.lower().replace(" ", "_"): counts[label] for label in reversed(CATEGORIES)}
-    part = target.with_name(target.name + ".part")
-    try:
-        part.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
-        part.replace(target)
-    finally:
-        part.unlink(missing_ok=True)  # it stays only after a write that failed
+    replace_text(target, json.dumps(data, indent=2, ensure_ascii=False))
     return len(data["scored"]), changed
 
 

@@ -13,6 +13,7 @@ import argparse
 import itertools
 import json
 import re
+import secrets
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -197,14 +198,25 @@ def is_phase_complete(phase: int, session_dir: Path) -> bool:
     return state["phases"][PHASE_NAMES[phase]]["status"] == "complete"
 
 
+def replace_text(path: Path, text: str) -> None:
+    """Write the text to a new file beside `path`, then move it to `path`. After an error, `path` is as it was."""
+    path = Path(path)
+    part = path.with_name(f"{path.name}.{secrets.token_hex(8)}.part")
+    handle = open(part, "x", encoding="utf-8")  # "x": always a new file, with the permissions of a normal new file
+    try:
+        with handle:
+            handle.write(text)
+        part.replace(path)
+    except BaseException:
+        part.unlink(missing_ok=True)  # only the file of this call
+        raise
+
+
 def write_phase_output(phase: int, data: dict, session_dir: Path) -> None:
     """Write phase output to pN.json (atomic write)."""
     if phase not in PHASE_NAMES:
         raise ValueError(f"Invalid phase: {phase}. Must be 1-10.")
-    path = Path(session_dir) / f"p{phase}.json"
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, indent=2))
-    tmp.rename(path)
+    replace_text(Path(session_dir) / f"p{phase}.json", json.dumps(data, indent=2))
 
 
 def read_phase_output(phase: int, session_dir: Path) -> dict | None:
@@ -218,10 +230,7 @@ def read_phase_output(phase: int, session_dir: Path) -> dict | None:
 
 
 def _write_state(state: dict, session_dir: Path) -> None:
-    path = Path(session_dir) / "state.json"
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(state, indent=2))
-    tmp.rename(path)
+    replace_text(Path(session_dir) / "state.json", json.dumps(state, indent=2))
 
 
 def merge_needs(session_dir: Path, batches: int = 4) -> int:
