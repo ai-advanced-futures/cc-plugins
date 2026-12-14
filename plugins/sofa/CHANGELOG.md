@@ -1,5 +1,12 @@
 # Changelog
 
+## 22.9.33
+
+- PLAN-STORY-1189: the texts about a board publication of Plan name no `SYNC` and no check of a preview.
+  
+  - `references/publication.md`, `references/planning.md`, the planner role, the setup reference and the template now say that the publisher process of the tracker publishes each Plan change. The approval of the preview at setup stays. The `SYNC` of the legacy Product backend does not change.
+  - The template gets a new version. The next `/sofa:start` shows its migration of `docs/adlc.md` and waits for the merge of that pull request, as for each template version. To pass: approve the migration and merge its pull request.
+
 ## 22.9.32
 
 - `sofa-people add`, `sofa-people sync`, `sofa-people list` (while the state store does not hold the team) and the login check of the state store stop when the path of the knowledge brain in `.claude/knowledge.json` is absolute, holds `..`, or is not a text. The first `sofa-state people upsert` stops too. `/sofa:readiness` shows such a path of each graph as `wrong`, and does not block the start. Set the path to a folder of the repository. `sofa-people` takes the login of a managed GitHub user (`name_code`). Readiness prints no text of `gh auth status` that is not a GitHub login, and it reads all person pages with 2 git calls.
