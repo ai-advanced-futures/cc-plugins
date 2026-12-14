@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.12.28
+
+- `run_phase_6.py --categories` stops with 1 error line and the exit code 1 when a score is not a finite number, for example `Infinity` or `1e999`, and `p6.json` does not change. Before, such a need got the category `nan` and no count in `distribution`. If `p6.json` has such a score, correct the score and run the command again.
+  - When the command cannot write the file, it leaves no `p6.json.part` in the session folder.
+
 ## 1.12.27
 
 - Phase 6 sets the category of each need from its score with a script, so the same scores always give the same categories. Before, with no survey, the model wrote the category, and the texts gave it different cuts. The cuts are 15 or more "Severely Underserved", 12 or more "Underserved", 10 or more "Appropriately Served", and less than 10 "Overserved".
