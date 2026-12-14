@@ -1,5 +1,10 @@
 # Changelog
 
+## 22.9.43
+
+- board-writer: the Limits line and step 5 now give 1 rule. When the owner shared the Board artifact (`read` is `users`, `org` or `public`), board-writer publishes the refresh with `shared_live` and does not hold it. It still never changes who can see the artifact.
+  When `read` is `public`, step 5 also gives `artifact_title`, which step 4 keeps from `get_artifact`, because `publish_files` needs it for a public artifact.
+
 ## 22.9.42
 
 - `/sofa:start` now shows a banner before the start: the name SOFA as a drawing and the version of the plugin in a terminal, and 1 plain line with the version in each other client. A new `UserPromptExpansion` hook (`hooks/start-banner.py`) prints it and changes nothing else. Set `CC_PLUGINS_SOFA_START_BANNER_ENABLED=0` to turn it off.
