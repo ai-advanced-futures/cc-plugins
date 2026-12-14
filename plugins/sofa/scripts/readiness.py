@@ -452,6 +452,8 @@ def check_brains(repo):
         if entry is None:
             where = "" if registry.exists() else " (no .claude/knowledge.json)"
             items.append(item(f"brain-{name}", "brains", "missing", f"graph {name} not in the registry{where}", fix))
+        elif "path" in entry and path_fault(entry["path"]):
+            items.append(item(f"brain-{name}", "brains", "wrong", f"graph {name}: {path_fault(entry['path'])}", PATH_FIX))
         elif "path" in entry and not (repo.root / entry["path"]).is_dir():
             items.append(item(f"brain-{name}", "brains", "wrong", f"graph {name}: {entry['path']} is not a folder", fix))
         else:
@@ -780,11 +782,34 @@ def check_skills(repo):
 PERSON_TAG_KEYS = ("role", "owns", "escalates-to", "slack", "slack-id", "github")
 
 
-def knowledge_path(root):
-    """The registry path of the knowledge brain (for example docs/wiki/bundle), or None."""
+PATH_FIX = "set the path of the graph in .claude/knowledge.json to a folder of the repository"
+
+
+def path_fault(path):
+    """Why sofa does not read the registry path of a graph, or None. The rule is the rule of `check_path` of the
+    knowledge plugin. The text does not hold the path, because the path can name a folder of the machine."""
+    if not isinstance(path, str):
+        return "its path in .claude/knowledge.json is not a text"
+    if path.startswith("/") or ".." in Path(path).parts:
+        return "its path in .claude/knowledge.json goes out of the repository"
+    return None
+
+
+def knowledge_entry(root):
+    """(path, None) for the knowledge brain of the registry, (None, cause) when its path is refused, and (None, None)
+    when the registry names no knowledge brain. An empty path names no brain."""
     registry = Path(root) / ".claude" / "knowledge.json"
     entry = read_json(registry).get("graphs", {}).get("knowledge") if registry.exists() else None
-    return entry.get("path") if isinstance(entry, dict) else None
+    if not isinstance(entry, dict) or entry.get("path", "") == "":
+        return None, None
+    fault = path_fault(entry["path"])
+    return (None, f"graph knowledge: {fault}") if fault else (entry["path"], None)
+
+
+def knowledge_path(root):
+    """The registry path of the knowledge brain (for example docs/wiki/bundle), or None. None also for a refused path:
+    a caller that says why uses knowledge_entry."""
+    return knowledge_entry(root)[0]
 
 
 def frontmatter(path):
@@ -832,24 +857,43 @@ def person_from(slug, data):
     return person
 
 
+def git_bytes(root, *args, stdin=b""):
+    """The output of a git command as bytes, or None when git fails, is not there, or needs more than 30 s. `run` gives
+    text, and the size of an object is in bytes, so `run` cannot read the output of `git cat-file --batch`."""
+    try:
+        p = subprocess.run(["git", "-C", str(root), *args], input=stdin, capture_output=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return p.stdout if p.returncode == 0 else None
+
+
 def branch_person_pages(root, branch, path):
     """The person pages of <branch>:<path>/entities. The pages are the record of the human team (the state store holds
     a read copy), and a page that is only in the working tree of this folder is in no other clone of the repository.
     An empty list when git cannot read that folder on the branch (no origin, or no such folder)."""
     folder = f"{branch}:{path.strip('/')}/entities"
     # -z: git quotes a file name with a letter that is not ASCII in its default output, so a page would not be read.
-    rc, out = run(["git", "-C", str(root), "ls-tree", "-z", "--name-only", folder])
-    if rc != 0:
+    names = []
+    for line in (git_bytes(root, "ls-tree", "-z", folder) or b"").split(b"\0"):
+        head, _, name = line.partition(b"\t")
+        if name.endswith(b".md") and head.split()[1] == b"blob":
+            names.append((name.decode("utf-8", "replace"), head.split()[2]))
+    if not names:
         return []
-    people = []
-    for name in sorted(n for n in out.split("\0") if n):
-        if not name.endswith(".md"):
-            continue
-        rc, text = run(["git", "-C", str(root), "cat-file", "-p", f"{folder}/{name}"])
-        person = person_from(name[:-3], page_data(text)) if rc == 0 else None
-        if person:
-            people.append(person)
-    return people
+    names.sort()
+    out = git_bytes(root, "cat-file", "--batch", stdin=b"".join(oid + b"\n" for _, oid in names)) or b""
+    people, at = [], 0
+    for name, oid in names:  # git answers in the order of the request: "<oid> blob <size>", the bytes, a new line
+        end = out.find(b"\n", at)
+        if end < 0:  # git failed, or its output is cut
+            break
+        head, at, text = out[at:end].split(), end + 1, ""
+        if head[:2] == [oid, b"blob"]:
+            size = int(head[2])
+            text = out[at:at + size].decode("utf-8", "replace").replace("\r\n", "\n").replace("\r", "\n")
+            at += size + 1
+        people.append(person_from(name[:-3], page_data(text)))
+    return [p for p in people if p]
 
 
 # --- the human team in the state store: the table people of sofa_state.py, a read copy of the person pages ---
@@ -925,7 +969,9 @@ def store_people(db):
 
 ANSI_CODE = re.compile(r"\x1b\[[0-9;]*m")
 GH_ACCOUNT = re.compile(r"(Logged in to|Failed to log in to|Timeout trying to log in to) (\S+)(?: (?:account|as) (\S+))?")
-GH_LOGIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?")
+# ASCII letters, digits and dashes, and at the end of the login of a managed user an underscore and the short code
+# of the enterprise (3 to 8 letters and digits). 39 characters at most, with the short code.
+GH_LOGIN = re.compile(r"(?=.{1,39}\Z)[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:_[A-Za-z0-9]{3,8})?")
 
 
 def gh_person(out):
@@ -937,7 +983,8 @@ def gh_person(out):
     these lines opens an account, so its active line does not go to the account before it, and a failed account never
     counts. gh before 2.40 prints `Logged in to <host> as <login> (<source>)`, 1 account for each host and no active
     line, so that account is active. The active account of github.com wins; with no github.com account, the 1 active
-    account. None also for an App login (`[bot]`), because the GitHub person is a person."""
+    account. None also for an App login (`[bot]`), because the GitHub person is a person, and for each other text
+    that is not a GitHub login, because the report prints the login."""
     accounts = []
     for line in ANSI_CODE.sub("", out).splitlines():
         m = GH_ACCOUNT.search(line)
@@ -948,9 +995,7 @@ def gh_person(out):
             accounts[-1]["active"] = line.split("Active account:", 1)[1].strip() == "true"
     active = [a for a in accounts if a["ok"] and a["active"]]
     pick = [a for a in active if a["host"] == "github.com"] or (active if len(active) == 1 else [])
-    if not pick or pick[0]["login"].endswith("[bot]"):
-        return None
-    return pick[0]["login"]
+    return pick[0]["login"] if pick and GH_LOGIN.fullmatch(pick[0]["login"]) else None
 
 
 def operator_page(repo, path, pages):
@@ -1049,10 +1094,10 @@ def check_human(repo):
     items.append(check_definition_of_done(repo))
     items.append(check_token_usage(repo))
 
-    path = knowledge_path(repo.root)
+    path, fault = knowledge_entry(repo.root)
     if not path:
-        items.append(item("people-page", "human", "unknown", "no knowledge brain in the registry", "/knowledge:setup"))
-        items.append(item("operator-page", "human", "unknown", "no knowledge brain in the registry", "/knowledge:setup"))
+        cause, fix = (fault, PATH_FIX) if fault else ("no knowledge brain in the registry", "/knowledge:setup")
+        items += [item(i, "human", "unknown", cause, fix) for i in ("people-page", "operator-page")]
         return items
     brain = repo.root / path
     pages = person_pages(brain)

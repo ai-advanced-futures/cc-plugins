@@ -78,7 +78,9 @@ def repo_root(path):
 
 def brain_path(root):
     """The bundle folder of the knowledge brain, from .claude/knowledge.json."""
-    path = rd.knowledge_path(root)
+    path, fault = rd.knowledge_entry(root)
+    if fault:
+        raise Fail(f"{fault}. Fix: {rd.PATH_FIX}.")
     if not path:
         raise Fail("the knowledge graph is not in .claude/knowledge.json. Run /knowledge:setup first.")
     bundle = root / path
@@ -360,7 +362,6 @@ def find_page(p, known):
 
 
 ACTOR_RE = re.compile(r"(human|agent):[A-Za-z0-9._-]+")
-GITHUB_LOGIN_RE = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?")
 HUMAN_RE = re.compile(r"human:[A-Za-z0-9._-]+")
 
 
@@ -429,7 +430,7 @@ def check_batch(batch, known):
         # A value that is no login becomes a tag and an alias, and find_page then finds the page of another person
         # by that alias (STORY-476). An empty value is no value: add writes no tag for it.
         login = p.get("github")
-        if login not in (None, "") and (not isinstance(login, str) or not GITHUB_LOGIN_RE.fullmatch(login)
+        if login not in (None, "") and (not isinstance(login, str) or not rd.GH_LOGIN.fullmatch(login)
                                          or login.casefold() == "none"):
             raise Fail(f"person {i}: github {login!r} is not a GitHub login; for a person with no login, "
                        f"leave out the key github")

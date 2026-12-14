@@ -2538,13 +2538,15 @@ def person_row(person, n, lead):
 def page_people(limit=None):
     """The people of the person pages of the main folder, as `readiness.person_pages` gives them. None when there
     are no pages to read: no git repository, or no knowledge graph in .claude/knowledge.json. A GitTimeout (a
-    UsageError), and a page or a registry that cannot be read, go to the caller."""
+    UsageError), a page or a registry that cannot be read, and the ValueError of a refused path go to the caller."""
     try:
         root = Path(main_folder(limit))
     except (subprocess.CalledProcessError, OSError):
         return None
     import readiness as rd
-    path = rd.knowledge_path(root)
+    path, fault = rd.knowledge_entry(root)
+    if fault:
+        raise ValueError(fault)
     return rd.person_pages(root / path) if path else None
 
 

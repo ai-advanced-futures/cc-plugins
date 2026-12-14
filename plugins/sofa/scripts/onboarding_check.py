@@ -90,7 +90,8 @@ def check_gh(repo):
     login = rd.gh_person(out)
     if login is None:
         return None, row("gh-login", "access", "missing",
-                         "gh auth status names no active account of a person (no account, or an App login)",
+                         "gh auth status names no active account of a person "
+                         "(no account, an App login, or a text that is not a GitHub login)",
                          "gh auth login with your own GitHub account")
     return login, row("gh-login", "access", "ok", f"gh is logged in as {login}")
 
@@ -243,7 +244,7 @@ def check_uv():
 def check_person(root, login, chat_kind):
     """The rows person-page, person-chat-id and person-owns, and the person page or None."""
     try:
-        path = rd.knowledge_path(root)
+        path, fault = rd.knowledge_entry(root)
     except (ValueError, AttributeError):
         cause = ".claude/knowledge.json does not parse"
         return [row(i, "human", "unknown", cause) for i in ("person-page", "person-chat-id", "person-owns")], None, False
@@ -251,7 +252,7 @@ def check_person(root, login, chat_kind):
         cause = "needs gh-login"
         return [row(i, "human", "unknown", cause) for i in ("person-page", "person-chat-id", "person-owns")], None, False
     if not path:
-        cause = "the repository has no knowledge brain"
+        cause = fault or "the repository has no knowledge brain"
         return [row(i, "human", "unknown", cause) for i in ("person-page", "person-chat-id", "person-owns")], None, False
     ref = rd.default_branch(root)
     rc, _ = rd.run(["git", "-C", str(root), "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"])
