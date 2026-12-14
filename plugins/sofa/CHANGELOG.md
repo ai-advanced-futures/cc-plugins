@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.9.38
+
+- With the lifecycle executor on, an idle session can keep the evidence `call` (a tool call with no result), and each new request then gives the same hold. The orchestrator role now sends this case to decision-judge, as for a stopped session, and does not repeat the request.
+
 ## 22.9.37
 
 - With the lifecycle executor on (`kv lifecycle.executor`), the check for child work now knows 2 more processes of Claude Code, and it sees 1 more sign.
