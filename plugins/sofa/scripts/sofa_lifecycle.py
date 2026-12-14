@@ -940,6 +940,7 @@ def cmd_show(con, a):
 
 JOB_WAIT = 300  # seconds after the hold in which a session of a launch writes its store row (PLAN-STORY-1193)
 ENDED = ("done", "stopped", "failed")
+CHECKABLE = ("no-store-row", "not-listed")  # `--checked` clears these only: a request can stop a shared session
 
 
 def job_class(con, station, row):
@@ -978,14 +979,16 @@ def cmd_jobs(con, a):
     for r in rows:
         key = job_key(r)
         at = r.get("startedAt")
-        inside = r.get("kind") != "interactive" and (at is None or start <= at / 1000 <= end)
+        # A start time that is not a number is unknown, so the session counts (`type`: `true` is an `int` too).
+        outside = type(at) in (int, float) and (at < start * 1000 or at > end * 1000)
+        inside = r.get("kind") != "interactive" and not outside
         if r.get("id") in named or r.get("sessionId") in named or inside:
             found[key] = r
     lines = []
     for key in [*found, *(j for j in named if j not in found)]:
         r = found.get(key)
         kind, detail = job_class(con, a.station, r) if r else ("unaccounted", "not-listed")
-        if kind == "unaccounted" and key in a.checked and not detail.startswith("shared:"):
+        if kind == "unaccounted" and key in a.checked and detail in CHECKABLE:
             kind = "checked"
         lines.append((kind, f"job:{key} {kind} {detail}"))
     srow, att = session_row(con, a.station), ss.open_attempt(con, a.station)
@@ -1084,7 +1087,7 @@ def main(argv=None):
             print(line(row))
             return EXIT.get(row["state"], 4)
         return {"reconcile": cmd_reconcile, "show": cmd_show, "release-hold": cmd_release_hold,
-         "guard": cmd_guard, "jobs": cmd_jobs}[a.cmd](con, a) or 0
+                "guard": cmd_guard, "jobs": cmd_jobs}[a.cmd](con, a) or 0
     except Stop as e:
         print(f"sofa-lifecycle: {e.line}", file=sys.stderr if e.code != 0 else sys.stdout)
         return e.code
