@@ -77,6 +77,10 @@
     "sofa_plan_read": [
       "^sofa-plan(?:\\s+--repo(?:=|\\s+)\\S+)?\\s+(?:list|show|history|ready|check|describe)(?=\\s|$)"
     ],
+    "sofa_plan_record": [
+      "^sofa-plan(?:\\s+--repo(?:=|\\s+)\\S+)?\\s+new\\s+(?:bug|security-finding)(?=\\s|$)",
+      "^sofa-plan(?:\\s+--repo(?:=|\\s+)\\S+)?\\s+set\\s+PLAN-(?:BUG|SECURITY)-\\d+\\s+closed_at(?=\\s|$)"
+    ],
     "sofa_pr_flow_read": [
       "^sofa-pr-flow show(?=\\s|$)"
     ],
@@ -327,7 +331,8 @@
             "@sofa_worktree_scratch"
           ],
           "sofa-plan": [
-            "@sofa_plan_read"
+            "@sofa_plan_read",
+            "@sofa_plan_record"
           ],
           "sofa-pr-flow": [
             "@sofa_pr_flow_read"
@@ -400,7 +405,8 @@
             "@sofa_worktree_scratch"
           ],
           "sofa-plan": [
-            "@sofa_plan_read"
+            "@sofa_plan_read",
+            "@sofa_plan_record"
           ],
           "sofa-pr-flow": [
             "@sofa_pr_flow_read"
@@ -476,6 +482,82 @@
             "@sofa_worktree_scratch"
           ],
           "sofa-plan": [
+            "@sofa_plan_read",
+            "@sofa_plan_record"
+          ],
+          "sofa-pr-flow": [
+            "@sofa_pr_flow_read"
+          ],
+          "sofa-github": [
+            "@sofa_github_wrapper"
+          ],
+          "sofa-pr-body": [],
+          "sofa-publish": [],
+          "sofa-automode": [],
+          "sofa-slack": [],
+          "sofa-chat": [],
+          "sofa-people": [],
+          "story-station": [],
+          "dispatch.sh": [],
+          "claude": [
+            "@claude_plugin_test"
+          ]
+        },
+        "comment_post": true,
+        "scratch_writes": true
+      }
+    },
+    "story-code-quality": {
+      "class": "judge",
+      "tools": [
+        "Read",
+        "Grep",
+        "Glob",
+        "Bash",
+        "Skill",
+        "Agent",
+        "Task",
+        "ToolSearch",
+        "WebFetch",
+        "WebSearch",
+        "Write",
+        "Edit",
+        "NotebookEdit",
+        "SubagentHandback"
+      ],
+      "agent_types": [
+        "general-purpose",
+        "Explore",
+        "knowledge:reader-s"
+      ],
+      "write_paths": "scratch",
+      "bash": {
+        "mode": "deny_list",
+        "simple_only": false,
+        "deny": [
+          "@builder_deny",
+          "@git_read_guard",
+          "@judge_deny"
+        ],
+        "program_allow": {
+          "gh": [
+            "@gh_read"
+          ],
+          "git": [
+            "@git_read"
+          ],
+          "sofa-state": [
+            "@sofa_state_read",
+            "@sofa_state_defect"
+          ],
+          "sofa_state.py": [
+            "@sofa_state_read",
+            "@sofa_state_defect"
+          ],
+          "sofa-worktree": [
+            "@sofa_worktree_scratch"
+          ],
+          "sofa-plan": [
             "@sofa_plan_read"
           ],
           "sofa-pr-flow": [
@@ -539,7 +621,6 @@
     "story-architect": "story-implementer",
     "story-designer": "story-implementer",
     "story-tester": "story-implementer",
-    "story-code-quality": "story-reviewer",
     "Explore": "general-purpose",
     "knowledge:reader-s": "general-purpose"
   }

@@ -35,6 +35,7 @@ You are the {role} of 1 story inside a story station (ADR-0039). The story id is
 - A refusal of the hook is final: put it in your report, and do not try another form.
 - Your report gives the comment id, the verdict and the head.
 - The `verifier` also writes the `product` line of the Proofs block after its post, alone in 1 Bash call: `{plugin_root}/scripts/sofa-pr-body line --repo <owner>/<repo> --pr <pr> --section Proofs --key product --value '<text>'`. Add `--plain-gh` when the `Factory` row of section 1 of `docs/adlc.md` is `none`. Your role file gives the text. Put no `>` in it. The hook allows no other change of the PR body. Your report also gives the result of this call.
+- The `reviewer`, the `verifier` and `security` also write the Plan records that their role file names, with `{plugin_root}/scripts/sofa-plan --repo <main folder> new bug` or `new security-finding`, before the post. The hook allows these 2 writes and `set <record id> closed_at`, and refuses each other `sofa-plan` write.
 - To read or to run the base of the PR, use `git show <commit>:<path>` for 1 file, or a scratch worktree of Rule 3b for a tree. The hook refuses `git archive`, each `git stash` command but `git stash list`, and a `git apply` that is not a plain `git apply --check`.
 - Remove only your scratch worktree of Rule 3b, with `git worktree remove --force <path>` and its real path below `/private/tmp/sofa-worktrees/`, because the hook refuses each other worktree path.
 
