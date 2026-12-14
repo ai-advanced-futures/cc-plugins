@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12.18
+
+- ### Fixed
+  
+  - The runner guard permits the new `jtbd_state.py refine-p4` command of `jtbd-market-discovery`, so a phase 4 refine in a `discover` run is not refused.
+
 ## 0.12.17
 
 - Fix the PostToolUse hook on a machine where `uv` is not on the `PATH` of the session. The hook now also finds `uv` in its usual install folders, and uses `python3` only when it is 3.11 or newer and has `pyyaml` and `jsonschema`. Before, a system `python3` with no `pyyaml` gave a Python error after each edit of a page.

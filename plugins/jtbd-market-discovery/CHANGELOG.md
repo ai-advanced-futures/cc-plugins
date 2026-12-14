@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.12.30
+
+- ### Fixed
+  
+  - A refine at the checkpoint of phase 4 of `/jtbd-market-discovery:discover` changes only the estimates that you name. The run starts no helper for it. The new command `jtbd_state.py refine-p4` writes the new values to `p4.json` and calculates the costs again. Before, the helper started again and could also change the error rate, the frequency or the minutes.
+  - When you refine an estimate and give no value, the run changes nothing and asks for the value.
+
 ## 1.12.29
 
 - A typed `/jtbd-market-discovery:discover continue` now applies a change that you typed in the chat before it. The run starts the same phase again with your change, and stops at the same checkpoint. Before, the run could go on with the old result.
