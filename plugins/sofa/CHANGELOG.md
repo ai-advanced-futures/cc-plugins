@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.9.35
+
+- Correction of 22.9.30: with the lifecycle executor on (`kv lifecycle.executor`), a wait does not end each `held child-unknown`. Some child processes do not end while the session lives, for example an MCP server. Until a later version of sofa knows these processes, almost each live session gives `child-unknown`. Keep the executor off until then. The orchestrator role now says to ask the person when only such processes hold the request, and not to repeat it.
+
 ## 22.9.34
 
 - With the lifecycle executor on, `sofa-lifecycle jobs --station <name>` lists each session that an unclear restart can have started, and says who owns it. The orchestrator makes a new request only when each session has an owner or ended.
