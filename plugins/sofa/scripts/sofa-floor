@@ -451,6 +451,28 @@ def supply_level(card, period):
     return level_of({"level": p.get("supply_level")})
 
 
+def escape_text(x):
+    """The escape rate of 1 period (PLAN-STORY-719, METRIC-04): `25% (1 of 4)`, or `Not measured`."""
+    if not isinstance(x, dict) or not x.get("measured"):
+        return "Not measured"
+    return f"{round((x.get('rate') or 0) * 100)}% ({x.get('escaped')} of {x.get('found')})"
+
+
+def security_text(x):
+    """The security findings of 1 period (PLAN-STORY-719, METRIC-05): closed of found, `3 of 4`, or `Not measured`."""
+    if not isinstance(x, dict) or not x.get("measured"):
+        return "Not measured"
+    return f"{x.get('closed')} of {x.get('found')}"
+
+
+def record_lines(p, period):
+    """The escape rate and the security findings of the period P, each with the period before (PLAN-STORY-719)."""
+    prev = p.get("previous") or {}
+    before = BEFORE_WORDS[period]
+    return (f"escape rate: {escape_text(p.get('escape'))} ({before}: {escape_text(prev.get('escape'))})",
+            f"security findings: {security_text(p.get('security'))} ({before}: {security_text(prev.get('security'))})")
+
+
 def quality_lines(q, period):
     """The lines of the quality card for PERIOD: (level, word, the list of facts, the change of the fix rate)."""
     p = next((x for x in q.get("periods") or [] if x.get("period") == period), None)
@@ -467,8 +489,7 @@ def quality_lines(q, period):
     if series:
         facts.append(f"open problems now {series[-1].get('open')} (last 7 days: "
                      + " ".join(str(x.get("open")) for x in series) + ")")
-    facts.append(f"escape rate: {q.get('escape_rate')}")
-    facts.append(f"security findings: {q.get('security_findings')}")
+    facts.extend(record_lines(p, period))
     return level_of(p), p.get("word"), facts, change(p.get("fix_rate"), (p.get("previous") or {}).get("fix_rate"))
 
 
@@ -1191,8 +1212,8 @@ def brief_quality(q, period):
             if p.get("fix_rate") is not None else f"fix rate: {p.get('word') or 'not measured'}")
     series = (q or {}).get("open_problems") or []
     now = f"; open problems now {series[-1].get('open')}" if series else ""
-    return [f"- {rate.capitalize()}{now}", f"- Escape rate: {q.get('escape_rate')}; security findings: "
-            f"{q.get('security_findings')}"]
+    escape, security = record_lines(p, period)
+    return [f"- {rate.capitalize()}{now}", f"- {escape[:1].upper()}{escape[1:]}; {security}"]
 
 
 def render_brief(m, period):
@@ -2481,6 +2502,25 @@ def sparkline(series, lo=None, hi=None):
     return spark_html(values, "Open problems, last 7 days: " + ", ".join(str(v) for v in values), lo, hi, unit="")
 
 
+def record_rows(p, period):
+    """The rows of the escape rate and the security findings (PLAN-STORY-719): the value of the period in the tone of
+    its level, the change, and the value of the period before."""
+    prev = p.get("previous") or {}
+    esc, pesc = p.get("escape") or {}, prev.get("escape") or {}
+    sec, psec = p.get("security") or {}, prev.get("security") or {}
+
+    def pts(now, before, more_is_better):
+        d = change(None if now is None else now * 100, None if before is None else before * 100, more_is_better)
+        return (d[0], f"{d[1]} pts", d[2]) if d is not None and d[2] != "same" else d
+
+    def share(x):
+        return x["closed"] / x["found"] if x.get("measured") and x.get("found") else None
+    return (kpi_row("Escape rate", escape_text(esc), escape_text(pesc),
+                    pts(esc.get("rate"), pesc.get("rate"), False), period, tone=LEVEL_TONE.get(esc.get("level")))
+            + kpi_row("Security findings (closed of found)", security_text(sec), security_text(psec),
+                      pts(share(sec), share(psec), True), period, tone=LEVEL_TONE.get(sec.get("level"))))
+
+
 def render_quality(q, kpis=None, first="week"):
     """The quality card (STORY-455) in the form of the prototype: for each period (this week first), the level and
     word, then a table of the fix rate with its change and the period before, the counts, the median time to close and
@@ -2521,8 +2561,7 @@ def render_quality(q, kpis=None, first="week"):
                 + '<tr><td>Median time to close</td><td class="v">'
                 + (f'{p["median_hours"]:g} h' if p.get("median_hours") is not None else "none closed") + '</td><td class="d"></td></tr>'
                 + opened
-                + f'<tr><td>Escape rate</td><td class="v">{e(q.get("escape_rate"))}</td><td class="d"></td></tr>'
-                f'<tr><td>Security findings</td><td class="v">{e(q.get("security_findings"))}</td><td class="d"></td></tr>')
+                + record_rows(p, period))
         parts.append(f'<div data-period="{period}" data-level="{e(level)}" data-word="{e(word)}"'
                      + ('' if period == first else ' hidden') + '>'
                      f'<p class="muted" style="font-size:.78rem">{e(PERIOD_WORDS[period].capitalize())} vs '

@@ -6933,8 +6933,15 @@ COST_NAMES = {"cost", "estimate", "scope", "prices_max_age_d", "prices_age_d", "
               "features", "milestones", "feature", "milestone", "usd", "stream", *COST_PERIOD_FIELDS, *PEOPLE_FIELDS}
 NOT_MEASURED = "not measured"
 QUALITY_FIELDS = ["found", "closed", "median_hours", "fix_rate"]
+# PLAN-STORY-719 (ADR-0059): the Plan records that the quality card counts, the 5 fields of each record that the
+# snapshot reads with the form of each, and the fields of `escape` and `security` in each period (METRIC-04, METRIC-05).
+RECORD_TYPES = ("Bug", "SecurityFinding")
+RECORD_KEYS = ("type", "found_at", "found_in", "closed_at", "severity")
+ESCAPE_FIELDS = ["measured", "found", "escaped", "rate", "level"]
+SECURITY_FIELDS = ["measured", "found", "closed", "open_high", "level"]
 QUALITY_NAMES = {"quality", "fix_rate_red", "periods", "period", "level", "word", "previous", "open_problems", "at",
-                 "open", "escape_rate", "security_findings", "open_normal_low", "open_normal_high", *QUALITY_FIELDS}
+                 "open", "escape_rate", "security_findings", "open_normal_low", "open_normal_high", *QUALITY_FIELDS,
+                 "escape", "security", *ESCAPE_FIELDS, *SECURITY_FIELDS}
 # STORY-450: the KPIs of each card and the periods of each KPI (`now` for a figure of the time of the snapshot), the
 # fields of a KPI, and the words of its state against its normal range.
 KPI_PERIODS = ["day", "week", "month", "selected"]
@@ -7059,6 +7066,10 @@ SNAPSHOT_LAYOUT = frozenset({
                                             "security_findings")),
     *(("quality", "periods", k) for k in ("period", "level", "word", "previous", *QUALITY_FIELDS)),
     *(("quality", "periods", "previous", k) for k in QUALITY_FIELDS),
+    *(("quality", "periods", *at, k) for at in ((), ("previous",)) for k in ("escape", "security")),
+    *(("quality", "periods", *at, kind, f) for at in ((), ("previous",))
+      for kind, fields in (("escape", ESCAPE_FIELDS), ("security", SECURITY_FIELDS)) for f in fields
+      if not at or f != "level"),
     ("quality", "open_problems", "at"), ("quality", "open_problems", "open"),
     ("quality", "open_normal_low"), ("quality", "open_normal_high"),
     ("period",), ("period", "selected"), *(("period", "selected", k) for k in ("kind", "from", "to", "days", "release")),
@@ -7422,9 +7433,13 @@ def read_selected_roadmap(db_path):
             identifier = aliases.get(identifier, identifier)
             return f"/{folder}/{identifier}.md"
 
-        pages = []
+        pages, kept = [], []
         for record in records:
             fields, identifier = record["fields"], record.get("id")
+            if fields.get("type") in RECORD_TYPES:
+                # PLAN-STORY-719 (ADR-0059): only the 5 fields that the counts need; never an id or a text.
+                kept.append({key: fields.get(key) for key in RECORD_KEYS})
+                continue
             kind = {"Milestone": "milestones", "Feature": "features", "Story": "stories"}.get(fields.get("type"))
             if kind is None:
                 continue
@@ -7438,7 +7453,8 @@ def read_selected_roadmap(db_path):
             if "parent" in allowed:
                 allowed["parent"] = relation(allowed["parent"], "features")
             pages.append((kind, identifier, allowed))
-        return {"pages": pages, "read_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+        return {"pages": pages, "read_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "records": kept}
     except PlanFailure as exc:
         raise UsageError(f"{ROADMAP_FAILED}: {exc}; {ROADMAP_TAIL}") from None
 
@@ -8075,12 +8091,43 @@ def value_section(snap, landed, at, windows=None):
     return out
 
 
-def quality_section(con, scrub, at, rules, windows=None):
+RECORD_FORMS = {"type": set(RECORD_TYPES), "found_at": _TIME, "found_in": {"pr", "main"}, "closed_at": _TIME,
+                "severity": {"low", "medium", "high"}}
+
+
+def record_counts(records, kind, start, stop, level=True):
+    """The `escape` (KIND Bug, METRIC-04) or `security` (KIND SecurityFinding, METRIC-05) counts of the period from
+    START to STOP for RECORDS, the scrubbed Plan records of PLAN-STORY-719. A period is measured only when the earliest
+    `found_at` of KIND is at or before START; else each field but `measured` is null. With no LEVEL (the period
+    before), the result has no `level`."""
+    fields = ESCAPE_FIELDS if kind == "Bug" else SECURITY_FIELDS
+    mine = [r for r in records if r["type"] == kind]
+    if not mine or min(r["found_at"] for r in mine) > start:
+        out = {**dict.fromkeys(fields), "measured": False}
+    else:
+        found = [r for r in mine if start < r["found_at"] <= stop]
+        if kind == "Bug":
+            escaped = sum(1 for r in found if r["found_in"] == "main")
+            out = {"measured": True, "found": len(found), "escaped": escaped,
+                   "rate": round(escaped / len(found), 2) if found else None,
+                   "level": "caution" if escaped else "standing by"}
+        else:
+            still_open = [r for r in found if not (r["closed_at"] and r["closed_at"] <= stop)]
+            open_high = sum(1 for r in still_open if r["severity"] == "high")
+            out = {"measured": True, "found": len(found), "closed": len(found) - len(still_open),
+                   "open_high": open_high,
+                   "level": "serious" if open_high else "caution" if still_open else "standing by"}
+    return {f: out[f] for f in fields if level or f != "level"}
+
+
+def quality_section(con, scrub, at, rules, windows=None, plan_records=None):
     """The key `quality` (STORY-455): for each period that ends at AT, the problems (the bug work orders of STORY-446)
     found and closed, the median hours from found to closed, the fix rate (closed / found) with its level and word, and
     the same counts for the period of the same length just before it. `open_problems` gives the open problems at the end
-    of each of the last 7 days, for the sparkline. The escape rate and the security findings have no data yet: each is
-    `not measured` (design record of PLAN-STORY-666, section 10). `open_normal_low` and `open_normal_high` (STORY-450)
+    of each of the last 7 days, for the sparkline. PLAN-STORY-719: PLAN_RECORDS are the Bug and SecurityFinding records
+    of Plan (None: a Product factory or a legacy store). Each period and its `previous` get `escape` and `security`
+    (`record_counts`), and the top keys `escape_rate` and `security_findings` are `measured` when PLAN_RECORDS has a
+    record of their type, else `not measured`. `open_normal_low` and `open_normal_high` (STORY-450)
     give the normal range of the open problems: the 25th to the 75th percentile of the open problems at the end of each
     of the `health.normal_days` days before the last 7; null when no problem was found by the end of those days."""
     red = (rules.get("health") or {}).get("fix_rate_red")
@@ -8111,11 +8158,21 @@ def quality_section(con, scrub, at, rules, windows=None):
         if c["fix_rate"] > red:
             return "caution", QUALITY_WORDS[2]
         return "serious", QUALITY_WORDS[3]
+    # PLAN-STORY-719: each record keeps only the fields of their form; a record with no type or no found_at is left out.
+    records = []
+    for raw in plan_records or []:
+        r = {k: scrub.value(form, raw.get(k) if isinstance(raw, dict) else None) for k, form in RECORD_FORMS.items()}
+        if r["type"] and r["found_at"]:
+            records.append(r)
+    kinds = {"escape": "Bug", "security": "SecurityFinding"}
     periods = []
     for name, start, stop, _, before in windows or period_windows(at):
         now_c = counts(start, stop)
         level, word = judge(now_c)
-        periods.append({"period": name, **now_c, "level": level, "word": word, "previous": counts(before, start)})
+        periods.append({"period": name, **now_c, "level": level, "word": word,
+                        **{k: record_counts(records, t, start, stop) for k, t in kinds.items()},
+                        "previous": {**counts(before, start),
+                                     **{k: record_counts(records, t, before, start, False) for k, t in kinds.items()}}})
     series = []
     for back in range(6, -1, -1):
         t = stamp(end - timedelta(days=back))
@@ -8131,7 +8188,8 @@ def quality_section(con, scrub, at, rules, windows=None):
         low = high = None
     return {"fix_rate_red": red, "periods": periods, "open_problems": series, "open_normal_low": low,
             "open_normal_high": high,
-            "escape_rate": NOT_MEASURED, "security_findings": NOT_MEASURED}
+            **{key: "measured" if any(r["type"] == t for r in records) else NOT_MEASURED
+               for key, t in (("escape_rate", "Bug"), ("security_findings", "SecurityFinding"))}}
 
 
 def item_field(r, f, kinds):
@@ -8504,7 +8562,8 @@ def build_snapshot(con, sets, at, store, roadmap=None, landed=None, selected=Non
     windows = period_windows(at, selected)
     snap["usage"] = usage_section(con, scrub, at, snap["roadmap"], snap["rules"]["streams"], landed, windows)
     snap["bugs"] = bug_section(con, scrub, at, windows)
-    snap["quality"] = quality_section(con, scrub, at, snap["rules"], windows)
+    snap["quality"] = quality_section(con, scrub, at, snap["rules"], windows,
+                                      plan_records=roadmap.get("records") if isinstance(roadmap, dict) else None)
     snap["stalls"] = stall_section(snap["rules"], snap["roadmap"], landed, at)
     snap["value"] = value_section(snap, landed, at, windows)
     snap["cost"] = cost_section(con, scrub, at, snap["rules"], snap["roadmap"], landed, windows)
