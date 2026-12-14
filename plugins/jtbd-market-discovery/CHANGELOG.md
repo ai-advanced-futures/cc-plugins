@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.12.25
+
+- The README now says that `/jtbd-market-discovery:discover continue` needs no new allow rule. After Esc at a checkpoint of `discover`, a reply can tell you to add one to your settings. Do not add it.
+
 ## 1.12.24
 
 - When you close the question of a `discover` checkpoint with Esc and then type a plain reply, the run now replies with the command to type more often. Before, the run often called a script, a helper or a write that Claude Code refused or asked you to permit. In the permission mode `acceptEdits`, a plain `continue` can still make the run go on by itself and pass the checkpoint, so type `/jtbd-market-discovery:discover continue`.
