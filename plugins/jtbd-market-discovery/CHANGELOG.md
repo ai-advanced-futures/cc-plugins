@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.12.27
+
+- Phase 6 sets the category of each need from its score with a script, so the same scores always give the same categories. Before, with no survey, the model wrote the category, and the texts gave it different cuts. The cuts are 15 or more "Severely Underserved", 12 or more "Underserved", 10 or more "Appropriately Served", and less than 10 "Overserved".
+  - `run_phase_6.py --categories '<session_dir>/p6.json'` is new. `discover` runs it after the helper, with a survey and with no survey. It changes no score.
+  - A score on a cut always gets the higher category. Before, a score of 15.0 could get "Underserved" because of a rounding error.
+  - The texts, the templates and the example of the plugin give the same 4 cuts and the same 4 labels.
+
 ## 1.12.26
 
 - Phase 4 now uses the labor rate and the cost of 1 error that you give. Before, the helper could write its own estimates to `p4.json`, and phase 7 then calculated with different numbers. `p4.json` has 2 new keys, `effort_baseline.hourly_rate_source` and `error_baseline.cost_per_error_source`. Each one says where the number comes from: `person`, `recommended` for a default that you accepted, or `estimate`. When you give no figure, the helper makes its estimates as before.
