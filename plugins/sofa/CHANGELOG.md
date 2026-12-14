@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.9.31
+
+- The migration to sofa template version 42 now says what to do when your team keeps its own route for a card. It leaves the old route lines as they are, names them in the migration pull request, and writes a row in section 9 that is true for your team. Each migration now writes the date of today in a new row of section 9, not `<date>` (PLAN-STORY-1185). If your `docs/adlc.md` already has version 42, there is nothing to run. If its row for version 42 is not correct, correct that row by hand.
+
 ## 22.9.30
 
 - With the lifecycle executor on (`kv lifecycle.executor`), a rescue, a restart and a fallback of a station that has child work now stop before each action with exit 4.
