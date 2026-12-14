@@ -519,6 +519,18 @@ STANDING = (
     ("sofa-publish", "--repo", ".", "watch"),
     ("sofa-publish", "--repo", ".", "watch", "--provider", "jira"),
 )
+# The processes that Claude Code starts itself while it works. Each is a full command line.
+CLAUDE_OWN = ("caffeinate -i -t 300",)
+# The line of `ps` for a command that Claude Code starts in a shell with its output in a file, for example a plugin
+# monitor: the shell snapshot, the environment of hooks (`ps` prints a line end as \012), the shell options, the command
+# in single quotes, and the fixed tail. The parts permit only the characters that they need, because `ps` does not show
+# where a word or a line ends. Another form is not known (docs/proofs/PLAN-STORY-1002-k15-process-forms/README.md).
+_SHELL = re.compile(
+    r"/bin/zsh -c source /[\w./@+-]*/\.claude/shell-snapshots/snapshot-zsh-[a-z0-9-]+\.sh 2>/dev/null \|\| true"
+    r"(?: && (?:export [A-Z_][A-Z0-9_]*=[\w./:@-]*\\012)+:)?"
+    r" && \\builtin setopt [A-Z_ ]+ 2>/dev/null \|\| true"
+    r"(?: && \{ \\builtin unalias -- '[\w.-]+'; \\builtin unset -f -- '[\w.-]+'; \} >/dev/null 2>&1 \|\| true)*"
+    r" && eval '([\w ./:@+\"-]*)' < /dev/null && pwd -P >\| /tmp/claude-[0-9a-f]+-cwd", re.ASCII)
 _PYTHON = re.compile(r"(?:/[^`$;&|<>()\n]*/)?[Pp]ython[0-9.]*")
 _SCRIPT = re.compile(r"(?:\$\{CLAUDE_PLUGIN_ROOT\}|/[^`$;&|<>()\n]*)/scripts/([a-z-]+)")
 _CHILD_ID = re.compile(r"[A-Za-z0-9._:-]{1,64}")
@@ -541,6 +553,13 @@ def standing_command(text):
         return isinstance(text, str) and "\n" not in text.strip() and standing(shlex.split(text))
     except ValueError:
         return False
+
+
+def standing_process(line):
+    """LINE of `ps` is no child work: a standing child, also in the shell of Claude Code, or a process of CLAUDE_OWN.
+    The shell alone proves nothing, because each Bash call has the same one."""
+    shell = _SHELL.fullmatch(line)
+    return line in CLAUDE_OWN or (standing_command(shell[1]) if shell else standing(line.split()))
 
 
 def ended_task(rec):
@@ -583,7 +602,8 @@ def started_task(call, result):
 def transcript_signals(path):
     """The findings (result, evidence) of the transcript PATH, and the time of its last progress record (the epoch
     when it has none)."""
-    found, calls, running, progress = [], {}, {}, datetime.fromtimestamp(0, timezone.utc)
+    found, calls, answered, running = [], {}, set(), {}
+    progress = datetime.fromtimestamp(0, timezone.utc)
     for rec in detect.records(path):
         if detect.is_progress(rec):
             progress = detect.parse_time(rec.get("timestamp")) or progress
@@ -596,7 +616,9 @@ def transcript_signals(path):
                 if block.get("name") == "Workflow":
                     found.append((UNKNOWN, "workflow"))
             elif rec.get("type") == "user" and block.get("type") == "tool_result":
-                call, result = calls.pop(str(block.get("tool_use_id")), {}), rec.get("toolUseResult")
+                answer = str(block.get("tool_use_id"))
+                answered.add(answer)
+                call, result = calls.pop(answer, {}), rec.get("toolUseResult")
                 if block.get("is_error"):
                     continue
                 if call.get("name") == "TaskStop":
@@ -611,11 +633,15 @@ def transcript_signals(path):
                     running[task] = (finding, f"{kind}:{task}")
                 else:
                     found.append((UNKNOWN, kind))
+    # A call with no result can still run. A transcript can repeat a call record after its result, so the order of the
+    # records proves nothing.
+    if calls.keys() - answered:
+        found.append((UNKNOWN, "call"))
     return found + list(running.values()), progress
 
 
 def process_signals(pid):
-    """A finding for each child process of PID that is not a standing child. `ps` gets no option that prints the
+    """A finding for each child process of PID that can be child work. `ps` gets no option that prints the
     environment of a process. The evidence names the pid only, because a command line can hold a secret."""
     try:
         run = subprocess.run(["ps", "-A", "-ww", "-o", "pid=,ppid=,command="], capture_output=True, text=True,
@@ -627,7 +653,7 @@ def process_signals(pid):
     if run.returncode != 0 or pid not in [p for p, _, _ in table]:
         raise Unread()
     return [(UNKNOWN, f"pid:{child}") for child, parent, command in table
-            if parent == pid and not standing(command.split())]
+            if parent == pid and not standing_process(command)]
 
 
 def checkpoint_signals(con, station):
