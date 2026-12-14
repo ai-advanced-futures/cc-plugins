@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.12.26
+
+- Phase 4 now uses the labor rate and the cost of 1 error that you give. Before, the helper could write its own estimates to `p4.json`, and phase 7 then calculated with different numbers. `p4.json` has 2 new keys, `effort_baseline.hourly_rate_source` and `error_baseline.cost_per_error_source`. Each one says where the number comes from: `person`, `recommended` for a default that you accepted, or `estimate`. When you give no figure, the helper makes its estimates as before.
+
 ## 1.12.25
 
 - The README now says that `/jtbd-market-discovery:discover continue` needs no new allow rule. After Esc at a checkpoint of `discover`, a reply can tell you to add one to your settings. Do not add it.
