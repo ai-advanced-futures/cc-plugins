@@ -32,20 +32,20 @@ import time
 from datetime import datetime, timezone
 
 HERE = os.path.dirname(os.path.realpath(__file__))
-_spec = importlib.util.spec_from_file_location("sofa_state_for_lifecycle", os.path.join(HERE, "sofa_state.py"))
-assert _spec is not None and _spec.loader is not None
-ss = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(ss)
-_gspec = importlib.util.spec_from_file_location("sofa_dispatch_gate_for_lifecycle",
-                                                os.path.join(HERE, "sofa_dispatch_gate.py"))
-assert _gspec is not None and _gspec.loader is not None
-gate = importlib.util.module_from_spec(_gspec)
-_gspec.loader.exec_module(gate)
-_dspec = importlib.util.spec_from_file_location("sofa_stall_detect_for_lifecycle",
-                                                os.path.join(HERE, "sofa_stall_detect.py"))
-assert _dspec is not None and _dspec.loader is not None
-detect = importlib.util.module_from_spec(_dspec)
-_dspec.loader.exec_module(detect)
+
+
+def _load(name, file):
+    """The module of the sibling script FILE, with the module name NAME."""
+    spec = importlib.util.spec_from_file_location(name, os.path.join(HERE, file))
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+ss = _load("sofa_state_for_lifecycle", "sofa_state.py")
+gate = _load("sofa_dispatch_gate_for_lifecycle", "sofa_dispatch_gate.py")
+detect = _load("sofa_stall_detect_for_lifecycle", "sofa_stall_detect.py")
 
 TABLES = """
 CREATE TABLE IF NOT EXISTS lifecycle_ops (
@@ -565,21 +565,19 @@ def started_task(call, result):
     (finding, kind, id) or None. The ID is None when the result gives none: such a start can never be proven ended."""
     r = result if isinstance(result, dict) else {}
     name, given = call.get("name"), call.get("input") if isinstance(call.get("input"), dict) else {}
-    if r.get("resumedAgentId"):                         # SendMessage starts a finished subagent again
-        return WORK, "agent", r["resumedAgentId"]
-    if r.get("backgroundTaskId"):                       # also with no `run_in_background` in the call
-        return None if standing_command(given.get("command")) else (WORK, "shell", r["backgroundTaskId"])
-    if name == "Workflow":                              # its `tool_use` is already a finding
-        return None
-    if r.get("agentId") and (r.get("status") == "async_launched" or "background" in r):
-        return WORK, "agent", r["agentId"]
-    if r.get("agentId") or r.get("status") == "async_launched":
-        return UNKNOWN, "agent", None
-    if name == "Monitor":
-        return UNKNOWN, "monitor", r.get("taskId")
-    if given.get("run_in_background"):
-        return UNKNOWN, "shell", None
-    return None
+    resumed, shell, agent = r.get("resumedAgentId"), r.get("backgroundTaskId"), r.get("agentId")
+    launched = r.get("status") == "async_launched"
+    rows = (    # (condition, start): the first row with a true condition applies
+        (resumed, (WORK, "agent", resumed)),            # SendMessage starts a finished subagent again
+        (shell and standing_command(given.get("command")), None),
+        (shell, (WORK, "shell", shell)),                # also with no `run_in_background` in the call
+        (name == "Workflow", None),                     # its `tool_use` is already a finding
+        (agent and (launched or "background" in r), (WORK, "agent", agent)),
+        (agent or launched, (UNKNOWN, "agent", None)),
+        (name == "Monitor", (UNKNOWN, "monitor", r.get("taskId"))),
+        (given.get("run_in_background"), (UNKNOWN, "shell", None)),
+    )
+    return next((start for condition, start in rows if condition), None)
 
 
 def transcript_signals(path):
