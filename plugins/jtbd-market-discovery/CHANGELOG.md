@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.12.24
+
+- When you close the question of a `discover` checkpoint with Esc and then type a plain reply, the run now replies with the command to type more often. Before, the run often called a script, a helper or a write that Claude Code refused or asked you to permit. In the permission mode `acceptEdits`, a plain `continue` can still make the run go on by itself and pass the checkpoint, so type `/jtbd-market-discovery:discover continue`.
+
 ## 1.12.23
 
 - Two sentences of the `discover` skill said that each phase has a helper. They now say "each phase that has a helper", because the skill does phase 5 itself. The steps of the run do not change.
