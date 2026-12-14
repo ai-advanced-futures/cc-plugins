@@ -133,7 +133,8 @@
 # counted session exits 9 when the role has its Count of counted sessions; a counted name starts. Exit 5 when
 # the count cannot be read. Both stop no session and start no session.
 # Exit 0 when the session started (or on --dry-run), 1 when claude gave no
-# session id, 2 on a bad argument, a bad ADLC file or a broken App setup, 3 when
+# session id (1 line on stderr with the exit code and the line count of the
+# claude output, not the output, PLAN-STORY-905), 2 on a bad argument, a bad ADLC file or a broken App setup, 3 when
 # the session of --resume still runs (no session started, or the copy stopped),
 # 4 when the state of the session of --resume cannot be read, 5 when a live
 # session of the name still runs after the stop, a stop failed, or the state
@@ -715,7 +716,8 @@ gate_rc=0
 gate_profile > /dev/null || gate_profile > /dev/null || gate_rc=$?
 [ "$gate_rc" -eq 0 ] || echo "dispatch.sh: warning: sofa-dispatch-gate profile exited $gate_rc; no launch record; the dispatch gate can use an old profile for $name; the start goes on" >&2
 
-out="$(cd "$cwd" && "${cmd[@]}" 2>&1 || true)"
+claude_rc=0
+out="$(cd "$cwd" && "${cmd[@]}" 2>&1)" || claude_rc=$?
 
 # `claude --bg` prints `backgrounded · <id> · <name>` for the session that runs
 # now. Some builds print only `  claude attach <id>    open in this terminal`.
@@ -726,8 +728,11 @@ if [ -z "$id" ]; then
   id="$(printf '%s\n' "$out" | sed -n 's/^[[:space:]]*claude attach \([^[:space:]]*\).*/\1/p' | head -1 || true)"
 fi
 if [ -z "$id" ]; then
-  echo "dispatch.sh: claude gave no session id for $name:" >&2
-  printf '%s\n' "$out" >&2
+  # PLAN-STORY-905 (D-11404): no text of $out goes to stderr, because it can name a model of the
+  # environment, also in another form than the --model argument, so a mask of the argument is not enough.
+  lines=0
+  [ -z "$out" ] || lines="$(printf '%s\n' "$out" | wc -l | tr -d ' ')"
+  echo "dispatch.sh: claude gave no session id for $name (claude exit $claude_rc, $lines output lines); no session started. The output of claude is not shown, because it can name a model of the environment: run the start in your own terminal to see it." >&2
   exit 1
 fi
 if [ -n "$resume" ] && [ "${id:0:8}" != "$job" ] && [ "${id:0:8}" != "${resume:0:8}" ]; then
