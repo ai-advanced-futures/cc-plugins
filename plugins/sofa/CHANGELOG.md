@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.10.5
+
+- `/sofa:setup` now shows the same banner as `/sofa:start`: the name SOFA as a drawing and the version of the plugin in a terminal, and 1 plain line with the version in each other client. Its first words are "Setting up the software factory". The switch `CC_PLUGINS_SOFA_START_BANNER_ENABLED=0` turns off the banner of both commands.
+
 ## 22.10.4
 
 - `/sofa:start` files the pending setup tasks as 1 request to the team (PLAN-STORY-1100).
