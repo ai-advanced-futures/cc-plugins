@@ -94,7 +94,9 @@
 # --main-folder <main folder>, so a role prompt names the shared skills of its
 # role in the main folder), then
 # `story-station check`, and adds `--agents <json>` to the claude command. A
-# failure of one of the 3 starts no session (exit 2). Each other role gets no
+# failure of one of the 3 starts no session (exit 2). A real start also makes
+# <main folder>/.sofa/claims (mode 0700) for the Plan claim token of the station,
+# and exits 2 when that path is a link or a file. Each other role gets no
 # --agents value and no hook entry. DISPATCH_STORY_STATION names another
 # command in tests.
 # A stopped story station gets a fresh start with the same --story: the new
@@ -698,6 +700,16 @@ esac
 if [ "$dry_run" -eq 1 ]; then
   printf '%q\n' "${cmd[@]}"
   exit 0
+fi
+
+# The folder of the Plan claim token of a story station (PLAN-STORY-1237): `sofa-plan claim --claim-token-file` needs
+# it, and the station cannot make it. This step is before stop-older, so a refusal stops no session.
+if [ -n "$story" ]; then
+  claims="$top/.sofa/claims"
+  if [ -L "$claims" ] || { [ -e "$claims" ] && [ ! -d "$claims" ]; }; then
+    fail "$claims is a link or a file, not a folder: remove it, then start again; no session started"
+  fi
+  [ -d "$claims" ] || { mkdir -p "$top/.sofa" && mkdir -m 700 "$claims"; } || fail "cannot make the folder $claims; no session started"
 fi
 
 # PLAN-STORY-768: a fresh start first stops each other live session of the name.

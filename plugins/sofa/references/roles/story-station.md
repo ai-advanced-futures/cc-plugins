@@ -25,6 +25,18 @@ Section numbers are the sections of `docs/adlc.md`. A story station is 1 session
    - A replacement station enters the same worktree: find its path in `git worktree list`, then call `EnterWorktree` with that path (station Rule 3).
 5. Write a `next` row with the first step: `sofa-state story step --story <story id> --station <your name> --kind next --next "<the step>"`.
 
+## Plan claim
+
+Do this section when the `Roadmap backend` row of section 1 is `plan`. `<token file>` is `<main folder>/.sofa/claims/<story id>.token`, and `<TYPE> <N>` is the type and the number of the story. The start of your session made the folder `.sofa/claims`. Never read or print the token file, because your transcript is not private.
+
+1. Claim the story before the first role starts. Take `<R>` from the `revision` of a fresh `show <TYPE> <N>`:
+   `sofa-plan --repo <main folder> claim <TYPE> <N> --actor agent:<your name> --claim-token-file <token file> --expected-revision <R> --request-id <work order>.claim --json`
+   Plan writes the token file, and the output has no token. Do not write the claim output to a redact file: that file holds JSON, not a token, so a heartbeat cannot use it.
+2. Make 1 recurring Cron task with `CronCreate`, each 15 minutes at minutes that are not 0 or 30 (for example `7,22,37,52 * * * *`). The default lease is 30 minutes, so 1 failed run leaves 1 more try. The prompt of the task:
+   `sofa claim heartbeat: run <skill folder>/scripts/sofa-plan --repo <main folder> heartbeat <TYPE> <N> --actor agent:<your name> --claim-token-file <token file> --json. When it exits with a code that is not 0, send BLOCKED · team to the orchestrator with its error line. Send no message when it exits 0.`
+3. Name the task in your ready message, on the line `claim heartbeat: <ID>`. A replacement station has no Cron task: when the token file is there, make the task again and do not claim again.
+4. At the end of the story, run `sofa-plan --repo <main folder> release <TYPE> <N> --actor agent:<your name> --claim-token-file <token file> --request-id <work order>.release --json`, then `CronDelete` of the heartbeat task.
+
 ## The store before each action
 
 Before each action, write 1 row with `sofa-state story step --story <story id> --station <your name> --kind <kind> ...`, then do the action. A replacement station reads only these rows and the PR, so an action with no row is lost.
@@ -83,5 +95,6 @@ Write a `wait` row before each wait for a person, for CI or for a merge. A wait 
 ## The end
 
 1. After the merge result `merged <sha>`, and the tester PR when the `TASK` says `tester: yes`, start no `wrapup`: a `wrapup` removes the worktree that your session is in. The orchestrator removes the worktree after it stops your session.
-2. Write the `done` row. Then close your work order with `sofa-state item set --id <work order> --state done --session <your name>`. Write a `message` row with `--result done --pr <number>`, and send `DONE` with the lines of "Messages to the orchestrator".
-3. End your turn. You do not stop or remove a session, because only the orchestrator knows which sessions are live: it stops yours.
+2. Release the Plan claim and delete its Cron task (section "Plan claim", step 4).
+3. Write the `done` row. Then close your work order with `sofa-state item set --id <work order> --state done --session <your name>`. Write a `message` row with `--result done --pr <number>`, and send `DONE` with the lines of "Messages to the orchestrator".
+4. End your turn. You do not stop or remove a session, because only the orchestrator knows which sessions are live: it stops yours.

@@ -28,10 +28,15 @@ with `git remote get-url origin`. The variable `SOFA_STORY_STATION_STORE_CMD` na
 tests). With `scratch_writes`, a file program of `scratch_programs` (`rm`, `cp`, `sed -i`, ...) and an output
 redirection may write only below /tmp/, /private/tmp/ or the scratchpad folder.
 
+2 more rules of a judge (PLAN-STORY-1237): a `>` in quotes is text when no shell can run the quoted text
+(real_redirects()), and a judge can make a new bare repository in a scratch folder and fetch into it
+(check_git_scratch()).
+
 Side effect (contract contracts-15): on each call of a subagent, when the last heartbeat of this hook for the session
 is older than 300 seconds, the hook starts `scripts/sofa-state session heartbeat --name <SOFA_SESSION_NAME>`
 detached. A heartbeat fault never changes the decision.
 """
+import fnmatch
 import json
 import os
 import re
@@ -74,10 +79,10 @@ GIT_JUDGE_OPTIONS = {"-C", "--no-pager", "-P", "-p", "--paginate", "--no-optiona
                      "--literal-pathspecs", "--no-replace-objects"}
 STORE_CMD = os.path.join(HERE, "..", "scripts", "sofa-state")
 # The limit of the store read and of the origin read, in seconds. On a machine under load the store read took more than
-# 10 s (2026-12-11, with the full suite in progress), and a refusal then loses the verdict comment of a judge. The 2
-# reads together stay below the limit of the hook entry (60 s in story_station.py), so the hook always gives its own
-# answer before Claude Code stops it.
-STORE_READ_TIMEOUT = 20
+# 10 s (2026-12-11, with the full suite in progress), and a refusal then loses the verdict comment of a judge. The 3
+# reads together (the store, origin, and the bare repository of a fetch) stay below the limit of the hook entry (60 s
+# in story_station.py), so the hook always gives its own answer before Claude Code stops it.
+STORE_READ_TIMEOUT = 18
 STORY_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
 # The endpoint of the 1 comment POST of a judge: a PR of its story, in the repository of origin.
 COMMENT_ENDPOINT = re.compile(r"/?repos/([A-Za-z0-9_.-]+|\{owner\})/([A-Za-z0-9_.-]+|\{repo\})/issues/([0-9]+)/comments")
@@ -86,6 +91,19 @@ ORIGIN = re.compile(r"(?:git@github\.com:|(?:https|ssh|git)://(?:[^@/]+@)?github
 # An output redirection: `>`, `>>`, `>|`, also after a file number or `&`; the target word follows.
 REDIRECT = re.compile(r">{1,2}\|?[ \t]*(&?)[ \t]*([^\s;|()<>&]*)")
 PATH_KINDS = {"all", "last", "after_first", "dd", "in_place"}
+# A program that runs a string as shell code, also as an argument (`find -exec sh`): a `>` in a quoted argument can
+# then be a redirection, so real_redirects() gives no result.
+SHELL_WORDS = ("bash", "sh", "zsh", "dash", "ksh", "csh", "tcsh", "fish", "eval", "exec", "source", ".", "env", "trap",
+               "sofa-no-token", "su", "ssh", "script", "watch", "xargs", "parallel")
+# The mark of a `>` that is text (in quotes, or after a backslash) in the words of a command, so no check of a program
+# reads it as a redirection: in `gh api --jq '>x' -XPUT ...` the word after `>x` is an option of gh.
+TEXT_GT = "\x01"
+# A path word that the shell does not change: no variable, no glob, no brace and no `~`.
+PLAIN_PATH = re.compile(r"/[A-Za-z0-9._/@%+:,-]*")
+# The options of the `git init --bare` of a judge. The value of `-b` is the next word.
+GIT_INIT_OPTION = re.compile(r"-q|--quiet|--initial-branch=[A-Za-z0-9._/-]+|--object-format=sha(?:1|256)")
+BARE_FIXTURE = ("a fetch with a refspec writes only into a bare repository below /tmp/, /private/tmp/ or the scratchpad "
+                "folder; make it with `git init --bare <path>` first")
 
 
 class Refuse(Exception):
@@ -167,6 +185,11 @@ def dequote(word):
     return re.sub(r"""['"\\]""", "", re.sub(r"""\$(?=['"])""", "", word))
 
 
+def dequoted_words(text):
+    """The words of a text between spaces, each with no shell quote, with no empty word."""
+    return [w for w in (dequote(w) for w in text.split(" ")) if w]
+
+
 def base(words):
     """The words with the first word as a base name: `.../scripts/sofa-state x` is `sofa-state x`."""
     if words and "/" in words[0]:
@@ -225,31 +248,75 @@ def joined(cmd):
     return re.sub(r"\\\r?\n", " ", cmd).strip()
 
 
+def real_redirects(text):
+    """The positions of each `>` outside quotes, or None when the hook cannot tell (then each `>` counts, fail closed).
+
+    A `>` in quotes is text (D-12544), but only when no shell runs the quoted text. So there is no result for: a `$` or
+    a backtick outside single quotes, an open quote, a `#` or a `<<` outside quotes (a comment or a heredoc body can
+    hold an apostrophe that is not a quote), an unquoted `{` (a brace expansion can make a command), and a word that
+    names a program of SHELL_WORDS, also through a glob (`/bin/b?sh`)."""
+    found, quote, i, seen = [], "", 0, []
+    while i < len(text):
+        c = text[i]
+        if (c in "$`" and quote != "'") or (not quote and (c in "#{" or text.startswith("<<", i))):
+            return None
+        if c == "\\" and quote != "'":
+            i += 1  # the next character is text
+            seen.append("_" if text[i:i + 1] in ("*", "?", "[") else text[i:i + 1])
+        elif c == quote:
+            quote = ""
+        elif not quote and c in "'\"":
+            quote = c
+        else:
+            if c == ">" and not quote:
+                found.append(i)
+            seen.append("_" if quote and c in "*?[" else c)
+        i += 1
+    if quote:
+        return None
+    for word in re.split(r"[\s;|&()<>=]+", "".join(seen).lower()):
+        word = os.path.basename(word)
+        if word in SHELL_WORDS or (re.search(r"[*?[]", word) and fnmatch.filter(SHELL_WORDS, word)):
+            return None
+    return found
+
+
 def bash_forms(cmd):
-    """(the full text, the parts as written, the normalized commands of each part, the dequoted commands as word
-    lists with the word before each). A part is the text between shell operators. A normalized command has no quote, a base name as its first
-    word, and the canonical git or gh form."""
+    """(the full text, the marked text, the parts as written, the normalized commands of each part, the dequoted
+    commands as word lists). The marked text has TEXT_GT for each `>` that is text. A part is the text between shell
+    operators. A normalized command has no quote, a base name as its first word, and the canonical git or gh form.
+    Each dequoted command comes from the marked text, with the word before it, its part and the position of the part."""
     text = re.sub(r"[ \t]+", " ", joined(cmd))
-    parts = [p.strip() for p in CUT.split(text)]
-    parts = [p for p in parts if p]
+    redirects = real_redirects(text) if ">" in text else []
+    marked = text if redirects is None else "".join(
+        TEXT_GT if c == ">" and i not in redirects else c for i, c in enumerate(text))
+    parts, at, pos = [], [], 0
+    for start, end in [*(m.span() for m in CUT.finditer(text)), (len(text), len(text))]:
+        p = text[pos:start]
+        if p.strip():
+            at.append(pos + len(p) - len(p.lstrip()))
+            parts.append(p.strip())
+        pos = end
     plain = [first_word(p.split(" ")) for p in parts]
     norm, cands = [], []
-    for p in parts:
-        for quoted, words in ((True, p.split(" ")), (False, [w for w in (dequote(w) for w in p.split(" ")) if w])):
+    for p, i in zip(parts, at):
+        for words in (p.split(" "), dequoted_words(p)):
             for cmd_words in starts(words):
-                before = words[:len(words) - len(cmd_words)]
                 cmd_words = base([cmd_words[0].strip("'\""), *cmd_words[1:]])
                 norm.append(" ".join(cmd_words))
                 norm.append(" ".join(canonical(cmd_words)))
-                if not quoted:
-                    cands.append((before[-1] if before else None, cmd_words, p))
-    return text, plain, norm, cands
+        marked_part = marked[i:i + len(p)]
+        words = dequoted_words(marked_part)
+        for cmd_words in starts(words):
+            before = words[:len(words) - len(cmd_words)]
+            cands.append((before[-1] if before else None, base(cmd_words), marked_part, i))
+    return text, marked, plain, norm, cands
 
 
 def check_bash(rs, cmd, data):
     if not isinstance(cmd, str) or not cmd.strip():
         raise Refuse("Bash with no command text")
-    text, plain, norm, cands = bash_forms(cmd)
+    text, marked, plain, norm, cands = bash_forms(cmd)
     if rs["simple_only"] and COMPOUND.search(joined(cmd)):
         return "only a simple command is allowed (no ; && || | ` $( > or newline)"
     full = first_word(text.split(" "))
@@ -259,17 +326,17 @@ def check_bash(rs, cmd, data):
     if rs["mode"] == "allow_list":
         if not plain or not all(any(rx.search(p) for rx in rs["allow"]) for p in plain):
             return "the command matches no allow rule"
-    ctx = Context(data, text)
+    ctx = Context(data, text, marked)
     if rs["scratch_writes"]:
-        why = check_redirects(joined(cmd), ctx)
+        why = check_redirects(marked, ctx)
         if why:
             return why
-    for before, words, part in cands:
+    for before, words, part, at in cands:
         prog = words[0]
         if prog == "install" and before in ("pip", "pip3"):
             continue  # `pip install` and `uv pip install`: the install of pip, not the file program install
         if prog in rs["programs"]:
-            why = check_program(rs, prog, words, ctx, part)
+            why = check_program(rs, prog, words, ctx, part, at)
         elif prog in rs["scratch"]:
             why = check_scratch_program(rs["scratch"][prog], prog, words, ctx)
         else:
@@ -282,8 +349,8 @@ def check_bash(rs, cmd, data):
 class Context:
     """The input of 1 Bash call, and the store and git reads of the hook, each at most 1 time."""
 
-    def __init__(self, data, text):
-        self.data, self.text = data, text
+    def __init__(self, data, text, marked):
+        self.data, self.text, self.marked = data, text, marked
         pad = data.get("scratchpad_dir")
         self.roots = list(SCRATCH) + ([pad] if isinstance(pad, str) and os.path.isabs(pad) else [])
         cwd = data.get("cwd")
@@ -325,6 +392,17 @@ class Context:
             self._origin = (m.group(1).lower(), m.group(2).lower())
         return self._origin
 
+    def bare_scratch(self, path):
+        """True when git reads `path` as a bare repository whose git common folder is below a scratch root."""
+        try:
+            run = subprocess.run(["git", "-C", path, "rev-parse", "--path-format=absolute", "--is-bare-repository",
+                                  "--git-common-dir"], stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                                 timeout=STORE_READ_TIMEOUT, start_new_session=True)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return False
+        out = run.stdout.splitlines()
+        return run.returncode == 0 and len(out) == 2 and out[0] == "true" and self.scratch(out[1])
+
     def scratch(self, path):
         """True for an absolute path below /tmp/, /private/tmp/ or the scratchpad folder, with no `..` part."""
         if not path.startswith("/") or ".." in path.split("/"):
@@ -333,23 +411,84 @@ class Context:
         return under(path, self.roots) and real not in {os.path.realpath(r) for r in self.roots}
 
 
-def check_redirects(text, ctx):
+def check_redirects(marked, ctx):
     """Refuse an output redirection whose target is not /dev/null, a file number, or a scratch path."""
-    for m in REDIRECT.finditer(text):
+    for m in REDIRECT.finditer(marked):
         amp, target = m.group(1), m.group(2)
         if amp and re.fullmatch(r"[0-9]+|-", target):
             continue
         target = dequote(target)
         if target in ("/dev/null", "/dev/stdout", "/dev/stderr") or ctx.scratch(target):
             continue
-        return (f"an output redirection to {target or 'a process'!s} is not allowed: write only below /tmp/, "
+        return (f"an output redirection to {target.replace(TEXT_GT, '>') or 'a process'} is not allowed: write only below /tmp/, "
                 "/private/tmp/ or the scratchpad folder")
     return None
 
 
-def check_program(rs, prog, words, ctx, part=""):
+def git_init_path(words, ctx):
+    """(the path, None) of a `git init --bare` that makes a new repository in a scratch folder, else (None, the rule).
+    The path must not exist: an init of an existing path, or of a link to a `.git`, changes that repository."""
+    bad = ("git init is allowed only as `git init --bare [-q] [-b <name>] <new absolute path>`, with the path below "
+           "/tmp/, /private/tmp/ or the scratchpad folder")
+    paths, bare, i, words = [], False, 2, no_redirects(words)
+    while i < len(words):
+        w = words[i]
+        if w == "--bare":
+            bare = True
+        elif w == "-b" and re.fullmatch(r"[A-Za-z0-9._/]\S*", words[i + 1] if i + 1 < len(words) else ""):
+            i += 1
+        elif not w.startswith("-"):
+            paths.append(w)
+        elif not GIT_INIT_OPTION.fullmatch(w):
+            return None, f"the git init option {w} is not allowed"
+        i += 1
+    if not bare or len(paths) != 1 or not PLAIN_PATH.fullmatch(paths[0]) or not ctx.scratch(paths[0]):
+        return None, bad
+    if os.path.lexists(os.path.normpath(paths[0])):
+        return None, f"git init --bare needs a path where nothing is, and {paths[0]} exists"
+    return paths[0], None
+
+
+def check_git_scratch(words, ctx, part, at, refused):
+    """The git writes of a judge (contracts-10, right 5): a new bare repository in a scratch folder, and a fetch with a
+    refspec into a bare repository in a scratch folder. `refused` is the refusal of the allow rules.
+
+    The check is valid only while nothing changes the path between the hook and git. So the init is the first part of
+    the command; the fetch is the first part, or the part after the `&&` that follows such an init of the same path;
+    no other part runs at the same time; the shell runs no substitution and expands no path word."""
+    init = words[1:2] == ["init"]
+    if not init and canonical(words)[1:2] != ["fetch"]:
+        return refused
+    what = "a git init of a judge" if init else "a fetch with a refspec of a judge"
+    # git itself is the command, with no wrapper and no assignment: `xargs` adds words, and HOME= selects a git config.
+    if len(dequoted_words(part)) != len(words) or re.search(r"\\|\$['\"]", part):
+        return f"{what} has no wrapper and no assignment before it, and no backslash"
+    if re.search(r"[$<>=]\(|`", ctx.text):
+        return f"{what} is in a command with no substitution: no $(, no backtick, no <( and no >("
+    after = ctx.marked[at + len(part):]
+    if part.endswith(">"):
+        after = re.sub(r"^&[0-9]+(?=\s|$)", "", after)  # the rest of a `2>&1`, which CUT splits
+    if re.match(r"\s*(?:&(?!&)|\|(?!\|))", after):
+        return f"{what} has no pipe and no & after it, because the next part then runs at the same time"
+    before = re.sub(r"[0-9]?>&[0-9]+(?=\s|$)", "", ctx.marked[:at]).strip()
+    if init:
+        return f"{what} is the first part of the command" if before else git_init_path(words, ctx)[1]
+    m = re.match(r"git (?:-C |--git-dir[ =])(\S+) fetch(?: |$)", " ".join(words))
+    path = m.group(1) if m else ""
+    if not PLAIN_PATH.fullmatch(path) or not ctx.scratch(path):
+        return BARE_FIXTURE
+    if not before:
+        return None if ctx.bare_scratch(path) else BARE_FIXTURE
+    # The init part itself was checked before this part, so here only its position and its path count.
+    first = dequoted_words(before[:-2]) if before.endswith("&&") else []
+    if CUT.search(before[:-2]) or base(first)[:2] != ["git", "init"] or git_init_path(first, ctx)[0] != path:
+        return f"{what} is the first part of the command, or the part after `git init --bare <the same path> &&`"
+    return None
+
+
+def check_program(rs, prog, words, ctx, part, at):
     """None when the command of a program with an allow list matches 1 allow rule of that program."""
-    refused = f"the command `{' '.join(words)[:80]}` matches no allow rule of {prog}"
+    refused = f"the command `{' '.join(words)[:80].replace(TEXT_GT, '>')}` matches no allow rule of {prog}"
     if len(words) == 1:
         return f"{prog} with no arguments is not allowed (xargs or a pipe can give them)"
     if prog == "git":
@@ -369,6 +508,8 @@ def check_program(rs, prog, words, ctx, part=""):
         return None
     if prog == "gh" and rs["comment_post"] and words[1:2] == ["api"]:
         return check_comment_post(no_redirects(jq_words(part, words) or words), ctx)
+    if prog == "git" and rs["scratch_writes"]:
+        return check_git_scratch(words, ctx, part, at, refused)
     return refused
 
 
@@ -432,7 +573,7 @@ def jq_words(part, words):
             flat.extend(x for x in tok.split(" ") if x)
         else:
             flat.append(tok)
-    plain = [w for w in (dequote(w) for w in part.split(" ")) if w]
+    plain = dequoted_words(part)
     k = len(plain) - len(words)
     if flat != plain or k < 0 or k not in starts_at or plain[k + 1:] != words[1:]:
         return None

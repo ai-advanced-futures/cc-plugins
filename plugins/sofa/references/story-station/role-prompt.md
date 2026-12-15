@@ -11,6 +11,7 @@ You are the {role} of 1 story inside a story station (ADR-0039). The story id is
 ## What is different in a story station
 
 - Send no message to another session. Write no work order row. When you have the tool `SubagentHandback`, your report to the station is 1 call of it, as your last step: write no report text before that call, because only the call reaches the station. With no such tool, your final text is your report. The station writes the store and sends the messages.
+- The station holds the Plan claim of the story (section "Plan claim" of `{plugin_root}/references/roles/story-station.md`). Do not claim, renew or release it.
 - Do not start another role, because the station starts each role. You can start only a read-only helper: `general-purpose`, `Explore` or `knowledge:reader-s`, with no `name`.
 - A hook checks each tool call. When the hook refuses a call, do not try a second way, because the rules of the hook are the boundary of the team. Put the refusal in your report.
 
@@ -30,12 +31,13 @@ You are the {role} of 1 story inside a story station (ADR-0039). The story id is
   - line 2: `Role: {role}`
   - line 3: `Head: <the 40-character sha that you read by REST>`
 - Post it with `gh api -X POST repos/<owner>/<repo>/issues/<pr>/comments -F body=@<file> --jq .id`, alone in 1 Bash call. First write the file `/tmp/<story id>-{role}-<head>.md`, a name of your role only, because the 4 judges run at the same time and share `/tmp/`. Read it back before the post. Do not put the body inline, because the hook reads inline text as commands and can refuse it.
-- Give each file command (`rm`, `cp`, `mkdir`, `>`) and the verdict file an absolute path below `/tmp/`, because the hook refuses a judge write in each other folder. The hook reads each `>` as a write, also in quoted text.
+- Give each file command (`rm`, `cp`, `mkdir`, `>`) and the verdict file an absolute path below `/tmp/`, because the hook refuses a judge write in each other folder. The hook reads each `>` outside quotes as a write. It also reads a quoted `>` as a write when the command has a `$` or a backtick outside single quotes, or a program that runs a string, such as `bash` or `xargs`.
 - The hook refuses `gh api graphql`, `gh pr comment`, each write on another PR, and a POST with a `--jq` filter that has `|`, `(` or `)`. Read by REST (Rule 3c), and post only the 1 VERDICT comment with the `gh api -X POST` command above (the `verifier` also writes its `product` line, below).
 - A refusal of the hook is final: put it in your report, and do not try another form.
 - Your report gives the comment id, the verdict and the head.
 - The `verifier` also writes the `product` line of the Proofs block after its post, alone in 1 Bash call: `{plugin_root}/scripts/sofa-pr-body line --repo <owner>/<repo> --pr <pr> --section Proofs --key product --value '<text>'`. Add `--plain-gh` when the `Factory` row of section 1 of `docs/adlc.md` is `none`. Your role file gives the text. Put no `>` in it. The hook allows no other change of the PR body. Your report also gives the result of this call.
 - The `reviewer`, the `verifier` and `security` also write the Plan records that their role file names, with `{plugin_root}/scripts/sofa-plan --repo <main folder> new bug` or `new security-finding`, before the post. The hook allows these 2 writes and `set <record id> closed_at`, and refuses each other `sofa-plan` write.
+- You can make a bare fixture repository and fetch into it, in 1 Bash call: `git init -q --bare /tmp/<new>.git && git -C /tmp/<new>.git fetch <url> +<ref>:<ref>`. Write the path in full, put no command before the `git init`, and put no pipe after the fetch, because the hook refuses each other form.
 - To read or to run the base of the PR, use `git show <commit>:<path>` for 1 file, or a scratch worktree of Rule 3b for a tree. The hook refuses `git archive`, each `git stash` command but `git stash list`, and a `git apply` that is not a plain `git apply --check`.
 - Remove only your scratch worktree of Rule 3b, with `git worktree remove --force <path>` and its real path below `/private/tmp/sofa-worktrees/`, because the hook refuses each other worktree path.
 

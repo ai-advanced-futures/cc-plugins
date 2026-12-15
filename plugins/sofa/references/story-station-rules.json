@@ -221,6 +221,9 @@
         "TaskList",
         "TaskStop",
         "ListAgents",
+        "CronList",
+        "CronCreate",
+        "CronDelete",
         "Bash"
       ],
       "agent_types": [
