@@ -1,5 +1,14 @@
 # Changelog
 
+## 22.10.6
+
+- The hook of a story station refuses fewer valid commands, and a story station keeps its Plan claim.
+  
+  - For a judge, a `>` in quotes is text, so `uv run --python '>=3.11' ...` and `awk 'NR>30{print}' f` run. When a shell can run the quoted text, the hook still reads the `>` as a write.
+  - A judge can make a new bare repository below `/tmp` with `git init --bare <path>`, and fetch into it with a refspec.
+  - The story station has the tools `CronList`, `CronCreate` and `CronDelete`.
+  - A station claims with `--claim-token-file <main folder>/.sofa/claims/<item ID>.token`. A story station renews the lease with a Cron task, and its start makes the folder `.sofa/claims`.
+
 ## 22.10.5
 
 - `/sofa:setup` now shows the same banner as `/sofa:start`: the name SOFA as a drawing and the version of the plugin in a terminal, and 1 plain line with the version in each other client. Its first words are "Setting up the software factory". The switch `CC_PLUGINS_SOFA_START_BANNER_ENABLED=0` turns off the banner of both commands.
