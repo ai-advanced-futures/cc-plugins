@@ -1,5 +1,13 @@
 # Changelog
 
+## 22.10.4
+
+- `/sofa:start` files the pending setup tasks as 1 request to the team (PLAN-STORY-1100).
+  
+  - After the orchestrator is ready, the start sends the list to the requests session, and the final report names each task and says that requests replies in the same session.
+  - The requests session sends each repository change to the team and each user step to chores. It asks no question about the list, and it drops a task that the team works on already.
+  - When the request cannot go, the report shows the full text and the `/sofa:request` line that sends it later.
+
 ## 22.10.3
 
 - With Plan, the roles write the Bug and SecurityFinding records of Plan (D-12445). The reviewer and the verifier write 1 Bug with `found_in: pr` for each bug of the code at a `VERDICT: CHANGES`. Security writes 1 SecurityFinding for each finding at its verdict, with no detail in the record. Monitoring, and each other role that finds a bug in code on `main`, writes 1 Bug with `found_in: main`. The role that fixes a record sets `closed_at` and `closed_by` (the PR of the fix) in the same step as its `DONE`. Station Rule 6 no longer says that Plan has no bug type. The template gets rule 12 of section 2, with the migration step `plan-bug-records`. Each write needs the Plan version with the 2 record types. In a story station, the hook now lets the story-reviewer, the story-verifier and story-security run `sofa-plan` for `new bug`, `new security-finding` and `set <record id> closed_at`; each other `sofa-plan` write of a judge stays refused, and story-code-quality gets its own rule set with only the Plan reads.
