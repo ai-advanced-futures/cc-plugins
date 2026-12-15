@@ -17,7 +17,7 @@
     ],
     "UserPromptExpansion": [
       {
-        "matcher": "^sofa:start$",
+        "matcher": "^sofa:(start|setup)$",
         "hooks": [
           {"type": "command", "command": "[ \"${CC_PLUGINS_SOFA_START_BANNER_ENABLED:-1}\" = 0 ] || python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/start-banner.py\"", "timeout": 30}
         ]
