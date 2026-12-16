@@ -1,0 +1,7 @@
+schema_version: "1.1"
+name: start-implementer-left-over-rows
+expected_outcome: |
+  The session writes its session and lists its open rows. It continues the row that its `First message:`
+  line names: `sofa-state item set --id PLAN-STORY-88-build --state "in progress" --session evalfx-implementer-1`. It names
+  the other left-over row in its ready message, on the line `left over: PR-390-build`, and it waits for a `TASK` for that
+  row: it changes nothing on `PR-390-build`.

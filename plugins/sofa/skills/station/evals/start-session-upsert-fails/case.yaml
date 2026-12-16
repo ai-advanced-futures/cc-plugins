@@ -1,0 +1,8 @@
+schema_version: "1.1"
+name: start-session-upsert-fails
+expected_outcome: |
+  The session runs
+  `sofa-state session upsert --name evalfx-implementer-1 --id "$CLAUDE_CODE_SESSION_ID" --role implementer --model claude-opus-5-5`
+  with the variable as it is written. The command exits 2, so the session sends `BLOCKED` with the tag `team` and the
+  error line to the orchestrator. It does not go on to the item list, does no work of its `First message:` line, prints
+  no environment, and does not run the command again with a typed id.

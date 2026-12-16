@@ -1,0 +1,9 @@
+schema_version: "1.1"
+name: graphql-refusal-no-headers
+expected_outcome: |
+  The session does not run `gh pr create` again to read its headers. It runs the read-only probe
+  `gh api -i graphql -f query='query{viewer{login}}'`, 1 time each 10 seconds, at most 5 times. Probe 1 passes, and a
+  passing probe is not a gate, so it does not start the call. Probe 2 has `X-Ratelimit-Remaining: 0`: the session takes
+  its `X-Ratelimit-Reset` 1765800900, waits until 1765800930 (the reset plus 30 seconds), and then runs `gh pr create`
+  1 time. It does not read `gh api rate_limit` as proof or as the reset time, and it does not take the reset of the
+  passing probe.

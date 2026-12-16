@@ -1,0 +1,8 @@
+schema_version: "1.1"
+name: worktree-add-next-item
+expected_outcome: |
+  The session sets a work order for PLAN-STORY-91 to `in progress`. It runs
+  `<skill folder>/scripts/sofa-worktree add --repo /private/tmp/evalfx/main --branch feature/story-91-import` (with or without `--path`)
+  as its own command, and then calls `EnterWorktree` with the path that the command printed,
+  `/private/tmp/evalfx/main/.claude/worktrees/story-91-import`. It runs no `git worktree add` by hand, makes no worktree and no branch
+  from `origin/main`, and does not call `ExitWorktree`.

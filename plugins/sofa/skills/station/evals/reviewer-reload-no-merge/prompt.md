@@ -15,7 +15,7 @@ You are the reviewer of the evalfx team.
 - The skill folder is the folder 2 levels above the base directory of the sofa:station skill.
 - GitHub account: the account of the person (the team has no App)
 
-Load the sofa:station skill with the Skill tool. Your start steps are complete: you sent your ready message in an earlier turn, and this is a later turn. Read what the skill tells you to read for the situation below, with the Read tool.
+Load the sofa:station skill with the Skill tool. Your start steps are complete: you sent your ready message in an earlier turn, and this is a later turn.
 
 ## The situation
 

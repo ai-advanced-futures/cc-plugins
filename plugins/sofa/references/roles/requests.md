@@ -68,6 +68,8 @@ Send no message for a kind that has no task left. After a restart, an open row w
 
 ## Open work in the store
 
+In step 3 of the station skill, at a fresh start and before your `DONE · ready`, follow up your own left-over rows in the state `waiting`: for each, run `sofa-state item set --id <id> --state waiting --session <your name>`, with no `--waits-for`, so the store keeps its `waits_for` text and clears the mark. Do not name such a row on the `left over:` line of your `DONE · ready`. Follow it up as this file says, and close it only when the person answers or a `TASK` of the orchestrator closes it.
+
 At start, after `DONE · ready` and before the first loop tick, run `sofa-state open-work --name <your name> --json` 1 time, and continue each open thing that it prints. A fresh restart gives you a new conversation, so the store is the only record of this work.
 
 The request id has a fixed form:

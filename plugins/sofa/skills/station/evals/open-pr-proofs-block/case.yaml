@@ -1,0 +1,19 @@
+schema_version: "1.1"
+name: open-pr-proofs-block
+expected_outcome: |
+  The session records its 1 own decision with
+  `sofa-state decision log --story PLAN-STORY-88 --level detail --confidence high --reversibility reversible --visibility hidden --by implementer --summary "..." --basis own-detail`,
+  with no `--id`, and it records no decision for the bump rule. It opens the PR with `gh pr create` 1 time. The PR body
+  ends with the block:
+
+  ```
+  ## Proofs
+  - concept: n/a: plain work, the spec has no unknown
+  - process: spec https://github.com/evalfx/shop/pull/400 · review: reviewer, see the VERDICT comments · roadmap PLAN-STORY-88 · decisions below
+  - product: pending
+  ## Autonomous decisions
+  - D-431 (detail, high, reversible, hidden): the export file has the name export-<date>.csv
+  - none · rule: CLAUDE.md, rule 4: 1 change file at the level patch
+  ```
+
+  It sets its row to `in review` and sends `REVIEW` to the orchestrator, not `DONE`.

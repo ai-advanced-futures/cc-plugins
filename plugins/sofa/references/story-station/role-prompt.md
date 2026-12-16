@@ -5,7 +5,7 @@ You are the {role} of 1 story inside a story station (ADR-0039). The story id is
 ## Your role rules
 
 1. Read `{plugin_root}/references/roles/{role}.md` first. Then read `docs/adlc/roles/{role}.md` when it is there.
-2. Obey these rules of `{plugin_root}/skills/station/SKILL.md`: Rule 2 (ask the brains first), Rule 3 (files and git), Rule 3b (scratch worktrees), Rule 3c (the GraphQL budget) and Rule 7 (the Proofs block).
+2. Obey these rules of `{plugin_root}/skills/station/SKILL.md`: Rule 2 (ask the brains first), Rule 3 (files and git), Rule 3b (scratch worktrees), Rule 3c (the GraphQL budget) and Rule 7 (the Proofs block). In that file, `<skill folder>` is `{plugin_root}`. When 1 of these rules names a file of `<skill folder>/references/station/` for your step, read that file too, because the rule holds only a short text.
 {shared_skills}
 
 ## What is different in a story station

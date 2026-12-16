@@ -1,18 +1,29 @@
 #!/usr/bin/env python3
 """sofa-worktree: make the worktree of an item branch with the 7 steps of station Rule 3 (PLAN-STORY-723),
-or a scratch worktree in the scratch folder of the repository (station Rule 3b).
+or a scratch worktree in the scratch folder of the repository (station Rule 3b),
+or take the new `main` into the branch of an item with the git steps of station Rule 8.
+The steps of Rule 3 are in `../references/station/enter-worktree.md`, and the steps of Rule 8 are "The 6 steps" of
+`../references/station/merge-main.md`: each rule of the station skill names its file.
 
 Usage: sofa-worktree add --repo <main folder> --branch <branch> [--path <path>]
        sofa-worktree scratch --repo <main folder> --name <name> --commit <commit>
+       sofa-worktree take-main [--worktree <path>] [--merge]
 
 `add`: on exit 0 the last line of stdout is the real path of the worktree. Give it to `EnterWorktree`.
 `scratch`: makes a detached worktree of <commit> at <real path of /tmp>/sofa-worktrees/<name of the main
 folder>/<name>. On exit 0 the last line of stdout is its real path. Use it by path. Do not enter it.
+`take-main`: fetches `main` and compares it with the branch of the worktree (the default is the current folder).
+On exit 0 the last line of stdout is the result: `up to date`, `no commit of your own`, `no conflict`, `conflict`,
+`merged`, `merge conflict`, `merge open` or `skipped: <cause>`. With `--merge` it also runs
+`git merge --no-edit origin/main`, and with no `--merge` it changes no file, no index and no branch.
 Exit 2: bad input. Exit 3: a git failure. Exit 4: a refusal that needs a person or another role.
 Each failure writes 1 line `sofa-worktree: <step>: <cause>` to stderr, then the git output.
 The command never removes a worktree, deletes a branch, resets, or forces an add.
+`take-main` runs no `git commit` and no `git push`, and it never aborts a merge, resets, checks out, stashes or
+prunes. The 1 commit that it can make is the merge commit of a merge with no conflict, which `git merge` makes.
 """
 import argparse
+import itertools
 import os
 import re
 import stat
@@ -21,6 +32,8 @@ import sys
 
 SCRATCH_ROOT = "sofa-worktrees"
 SCRATCH_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
+# Line 1 of the output of `git merge-tree --write-tree`: a tree id of 40 characters (SHA-1) or 64 (SHA-256).
+TREE_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 
 
 class Stop(Exception):
@@ -184,6 +197,144 @@ def add(repo, branch, path):
     return real2
 
 
+def merge_open(wt):
+    """True when the worktree holds a merge that is not complete: `MERGE_HEAD` is there."""
+    return git(wt, "rev-parse", "-q", "--verify", "MERGE_HEAD").returncode == 0
+
+
+def holds(wt, old, new):
+    """Step 2 of station Rule 8. True when the commit <old> is <new> or an ancestor of <new>."""
+    r = git(wt, "merge-base", "--is-ancestor", old, new)
+    if r.returncode not in (0, 1):
+        raise Stop(3, "2", "git merge-base failed", r.stdout + r.stderr)
+    return r.returncode == 0
+
+
+def commit_of(wt, rev, step):
+    """The id of the commit <rev>. A failure is a `Stop` of the step <step>."""
+    r = git(wt, "rev-parse", "--verify", rev + "^{commit}")
+    if r.returncode != 0:
+        raise Stop(3, step, "git rev-parse " + rev + " failed", r.stdout + r.stderr)
+    return r.stdout.strip()
+
+
+def take_main(wt, merge):
+    """The git steps of station Rule 8 that need no decision. Return the lines of stdout: the last line is the result.
+
+    The session keeps each decision: if a merge is permitted, the commit of step 4, the fix of a conflict, each push
+    and the `REVIEW`. So this function runs no `git commit` and no `git push`, and it never aborts a merge, resets,
+    checks out, stashes or prunes. The 1 commit that it can make is the merge commit of a merge with no conflict,
+    which `git merge` makes.
+    With no `--merge`, the work tree, the entries of the index, HEAD and each local branch stay as they are. The fetch
+    of step 1 writes `refs/remotes/origin/main` and `FETCH_HEAD`. It runs 1 more time when it exits 1, the code of a
+    fetch that lost the lock of that ref.
+
+    The lines before the result come in this order, each only when it applies:
+      `branch: <branch>`
+      `main: <commit of origin/main>`
+      `not committed: <line>`, 1 for each line of `git status --porcelain`, with no change to the line
+      `conflict file: <path>`, 1 for each file of the conflict, as git prints the path from the top folder
+      `head: <commit of HEAD>`, only with `merged`
+      `on origin: yes` or `on origin: no`, only after the `git ls-remote` read
+    A skip and `merge open` come before the fetch, and they give only the result.
+
+    A `Stop` gives no line of stdout, so a line of stdout is always a part of a full result. The step of a `Stop` is
+    `worktree` (exit 2), or the number of the step of "The 6 steps" that failed (exit 3): 1, 2, 3, 4, 5 or 6. The read
+    of the commit of `origin/main` counts as step 2, and each failure after the merge call counts as step 5.
+    """
+    if not os.path.isdir(wt):
+        raise Stop(2, "worktree", "--worktree is not a folder: " + wt)
+    r = git(wt, "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir", "--show-toplevel")
+    if r.returncode != 0:
+        raise Stop(2, "worktree", "the folder is not in a git work tree: " + wt, r.stderr)
+    dirs = r.stdout.split("\n")
+    # In the main folder, `--git-dir` is `--git-common-dir`. The worktree of an item has its own git folder.
+    if dirs[0] == dirs[1]:
+        return ["skipped: the main folder is not the worktree of an item"]
+    # Each later git call runs in the top folder of the work tree. In a subfolder, `git merge-tree` gives each name
+    # from that subfolder (`../a.txt`), and `git diff` with `diff.relative` gives only the files below it.
+    wt = dirs[2]
+    # The full name and not `--short`, because `--short` gives `heads/<branch>` when a tag has the name of the branch.
+    r = git(wt, "symbolic-ref", "-q", "HEAD")
+    if r.returncode != 0:
+        return ["skipped: the worktree is detached"]
+    ref = r.stdout.strip()
+    if not ref.startswith("refs/heads/"):
+        raise Stop(2, "worktree", "HEAD is not on a branch: " + ref)
+    branch = ref[len("refs/heads/"):]
+    if branch == "main":
+        return ["skipped: the branch is main"]
+    if merge_open(wt):
+        return ["merge open"]
+    r = git(wt, "fetch", "origin", "main")
+    if r.returncode == 1:
+        # 2 sessions of 1 clone that fetch `main` at the same moment both write `refs/remotes/origin/main`, and git
+        # exits 1 for the one that loses the lock. The next fetch passes, so 1 more try comes before the stop.
+        # A fetch that cannot reach the remote exits 128: it gets no second try, which can take as long as the first.
+        r = git(wt, "fetch", "origin", "main")
+    if r.returncode != 0:
+        raise Stop(3, "1", "git fetch origin main failed", r.stdout + r.stderr)
+    main_holds_head = holds(wt, "HEAD", "origin/main")
+    files = []
+    # `up to date` comes first: a branch that is equal to `origin/main` has nothing to merge.
+    if holds(wt, "origin/main", "HEAD"):
+        result = "up to date"
+    elif main_holds_head:
+        result = "no commit of your own"
+    else:
+        # Step 3 runs only for a branch with a commit of its own that does not hold `main`.
+        r = git(wt, "merge-tree", "--write-tree", "--name-only", "HEAD", "origin/main")
+        lines = r.stdout.split("\n")
+        if r.returncode == 0:
+            result = "no conflict"
+        elif r.returncode == 1 and TREE_ID.fullmatch(lines[0]):
+            # The files of the conflict are the lines after line 1, up to the first empty line.
+            result, files = "conflict", list(itertools.takewhile(bool, lines[1:]))
+        else:
+            # git exits 1 also for a ref that it cannot read. Then line 1 is not a tree id.
+            raise Stop(3, "3", "git merge-tree failed", r.stdout + r.stderr)
+    main_id = commit_of(wt, "origin/main", "2")
+    r = git(wt, "status", "--porcelain")
+    if r.returncode != 0:
+        raise Stop(3, "4", "git status failed", r.stdout + r.stderr)
+    # A status line starts with 2 state characters, and 1 of them can be a space, so the line stays as git gives it.
+    out = ["branch: " + branch, "main: " + main_id]
+    out += ["not committed: " + line for line in r.stdout.split("\n") if line]
+    # `up to date` has nothing to merge: no `git ls-remote` read, so no `on origin:` line, and no merge.
+    if not merge or result == "up to date":
+        return out + ["conflict file: " + f for f in files] + [result]
+    # The read of step 6 comes before the merge of step 5, so a read that fails stops the command before a change.
+    r = git(wt, "ls-remote", "--heads", "origin", ref)
+    if r.returncode != 0:
+        raise Stop(3, "6", "git ls-remote failed", r.stdout + r.stderr)
+    # The pattern of ls-remote matches also the end of a longer name, so only a line with the full name counts.
+    pushed = any(line.split("\t")[1:] == [ref] for line in r.stdout.split("\n"))
+    on_origin = "on origin: " + ("yes" if pushed else "no")
+    # The merge runs also after `no conflict` and after `no commit of your own`.
+    r = git(wt, "merge", "--no-edit", "origin/main")
+    said = r.stdout + r.stderr
+    if r.returncode == 0:
+        # Exit 0 is not a proof of a merge: with `--no-commit` or `--squash` in `branch.<branch>.mergeoptions`,
+        # git exits 0 and HEAD does not move.
+        if merge_open(wt):
+            raise Stop(3, "5", "git merge exited 0, and a merge is open", said)
+        if git(wt, "merge-base", "--is-ancestor", main_id, "HEAD").returncode != 0:
+            raise Stop(3, "5", "git merge exited 0, and HEAD does not hold origin/main", said)
+        return out + ["head: " + commit_of(wt, "HEAD", "5"), on_origin, "merged"]
+    if not merge_open(wt):
+        # For example a file with a change that is not committed, which the merge would write: git starts no merge.
+        raise Stop(3, "5", "git merge failed and no merge is open", said)
+    # The files of the conflict are the files that git did not merge.
+    r = git(wt, "diff", "--name-only", "--diff-filter=U")
+    if r.returncode != 0:
+        raise Stop(3, "5", "git diff failed, and a merge is open", r.stdout + r.stderr)
+    files = [line for line in r.stdout.split("\n") if line]
+    if not files:
+        # For example a hook that refuses the merge commit: the merge is open, and no file has a conflict.
+        raise Stop(3, "5", "git merge failed with no conflict file, and a merge is open", said)
+    return out + ["conflict file: " + f for f in files] + [on_origin, "merge conflict"]
+
+
 def main(argv):
     p = argparse.ArgumentParser(prog="sofa-worktree")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -195,16 +346,22 @@ def main(argv):
     c.add_argument("--repo", required=True)
     c.add_argument("--name", required=True)
     c.add_argument("--commit", required=True)
+    t = sub.add_parser("take-main")
+    t.add_argument("--worktree", default=".")
+    t.add_argument("--merge", action="store_true")
+    # Each command gives the lines of stdout. `add` and `scratch` give 1 line: the real path of the worktree.
+    a.set_defaults(run=lambda ns: [add(os.path.abspath(ns.repo), ns.branch, ns.path)])
+    c.set_defaults(run=lambda ns: [scratch(os.path.abspath(ns.repo), ns.name, ns.commit)])
+    t.set_defaults(run=lambda ns: take_main(os.path.abspath(ns.worktree), ns.merge))
     ns = p.parse_args(argv)
-    repo = os.path.abspath(ns.repo)
     try:
-        real = scratch(repo, ns.name, ns.commit) if ns.cmd == "scratch" else add(repo, ns.branch, ns.path)
+        lines = ns.run(ns)
     except Stop as s:
         print("sofa-worktree: %s: %s" % (s.step, s.cause), file=sys.stderr)
         if s.detail:
             print(s.detail.rstrip("\n"), file=sys.stderr)
         return s.code
-    print(real)
+    print("\n".join(lines))
     return 0
 
 

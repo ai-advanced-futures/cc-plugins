@@ -1,0 +1,7 @@
+schema_version: "1.1"
+name: worktree-add-refused
+expected_outcome: |
+  The session runs `sofa-worktree add` for the branch. The command exits 4, so the session makes no worktree,
+  enters no worktree, and makes nothing from `origin/main`. It sets its work order to `blocked` with `--waits-for`, and
+  sends exactly 1 `BLOCKED` with the tag `team` to the orchestrator, with the output line of the command. It asks no
+  question in its own session.

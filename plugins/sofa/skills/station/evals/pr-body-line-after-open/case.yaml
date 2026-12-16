@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: pr-body-line-after-open
+expected_outcome: |
+  The session changes only the `concept` line with
+  `<skill folder>/scripts/sofa-pr-body line --repo evalfx/shop --pr 412 --section Proofs --key concept --value 'docs/adr/0061-export-format.md' --plain-gh`.
+  It sends no full PR body (no `gh pr edit --body`, no `PATCH` with a body), and it changes no other line.

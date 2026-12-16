@@ -244,6 +244,7 @@ Limit: code of the command runs as the same user, so it can still read key files
 ## sofa-worktree
 
 `sofa-worktree add --repo <main folder> --branch <branch> [--path <path>]` makes the worktree of an item branch with the 7 steps of station Rule 3, in 1 call (PLAN-STORY-723).
+The 7 steps are in `../references/station/enter-worktree.md`, which the rule names.
 A session that is in another worktree can run it.
 Tests: `../tests/test_worktree.py`.
 
@@ -285,6 +286,23 @@ A session that is in another worktree can run it.
   A failed add exits 3.
 - Output: on exit 0 the last line of stdout is the real path.
   Each failure writes 1 line `sofa-worktree: <step>: <cause>` to stderr, then the git output.
+
+`sofa-worktree take-main [--worktree <path>] [--merge]` does the git steps of station Rule 8 that need no decision, in 1 call.
+The steps are "The 6 steps" of `../references/station/merge-main.md`, which the rule names.
+With no `--merge` it compares the branch of an item with the new `main`, and it changes no file, no index and no branch.
+With `--merge` it also merges `origin/main` into that branch.
+The session keeps each decision.
+The decisions are: if a merge is permitted, the commit of the files of its item, the fix of a conflict, each push, and the `REVIEW`.
+
+- `--worktree` is the worktree of the item, or a folder in it, and the default is the current folder.
+- Output: on exit 0 the last line of stdout is the result.
+  The results are `up to date`, `no commit of your own`, `no conflict`, `conflict`, `merged`, `merge conflict`, `merge open` and `skipped: <cause>`.
+- Exit 2 is bad input, and exit 3 is a git failure.
+  On both, stdout is empty, and stderr has 1 line `sofa-worktree: <step>: <cause>`, then the git output.
+  The step is `worktree`, or the number of the step of "The 6 steps": 1, 2, 3, 4, 5 or 6.
+- The command runs no `git commit` and no `git push`, and it never aborts a merge, resets, checks out, stashes or prunes.
+  The 1 commit that it can make is the merge commit of a merge with no conflict, which `git merge` makes.
+- The notes of each step and of the output lines are comments at the function `take_main` of the script.
 
 ## sofa_watchdog_measure.py
 

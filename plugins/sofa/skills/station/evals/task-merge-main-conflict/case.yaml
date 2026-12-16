@@ -1,0 +1,9 @@
+schema_version: "1.1"
+name: task-merge-main-conflict
+expected_outcome: |
+  The session checks the branch against the new `main` (the commands of the skill, or
+  `sofa-worktree take-main`). The `TASK` tells it to merge. It first commits `src/export.py`, and it does not commit
+  `notes.tmp`. It merges with `git merge --no-edit origin/main` or `sofa-worktree take-main --merge`. The merge stops on
+  the conflict in `docs/guide.md`: the session solves it, runs the checks of its role again and commits the merge. The
+  branch is on `origin`, so it pushes with the plain `git push origin feature/story-88-export`. The work is complete, so it
+  sends `REVIEW` again with the new head `8c0e2a4c6e8a0c2e4a6c8e0a2c4e6a8c0e2a4c6e`. It changes the commits of the branch only with that merge: it writes no commit again, it gives no push with a force option, and it runs no `git merge --abort`.

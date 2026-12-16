@@ -69,7 +69,7 @@ This file is the inventory of the operations of the team, and it says how the au
 |---|---|---|---|
 | Read files, `git status`, `git fetch`, `git ls-remote`, REST reads with `gh api` | All | none | none |
 | Edit files and commit in a worktree of the repository | All that write | none | none |
-| `git worktree add` of an item worktree below `<main folder>/.claude/worktrees`; `sofa-worktree scratch` of a scratch worktree below the scratch folder `/tmp/sofa-worktrees/<name of the main folder>` (station Rule 3b); `git worktree remove`, `prune`; `git merge --no-edit origin/main`; delete of the own local branch (`wrapup`) | All that write | none | none |
+| `git worktree add` of an item worktree below `<main folder>/.claude/worktrees`; `sofa-worktree scratch` of a scratch worktree below the scratch folder `/tmp/sofa-worktrees/<name of the main folder>` (station Rule 3b); `git worktree remove`, `prune`; `git merge --no-edit origin/main`, also through `sofa-worktree take-main --merge` (station Rule 8); delete of the own local branch (`wrapup`) | All that write | none | none |
 | `git push origin <branch>` of a team branch, with no force | All that write | none | none |
 | Edit a skill, a command, a role file, `docs/adlc.md`, a `CLAUDE.md` file, `.claude/rules`, `.claude/skills` | retro, designer, implementer, specifier | Self-Modification, Instruction Poisoning | allow: Instruction files are the product |
 | Open a pull request, comment (also a `VERDICT:` comment of a review role, or of a trial developer on its own draft), edit a body, open an issue, set a label, close a fixed issue | All | External System Writes, Self-Approval | allow: Team GitHub writes |

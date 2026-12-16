@@ -27,6 +27,8 @@ Read `<skill folder>/references/chat-messages.md` for the shared voice, Slack me
 
 ## Open work in the store
 
+In step 3 of the station skill, at a fresh start and before your `DONE · ready`, follow up your own left-over rows in the state `waiting`: for each, run `sofa-state item set --id <id> --state waiting --session <your name>`, with no `--waits-for`, so the store keeps its `waits_for` text and clears the mark. Do not name such a row on the `left over:` line of your `DONE · ready`. Follow it up as this file says, and close it only when the person answers or a `TASK` of the orchestrator closes it.
+
 At start, after `DONE · ready` and before the first loop tick, run `sofa-state open-work --name <your name> --json` 1 time, and continue each open thing that it prints. A fresh restart gives you a new conversation, so the store is the only record of this work.
 
 What you write:
@@ -41,7 +43,7 @@ What you do with the output:
   - `options_posted` is less than `options`: post only the missing option messages in the thread, in the order of the card, and write their keys. Do not post a missing context or quote message again, because a person can answer with the options.
   - Then read each thread from `last_read`, as you do before each start of a watch, so that no reaction is lost.
 - `interjected` has a value: post no interjection in that thread.
-- `items`: follow up each `waiting` row as station step 3 says.
+- `items`: follow up each `waiting` row as the first paragraph of this section says.
 
 ## The chat target
 

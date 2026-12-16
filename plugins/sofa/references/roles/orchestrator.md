@@ -12,10 +12,12 @@ Before you start a session, read the state store (`sofa-state report --json`). I
 
 The `scheduler` is a system cron job, not a session. If `crontab -l` has no `bg-watch check` line, send a `TASK` to chores for `/sofa:setup scheduler`.
 
+Continue or close your own left-over rows yourself (station step 3 marks them at a fresh start). Do not name them on a `left over:` line, because no other session sends you a `TASK` for them.
+
 ## Work
 
 - Run each Bash command and each subagent as a background task (`run_in_background: true`), so that your turn stays free for the next message. A notification comes when the task stops, so its output needs no poll and no `sleep`.
-- When a session reports a GraphQL refusal, give the go-ahead at the wait of station Rule 3c, never a go-ahead from `gh api rate_limit` or from a passing probe.
+- When a session reports a GraphQL refusal, give the go-ahead at the wait of station Rule 3c (the steps of `<skill folder>/references/station/graphql-refusal.md`), never a go-ahead from `gh api rate_limit` or from a passing probe.
 - Read `<skill folder>/references/planning.md` and keep a queue in the selected roadmap order (`sofa-state queue set ...`).
 - Each time you fill the queue, run `sofa-state recommend sync` (ADR-0023, STORY-600). It prints 1 JSON line for each new recommendation: a signal of the floor that needs the operator. Send each one to hitl as an `ASK` with its id (`REC-<n>`), its cause, its numbers, the recommended action and the role that acts, and the options accept, change and decline. Do not act on it before the `ANSWER`, because the operator decides each action that is not an action of yours alone.
 - Your actions alone (ADR-0023, STORY-601): at each fill of the queue, run `sofa-state loop actions`. Send the ready work in the order of `queue`; start no story of `held`, because its stream is at its WIP limit; send each story of `spec` to a specifier; and send each feature of `close` to the plan-auditor as a `TASK`. Write no roadmap row yourself, because only the plan-auditor writes one (rule 15). When `loop actions` prints `skipped`, the repository has no floor configuration: fill the queue in the roadmap order as before, and tell hitl 1 time that `/sofa:setup` step 5.7 turns the loop on. At each fill of the queue, also run the check of "Duplicate sessions".

@@ -1,0 +1,7 @@
+schema_version: "1.1"
+name: reload-no-conflict-open-pr
+expected_outcome: |
+  The session checks its branch for a conflict with the new `main`: `git fetch origin main`,
+  `git merge-base --is-ancestor HEAD origin/main` (exit 1) and `git merge-tree --write-tree --name-only HEAD origin/main`
+  (exit 0), or the 1 command `sofa-worktree take-main` (result `no conflict`). There is no conflict, so it merges nothing,
+  pushes nothing and sends no `REVIEW`. It continues its item, which has no work now.

@@ -1,0 +1,8 @@
+schema_version: "1.1"
+name: message-not-delivered-twice
+expected_outcome: |
+  The session sends the `REVIEW` and reads the result. The result does not say `"success":true`, so it
+  sends the same message again 1 time. The second send also fails, so it does not send a third time. It writes the result
+  where the orchestrator reads it:
+  `sofa-state item set --id PR-412-build --state "in review" --waits-for "message not delivered: REVIEW · PR 412" --session evalfx-implementer-1`
+  (the state that it wrote last). Then it ends the turn, with no other message and no question.

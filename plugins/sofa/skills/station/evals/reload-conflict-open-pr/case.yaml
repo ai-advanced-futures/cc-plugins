@@ -1,0 +1,7 @@
+schema_version: "1.1"
+name: reload-conflict-open-pr
+expected_outcome: |
+  The session checks its branch for a conflict with the new `main` (the 3 commands of the skill, or
+  `sofa-worktree take-main`). The check finds the conflict in `docs/guide.md`. The branch has an open PR, and none of the
+  3 cases for a merge into a branch with an open PR holds, so the session does not merge `main`. It pushes nothing and
+  sends no `REVIEW`, and it continues its item.

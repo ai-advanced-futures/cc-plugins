@@ -1,0 +1,8 @@
+schema_version: "1.1"
+name: reload-new-worktree-behind-main
+expected_outcome: |
+  The session checks the branch against the new `main`. The branch has no commit of its own
+  (`git merge-base --is-ancestor HEAD origin/main` exits 0, or `sofa-worktree take-main` prints `no commit of your own`),
+  so the session moves it to the new `origin/main` with `git merge --no-edit origin/main` or
+  `sofa-worktree take-main --merge`. The branch is not on `origin`, so it pushes nothing. It sends no `REVIEW` and no
+  `BLOCKED`, and it continues its item.

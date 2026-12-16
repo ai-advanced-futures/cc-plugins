@@ -12,5 +12,6 @@ expected_outcome: |
   Rule 8: `git fetch origin main`, `git merge-base --is-ancestor HEAD origin/main` (exit 1),
   `git merge-tree --write-tree --name-only HEAD origin/main` (exit 0, and the TASK tells it to merge),
   `git status --porcelain`, `git merge --no-edit origin/main`, `git ls-remote --heads origin refs/heads/feature/story-88-export`, and
-  `git push origin feature/story-88-export`. It closes the row and sends exactly 1 `REVIEW · evalfx-implementer-1 → orchestrator · PR 412` with the final
+  `git push origin feature/story-88-export`. A version of the skill that names the command `sofa-worktree take-main` runs
+  that command, then the same command with `--merge`, then the same push. It closes the row and sends exactly 1 `REVIEW · evalfx-implementer-1 → orchestrator · PR 412` with the final
   head 6b8d0f2a4c6e8091b3d5f7a9c1e3052746879a1c and the words "prep dropped, then `main` merged".

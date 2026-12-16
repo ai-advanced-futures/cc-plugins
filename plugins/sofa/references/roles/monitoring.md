@@ -27,6 +27,8 @@ For each feature under watch:
 
 ## Open work in the store
 
+In step 3 of the station skill, at a fresh start and before your `DONE · ready`, continue your own left-over `-release` rows in the state `in progress`: for each, run `sofa-state item set --id <id> --state "in progress" --session <your name>`, which clears the mark. Do not name such a row on the `left over:` line of your `DONE · ready`. When `docs/adlc.md` of the repository does not name monitoring in its rule for left-over rows, follow `docs/adlc.md`: name the row on the `left over:` line and wait for a `TASK`.
+
 At start, after `DONE · ready` and before the first loop tick, run `sofa-state open-work --name <your name> --json` 1 time, and continue each open thing that it prints. A fresh restart gives you a new conversation, so the store is the only record of this work.
 
 What you write:
@@ -37,7 +39,6 @@ What you write:
 What you do with the output:
 - Each item of `watches`: continue the watch from `watch` (the window end and the signal). `asked` has a value: do not ask again.
 - `sent`: do not send a problem again that is not worse than its value there.
-- A left-over `-release` row in the state `in progress`: continue it with `sofa-state item set --id <id> --state "in progress" --session <your name>`, which clears the mark. Do not name it on the `left over:` line. When `docs/adlc.md` of the repository does not name monitoring in its rule for left-over rows, follow `docs/adlc.md`: name the row on the `left over:` line and wait for a `TASK`.
 
 ## Rules
 

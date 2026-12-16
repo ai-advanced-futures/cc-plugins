@@ -242,7 +242,8 @@
         "mode": "allow_list",
         "simple_only": true,
         "allow": [
-          "^(?:sofa-state|sofa-plan|sofa-worktree|sofa-pr-flow)(?=\\s|$)",
+          "^(?:sofa-state|sofa-plan|sofa-pr-flow)(?=\\s|$)",
+          "^sofa-worktree (?:add|scratch)(?=\\s|$)",
           "^git(?:\\s+-C\\s+\\S+|\\s+--no-pager)*\\s+(?:status|log|diff|show|rev-parse|fetch|ls-remote|merge-base)(?=\\s|$)",
           "^git(?:\\s+-C\\s+\\S+|\\s+--no-pager)*\\s+branch --list(?=\\s|$)",
           "^git(?:\\s+-C\\s+\\S+|\\s+--no-pager)*\\s+worktree list(?=\\s|$)",

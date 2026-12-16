@@ -38,3 +38,13 @@ Each check is 1 read-only command with a 30-second timeout. No answer in that ti
 The comment kinds and `issue-open` write the marker `<!-- sofa-op: <OP> -->` as the last line of the body.
 
 Store writes (`message log`, `item trip`, `item close`), Plan writes with `--request-id`, and messages to a station get no effect row: their request key makes a second call safe. Local file edits, local commits and read-only work get no effect row.
+
+## The rules of a station with the gate on
+
+These rules are the rules of station Rule 6b. They apply only when `sofa-state attempt show --station <your name>` prints `gate on`. With the gate off, they do not apply.
+
+- After the `item list` of step 3 of the station skill: run `sofa-state attempt open --station <your name>`. When it exits 3, send `BLOCKED · team` with its stderr line, and do no work. Then run `sofa-state effect open --session <your name>`. For each row, run the check of its kind, then `sofa-state effect end` with the result. Name each `uncertain` row in a `BLOCKED · team` with its `OP`, kind and target, and do not do its step, because no read proves that its action did not happen.
+- At the start of each step that has an action of an effect kind: run `sofa-state item round --id <work order>` 1 time, and use the round in each `OP` of the step.
+- Before each action of an effect kind: run `sofa-state effect begin`. Do the action only when it prints `begin`. After the action, run `sofa-state effect end` with the evidence. When it prints `done`, go to the next step. When it prints `check` (exit 4), run the check of the kind first.
+- When a gated write exits 3: run `sofa-state attempt open` 1 time. When it exits 0, do the write again 1 time. When it exits 3, stop the work and send `BLOCKED · team`.
+- At each step change of a work order: run `sofa-state checkpoint write`. Give IDs and closed words only, never free text, because `checkpoint write` refuses a value that can hold a secret.
