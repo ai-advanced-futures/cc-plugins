@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.18.1
+
+Add the command `compact`: it makes the local Plan store smaller with `bd flatten`, and replaces `refs/dolt/data` with 1 forced Beads push (PLAN-STORY-1191). The old history stays in the backup as Dolt data, and the command proves that it is complete. `compact` refuses a store in the server form. Only the operator runs it, with `--actor agent:<prefix>-operator --confirm-replace-backup`, and only when `docs/adlc.md` names the operator for it. A copy of the store stays until a restore from the new backup gives the same data. Each try needs its own `TASK` of the orchestrator, also a try after a stop or a refusal. After a stop between the join and the end of the forced push, `backup` stops with a message that names `compact`, until a re-run completes that push. `compact` needs dolt 2.2.0 also for an embedded store.
+
 ## 0.18.0
 
 Add the record types Bug (`PLAN-BUG-<n>`) and SecurityFinding (`PLAN-SECURITY-<n>`) (ADR-0059). `plan new bug` and `plan new security-finding` make a record with `found_at`, an optional `item` (a Story or a Feature), and `found_in` (`pr` or `main`) for a Bug or `severity` and an optional `reference` (`CWE-<n>`) for a SecurityFinding. `plan set ID closed_at TIME --approved-by EVIDENCE` closes a record. A SecurityFinding holds no free text: Plan writes its title, and refuses each other input with exit 2 before any store write. `ready` lists no record, `claim` and a state change with `status` refuse the 2 types, and no publisher sends them to the board, GitHub or Jira. A record ID in the body of a published work item stays plain text. This changes the GitHub render version, so the first `plan github due` after the update gives `full: render`, and the next GitHub publication is 1 full apply.
