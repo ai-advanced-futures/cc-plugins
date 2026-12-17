@@ -1,5 +1,14 @@
 # Changelog
 
+## 22.10.13
+
+- The live artifact of the Board (`/sofa:board live artifact`) gets a small data file, so that a session can read it whole before it publishes it (PLAN-STORY-794).
+  
+  - `sofa-board live-data` writes short lists and exact counts: the open stories, the features with open work, the default forecast choice, and the last 60 days. Each cut list says how many items it does not show, also with a filter or a search on. `/sofa:board live server` keeps the full Board.
+  - New stop: `sofa-board live-data` writes no file and exits 4 when the data is over 40,000 bytes. Before, it wrote a file of each size. When you see this exit, use `/sofa:board live server` for the full Board, and report the sizes in the error line, because the plugin decides what the small file leaves out.
+  - `sofa-board live-shell` writes a page with no time stamp, and `state.json` and `board.live.versions` get the key `page`. A refresh publishes `index.html` only when the page changed.
+  - The role `board-writer` writes its files in `.sofa/board-live` of the main folder, and reads each file before it publishes it.
+
 ## 22.10.12
 
 - `/sofa:setup enterworktree-allow` (step 5.11) asks the person and, after a yes, adds `EnterWorktree` to `permissions.allow` of `.claude/settings.local.json` in the main folder. It keeps each other setting, and it makes no copy of the file, because the file can hold secrets. When git does not ignore the file, it first adds the file to `.git/info/exclude`.
