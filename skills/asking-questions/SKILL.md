@@ -1,5 +1,5 @@
 ---
-name: asking-user-questions
+name: asking-questions
 description: "Ask a user for a decision with the human-in-the-loop (HITL) question format: context, one question, alternatives, pros, cons, and one recommendation. Use when a user must choose between alternatives, clarify a requirement, or approve an action."
 ---
 
