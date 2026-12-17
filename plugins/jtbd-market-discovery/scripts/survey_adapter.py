@@ -107,6 +107,51 @@ def _detect_scale(series: pd.Series) -> tuple[float, float]:
     return (1.0, 10.0)
 
 
+class ScaleRefusal(ValueError):
+    """A rating that the 1 to 10 mapping cannot place. The message is 1 line."""
+
+
+RESCALE_HINT = (
+    "change the scale to start at 1 (0 to 5: x × 0.8 + 1; 0 to 10: x × 0.9 + 1) "
+    "or correct a blank that the export wrote as 0, then run apply again"
+)
+
+
+def _place(df: pd.DataFrame, index) -> str:
+    row = df.index.get_loc(index) + 1
+    if "need_id" in df.columns and pd.notna(df.at[index, "need_id"]):
+        return f"need {df.at[index, 'need_id']} (data row {row})"
+    return f"data row {row}"
+
+
+def check_rating_scale(df: pd.DataFrame, importance_col: str, satisfaction_col: str) -> None:
+    """Refuse a rating that the mapping cannot place on 1 to 10.
+
+    A value below 1 is refused, because the adapter cannot tell a 0-based scale,
+    a "never" answer and a blank that the export wrote as 0 (D-12434).
+    A value above the top of the scale is refused: 10 for a passthrough column,
+    else the top that `_detect_scale` gives. Blank and text cells are not checked
+    here; run_phase_6.py refuses them.
+    """
+    fmt_def = KNOWN_FORMATS[_resolve_format_name(importance_col, satisfaction_col)]
+    for col in (importance_col, satisfaction_col):
+        values = pd.to_numeric(df[col], errors="coerce").dropna()
+        if values.empty:
+            continue
+        top = _detect_scale(values)[1] if fmt_def["needs_scale_norm"] else 10.0
+        for index, value in values.items():
+            if value < 1:
+                raise ScaleRefusal(
+                    f"survey_adapter.py: column {col}, {_place(df, index)}: value {value:g} "
+                    f"is below 1; {RESCALE_HINT}"
+                )
+            if value > top:
+                raise ScaleRefusal(
+                    f"survey_adapter.py: column {col}, {_place(df, index)}: value {value:g} "
+                    f"is above the top of the 1 to {top:g} scale; correct the value, then run apply again"
+                )
+
+
 def _normalize_to_10(series: pd.Series, source_scale: tuple[float, float]) -> pd.Series:
     """Linearly map a series from source_scale → 1–10."""
     lo, hi = source_scale
@@ -280,6 +325,11 @@ def propose_mapping(df: pd.DataFrame) -> dict:
         ),
     }
 
+    try:
+        check_rating_scale(df, imp_col, sat_col)
+    except ScaleRefusal as refusal:
+        proposal.setdefault("warnings", []).append(f"apply will refuse this file: {refusal}")
+
     if detected["confidence"] == "low":  # pragma: no cover — low-confidence always triggers UNRESOLVABLE at line 189
         proposal.setdefault("warnings", []).append(
             "Low-confidence detection: only one column matched the expected format. "
@@ -344,6 +394,7 @@ def apply_mapping(
 
     Raises:
         ValueError: If columns cannot be resolved
+        ScaleRefusal: If a rating is below 1 or above the top of its scale
         AssertionError: If formula invariant fails (should never happen on ODI additive)
     """
     if not importance_col or not satisfaction_col:
@@ -361,6 +412,8 @@ def apply_mapping(
     fmt_def = KNOWN_FORMATS.get(fmt_name, KNOWN_FORMATS["odi_standard"])
     needs_norm = fmt_def["needs_scale_norm"]
     is_inverted = fmt_def["satisfaction_is_inverted"]
+
+    check_rating_scale(df, importance_col, satisfaction_col)
 
     result = df.copy()
     imp_series = df[importance_col]
@@ -410,7 +463,7 @@ def materialize_raw(df: pd.DataFrame, output_path: str) -> str:
     Write the original (unmapped) DataFrame to CSV.
 
     This is the "source of truth" artifact that must exist before scoring begins.
-    Always called by `apply` — never skip this step.
+    Called by `apply` after the mapping passes its scale check.
 
     Args:
         df: Original survey DataFrame (before any mapping)
@@ -442,18 +495,23 @@ def _cmd_propose(args: argparse.Namespace) -> None:  # pragma: no cover
 def _cmd_apply(args: argparse.Namespace) -> None:  # pragma: no cover
     df = pd.read_csv(args.input)
 
-    # Always materialize raw first
+    # Map first: a refused scale writes no file (PLAN-STORY-1220)
+    try:
+        mapped = apply_mapping(
+            df,
+            importance_col=args.importance_col,
+            satisfaction_col=args.satisfaction_col,
+        )
+    except ScaleRefusal as refusal:
+        print(refusal, file=sys.stderr)
+        sys.exit(1)
+
     raw_path = args.raw_output or str(
         Path(args.output).parent / (Path(args.input).stem + "-raw.csv")
     )
     materialize_raw(df, raw_path)
     print(f"[Raw artifact materialized → {raw_path}]", file=sys.stderr)
 
-    mapped = apply_mapping(
-        df,
-        importance_col=args.importance_col,
-        satisfaction_col=args.satisfaction_col,
-    )
     mapped.to_csv(args.output, index=False)
     print(f"[ODI-mapped artifact written → {args.output}]", file=sys.stderr)
 
