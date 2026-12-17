@@ -103,6 +103,8 @@ def parser():
     listing = command("list", "list work records from Beads")
     listing.add_argument("--type")
     listing.add_argument("--milestone")
+    listing.add_argument("--no-lock", action="store_true",
+                         help="never take the store lock: stop with an error when only a read in the lock is possible")
     token_options(listing, legacy=False)
     for name in ("show", "history"):
         cmd = command(name, "read one record by ID or TYPE NUMBER")
@@ -512,6 +514,7 @@ def execute(args):
                  "title": page["fields"].get("title"), "description": page["fields"].get("description"),
                  "hash": page["hash"]} for page in reader.pages()], 0
     if command == "list":
+        workspace.no_lock = args.no_lock
         return service.list(args.type, args.milestone), 0
     if command in {"show", "history"}:
         identifier, kind = target(args.target)

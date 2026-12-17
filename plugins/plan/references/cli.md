@@ -97,6 +97,7 @@ The following table gives the command forms after the prefix:
 | `prd ID` | Read one full PRD page | Requirement fields, body, relationships, and hash |
 | `new TYPE --title TEXT` | Create an item. A `security-finding` takes no `--title`: Plan writes its title (see `roadmap-model.md`) | Assigned ID in `record.id` |
 | `list` or `list --type TYPE` | List Plan items | Candidate IDs and existing children; `--milestone ID` filters the phase. In the server form, the command reads with no store lock when the server answers, and it tries again for `PLAN_READ_RETRY` seconds before it waits for the store lock |
+| `list --no-lock` | List Plan items, and never take the store lock | The records of `list`. Where `list` takes the store lock, the command stops with `no read without the store lock: CASE` and exit 1: the embedded form, no server that answers, no server record or no password login in it, no password file that can be read, a store move, a leftover of `unshare`, `PLAN_READ_RETRY=0`, or the end of the retry time. It starts no server, and it writes no holder record and no line of `plan-lock/waits.jsonl`. Only `list` has the option |
 | `show ID` or `show TYPE NUMBER` | Read an item | Stored fields, links, criteria, and body. In the server form, the command reads with no store lock when the server answers, and it tries again for `PLAN_READ_RETRY` seconds before it waits for the store lock |
 | `link ID REL TARGET` | Add a supported relationship | Stored relationship |
 | `unlink ID REL TARGET` | Remove a supported relationship | Remaining relationships |

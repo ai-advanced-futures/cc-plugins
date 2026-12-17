@@ -1,0 +1,1267 @@
+#!/usr/bin/env python3
+# NOTES (a new note goes as a comment at its function, not here)
+# `sofa-leftovers --repo <main folder> [--min-age <hours>] [--json]` (PLAN-STORY-1260, spec `docs/superpowers/specs/2026-12-16-PLAN-STORY-1260-leftovers-report-design.md`): lists each leftover remote branch, worktree and stopped session of the team with 1 class and 1 reason.
+# The classes: `remove` (each of the 6 conditions is true), `pick up` (work can be lost or is not complete, and no live session holds it), `keep`.
+# The 6 conditions: no open PR, each commit is safe on GitHub, each file is committed, no open work order, no Plan claim, no live use.
+# It removes nothing, prints no command that removes something, and gives no right to remove (D-12622).
+# It writes nothing: no `git fetch`, GitHub with `GET` only, `git --no-optional-locks`, the store with `mode=ro`, and Plan with `list --no-lock` (never the store lock).
+# It reads the store `<main folder>/.sofa/state.db`, not the store that SOFA_STATE_DB names, because --repo selects the factory.
+# An item that needs a failed read is `keep` with `cannot check: <read>`. An item that is not of the team is only counted.
+# GitHub goes through `sofa-github gh` when the store has an App, else through the `gh` of the PATH. A store that cannot be read stops the GitHub reads, because the account is then not known.
+# Exit 0: each read passed. Exit 2: bad input. Exit 5: 1 or more reads failed; the readable part is still printed.
+# Test hooks (environment): SOFA_LEFTOVERS_GH (the gh program), SOFA_LSOF (the lsof program), and the hooks of the modules that it imports (DISPATCH_JOBS_DIR, SOFA_LOGS_DIR, SOFA_PLAN_ROOT).
+# END NOTES
+"""List the leftover branches, worktrees and stopped sessions of the team, each with 1 class and 1 reason. Read-only."""
+import argparse
+import collections
+import functools
+import importlib.machinery
+import importlib.util
+import json
+import os
+import pathlib
+import re
+import shutil
+import signal
+import sqlite3
+import subprocess
+import sys
+import threading
+import time
+import urllib.parse
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, HERE)
+sys.dont_write_bytecode = True  # an import of a module of this folder writes no cache file
+import sofa_plan  # noqa: E402
+import sofa_resume  # noqa: E402
+import sofa_state  # noqa: E402
+
+
+def load_script(name):
+    """Load a program of this folder that has no .py in its name."""
+    loader = importlib.machinery.SourceFileLoader(name.replace("-", "_"), os.path.join(HERE, name))
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    assert spec is not None
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
+
+
+sofa_worktree = load_script("sofa-worktree")
+
+LIMIT = 120              # the time limit of 1 child in seconds; Plan has the limit of sofa_plan.py
+WORKERS = 8              # the parallel reads of the worktrees and the commits
+PR_WORKERS = 4           # the parallel reads of R3 (spec, Part 2)
+PATH_LIMIT = 200         # the transcript folder of a longer path can have another form
+DATA_REF = "__dolt_remote_info__"
+KINDS = ("branch", "worktree", "session")
+# The reads of the spec (Part 2), and the 3 reads of 1 item: its commits, its files and its last change.
+READS = {"R1": "refs on GitHub", "R2": "open PRs", "R3": "PRs of a branch", "R4": "App of the store",
+         "R5": "sessions", "R6": "job file of a session", "R7": "work orders of the store", "R8": "Plan claims",
+         "R9": "running programs", "R10": "worktree records", "R11": "transcript folders",
+         "commits": "commits of an item", "files": "files of a worktree", "changed": "last change", "team": "team prefix of docs/adlc.md"}
+SOURCE = {"R1": "branches", "R5": "sessions", "R10": "worktrees"}  # a read that gives the items of a kind
+# The lines of Part 5, from the top. A line up to YOUNG is `keep`, and each other line is `pick up`.
+CANNOT, LIVE, OPEN_PR, HELD_WORK, HOLDS, OUTSIDE, YOUNG, UNSAFE, DIRTY, LEFT_ORDER, ENDED_CLAIM = range(11)
+# No child of git writes the index, fetches a missing object, reads a replace ref, or asks for a login.
+GIT_SET = {"GIT_OPTIONAL_LOCKS": "0", "GIT_NO_LAZY_FETCH": "1", "GIT_NO_REPLACE_OBJECTS": "1", "GIT_TERMINAL_PROMPT": "0"}
+NUMBER = re.compile(r"(plan-)?(story|feature)-0*([0-9]+)", re.IGNORECASE)
+BARE_ROW = re.compile(r"(?:PLAN-)?(?:STORY|FEATURE|MILESTONE|EPIC)-[0-9]+")
+LOG_LINE = re.compile(r"([0-9a-f]{40,64}) ([0-9a-f]{40,64}) (.*?) ?<([^>]*)> ([0-9]+) [+-][0-9]{4}(?:\t(.*))?")
+UNFINISHED = (("MERGE_HEAD", "merge"), ("rebase-merge", "rebase"), ("rebase-apply", "rebase"),
+              ("CHERRY_PICK_HEAD", "cherry-pick"), ("REVERT_HEAD", "revert"), ("sequencer", "cherry-pick or a revert"),
+              ("BISECT_LOG", "bisect"))
+
+
+class Unread(Exception):
+    """A read failed, or a fact of 1 item cannot be checked."""
+
+    def __init__(self, read, cause):
+        super().__init__(cause)
+        self.read, self.cause = read, cause
+
+
+# --- children -----------------------------------------------------------------------------------------------------------
+
+def call(read, argv, cwd, text=None, check=True, quiet=False):
+    """Run 1 command in its own process group and give its stdout. Each failure is an Unread of READ. The cause holds
+    no output of the command, because an error text can hold a URL with a login. With QUIET, a text on stderr is a
+    failure too, also with exit 0."""
+    name = os.path.basename(argv[0])
+    try:
+        child = subprocess.Popen(argv, cwd=cwd, stdin=subprocess.DEVNULL if text is None else subprocess.PIPE,
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE if quiet else subprocess.DEVNULL,
+                                 start_new_session=True,
+                                 encoding="utf-8", errors="surrogateescape")
+    except OSError as error:
+        raise Unread(read, f"{name} did not start ({type(error).__name__})") from None
+    try:
+        out, warning = child.communicate(text, timeout=LIMIT)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(child.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+        try:
+            child.communicate(timeout=sofa_resume.KILL_GRACE)
+        except subprocess.TimeoutExpired:  # a process that left the group holds the pipe
+            for pipe in (child.stdout, child.stderr):
+                if pipe:
+                    pipe.close()
+        raise Unread(read, f"{name} did not end in {LIMIT} seconds") from None
+    if check and child.returncode:
+        raise Unread(read, f"{name} exited {child.returncode}")
+    if warning:
+        raise Unread(read, f"{name} gave a warning")
+    return out
+
+
+def count(number, word):
+    return f"{number} {word if number == 1 else word + 's'}"
+
+
+def stamp(seconds):
+    return datetime.fromtimestamp(seconds, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def usable(seconds):
+    """SECONDS, when `stamp` can show it. The time of a commit or of a log line is text, and can be after the
+    year 9999."""
+    try:
+        stamp(seconds)
+    except (ValueError, OverflowError, OSError):
+        raise Unread("changed", "a last change is not a time that can be shown") from None
+    return seconds
+
+
+def group_of(rank):
+    """The class of a line of Part 5."""
+    return "keep" if rank <= YOUNG else "pick up"
+
+
+@functools.cache
+def identity(path):
+    """What to compare in place of PATH: its device and inode, because a disk can ignore the letter case. A path that
+    does not exist gives its text."""
+    try:
+        found = os.stat(path)
+    except OSError:
+        return path
+    return found.st_dev, found.st_ino
+
+
+def inside(path, folder):
+    """PATH is FOLDER or is in it."""
+    if path == folder or path.startswith(folder.rstrip(os.sep) + os.sep):
+        return True
+    return identity(folder) in map(identity, (path, *map(str, pathlib.PurePath(path).parents)))
+
+
+def there(read, path):
+    """True when PATH is there. A path that cannot be read is an Unread and never "not there"."""
+    try:
+        os.lstat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except OSError as error:
+        raise Unread(read, f"a path cannot be read ({type(error).__name__})") from None
+    return True
+
+
+def clean(text):
+    """TEXT as 1 line that a terminal can print: each control character is `?`."""
+    return sofa_state.plain(str(text).encode("utf-8", "replace").decode("utf-8"))
+
+
+def is_text(name):
+    """False for a name of git that holds a byte that is not UTF-8."""
+    try:
+        name.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def ids_of(text):
+    """The roadmap IDs that a name can mean. `story-12` is STORY-12 and PLAN-STORY-12; `plan-story-12` is only the
+    second. A number in a name is a weak sign: it can stop `remove`, and it never gives it."""
+    found = set()
+    for plan, kind, number in NUMBER.findall(text or ""):
+        found.add(f"PLAN-{kind.upper()}-{number}")
+        if not plan:
+            found.add(f"{kind.upper()}-{number}")
+    return found
+
+
+def same_id(text):
+    """A record ID with no zeros before its number, as `ids_of` gives it."""
+    return re.sub(r"-0+(?=[0-9])", "-", str(text).upper())
+
+
+def parent_id(value):
+    """The ID in the parent of a record: `PLAN-FEATURE-12`, or the path `/features/FEATURE-12.md`."""
+    last = str(value or "").rsplit("/", 1)[-1]
+    return same_id(last[:-3] if last.endswith(".md") else last)
+
+
+class Worktree:
+    """1 record of `git worktree list`, with the files of its git folder."""
+
+    def __init__(self, raw, main):
+        self.raw, self.main = raw, main
+        self.path = os.path.realpath(raw)
+        self.name = os.path.basename(self.path)
+        self.head, self.branch, self.locked = "", None, False
+        self.admin = None        # the git folder of the worktree
+        self.maker = None        # (name, email) of the creation line of logs/HEAD, or None when git removed that line
+        self.logged = set()      # each commit of logs/HEAD
+        self.cut = False         # `git gc` removed the creation line of logs/HEAD, or each line
+        self.changed = None      # the time of the last change
+        self.problem = None      # the cause when logs/HEAD or index cannot be read
+        self.owner = None
+
+
+# --- the report ---------------------------------------------------------------------------------------------------------
+
+class Report:
+    def __init__(self, repo, min_age):
+        self.repo = os.path.realpath(repo)
+        self.min_age = min_age
+        self.now = time.time()
+        self.trees_root = os.path.join(self.repo, ".claude", "worktrees")
+        self.db = os.path.join(self.repo, ".sofa", "state.db")
+        self.scratch_root = sofa_worktree.scratch_folder(self.repo)
+        self.values, self.causes = {}, {}
+        self.failed = []         # (read, cause), each pair 1 time, in the order of the failures
+        self.guard = threading.Lock()
+        self.items = []
+        self.skipped: collections.Counter[str] = collections.Counter()
+        self.notes = []
+        self.live: list[dict] = []            # the live sessions
+        self.live_names: set[str] = set()     # the store names of the live sessions
+        self.live_rows: set[str] = set()      # the store names whose `sessions` row has the ID of a live session
+
+    # --- the reads (Part 2) ---
+
+    def note(self, error):
+        with self.guard:
+            if (error.read, error.cause) not in self.failed:
+                self.failed.append((error.read, error.cause))
+
+    def take(self, read, function):
+        """Run 1 read and keep its value or its cause."""
+        try:
+            self.values[read] = function()
+        except Unread as error:
+            self.causes[read] = error
+            self.note(error)
+
+    def get(self, read):
+        """The value of a read. A read that failed stops each check that needs it."""
+        if read in self.causes:
+            raise self.causes[read]
+        return self.values[read]
+
+    def require(self, read):
+        """Stop the check when READ failed: its value, for example the live sessions, is then empty and not true."""
+        self.get(read)
+
+    def git(self, read, *words, text=None, quiet=False):
+        return call(read, ["git", "--no-optional-locks", "-c", "core.fsmonitor=false", *words], self.repo, text, quiet=quiet)
+
+    def read_refs(self):
+        """R1: the default branch, the branches and the PR heads of origin."""
+        default, heads, pulls = None, {}, {}
+        for line in self.git("R1", "ls-remote", "--symref", "origin").split("\n"):  # a ref can hold U+2028
+            first, _, name = line.partition("\t")
+            if first.startswith("ref: refs/heads/") and name == "HEAD":
+                default = first[len("ref: refs/heads/"):]
+            elif name.startswith("refs/heads/"):
+                heads[name[len("refs/heads/"):]] = first
+            else:
+                pull = re.fullmatch(r"refs/pull/([0-9]+)/head", name)
+                if pull:
+                    pulls[int(pull[1])] = first
+        if default not in heads:
+            raise Unread("R1", "origin gives no default branch")
+        return {"default": default, "heads": heads, "pulls": pulls}
+
+    def read_app(self):
+        """R4: the login of the App, or None when the team has no App."""
+        with Store("R4", self.db) as con:
+            row = con.execute("SELECT value FROM kv WHERE key = 'machine.github-app.slug'").fetchone()
+            bot = sofa_state.store_bot(con)
+        if row is not None and bot is None:
+            raise Unread("R4", "the slug of the App in the store is not valid")
+        return bot
+
+    def pages(self, read, query):
+        """Each PR of a list of GitHub, with GET only. `{owner}` and `{repo}` come from gh."""
+        if "R4" in self.causes:
+            raise Unread(read, "the GitHub account of the team is not known")
+        hook = os.environ.get("SOFA_LEFTOVERS_GH")
+        if hook:
+            gh = [hook]
+        elif self.values["R4"]:
+            gh = [sys.executable, os.path.join(HERE, "sofa-github"), "--db", self.db, "gh"]
+        else:
+            gh = ["gh"]
+        found, page = [], 1
+        while True:
+            out = call(read, [*gh, "api", "--method", "GET",
+                              f"repos/{{owner}}/{{repo}}/pulls?{query}&per_page=100&page={page}"], self.repo)
+            try:
+                rows = [self.pull(row) for row in json.loads(out)]
+            except (ValueError, TypeError, KeyError, AttributeError):
+                raise Unread(read, "GitHub gave no list of PRs") from None
+            found += rows
+            if len(rows) < 100:
+                return found
+            page += 1
+
+    @staticmethod
+    def pull(row):
+        head, base = row["head"], row["base"]
+        return {"number": int(row["number"]), "open": row["state"] == "open", "closed_at": row["closed_at"],
+                "author": (row["user"] or {}).get("login"), "branch": head["ref"], "sha": head["sha"], "base": base["ref"],
+                "own": bool(head["repo"]) and head["repo"]["id"] == base["repo"]["id"]}
+
+    def read_branch_pulls(self, branch):
+        """R3: the PRs of 1 branch of this repository. GitHub gives each PR when it does not know the `head` filter, so
+        the branch of each PR is compared again."""
+        if not is_text(branch):
+            raise Unread("R3", "a branch name is not UTF-8")
+        rows = self.pages("R3", "state=all&head={owner}:" + urllib.parse.quote(branch, safe=""))
+        return [row for row in rows if row["own"] and row["branch"] == branch]
+
+    def read_sessions(self):
+        """R5: each session, live and stopped."""
+        try:
+            return sofa_resume.read_rows(LIMIT)
+        except sofa_resume.Unread as error:
+            raise Unread("R5", str(error)) from None
+
+    def read_orders(self):
+        """R7: the work orders, the `sessions` rows, and the IDs of each store name with their mark `own`."""
+        with Store("R7", self.db) as con:
+            con.execute("BEGIN")  # 1 state of the store for the 3 tables
+            items = [dict(r) for r in con.execute("SELECT id, state, branch, worktree, session FROM items")]
+            rows = [(str(r["name"]), str(r["id"] or "")) for r in con.execute("SELECT name, id FROM sessions")]
+            holders = sofa_state.id_holders(con)
+            own = collections.defaultdict(set)  # session ID -> store names
+            named = set()
+            for r in con.execute("SELECT name, id, at FROM usage_logs"):
+                named.add(str(r["name"]))
+                if sofa_state.id_item(r["name"], r, holders.get(r["id"], []))["own"]:
+                    own[str(r["id"])].add(str(r["name"]))
+        for item in items:
+            # A row names a worktree by its path, or by a name in the worktree folder of the team.
+            item["paths"] = {identity(os.path.realpath(os.path.join(folder, str(item["worktree"]))))
+                             for folder in (self.repo, self.trees_root) if item["worktree"]}
+            item["id"] = str(item["id"])
+            item["open"] = item["state"] not in sofa_state.CLOSED_STATES
+            item["bare"] = BARE_ROW.fullmatch(item["id"]) is not None
+        # The holder of a row is a store name too, also when its `sessions` row is gone.
+        names = {name for name, _ in rows} | named | {str(i["session"]) for i in items if i["session"]}
+        return {"items": items, "rows": rows, "own": own, "names": names}
+
+    def adlc(self, read):
+        """The text of docs/adlc.md."""
+        try:
+            with open(os.path.join(self.repo, "docs", "adlc.md"), encoding="utf-8") as handle:
+                return handle.read()
+        except (OSError, UnicodeDecodeError) as error:
+            raise Unread(read, f"docs/adlc.md cannot be read ({type(error).__name__})") from None
+
+    def read_plan(self):
+        """R8: the claims and the parents of the Plan records, with `list --no-lock`. {} for a Product roadmap."""
+        # `selection` gives `product` for a missing file or row, and a claim would then not show.
+        section = re.search(r"^##\s+1(?![0-9]).*?(?=^##\s|\Z)", self.adlc("R8"), re.MULTILINE | re.DOTALL)
+        if not section or not re.search(r"^\|\s*Roadmap backend\s*\|", section[0], re.MULTILINE):
+            raise Unread("R8", "docs/adlc.md has no row Roadmap backend")
+        try:
+            root, backend, profile = sofa_plan.selection(self.repo, known_main=True)
+            if backend != "plan":
+                return {}
+            records = sofa_plan.Plan(root, profile).read("list", "--no-lock", error_details=True)
+        except (OSError, UnicodeDecodeError) as error:
+            raise Unread("R8", f"the Plan selection cannot be read ({type(error).__name__})") from None
+        except sofa_plan.PlanFailure as error:
+            cause = clean(error)
+            if cause == "Plan list failed; no Product fallback":  # not a PlanError: for example an unknown option
+                cause += "; when the installed Plan does not know `list --no-lock`, update the Plan plugin"
+            raise Unread("R8", cause) from None
+        found: dict[str, dict] = {}
+        try:
+            for record in records:
+                fields = record["fields"]
+                claim = fields.get("claim") or None
+                found[same_id(record["id"])] = {
+                    "parent": parent_id(fields.get("parent")),
+                    "claim": claim and {"by": str(claim.get("by")), "ends": claim.get("lease_expires_at")}}
+        except (TypeError, KeyError, AttributeError):
+            raise Unread("R8", "Plan list gave no list of records") from None
+        return found
+
+    def read_programs(self):
+        """R9: the folder of each running program. lsof can exit 1 with a good result, so the proof of a good read is
+        the line of this report itself."""
+        program = os.environ.get("SOFA_LSOF") or shutil.which("lsof") or "/usr/sbin/lsof"
+        folders, pid, own = set(), None, False
+        here = os.path.realpath(os.getcwd())
+        for line in call("R9", [program, "-a", "-d", "cwd", "-Fpn"], self.repo, check=False).split("\n"):
+            if line.startswith("p"):
+                pid = line[1:]
+            elif line.startswith("n"):
+                folder = os.path.realpath(line[1:])
+                folders.add(folder)
+                own = own or (pid == str(os.getpid()) and folder == here)
+        if not own:
+            raise Unread("R9", "lsof does not show the folder of this report")
+        return folders
+
+    def read_worktrees(self):
+        """R10: each worktree record, the main folder first."""
+        trees: list[Worktree] = []
+        tree = None
+        for field in self.git("R10", "worktree", "list", "--porcelain", "-z").split("\0"):
+            key, _, value = field.partition(" ")
+            if key == "worktree":
+                tree = Worktree(value, main=not trees)
+                trees.append(tree)
+            elif tree and key == "HEAD":
+                tree.head = value
+            elif tree and key == "branch":
+                tree.branch = value.removeprefix("refs/heads/")
+            elif tree and key == "locked":
+                tree.locked = True
+        common = self.git("R10", "rev-parse", "--path-format=absolute", "--git-common-dir").rstrip("\n")
+        folders = {self.repo: common}
+        records = os.path.join(common, "worktrees")
+        try:
+            for entry in os.listdir(records) if there("R10", records) else []:
+                admin = os.path.join(records, entry)
+                with open(os.path.join(admin, "gitdir"), encoding="utf-8", errors="surrogateescape") as handle:
+                    folders[os.path.realpath(os.path.join(admin, os.path.dirname(handle.read().rstrip("\n"))))] = admin
+        except OSError as error:
+            raise Unread("R10", f"a worktree record cannot be read ({type(error).__name__})") from None
+        if not trees or trees[0].path != self.repo:
+            raise Unread("R10", "git worktree list does not start with the main folder")
+        for tree in trees:
+            tree.admin = folders.get(tree.path)
+            self.read_log(tree)
+        return trees
+
+    @staticmethod
+    def read_log(tree):
+        """The maker, the commits and the last change of a worktree, from `logs/HEAD` and the file time of `index`."""
+        if tree.admin is None:
+            tree.problem = "a worktree has no record in the git folder"
+            return
+        try:
+            with open(os.path.join(tree.admin, "logs", "HEAD"), encoding="utf-8", errors="surrogateescape") as handle:
+                found = [LOG_LINE.fullmatch(line) for line in handle.read().split("\n") if line]
+        except OSError as error:
+            tree.problem = f"logs/HEAD of a worktree cannot be read ({type(error).__name__})"
+            return
+        lines = [m for m in found if m]
+        if len(lines) != len(found):
+            tree.problem = "logs/HEAD of a worktree has a bad line"
+            return
+        # `git gc` removes old lines, also all of them: this is a normal state (D-12685). So the first line can be a later
+        # action, also of another account. Only the creation line names the maker: its old commit is all zeros and its
+        # message is empty. The rename of a branch also writes a line with zeros, and that line has a message.
+        if lines and not lines[0][1].strip("0") and not lines[0][6]:
+            tree.maker = (lines[0][3], lines[0][4])
+        tree.cut = tree.maker is None
+        tree.logged = {sha for m in lines for sha in (m[1], m[2]) if sha.strip("0")}
+        times = [float(m[5]) for m in lines[-1:]]
+        try:
+            times.append(os.stat(os.path.join(tree.admin, "index")).st_mtime)
+        except FileNotFoundError:
+            pass  # a worktree with no checkout has no index: the log gives the time
+        except OSError as error:
+            tree.problem = f"the index of a worktree cannot be read ({type(error).__name__})"
+        tree.changed = max(times, default=None)
+
+    def read_prefix(self):
+        found = sofa_state.TEAM_PREFIX_RE.search(self.adlc("team"))
+        if not found:
+            raise Unread("team", "docs/adlc.md has no row Team prefix")
+        return found[1]
+
+    def read_transcripts(self, ids):
+        """R11: for each session ID, the names of the folders that hold its transcript. It opens no transcript."""
+        root = str(sofa_state.logs_root())
+        found: dict[str, set[str]] = {sid: set() for sid in ids}
+        try:
+            for entry in os.scandir(root):
+                if entry.is_dir():
+                    names = set(os.listdir(entry.path))
+                    for sid in ids:
+                        if sid + ".jsonl" in names:
+                            found[sid].add(entry.name)
+        except OSError as error:
+            raise Unread("R11", f"a transcript folder cannot be read ({type(error).__name__})") from None
+        return found
+
+    def read_job(self, row):
+        """R6: the file time of `state.json` of a stopped session, and its `worktreePath`."""
+        job = str(row.get("id") or "")
+        if not sofa_resume.SHORT_ID.fullmatch(job):
+            raise Unread("R6", "a stopped session has no job ID")
+        path = os.path.join(sofa_resume.jobs_dir(), job, "state.json")
+        try:
+            changed = os.stat(path).st_mtime
+            with open(path, encoding="utf-8") as handle:
+                state = json.load(handle)
+        except (OSError, ValueError) as error:
+            raise Unread("R6", f"a job file cannot be read ({type(error).__name__})") from None
+        if not isinstance(state, dict):
+            raise Unread("R6", "a job file is not a JSON object")
+        return {"changed": changed, "path": state.get("worktreePath")}
+
+    def read_present(self, shas):
+        """The commits of SHAS that the clone has. `rev-list --ignore-missing` counts 0 for each other commit."""
+        out = self.git("commits", "cat-file", "--batch-check", text="".join(sha + "\n" for sha in sorted(shas)))
+        return {line.split(" ")[0] for line in out.splitlines() if line.split(" ")[1:2] == ["commit"]}
+
+    def read_all(self):
+        """Each read of Part 2. The reads of the worktrees start after `lsof`, so that a git child of this report in a
+        worktree does not look like a running program."""
+        self.take("team", self.read_prefix)
+        self.take("R4", self.read_app)
+        self.take("R7", self.read_orders)
+        if self.values.get("R4", "") is None:
+            self.notes.append("no App in the store: owner by store rows only")
+        with ThreadPoolExecutor(WORKERS) as pool:
+            plan = pool.submit(self.take, "R8", self.read_plan)
+            first = [pool.submit(self.take, read, function) for read, function in (
+                ("R1", self.read_refs), ("R2", lambda: self.pages("R2", "state=open")), ("R5", self.read_sessions),
+                ("R9", self.read_programs), ("R10", self.read_worktrees))]
+            for future in first:
+                future.result()
+            self.build()
+            plan.result()
+            list(pool.map(lambda item: item.finish(), self.items))
+        self.items.sort(key=lambda i: (("remove", "pick up", "keep").index(i.group), KINDS.index(i.kind), i.name))
+
+    # --- the items and their owner (Part 3) ---
+
+    def build(self):
+        refs, trees = self.values.get("R1"), self.values.get("R10", [])
+        shas = {tree.head for tree in trees} | (set(refs["heads"].values()) if refs else set())
+        self.take("commits", lambda: self.read_present(shas))
+        for tree in trees:
+            if tree.main:
+                self.skipped["protected"] += 1
+                continue
+            tree.owner = self.owned("worktree", lambda tree=tree: self.worktree_owner(tree), self.other_worktree(tree))
+            if tree.owner:
+                self.items.append(WorktreeItem(self, tree))
+        if refs:
+            self.build_branches(refs)
+        self.build_sessions()
+
+    def owned(self, kind, rule, other=None):
+        """The rule that gives an item to the team. None: no rule gives it to the team, and it is counted as OTHER, or
+        its owner cannot be read. It is then counted with no name."""
+        try:
+            found = rule()
+        except Unread as error:
+            self.note(error)
+            self.skipped["owner not known"] += 1
+            return None
+        if not found:
+            self.skipped[other or f"{kind} not of the team"] += 1
+        return found
+
+    @staticmethod
+    def any_rule(*rules):
+        """The name of the first rule that is true. A rule that cannot be read counts only when no rule is true."""
+        unread = None
+        for name, rule in rules:
+            try:
+                if rule():
+                    return name
+            except Unread as error:
+                unread = unread or error
+        if unread:
+            raise unread
+        return None
+
+    def is_app(self, name, email):
+        app = self.get("R4")
+        return bool(app) and (name == app or re.fullmatch(
+            r"(?:[0-9]+\+)?" + re.escape(app) + r"@users\.noreply\.github\.com", email) is not None)
+
+    def other_worktree(self, tree):
+        """The count of a worktree that no rule gives to the team. With an App, the log can show its maker, and git can
+        have removed that line: the worktree can then be of the team or of a person (D-12685)."""
+        shown = tree.maker or not self.values.get("R4") or not inside(tree.path, os.path.realpath(self.trees_root))
+        return "worktree not of the team" if shown else "maker not known"
+
+    def worktree_owner(self, tree):
+        if inside(tree.path, self.scratch_root):
+            return "scratch folder"
+        if not inside(tree.path, os.path.realpath(self.trees_root)):
+            return None
+
+        def made_by_app():
+            if self.get("R4") is None:
+                return False
+            if tree.problem:
+                raise Unread("R10", tree.problem)
+            return tree.maker is not None and self.is_app(*tree.maker)
+
+        return self.any_rule(
+            ("store row", lambda: any(identity(tree.path) in i["paths"] for i in self.get("R7")["items"])),
+            ("worktree log", made_by_app))
+
+    def build_branches(self, refs):
+        names = []
+        for name in sorted(refs["heads"]):
+            if name in (refs["default"], DATA_REF):
+                self.skipped["protected"] += 1
+            elif not any(p["own"] and p["branch"] == name for p in self.values.get("R2", [])):
+                names.append(name)
+
+        def pulls(name):
+            try:
+                return self.read_branch_pulls(name)
+            except Unread as error:
+                return error
+
+        with ThreadPoolExecutor(PR_WORKERS) as pool:
+            read = list(pool.map(pulls, names))
+        for name, found in zip(names, read):
+            if not isinstance(found, Unread) and any(p["open"] for p in found):
+                continue  # opened after R2
+            rule = self.owned("branch", lambda name=name, found=found: self.branch_owner(name, refs["heads"][name], found))
+            if rule:
+                self.items.append(BranchItem(self, name, refs["heads"][name], found, rule))
+
+    def branch_owner(self, name, sha, pulls):
+        # GitHub cannot look up the PRs of a name that is not UTF-8. The 2 other rules can still give such a branch to
+        # the team, and its item is then `keep` with `cannot check`.
+        odd = not is_text(name)
+        if self.get("R4") is not None:
+            if isinstance(pulls, Unread) and not odd:
+                raise pulls
+            if pulls and not odd:
+                return "PR author" if max(pulls, key=lambda p: p["number"])["author"] == self.get("R4") else None
+
+        def tip_by_app():
+            if self.get("R4") is None:
+                return False
+            author, email, _ = self.tip(sha)
+            return self.is_app(author, email)
+
+        found = self.any_rule(
+            ("store row", lambda: any(i["branch"] == name and not sofa_state.check_order(i["id"])
+                                      for i in self.get("R7")["items"])),
+            ("tip author", tip_by_app))
+        if odd and not found and self.get("R4") is not None:
+            raise pulls
+        return found
+
+    def tip(self, sha):
+        """The author name, the author email and the commit time of a tip."""
+        self.in_clone(sha)
+        out = self.git("commits", "show", "-s", "--no-show-signature", "--format=%an%x00%ae%x00%ct", sha)
+        name, email, at = out.rstrip("\n").split("\0")
+        return name, email, int(at)
+
+    def build_sessions(self):
+        rows = self.values.get("R5", [])
+        live = [row for row in rows if sofa_resume.runs(row)]
+        self.live = live
+        if "R7" in self.values:
+            for row in live:
+                self.live_names |= self.store_names(row)[0]
+                self.live_rows |= self.row_names(row)
+        stopped = []
+        for row in rows:
+            if sofa_resume.runs(row):
+                continue
+            rule = self.owned("session", lambda row=row: self.session_owner(row))
+            if rule:
+                stopped.append((row, rule))
+        ids = {str(row.get("sessionId") or "") for row in [*live, *(row for row, _ in stopped)]} - {""}
+        self.take("R11", lambda: self.read_transcripts(ids))
+        self.items += [SessionItem(self, row, rule) for row, rule in stopped]
+
+    def row_names(self, row):
+        """Match 1 (TERM-321): the store names whose `sessions` row has the ID. The store can hold its first 8
+        characters."""
+        sid = str(row.get("sessionId") or "")
+        return {name for name, own in self.get("R7")["rows"] if len(own) >= 8 and sid.startswith(own)}
+
+    def store_names(self, row):
+        """The store names of a session, and the rule that gave them. The first match decides."""
+        orders, name = self.get("R7"), str(row.get("name") or "")
+        for rule, found in (("sessions row", self.row_names(row)),
+                            ("session ID", orders["own"].get(str(row.get("sessionId") or ""), set())),
+                            ("list name", {name} & orders["names"])):
+            if found:
+                return set(found), rule
+        return set(), "list name"
+
+    def session_owner(self, row):
+        names, rule = self.store_names(row)
+        prefix = self.get("team") + "-"
+        return rule if any(n.startswith(prefix) for n in names or {str(row.get("name") or "")}) else None
+
+    # --- the facts that more than 1 kind uses (Part 4) ---
+
+    def in_clone(self, sha):
+        if sha not in self.get("commits"):
+            raise Unread("commits", "a commit is not in the clone")
+
+    def safe_branches(self):
+        """The branches of origin, with no branch that holds only data."""
+        return {name: sha for name, sha in self.get("R1")["heads"].items() if name != DATA_REF}
+
+    def tips(self, branches):
+        """The safe tips: the default branch and each PR head, and with BRANCHES each branch of origin."""
+        refs = self.get("R1")
+        found = {refs["heads"][refs["default"]], *refs["pulls"].values()}
+        if branches:
+            found |= set(self.safe_branches().values())
+        return found
+
+    def unsafe(self, shas, tips):
+        """The number of commits in the history of SHAS and in no history of TIPS. A tip that the clone does not have
+        can only make the number larger. Each tip is a line `^<sha>`: git does not apply `--not` to input lines."""
+        text = "".join(f"{sha}\n" for sha in sorted(shas)) + "".join(f"^{sha}\n" for sha in sorted(tips))
+        return int(self.git("commits", "rev-list", "--count", "--ignore-missing", "--stdin", text=text))
+
+    def place(self, sha, branches):
+        """Where a safe commit is: `in PR #<n>`, `in <default branch>` or `in branch <name>`."""
+        refs = self.get("R1")
+        heads = self.safe_branches() if branches else {}
+        exact = [number for number, head in refs["pulls"].items() if head == sha]
+        if exact:
+            return f"in PR #{max(exact)}"
+        if not self.unsafe({sha}, {refs["heads"][refs["default"]]}):
+            return f"in {refs['default']}"
+        for word, found in (("PR #", refs["pulls"]), ("branch ", heads)):
+            names = sorted(found)
+            if not names or self.unsafe({sha}, {found[n] for n in names}):
+                continue
+            while len(names) > 1:  # the half that holds the commit
+                half = names[:len(names) // 2]
+                names = names[len(half):] if self.unsafe({sha}, {found[n] for n in half}) else half
+            return f"in {word}{names[0]}"
+        raise Unread("commits", "the place of a commit is not known")
+
+    def orders_of(self, branches, trees):
+        """(the open work orders of an item, each work order that names the item)."""
+        wanted = self.numbers(branches, trees)
+        items = [i for i in self.get("R7")["items"] if not i["bare"]]
+        naming = [i for i in items if i["branch"] in branches or any(identity(t.path) in i["paths"] for t in trees)]
+        return [i for i in items if i["open"] and (i in naming or ids_of(i["id"]) & wanted)], naming
+
+    @staticmethod
+    def numbers(branches, trees):
+        return set().union(*(ids_of(name) for name in [*branches, *(t.name for t in trees)]))
+
+    def order_lines(self, orders):
+        for order in orders:
+            self.require("R5")  # the live names are known only after a good read of the sessions
+            if order["session"] in self.live_names:
+                yield HELD_WORK, f"open work order {order['id']} of a live session"
+            else:
+                yield LEFT_ORDER, f"open work order {order['id']} of a session that is not live"
+
+    def claim_lines(self, wanted, names=()):
+        """1 line for each claim on a record of WANTED, and for each claim by a store name of NAMES."""
+        holders = {f"agent:{name}" for name in names}
+        for identifier, record in self.get("R8").items():
+            claim = record["claim"]
+            if not claim or (identifier not in wanted and claim["by"] not in holders):
+                continue
+            ends = iso(claim["ends"])
+            if ends is None:
+                raise Unread("R8", "a claim has no end time")
+            if ends > self.now:
+                yield HELD_WORK, f"Plan claim on {identifier}"
+            else:
+                yield ENDED_CLAIM, f"Plan claim on {identifier}, and its lease is ended"
+
+    def with_parents(self, wanted):
+        records = self.get("R8")
+        return wanted | {records[i]["parent"] for i in wanted if i in records}
+
+    def age(self, changed):
+        """The words of the last change."""
+        hours = (self.now - changed) / 3600
+        if hours < 1:
+            return "last change less than 1 h ago"
+        return f"last change {int(hours)} h ago" if hours < 48 else f"last change {int(hours // 24)} days ago"
+
+    def young_line(self, changed):
+        if self.now - changed <= self.min_age * 3600:
+            yield YOUNG, f"{self.age(changed)} (limit {self.min_age} h)"
+
+    # --- the output (Part 6) ---
+
+    def document(self):
+        return {"repo": self.repo, "at": stamp(self.now),
+                "min_age_hours": self.min_age, "items": [item.document() for item in self.items],
+                "counts": {group: sum(i.group == group for i in self.items) for group in ("remove", "pick up", "keep")},
+                "not_listed": {key: self.skipped[key] for key in self.skipped_keys()},
+                "failed_reads": [{"read": read, "name": READS[read], "cause": cause} for read, cause in self.failed],
+                "notes": self.notes}
+
+    def skipped_keys(self):
+        keys = ["protected", *(f"{kind} not of the team" for kind in KINDS), "maker not known"]
+        return keys + (["owner not known"] if self.skipped["owner not known"] else [])
+
+    def text(self):
+        width = max([len(i.shown()) for i in self.items if len(i.shown()) <= 44], default=0)
+        lines = [f"{i.group:<8} {i.kind:<9} {i.shown():<{width}}  {i.reason}" for i in self.items]
+        data = self.document()
+        lines += [""] if lines else []
+        lines += self.notes
+        lines.append(", ".join(f"{group} {number}" for group, number in data["counts"].items()))
+        lines.append("not listed: " + ", ".join(f"{key} {number}" for key, number in data["not_listed"].items()))
+        for read, cause in self.failed:
+            if read in SOURCE and read in self.causes:
+                lines.append(f"not read: {SOURCE[read]}: {cause}")
+            else:
+                lines.append(f"failed read: {READS[read]}: {cause}")
+        return "\n".join(clean(line) for line in lines)  # a reason and a cause can hold a name from outside too
+
+
+def iso(text):
+    """The seconds of an ISO time, or None."""
+    try:
+        at = datetime.fromisoformat(str(text).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return (at if at.tzinfo else at.replace(tzinfo=timezone.utc)).timestamp()
+
+
+class Store:
+    """The state store, open with `mode=ro`. A missing file or table is a failed read, not an empty store."""
+
+    def __init__(self, read, path):
+        self.read, self.path = read, path
+
+    def __enter__(self):
+        if not os.path.isfile(self.path):
+            raise Unread(self.read, "the store .sofa/state.db is missing")
+        try:
+            self.con = sqlite3.connect(f"file:{urllib.parse.quote(self.path)}?mode=ro", uri=True, timeout=5)
+        except sqlite3.Error as error:
+            raise Unread(self.read, f"the store cannot be opened: {error}") from None
+        self.con.row_factory = sqlite3.Row
+        return self.con
+
+    def __exit__(self, kind, error, _trace):
+        self.con.close()
+        if isinstance(error, sqlite3.Error):
+            raise Unread(self.read, f"the store cannot be read: {error}") from None
+
+
+# --- the kinds ------------------------------------------------------------------------------------------------------------
+
+class Item:
+    """1 item of the list. `checks` gives each line of Part 5 that applies."""
+    kind = ""
+    sha: str | None = None
+    ref: str | None = None
+    path: str | None = None
+    store_name: str | None = None
+
+    def __init__(self, report, name, rule):
+        self.report, self.name, self.rule = report, name, rule
+        self.lines, self.group, self.reason = [], "", ""
+        self.ignored: list[str] = []
+        self.changed: float | None = None
+
+    def checks(self):
+        raise NotImplementedError
+
+    def removal_reason(self):
+        """The reason of a `remove` item, with no age: `finish` adds the age of the item."""
+        raise NotImplementedError
+
+    def run(self, check):
+        """The lines of 1 check. A fact that cannot be read is a line of its own, and the lines before it stay."""
+        found = []
+        try:
+            for line in check():  # not `list(check())`: it would lose the lines before an Unread
+                found.append(line)
+        except Unread as error:
+            found.append(self.cannot(error))
+        return found
+
+    def cannot(self, error):
+        self.report.note(error)
+        return CANNOT, f"cannot check: {READS[error.read]}"
+
+    def collect(self):
+        """Each line that applies, in the order of Part 5, each text 1 time."""
+        lines = [line for check in self.checks() for line in self.run(check)]
+        return sorted(dict.fromkeys(lines), key=lambda line: line[0])
+
+    def finish(self):
+        """Set the class and the reason: the first line of Part 5 that applies, else `remove`."""
+        self.lines = self.collect()
+        if not self.lines:
+            try:
+                self.group, self.reason = "remove", f"{self.removal_reason()}, {self.report.age(self.changed)}"
+                return
+            except Unread as error:
+                self.lines = [self.cannot(error)]
+        rank, self.reason = self.lines[0]
+        self.group = group_of(rank)
+
+    def shown(self):
+        return clean(self.name)
+
+    def facts(self):
+        return {"lines": [{"class": group_of(rank), "reason": clean(text)}
+                           for rank, text in self.lines],
+                 "ignored_paths": self.ignored,
+                 "last_change": None if self.changed is None else stamp(self.changed)}
+
+    def document(self):
+        return {"class": self.group, "kind": self.kind, "name": clean(self.name),
+                **({"ref": self.ref} if self.kind == "branch" else {"path": self.path}),
+                "store_name": self.store_name, "commit": self.sha, "owner_rule": self.rule,
+                "reason": clean(self.reason), "facts": self.facts()}
+
+
+def transcript_names(tree):
+    """The names of the transcript folder of a worktree (Claude Code changes each other character to `-`)."""
+    return {re.sub(r"[^A-Za-z0-9]", "-", path) for path in (tree.path, tree.raw)}
+
+
+class NamedItem(Item):
+    """A branch or a worktree: its branch name and its folder name connect it to the work orders and the claims."""
+
+    def names(self):
+        """(the branches of the item, the worktrees of the item)."""
+        raise NotImplementedError
+
+    def orders(self):
+        yield from self.report.order_lines(self.report.orders_of(*self.names())[0])
+
+    def claims(self):
+        """A claim on a record with the number in a name, on the parent of that record, or on a record in the ID of a
+        work order of the item."""
+        opened, naming = self.report.orders_of(*self.names())
+        wanted = self.report.with_parents(self.report.numbers(*self.names()))
+        yield from self.report.claim_lines(wanted.union(*(ids_of(i["id"]) for i in [*opened, *naming])))
+
+    # The checks of 1 worktree: a branch uses them for the worktrees that have it checked out.
+
+    def session_in(self, tree):
+        """Live use 1 of 3: a live session has its folder in the worktree. Each live session counts, also one of a
+        person."""
+        self.report.require("R5")
+        if any(inside(os.path.realpath(str(row["cwd"])), tree.path) for row in self.report.live if row.get("cwd")):
+            yield LIVE, "a live session uses it"
+
+    def transcript_in(self, tree):
+        """Live use 2 of 3: the transcript of a live session is in the folder of the worktree."""
+        self.report.require("R5")
+        folders = self.report.get("R11")
+        if len(tree.path) > PATH_LIMIT:
+            raise Unread("R11", f"the path of a worktree has more than {PATH_LIMIT} characters")
+        if any(folders.get(str(row.get("sessionId") or ""), set()) & transcript_names(tree) for row in self.report.live):
+            yield LIVE, "a live session uses it"
+
+    def program_in(self, tree):
+        """Live use 3 of 3: a running program has its folder in the worktree. lsof prints each other character of a
+        path in a form of its own, so such a path cannot be compared."""
+        folders = self.report.get("R9")
+        if not re.fullmatch(r"[ -~]*", tree.path) or "\\" in tree.path or "^" in tree.path:
+            raise Unread("R9", "the path of a worktree has a character that lsof prints in another form")
+        if any(inside(folder, tree.path) for folder in folders):
+            yield LIVE, "a running program uses it"
+
+    def live_use(self, tree):
+        for check in (self.session_in, self.transcript_in, self.program_in):
+            yield from self.run(lambda check=check: check(tree))
+
+    def file_lines(self, tree):
+        """The files that are not committed, and an operation that is not finished. `--git-dir` and `--work-tree` name
+        the worktree, so a folder with no `.git` file does not give the status of the main folder."""
+        if tree.admin is None:
+            raise Unread("R10", tree.problem)
+        if not there("files", tree.path):
+            return
+        changed = self.status(tree, "--untracked-files=all", "--ignored=no")
+        if changed:
+            yield DIRTY, f"{count(len(changed), 'file')} {'is' if len(changed) == 1 else 'are'} not committed"
+        marked = self.marked(tree)
+        if marked:
+            yield DIRTY, f"{count(marked, 'file')} {'has' if marked == 1 else 'have'} an index mark that hides changes"
+        for name, word in UNFINISHED:
+            if there("files", os.path.join(tree.admin, name)):
+                yield DIRTY, f"a {word} is not finished"
+
+    def marked(self, tree):
+        """The number of files on disk that `git status` does not compare: the index marks them as assume-unchanged (a
+        small letter) or skip-worktree (`S`). A file that a sparse checkout leaves out is not on disk."""
+        out = self.report.git("files", f"--git-dir={tree.admin}", f"--work-tree={tree.path}", "ls-files", "-v", "-z")
+        return sum((field[0].islower() or field[0] == "S") and there("files", os.path.join(tree.path, field[2:]))
+                   for field in out.split("\0") if field)
+
+    def status(self, tree, *words):
+        """The lines of `git status`. With `--no-renames`, each field is 1 line: 2 state characters and a path.
+        For a folder that git cannot open, it gives only a warning and exit 0."""
+        out = self.report.git("files", f"--git-dir={tree.admin}", f"--work-tree={tree.path}", "status", "--porcelain=v1",
+                              "-z", "--no-renames", "--ignore-submodules=none", *words, quiet=True)
+        return [field for field in out.split("\0") if field]
+
+
+class BranchItem(NamedItem):
+    kind = "branch"
+
+    def __init__(self, report, name, sha, pulls, rule):
+        super().__init__(report, name, rule)
+        self.sha, self.ref, self.pulls = sha, f"refs/heads/{name}", pulls
+
+    def trees(self):
+        return [tree for tree in self.report.get("R10") if tree.branch == self.name]
+
+    def names(self):
+        return [self.name], self.trees()
+
+    def checks(self):
+        return [self.open_pr, self.commits, self.files, self.orders, self.claims, self.live, self.last_change]
+
+    def open_pr(self):
+        for pull in self.report.get("R2"):
+            if pull["base"] == self.name:
+                yield OPEN_PR, f"open PR #{pull['number']} uses it as its base"
+
+    def commits(self):
+        self.report.in_clone(self.sha)
+        number = self.report.unsafe({self.sha}, self.report.tips(branches=False))
+        if number:
+            default = self.report.get("R1")["default"]
+            yield UNSAFE, f"{count(number, 'commit')} {'is' if number == 1 else 'are'} not in {default} and not in a PR"
+
+    def files(self):
+        for tree in self.trees():
+            yield from self.file_lines(tree)
+
+    def live(self):
+        for tree in self.trees():
+            yield from self.live_use(tree)
+
+    def last_change(self):
+        """The later of the commit time of the tip and the close time of the newest PR."""
+        if isinstance(self.pulls, Unread):
+            raise self.pulls
+        self.changed = usable(float(self.report.tip(self.sha)[2]))
+        if self.pulls:
+            closed = iso(max(self.pulls, key=lambda p: p["number"])["closed_at"])
+            if closed is None:
+                raise Unread("R3", "a closed PR has no close time")
+            self.changed = max(self.changed, closed)
+        yield from self.report.young_line(self.changed)
+
+    def removal_reason(self):
+        return f"commits {self.report.place(self.sha, branches=False)}"
+
+
+class WorktreeItem(NamedItem):
+    kind = "worktree"
+
+    def __init__(self, report, tree):
+        super().__init__(report, tree.name, tree.owner)
+        self.tree, self.sha, self.path = tree, tree.head, tree.path
+        self.branches = [tree.branch] if tree.branch else []
+
+    def names(self):
+        return self.branches, [self.tree]
+
+    def checks(self):
+        return [self.open_pr, self.commits, self.files, self.orders, self.claims, self.live, self.holds, self.last_change]
+
+    def open_pr(self):
+        for pull in self.report.get("R2"):
+            if pull["branch"] in self.branches:
+                yield OPEN_PR, f"open PR #{pull['number']} has its branch"
+            elif pull["sha"] == self.sha:
+                yield OPEN_PR, f"open PR #{pull['number']} has its HEAD commit"
+
+    def commits(self):
+        """`HEAD` and each commit of `logs/HEAD`: the remove of a worktree also removes that log, and a detached
+        commit is in no other place. A logged commit that the clone does not have was removed by git before."""
+        if self.tree.problem:
+            raise Unread("R10", self.tree.problem)
+        self.report.in_clone(self.sha)
+        number = self.report.unsafe({self.sha, *self.tree.logged, *self.own_refs()}, self.report.tips(branches=True))
+        if number:
+            yield UNSAFE, f"{count(number, 'commit')} {'is' if number == 1 else 'are'} not safe on GitHub"
+
+    def own_refs(self):
+        """The objects of the refs that only this worktree has: the remove of the worktree also removes them."""
+        return self.report.git("R10", f"--git-dir={self.tree.admin}", "for-each-ref", "--format=%(objectname)",
+                               "refs/worktree", "refs/bisect", "refs/rewritten").split()
+
+    def files(self):
+        yield from self.file_lines(self.tree)
+
+    def live(self):
+        yield from self.live_use(self.tree)
+
+    def holds(self):
+        if self.tree.locked:
+            yield HOLDS, "the worktree is locked"
+        if any(tree is not self.tree and inside(tree.path, self.path) for tree in self.report.get("R10")):
+            yield HOLDS, "it holds another worktree"
+
+    def last_change(self):
+        if self.tree.problem:
+            raise Unread("R10", self.tree.problem)
+        if self.tree.changed is None:
+            raise Unread("changed", "a worktree has no log line and no index")
+        self.changed = usable(self.tree.changed)
+        yield from self.report.young_line(self.changed)
+
+    def facts(self):
+        return {**super().facts(), "log_cut": self.tree.cut}
+
+    def removal_reason(self):
+        place = f"commits {self.report.place(self.sha, branches=True)}"
+        if self.tree.cut:
+            place += ", log cut (older detached commits were not checked)"
+        if not there("files", self.path):
+            return f"its folder is gone, {place}"
+        # `normal` gives a folder that is fully ignored as 1 path.
+        self.ignored = [line[3:] for line in self.status(self.tree, "--untracked-files=normal", "--ignored=traditional")
+                        if line.startswith("!! ")]
+        ignored = f", {count(len(self.ignored), 'ignored file')}" if self.ignored else ""
+        return f"clean, {place}{ignored}"
+
+
+class SessionItem(Item):
+    """A stopped session. `claude rm` removes the worktree of the job, so a session gets each line of its worktree."""
+    kind = "session"
+
+    def __init__(self, report, row, rule):
+        super().__init__(report, str(row.get("name") or "no name"), rule)
+        self.row = row
+        names = sorted(report.store_names(row)[0])
+        self.store_name = ", ".join(names) or None
+        # The rows and the claims of a name belong to the live session whose ID the `sessions` row has.
+        self.held = set(names) - report.live_rows
+        self.own: list[WorktreeItem] = []
+
+    def facts(self):
+        """`path` and `commit` of the item are those of its first worktree; `worktrees` gives each one."""
+        return {**super().facts(), "worktrees": [
+            {"path": item.path, "commit": item.sha, "log_cut": item.tree.cut} for item in self.own]}
+
+    def shown(self):
+        return clean(self.name if self.store_name in (None, self.name) else f"{self.name} (store name {self.store_name})")
+
+    def checks(self):
+        return [self.orders, self.claims, self.folders, self.transcripts, self.worktrees, self.last_change]
+
+    def orders(self):
+        orders = self.report.get("R7")["items"]
+        yield from self.report.order_lines([i for i in orders if i["open"] and not i["bare"] and i["session"] in self.held])
+
+    def claims(self):
+        yield from self.report.claim_lines(set(), self.held)
+
+    @functools.cached_property
+    def job(self):
+        return self.report.read_job(self.row)
+
+    def folders(self):
+        """The worktree that the folder of the session and `worktreePath` name."""
+        yield from self.folder(self.row.get("cwd"))
+        yield from self.folder(self.job["path"])
+
+    def folder(self, value):
+        if not value:
+            return
+        path = os.path.realpath(str(value))
+        trees = [tree for tree in self.report.get("R10") if inside(path, tree.path)]
+        tree = max(trees, key=lambda t: len(t.path), default=None)
+        if tree and not tree.main:
+            yield from self.add(tree)
+        elif there("files", path):
+            # A folder where the worktrees of the team are, and git does not know it, is a worktree of no list.
+            root = os.path.realpath(self.report.trees_root)
+            if inside(path, self.report.scratch_root) or (inside(path, root) and identity(path) != identity(root)):
+                yield OUTSIDE, "its worktree is not in the list"
+            elif not tree:
+                yield OUTSIDE, "its folder is outside the main folder and the scratch folder"
+
+    def transcripts(self):
+        """The worktree whose folder holds the transcript of the session (R11)."""
+        folders = self.report.get("R11").get(str(self.row.get("sessionId") or ""), set())
+        for tree in self.report.get("R10"):
+            if not tree.main and folders & transcript_names(tree):
+                yield from self.add(tree)
+
+    def add(self, tree):
+        if not tree.owner:
+            yield OUTSIDE, "its worktree is not in the list"
+        elif tree.path not in [item.path for item in self.own]:
+            self.own.append(WorktreeItem(self.report, tree))
+            self.path, self.sha = self.own[0].path, self.own[0].sha
+
+    def worktrees(self):
+        for item in self.own:
+            for rank, text in item.collect():
+                yield rank, f"its worktree: {text}"
+
+    def last_change(self):
+        self.changed = self.job["changed"]
+        yield from self.report.young_line(self.changed)
+
+    def removal_reason(self):
+        facts = [f"its worktree: {item.removal_reason()}" for item in self.own] or ["no worktree"]
+        self.ignored = [path for item in self.own for path in item.ignored]
+        return ", ".join(facts)
+
+
+def hours(text):
+    try:
+        value = int(text) if re.fullmatch(r"[0-9]+", text) else 0
+    except ValueError:
+        value = 0
+    if not 1 <= value <= 8760:
+        raise argparse.ArgumentTypeError("not a whole number of hours from 1 to 8760")
+    return value
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="sofa-leftovers", description=__doc__, allow_abbrev=False)
+    parser.add_argument("--repo", required=True, help="the main folder of the repository")
+    parser.add_argument("--min-age", type=hours, default=24, metavar="HOURS",
+                        help="keep an item that changed in the last HOURS hours (1 to 8760, default 24)")
+    parser.add_argument("--json", action="store_true", help="print 1 JSON object")
+    args = parser.parse_args(argv)
+    for name in sofa_state.REPO_ENV_KEYS:  # a git variable of the caller that selects another repository
+        os.environ.pop(name, None)
+    os.environ.update(GIT_SET)
+    try:
+        sofa_worktree.check_repo(os.path.abspath(args.repo))
+    except sofa_worktree.Stop as stop:
+        print(f"sofa-leftovers: {clean(stop.cause)}", file=sys.stderr)
+        return 2
+    report = Report(args.repo, args.min_age)
+    report.read_all()
+    print(json.dumps(report.document(), indent=2) if args.json else report.text())
+    return 5 if report.failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

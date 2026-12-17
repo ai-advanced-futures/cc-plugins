@@ -862,6 +862,7 @@ class Workspace:
         self.actor = actor
         self.operation, self.request_id = operation, request_id
         self.server_started: dict | None = None
+        self.no_lock = False  # True: `read` never takes the store lock (`list --no-lock`, PLAN-STORY-1260)
         # The holder record of the store lock (PLAN-STORY-854): the actor that the caller gave, the part flag of a
         # `github apply`, and the push limit of a manual backup.
         self.named_actor, self.part = named_actor, False
@@ -1907,25 +1908,34 @@ class Workspace:
 
     def _lockless_ready(self) -> bool:
         """The gate of a read with no lock. It reads only files and the socket; it starts and writes nothing."""
+        return self._lock_case() is None
+
+    def _lock_case(self) -> str | None:
+        """The case that sends a read to the store lock, or None when a read with no lock is possible. `list --no-lock`
+        stops with this text (PLAN-STORY-1260)."""
         from . import server as dolt_server
         if self.backend.form != "server":
-            return False
+            return "the store has the embedded form"
         if has_journal(self.beads_dir):
-            return False
+            return "a store move runs or stopped before its end"
         path = self.beads_dir / LEFTOVERS[0]
         if path.exists() or path.is_symlink():
-            return False
+            return "a leftover of unshare is there"
         record = dolt_server.read_record(self.beads_dir)
-        if record is None or record.get("auth") != "password":
-            return False
+        if record is None:
+            return "the server record is missing"
+        if record.get("auth") != "password":
+            return "the server record has no password login"
         try:
             if dolt_server.read_password(self.backend.server_data) is None:
-                return False
+                return "the server password file is missing"
         except dolt_server.ServerError:
-            return False
+            return "the server password file cannot be read"
         if self.operation == "github-preview" and not self._epoch_files_safe():
-            return False
-        return dolt_server.answers(self.backend.socket_path())
+            return "the lock files are not safe"
+        if not dolt_server.answers(self.backend.socket_path()):
+            return "no store server answers"
+        return None
 
     def _epoch_files_safe(self) -> bool:
         """PLAN-STORY-982 (D-11031): the lock epoch can be read only when plan-lock is a folder (or absent) and its
@@ -1970,25 +1980,36 @@ class Workspace:
     def read(self, take, *, sleep=time.sleep, clock=time.monotonic):
         """Give `take()`, the snapshot step of a read. In the server form, a read takes no lock and tries again when it
         sees a write in the middle; when its time ends, it reads on the locked path
-        (PLAN-STORY-851, D-10163, D-10164)."""
+        (PLAN-STORY-851, D-10163, D-10164). With `no_lock` (`list --no-lock`, PLAN-STORY-1260), it never takes the lock:
+        it stops with the case that sends each other read to the lock."""
         limit = read_retry()
-        if self.operation in READ_COMMANDS and limit > 0 and self._lockless_ready():
+        if self.operation not in READ_COMMANDS:
+            case: str | None = "this command is not a read"
+        elif limit <= 0:
+            case = "PLAN_READ_RETRY is 0"
+        else:
+            case = self._lock_case()
+        if case is None:
             self.backend.validate_local()
             start, first = clock(), True
             while True:
                 self.backend.read_only = True
                 try:
                     return take()
-                except (PlanError, BeadsError):
-                    pass
+                except (PlanError, BeadsError) as exc:
+                    last = one_line(exc)
                 finally:
                     self.backend.read_only = False
                 if not first and clock() - start >= limit:
+                    case = f"the retry time ended; the last error: {last}"
                     break
                 first = False
                 sleep(READ_RETRY_PAUSE)
-                if not self._lockless_ready():
+                case = self._lock_case()
+                if case is not None:
                     break
+        if self.no_lock:
+            raise PlanError(f"no read without the store lock: {case}")
         with self.lock():
             return take()
 
