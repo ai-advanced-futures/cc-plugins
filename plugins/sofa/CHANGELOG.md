@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.10.11
+
+- When `claude --bg` exits with a code that is not 0, `dispatch.sh` exits 1 with the no-id line, also when the error text has a `backgrounded` word or a `claude attach` line. Before, it printed a word of the error text as the session id and exited 0, or on `--resume` it ran `claude stop` on that word and exited 3. A `backgrounded` word counts only at the start of a line. When a start now exits 1, run the `claude --bg` command in your own terminal to see the error of claude, then start the session again.
+
 ## 22.10.10
 
 - A judge of a story station cannot run `git init --bare`, or a fetch with `git -C` or `git --git-dir`, on a quoted path that ends with a space, `;` or a newline. The hook checked a shorter path than the path that git uses, so git could change another repository through a link. A judge also cannot hide the subcommand of git in a quoted `-C` value, in a continued line, or in an open `${...}`. The same is true for a quote character inside the other type of quotes, and for a carriage return in the path of `git init --bare`.
