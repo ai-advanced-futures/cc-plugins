@@ -1,5 +1,11 @@
 # Changelog
 
+## 22.10.12
+
+- `/sofa:setup enterworktree-allow` (step 5.11) asks the person and, after a yes, adds `EnterWorktree` to `permissions.allow` of `.claude/settings.local.json` in the main folder. It keeps each other setting, and it makes no copy of the file, because the file can hold secrets. When git does not ignore the file, it first adds the file to `.git/info/exclude`.
+- The entry removes no question. A test showed that Claude Code asks "Enter the worktree at ...?" in the same cases with the entry and without it.
+- `/sofa:readiness` has the new item `enterworktree-allow`. It reports a missing entry, and it never blocks the start. A repository with no entry gets 1 more pending task.
+
 ## 22.10.11
 
 - When `claude --bg` exits with a code that is not 0, `dispatch.sh` exits 1 with the no-id line, also when the error text has a `backgrounded` word or a `claude attach` line. Before, it printed a word of the error text as the session id and exited 0, or on `--resume` it ran `claude stop` on that word and exited 3. A `backgrounded` word counts only at the start of a line. When a start now exits 1, run the `claude --bg` command in your own terminal to see the error of claude, then start the session again.
