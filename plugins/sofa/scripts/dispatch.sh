@@ -134,9 +134,10 @@
 # would print are more than the Count. A start (fresh, --resume, --story, --dry-run) of a name that is not a
 # counted session exits 9 when the role has its Count of counted sessions; a counted name starts. Exit 5 when
 # the count cannot be read. Both stop no session and start no session.
-# Exit 0 when the session started (or on --dry-run), 1 when claude gave no
-# session id (1 line on stderr with the exit code and the line count of the
-# claude output, not the output, PLAN-STORY-905), 2 on a bad argument, a bad ADLC file or a broken App setup, 3 when
+# Exit 0 when the session started (or on --dry-run), 1 when claude exited
+# with a code that is not 0 or gave no session id (1 line on stderr with the
+# exit code and the line count of the claude output, not the output,
+# PLAN-STORY-905, PLAN-STORY-1150), 2 on a bad argument, a bad ADLC file or a broken App setup, 3 when
 # the session of --resume still runs (no session started, or the copy stopped),
 # 4 when the state of the session of --resume cannot be read, 5 when a live
 # session of the name still runs after the stop, a stop failed, or the state
@@ -734,10 +735,15 @@ out="$(cd "$cwd" && "${cmd[@]}" 2>&1)" || claude_rc=$?
 # `claude --bg` prints `backgrounded · <id> · <name>` for the session that runs
 # now. Some builds print only `  claude attach <id>    open in this terminal`.
 # The note of a copy names the original in a `claude attach <id>` text before
-# that line, so the attach text counts only at the start of a line.
-id="$(printf '%s\n' "$out" | sed -n 's/.*backgrounded[^[:alnum:]]*\([[:alnum:]_-]*\).*/\1/p' | head -1 || true)"
-if [ -z "$id" ]; then
-  id="$(printf '%s\n' "$out" | sed -n 's/^[[:space:]]*claude attach \([^[:space:]]*\).*/\1/p' | head -1 || true)"
+# that line, so each form counts only at the start of a line. A claude that
+# exits with a code that is not 0 gives no id, also when its error text has
+# 1 of the forms (PLAN-STORY-1150).
+id=''
+if [ "$claude_rc" -eq 0 ]; then
+  id="$(printf '%s\n' "$out" | sed -n 's/^[[:space:]]*backgrounded[^[:alnum:]]*\([[:alnum:]_-]*\).*/\1/p' | head -1 || true)"
+  if [ -z "$id" ]; then
+    id="$(printf '%s\n' "$out" | sed -n 's/^[[:space:]]*claude attach \([^[:space:]]*\).*/\1/p' | head -1 || true)"
+  fi
 fi
 if [ -z "$id" ]; then
   # PLAN-STORY-905 (D-11404): no text of $out goes to stderr, because it can name a model of the
