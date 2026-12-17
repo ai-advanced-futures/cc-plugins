@@ -160,10 +160,15 @@ def last_profile(con, station):
     return dict(row) if row else None
 
 
+def known(profile):
+    """A profile that is there and has no `unknown` value (G5)."""
+    return profile is not None and all(profile[k] != "unknown" for k in KEYS)
+
+
 def scope_of(profiles):
     """G5: each key that is the same in each profile. With no such key, no profile or 1 unknown value: `factory`,
     because the unknown key can be the key that the stations share (D-12251)."""
-    if not profiles or any(p is None or any(p[k] == "unknown" for k in KEYS) for p in profiles):
+    if not profiles or not all(known(p) for p in profiles):
         return "factory"
     keys = [f"{k}={profiles[0][k]}" for k in KEYS if all(p[k] == profiles[0][k] for p in profiles)]
     return ";".join(keys) if keys else "factory"
@@ -289,12 +294,18 @@ def not_new(con, p, rec):
 
 
 def covered(con, rec):
-    """A hold covers a record in its scope, while active, or up to the time it closed."""
+    """A hold covers a record in its scope, while active, or up to the time it closed. An active hold of named keys
+    does not cover a record with no profile or with 1 `unknown` value, so a later group of such records opens a
+    `factory` hold (spec evaluation step 1, D-12372). A closed or released hold covers each record in its scope up to
+    its end (ADR-0051 decision 5)."""
     # The close time is `updated_at`: no write changes the row of a closed or released hold after the close.
     for h in holds(con, ACTIVE + ("closed", "released")):
         if not record_in_scope(con, h, rec):
             continue
-        if h["state"] in ACTIVE or rec["observed_at"] <= h["updated_at"]:
+        if h["state"] not in ACTIVE:
+            if rec["observed_at"] <= h["updated_at"]:
+                return True
+        elif h["scope"] in ("factory", EXECUTOR) or known(profile_of_record(con, rec)):
             return True
     return False
 
