@@ -32,6 +32,10 @@ redirection may write only below /tmp/, /private/tmp/ or the scratchpad folder.
 (real_redirects()), and a judge can make a new bare repository in a scratch folder and fetch into it
 (check_git_scratch()).
 
+The hook splits a command at each space and operator, also in quotes. So each word of a git command of a judge before
+the subcommand, and each word of its `git init`, must be a closed word (PLAN-STORY-1244, CLOSED_WORD): then the path
+and the subcommand that the hook checks are the path and the subcommand of git.
+
 Side effect (contract contracts-15): on each call of a subagent, when the last heartbeat of this hook for the session
 is older than 300 seconds, the hook starts `scripts/sofa-state session heartbeat --name <SOFA_SESSION_NAME>`
 detached. A heartbeat fault never changes the decision.
@@ -100,10 +104,27 @@ SHELL_WORDS = ("bash", "sh", "zsh", "dash", "ksh", "csh", "tcsh", "fish", "eval"
 TEXT_GT = "\x01"
 # A path word that the shell does not change: no variable, no glob, no brace and no `~`.
 PLAIN_PATH = re.compile(r"/[A-Za-z0-9._/@%+:,-]*")
+# A raw word (between 2 spaces) that the shell reads as 1 word with the text of dequote(): each quote closes in the word
+# and holds no space, no backslash and no other quote character (dequote() removes each one, also a `'` that is text in
+# `"..."`), and there is no backslash, no `$'` and no `$"`. A `$` with no quote after it passes (ADR-0008).
+CLOSED_WORD = re.compile(r"""(?:[^'"\\\s$]|\$(?!['"])|'[^'"\\\s]*'|"[^'"\\\s]*")+""")
+# An assignment word and the spaces before the next word. Its value can hold quoted spaces and operators, so
+# `A='b git status' git commit` is `git commit`. A `$(` in the value can hold no other `(`. The lookahead finds each
+# start, also in the value of another match.
+ASSIGNED = re.compile(r"""(?<![^\s;&|()`{!])(?=([A-Za-z_]\w*(?:\[[^]\s]*\])?\+?=(?:[^\s'"\\;&|()<>`$]|\\.|'[^']*'"""
+                      r"""|"(?:[^"\\$]|\\.|\$(?!\()|\$\([^()]*\))*"|\$\{[^}]*\}|\$\([^()]*\)|\$'(?:[^'\\]|\\.)*'"""
+                      r"""|\$(?![{'(]))*) +(?=\S))""", re.S)
+# Each match gives 1 more part to check. With no limit, a long text takes more time than Claude Code gives the hook.
+MAX_ASSIGNED = 100
+# A comment, and a backslash at the end of its line: the line after it is a new command.
+COMMENT_CONTINUED = re.compile(r"(?:^|[ \t;&|()`])#[^\n]*\\\n", re.M)
 # The options of the `git init --bare` of a judge. The value of `-b` is the next word.
 GIT_INIT_OPTION = re.compile(r"-q|--quiet|--initial-branch=[A-Za-z0-9._/-]+|--object-format=sha(?:1|256)")
 BARE_FIXTURE = ("a fetch with a refspec writes only into a bare repository below /tmp/, /private/tmp/ or the scratchpad "
                 "folder; make it with `git init --bare <path>` first")
+OPEN_GIT_WORD = ("each word of a git command of a judge before the subcommand is closed: its quotes close in the word "
+                 "and hold no space, newline or other quote, it is not empty, and it has no backslash, no `{`, `<` or "
+                 "`>`, and no open `${` or `$[`")
 
 
 class Refuse(Exception):
@@ -190,6 +211,29 @@ def dequoted_words(text):
     return [w for w in (dequote(w) for w in text.split(" ")) if w]
 
 
+def closed(word):
+    """True when the raw word is a closed word (CLOSED_WORD) that dequote() does not make empty."""
+    return bool(CLOSED_WORD.fullmatch(word) and dequote(word))
+
+
+def makes_words(word):
+    """True when the shell can give git other words than the text of a closed raw word: the word has a `{`, `<` or `>`
+    (a brace expansion or a redirection, with `eval` also in quotes), or it opens a `${` or a `$[` that can hold the
+    next words (`${D:-a status x}` is 1 expansion). `${D}` is a value that the hook cannot see, and passes."""
+    return bool(re.search(rf"[{{<>{TEXT_GT}]|\$\[", re.sub(r"""\$\{[^{}'"]*\}""", "", word)))
+
+
+def closed_raw(part, words):
+    """(the raw words of `part` from the program on, the position in them of each item of `words`), or (None, None).
+    `words` are the last words of dequoted_words(part), which drops each raw word that dequote() makes empty."""
+    raw = [w for w in part.split(" ") if w]
+    keep = [k for k, w in enumerate(raw) if dequote(w)]
+    if not words or len(keep) < len(words):
+        return None, None
+    keep = keep[len(keep) - len(words):]
+    return raw[keep[0]:], [k - keep[0] for k in keep]
+
+
 def base(words):
     """The words with the first word as a base name: `.../scripts/sofa-state x` is `sofa-state x`."""
     if words and "/" in words[0]:
@@ -244,8 +288,19 @@ def starts(words):
 
 
 def joined(cmd):
-    """The command text with each backslash-newline (a continued line) as 1 space."""
-    return re.sub(r"\\\r?\n", " ", cmd).strip()
+    """The command text with each continued line as 1 space.
+
+    The shell removes a backslash-newline, so with no space beside it 2 words become 1 word: a backslash stays, so the
+    word is not a closed word. The line continues only after an odd number of backslashes: after `\\\\` or a
+    backslash-CR the newline stays, because it ends the command. The strip takes only the white space that ends a word
+    in the shell: a vertical tab or a no-break space is a part of a path."""
+    def join(m):
+        slashes, i, j = m.group(1), m.start(), m.end()
+        if len(slashes) % 2 == 0:
+            return m.group()
+        spaced = len(slashes) == 1 and (cmd[i - 1:i] in (" ", "\t") or cmd[j:j + 1] in (" ", "\t"))
+        return " " if spaced else slashes + " "
+    return re.sub(r"(?<!\\)(\\+)\n", join, cmd).strip(" \t\r\n")
 
 
 def real_redirects(text):
@@ -293,11 +348,20 @@ def bash_forms(cmd):
     parts, at, pos = [], [], 0
     for start, end in [*(m.span() for m in CUT.finditer(text)), (len(text), len(text))]:
         p = text[pos:start]
-        if p.strip():
-            at.append(pos + len(p) - len(p.lstrip()))
-            parts.append(p.strip())
+        if p.strip(" "):
+            at.append(pos + len(p) - len(p.lstrip(" ")))
+            parts.append(p.strip(" "))
         pos = end
     plain = [first_word(p.split(" ")) for p in parts]
+    # starts() finds the command after a plain assignment. With a space or an operator in the value, it does not.
+    after = [m.end(1) + 1 for m in ASSIGNED.finditer(text)
+             if CUT.search(m.group(1)) or not ASSIGN.fullmatch(m.group(1))]
+    if len(after) > MAX_ASSIGNED:
+        raise Refuse(f"more than {MAX_ASSIGNED} assignments with a space or an operator in the value")
+    for start in after:
+        cut = CUT.search(text, start)
+        parts.append(text[start:cut.start() if cut else len(text)].strip(" "))
+        at.append(start)
     norm, cands = [], []
     for p, i in zip(parts, at):
         for words in (p.split(" "), dequoted_words(p)):
@@ -316,6 +380,8 @@ def bash_forms(cmd):
 def check_bash(rs, cmd, data):
     if not isinstance(cmd, str) or not cmd.strip():
         raise Refuse("Bash with no command text")
+    if COMMENT_CONTINUED.search(cmd):
+        return "a comment line ends with a backslash: the next line is a new command, so remove the backslash"
     text, marked, plain, norm, cands = bash_forms(cmd)
     if rs["simple_only"] and COMPOUND.search(joined(cmd)):
         return "only a simple command is allowed (no ; && || | ` $( > or newline)"
@@ -460,6 +526,8 @@ def check_git_scratch(words, ctx, part, at, refused):
     if not init and canonical(words)[1:2] != ["fetch"]:
         return refused
     what = "a git init of a judge" if init else "a fetch with a refspec of a judge"
+    if "\r" in ctx.data["tool_input"]["command"]:
+        return f"{what} has no carriage return: the shell keeps it in the path"
     # git itself is the command, with no wrapper and no assignment: `xargs` adds words, and HOME= selects a git config.
     if len(dequoted_words(part)) != len(words) or re.search(r"\\|\$['\"]", part):
         return f"{what} has no wrapper and no assignment before it, and no backslash"
@@ -472,6 +540,9 @@ def check_git_scratch(words, ctx, part, at, refused):
         return f"{what} has no pipe and no & after it, because the next part then runs at the same time"
     before = re.sub(r"[0-9]?>&[0-9]+(?=\s|$)", "", ctx.marked[:at]).strip()
     if init:
+        raw, _ = closed_raw(part, words)
+        if raw is None or not all(closed(w) for w in raw[1:]):
+            return "each word of `git init` is closed: its quotes close in the word, and it has no space and no backslash"
         return f"{what} is the first part of the command" if before else git_init_path(words, ctx)[1]
     m = re.match(r"git (?:-C |--git-dir[ =])(\S+) fetch(?: |$)", " ".join(words))
     path = m.group(1) if m else ""
@@ -492,12 +563,22 @@ def check_program(rs, prog, words, ctx, part, at):
     if len(words) == 1:
         return f"{prog} with no arguments is not allowed (xargs or a pipe can give them)"
     if prog == "git":
+        raw, pos = closed_raw(part, words)
         i = 1
         while i < len(words) and words[i].startswith("-"):
             opt = words[i].split("=", 1)[0]
             if opt not in GIT_JUDGE_OPTIONS:
                 return f"the git option {opt} before the subcommand is not allowed"
             i += 2 if words[i] in GIT_VALUE_OPTIONS else 1
+        if raw is None:
+            return OPEN_GIT_WORD
+        sub = pos[i] if i < len(pos) else len(raw)  # the position of the subcommand
+        if not all(closed(w) and not makes_words(w) for w in raw[1:sub]):
+            return OPEN_GIT_WORD
+        # A continued line makes `git diff` and `tool` the command `git difftool`. A backslash at the end of the part
+        # joins no word (`grep 'git log\|x'`).
+        if sub + 1 < len(raw) and raw[sub].endswith("\\"):
+            return "the subcommand of git has no backslash: the shell joins it to the next word"
     canon = canonical(words)
     text = " ".join(canon)
     if any(rx.search(text) for rx in rs["programs"][prog]):
