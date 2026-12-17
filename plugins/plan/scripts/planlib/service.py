@@ -62,6 +62,7 @@ class Service:
         return copy.deepcopy(event) if self._holds(record) else self._without_tokens(event)
 
     def view(self, record, records):
+        records = records if isinstance(records, model.Records) else model.Records(records)
         token = record.get("claim_token")
         result = self._without_tokens(record)
         if token and self._holds(record):
