@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.12.34
+
+- A survey with a rating below 1 (for example a 0-to-5 or a 0-to-10 scale, or a blank that the export wrote as `0`) now stops `survey_adapter.py apply` with exit 1 and 1 line. The line names the source column, the need and the value, and gives the rescale: `x × 0.8 + 1` for 0 to 5 (it gives 1 to 5), `x × 0.9 + 1` for 0 to 10 (it gives 1 to 10). Before, the adapter wrote a value such as `-1.25` with no message, and phase 6 gave wrong scores. A rating above the top of its scale (for example `11` on a 1-to-10 scale) stops it the same way. A refused `apply` writes no file. `propose` shows the same line as a warning in the column map. `discover` writes the line to `execution-log.md`, gives estimated scores, and shows the line at the checkpoint. To use the survey, change the scale of the named column, or correct the named rating, in the survey file, and answer refine.
+
 ## 1.12.33
 
 - A survey file with a blank, NaN or infinite rating, or a rating that is text, now stops `run_phase_6.py` with 1 line that names the column and the need. Before, phase 6 gave scores with a gap and no message.
