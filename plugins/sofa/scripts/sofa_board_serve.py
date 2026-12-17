@@ -104,6 +104,10 @@ class Live:
         with self.lock:
             return self.version, self.digest, self.data
 
+    def plan_items(self):
+        """The Plan items of the data now (`live-data` counts each story from them, PLAN-STORY-794)."""
+        return self._plan[0]
+
     def tick(self):
         """One pass of the detectors. It returns True when it published new data or a new stamp. A failed read keeps the
         last data, sets `error` and returns False; a good pass clears `error`."""

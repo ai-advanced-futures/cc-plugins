@@ -55,9 +55,9 @@
 # An error is shown with its text when its class is named `BoardError` or `PlanFailure`, found by name, because `sofa-board` loads its own copy of each module.
 #
 # `sofa-board live-shell`, `live-data` and `live-stop`, `sofa_board_live.py` (slice F of the sofa Board, same spec, section 4.6, as changed on 2026-12-06): the live artifact, published from files.
-# A session has no `ArtifactData` tool (D-9895) and the `db_write` tool takes the data inline (about 150k output tokens for 500 KB), so a refresh sends `index.html` and `data.json` from disk with `publish_files`.
-# `live-shell --out FILE` writes the template with the adapter `artifact` (no data): the page fetches `data.json` and `live.json` beside it each 30 seconds and draws only when the text of `data.json` changed.
-# `live-data --out DIR [--since CHANGE] [--since-at TIME] [--quiet-min N]` takes 1 build of the data (`Live`, so the same detectors, scrub and private-value guard as `serve`), prints the `change` digest (the data with its stamps left out) and writes `data.json` (the data lines) and `state.json` (`taken_at`, `as_of`, `main_head`, `digest`, `change`, `bytes`).
+# A session has no `ArtifactData` tool (D-9895) and the `db_write` tool takes the data inline (about 150k output tokens for 500 KB), so a refresh sends `data.json`, and `index.html` when the page changed, from disk with `publish_files`.
+# `live-shell --out FILE` writes the template with the adapter `artifact` (no data and no stamp): the page fetches `data.json` and `live.json` beside it each 30 seconds and draws only when the text of `data.json` changed.
+# `live-data --out DIR [--since CHANGE] [--since-at TIME] [--quiet-min N]` takes 1 build of the data (`Live`, so the same detectors, scrub and private-value guard as `serve`), prints the `change` digest (the data with its stamps left out) and writes `data.json` (the data lines of the small form) and `state.json` (`taken_at`, `as_of`, `main_head`, `digest`, `change`, `bytes`, `page`).
 # Exit 3 and no file when `change` is `--since` and the last write (`--since-at`) is younger than 30 minutes (`QUIET_MINUTES`); after that it writes again with a new stamp, so the page does not show a quiet Board as stale.
 # It refuses `--cache`.
 # `.sofa/board-live-memo.json` (mode 600) keeps the forecast memo between runs; `live-data` only reads it.
@@ -69,7 +69,7 @@
 # At its end it removes its memo `.tmp` file (PLAN-STORY-1007).
 # `.sofa/board-live-prs.json` (mode 600) keeps the PRs that it read, so the next run reads only the PRs changed since the newest update time in the file, less 10 minutes; the file is a cache: a bad file gives a full read, and a failed read does not change it (PLAN-STORY-878).
 # `live-stop --out FILE` writes `live.json` (`{"stopped_at": <ISO time>}`): published beside the page, it makes the page say that it is not live since then.
-# The role `board-writer` (`../references/roles/board-writer.md`) publishes `index.html` and `data.json` with `publish_files` and keeps `board.live.url` and `board.live.versions` (`change`, `at`, `digest`) in the state store; `../commands/board.md` is `/sofa:board`.
+# The role `board-writer` (`../references/roles/board-writer.md`) publishes `data.json`, and `index.html` when it changed, with `publish_files` and keeps `board.live.url` and `board.live.versions` (`change`, `at`, `digest`, `page`) in the state store; `../commands/board.md` is `/sofa:board`.
 # Tests: `../tests/test_sofa_board_live.py`.
 # END NOTES
 """sofa-board: the sofa Board, a product dashboard (slice C of the spec
@@ -517,6 +517,8 @@ def cmd_live_stop(a):
 def cmd_live_data(a):
     """`live-data --out DIR [--since CHANGE] [--since-at TIME]`: `data.json` and the state of the live artifact. It prints the
     change digest. It writes nothing and exits 3 when the content is the content of SINCE and the last write is young.
+    The data is the small form (`small_data`). Over DATA_LIMIT bytes it writes nothing, prints the size and exits 4, because
+    a session must read the whole file before it publishes it (PLAN-STORY-794).
     It keeps the PRs that it read in .sofa/board-live-prs.json, so the next run reads only the changed PRs."""
     if a.cache:
         raise BoardError("live-data reads Plan and GitHub live; it takes no --cache")
@@ -535,13 +537,18 @@ def cmd_live_data(a):
     if live.data is None:
         raise BoardError("the read failed: %s" % live.error)
     # no save of the memo: the forecast-job child is its only writer (PLAN-STORY-943, D-11256)
-    change = sofa_board_live.change_digest(live.data)
+    data = sofa_board_live.small_data(live.data, live.plan_items())
+    too_big = sofa_board_live.over_limit(data)
+    if too_big:
+        stop(too_big)
+        return 4
+    change = sofa_board_live.change_digest(data)
     print(change)
     since, since_at = sofa_board_live.parse_since(a.since, a.since_at)
     now = dt.datetime.now(dt.timezone.utc)
     if sofa_board_live.unchanged(change, since, since_at, now, a.quiet_min):
         return 3
-    sofa_board_live.write_live(a.out, live.data, change, now)
+    sofa_board_live.write_live(a.out, data, change, now)
     return 0
 
 

@@ -6,21 +6,27 @@ its command line.
 The artifact is published from files. A team session and a person's session have no `ArtifactData` tool (D-9895), and the
 `db` tool of the claude-artifacts server takes the data inline: a Board of 500 KB costs about 150k output tokens. The
 `publish_files` tool sends files from disk, and an artifact page may fetch the files beside it, so a refresh replaces
-`data.json` and costs no token for the data. The spike of 2026-12-06 showed that an open page, with no reload, reads the
+`data.json`. The spike of 2026-12-06 showed that an open page, with no reload, reads the
 `data.json` of a later publish.
 
 `live-shell` writes the page (`index.html`, the adapter `artifact`: it fetches `data.json` and `live.json` each 30 seconds).
 `live-data` writes `data.json` (the data text) and `state.json` (what the writer keeps). `live-stop` writes `live.json`,
 the file that makes the page say that it is not live since a time.
 
-Two digests:
+`publish_files` publishes a file that Claude did not write only after Claude reads the whole file, so `data.json` holds a
+small form of the data (`small_data`, PLAN-STORY-794): short lists and exact counts. `sofa-board serve` keeps the full data.
+
+Three digests:
 
 - `digest` is the digest of the data text of this write. It changes at each write, because the text holds the stamp `asOf`.
 - `change` is the digest of the data with the stamps left out (`sofa_board_serve.stable`). It changes only when the
   content changes. The writer keeps it as `since`: a tick with the same `change` writes nothing (exit 3) while the last
   write is younger than `QUIET_MINUTES`. After that the data is written again with a new stamp, so the page does not show
   a quiet Board as stale (it marks data older than 2 hours on the artifact).
+- `page` is the digest of `index.html`. The page has no stamp, so it changes only when the plugin changes, and a tick
+  publishes it only then.
 """
+import collections
 import datetime as dt
 import importlib.machinery
 import importlib.util
@@ -33,6 +39,7 @@ import time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 QUIET_MINUTES = 30
+DATA_LIMIT = 40_000  # bytes of data.json: 1 default `Read` returns at most 25,000 tokens (PLAN-STORY-794, D-12615)
 FORECAST_LIMIT = 900  # seconds; the limit of 1 forecast-job child (PLAN-STORY-943)
 MEMO_FILE = "board-live-memo.json"
 JOB_FILE = "board-live-forecast-job.json"
@@ -57,11 +64,136 @@ def change_digest(data):
     return sofa_live.digest16(json.dumps(sofa_board_serve.stable(data), sort_keys=True))
 
 
-def shell_page(now=None):
-    """The page of the live artifact: the template with the adapter `artifact` and no data. The page holds only a stamp of
-    its own build; the data comes from the `data.json` beside it."""
-    now = now or dt.datetime.now(dt.timezone.utc)
-    return sofa_board.build_page({"asOf": now.isoformat(), "mainHead": "0000000", "title": "Board"}, adapter="artifact")
+def shell_page():
+    """The page of the live artifact: the template with the adapter `artifact`, no data and no stamp, so 2 runs of 1 plugin
+    version give the same text. The data, with its time, comes from the `data.json` beside it."""
+    page = sofa_board.build_page({"asOf": "1970-01-01T00:00:00Z", "mainHead": "0000000", "title": "Board"}, adapter="artifact")
+    return sofa_board.STAMP.sub("", page, count=1)
+
+
+# ---------------------------------------------------------------- the small data form (PLAN-STORY-794, D-12614)
+
+# The Plan states of a story that is listed. The page puts each other story that is not done or released in Backlog (its
+# function `tally`), so a new cut that leaves out 1 of these states must also change the page.
+LISTED_STATES = ("ready", "claimed", "in_progress", "in_review", "blocked")
+CLOSED_STATES = ("done", "released", "cancelled")  # a feature with only these stories is not listed
+TIMELINE_DAYS = 60
+STORY_KEYS = ("id", "title", "feature", "milestone", "state", "col", "owner", "blockedBy", "openPrs")
+REF_KEYS = ("id", "feature", "milestone", "state", "col")  # no title: the page shows the id
+FEATURE_KEYS = ("id", "title", "milestone")
+
+
+def _pick(record, keys):
+    return {k: record.get(k) for k in keys}
+
+
+def closed_column(n):
+    """The column of a feature whose stories are all closed, from N (its stories by Plan state), as the page gives it."""
+    if n.get("cancelled"):
+        return "backlog"
+    return "done" if n.get("done") else "released"
+
+
+def default_choice(forecast):
+    """The key of the scenario that the page shows first: its defaults 2 implementers and weight 1, else the first choice of
+    the file, with the gate closed."""
+    def pick(values, want):
+        return want if want in values else values[0]
+    weight = sofa_board.sofa_board_forecast.weight_key(pick(forecast["weights"], 1))
+    return f"{pick(forecast['implementers'], 2)}|{weight}|now"
+
+
+def bucket(chance):
+    """The group of a story in `What finishes by` of the page (its function `buckets`), from [chance done, chance started]."""
+    if chance[0] >= 0.7:
+        return "likely"
+    if chance[0] >= 0.3:
+        return "could"
+    return "started" if chance[1] >= 0.3 else "none"
+
+
+def small_forecast(forecast, stories, listed, features):
+    """FORECAST with only the default scenario, and in it only the LISTED stories and FEATURES (sets of ids). `cut` of the
+    scenario counts the open STORIES that are not listed, by the group of the page. A forecast that is off stays as it is."""
+    if not forecast.get("scenarios"):
+        return forecast
+    key = default_choice(forecast)
+    full = forecast["scenarios"][key]
+    cut = collections.Counter(bucket(full["stories"].get(s["id"], (0, 0))) for s in stories
+                              if s["id"] not in listed and s["col"] not in sofa_board.sofa_board_forecast.DONE)
+    scenario = dict(full, stories={k: v for k, v in full["stories"].items() if k in listed},
+                    features={k: v for k, v in full["features"].items() if k in features}, cut=dict(sorted(cut.items())))
+    return dict(forecast, scenarios={key: scenario}, totals={key: forecast["totals"][key]})
+
+
+def named_ids(data, stories):
+    """The ids of the stories that the page needs to name or to count as held: the blockers of STORIES, the stories that an
+    open waiting row or the `outside` of the forecast holds, and the road to the focus story."""
+    ids = {b for s in stories for b in s["blockedBy"]} | set(data["forecast"].get("outside") or {}) | set(data["demo"]["path"])
+    for row in data["waiting"]:
+        if row.get("status") == "open":
+            ids.update(row.get("blocks") or [])
+    return ids
+
+
+def small_data(data, items):
+    """The small form of DATA (`sofa_board.build_data`) for the live artifact. ITEMS are the Plan items that DATA comes from:
+    DATA does not list an old done story, and `n` counts it. Each count of the page stays exact, only the lists get shorter:
+
+    - `n` of `counts`, of a milestone and of a feature: all its stories by Plan state;
+    - `at` of a feature with a story in another milestone: its `n` by milestone, for the feature filter of the page;
+    - `cut`: the features that are not listed by column (also `cut` of a milestone), and the days that the timeline lost;
+    - `refs`: short records of the stories that are not listed and that the page names or counts as held."""
+    to_id = sofa_board.link_ids(items)
+    by_feature, by_milestone = collections.defaultdict(collections.Counter), collections.defaultdict(collections.Counter)
+    by_both: dict = collections.defaultdict(lambda: collections.defaultdict(collections.Counter))
+    for item in items:
+        fields, state = item["fields"], item["effective_state"]
+        if fields.get("type") != "Story":
+            continue
+        feature, milestone = to_id(fields.get("parent")), to_id(fields.get("milestone"))
+        by_feature[feature][state] += 1
+        by_milestone[milestone][state] += 1
+        by_both[feature][milestone][state] += 1
+
+    def counts(n):
+        return dict(sorted(n.items()))
+
+    def all_of(groups):
+        return counts(sum(groups.values(), collections.Counter()))
+    stories = [_pick(s, STORY_KEYS) for s in data["stories"] if s["state"] in LISTED_STATES]
+    listed = {s["id"] for s in stories}
+    features, cut_of = [], collections.defaultdict(collections.Counter)
+    for f in data["features"]:
+        n = by_feature.get(f["id"])
+        if not n:
+            continue  # the page shows no feature with no story
+        if any(state not in CLOSED_STATES for state in n):
+            features.append(dict(_pick(f, FEATURE_KEYS), n=counts(n)))
+            at = by_both[f["id"]]
+            if set(at) != {f["milestone"]}:
+                features[-1]["at"] = {m: counts(at[m]) for m in sorted(m for m in at if m)}
+        else:
+            cut_of[f["milestone"]][closed_column(n)] += 1
+    names = named_ids(data, stories) - listed
+    timeline = data["timeline"]
+    small = {k: v for k, v in data.items() if k != "rates"}
+    small.update(
+        counts=dict(data["counts"], n=all_of(by_milestone)),
+        milestones=[dict(m, n=counts(by_milestone[m["id"]]), cut=counts(cut_of[m["id"]])) for m in data["milestones"]],
+        features=features, stories=stories, timeline=timeline[-TIMELINE_DAYS:],
+        forecast=small_forecast(data["forecast"], data["stories"], listed, {f["id"] for f in features}),
+        refs=[_pick(s, REF_KEYS) for s in data["stories"] if s["id"] in names],
+        cut={"features": all_of(cut_of), "days": max(0, len(timeline) - TIMELINE_DAYS)})
+    return small
+
+
+def over_limit(data, limit=DATA_LIMIT):
+    """The error line when the text of DATA is over LIMIT bytes, else None."""
+    size = len(sofa_board.data_lines(data).encode("utf-8"))
+    if size <= limit:
+        return None
+    return f"the data of the live artifact is {size} bytes, over the limit of {limit} bytes; nothing was written"
 
 
 def parse_since(since, since_at):
@@ -99,7 +231,8 @@ def write_live(out_dir, data, change, now=None):
     with open(os.path.join(out_dir, "data.json"), "w", encoding="utf-8") as f:
         f.write(text)
     state = {"taken_at": now.isoformat(), "as_of": data.get("asOf"), "main_head": data.get("mainHead"),
-             "digest": sofa_live.digest16(text), "change": change, "bytes": len(text.encode("utf-8"))}
+             "digest": sofa_live.digest16(text), "change": change, "bytes": len(text.encode("utf-8")),
+             "page": sofa_live.digest16(shell_page())}
     with open(os.path.join(out_dir, "state.json"), "w", encoding="utf-8") as f:
         json.dump(state, f, sort_keys=True)
     return state
