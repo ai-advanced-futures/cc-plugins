@@ -18,6 +18,10 @@
 # It never blocks.
 # When `sofa_inbound.py` is not there, the item is `unknown` with the fix `update the sofa plugin`.
 #
+# `readiness.py`, item `enterworktree-allow` (area claude, PLAN-STORY-1258): the entry `EnterWorktree` in `permissions.allow` of `.claude/settings.local.json` of the main folder, from `sofa_worktree_allow.py` (loaded with `SourceFileLoader`).
+# It is `ok`, `missing`, `wrong` (the file cannot be used) or `unknown`, it never blocks, and its detail says that the entry removes no question.
+# When `sofa_worktree_allow.py` is not there, the item is `unknown` with the fix `update the sofa plugin`.
+#
 # `readiness.py`, item `definition-of-done` (slice H of the sofa Board): the file that `gates.file` or the row `Done checklist file` names passes the strict reader of `sofa_board.py` (`missing`, `wrong` or `unknown`; the fix is `/sofa:setup`, step 5.9; it never blocks, makes no Plan or GitHub call and writes no file).
 # `skills/setup/SKILL.md` asks for it in step 3 (the rows `Definition of done` and `Exemptions`) and in step 5.9, in plain words.
 #
@@ -313,6 +317,7 @@ def check_claude(repo):
     else:
         items.append(item("advisor", "claude", "wrong", "advisor is off", "/advisor"))
     items.append(inbound_item(repo))
+    items.append(worktree_allow_item(repo))
     return items
 
 
@@ -335,6 +340,27 @@ def inbound_item(repo):
         return item("cross-session-inbound", "claude", "unknown",
                     "cannot check crossSessionInbound: %s" % type(err).__name__, "report the error")
     return item("cross-session-inbound", "claude", status, detail, fix)
+
+
+def worktree_allow_item(repo):
+    """The item enterworktree-allow (PLAN-STORY-1258): the EnterWorktree entry of the main folder."""
+    import importlib.machinery
+    import importlib.util
+    script = Path(__file__).resolve().parent / "sofa_worktree_allow.py"
+    try:
+        loader = importlib.machinery.SourceFileLoader("sofa_worktree_allow_readiness", str(script))
+        spec = importlib.util.spec_from_loader(loader.name, loader)
+        mod = importlib.util.module_from_spec(spec)
+        loader.exec_module(mod)
+    except (OSError, SyntaxError, ImportError, AttributeError):
+        return item("enterworktree-allow", "claude", "unknown", "sofa_worktree_allow.py is not beside readiness.py",
+                    "update the sofa plugin")
+    try:
+        status, detail, fix = mod.item_for(Path(main_folder(repo.root) or repo.root))
+    except Exception as err:  # the guard of run_checks, for 1 item
+        return item("enterworktree-allow", "claude", "unknown",
+                    "cannot check the EnterWorktree entry: %s" % type(err).__name__, "report the error")
+    return item("enterworktree-allow", "claude", status, detail, fix)
 
 
 def code_folders(root):

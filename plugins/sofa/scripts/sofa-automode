@@ -367,27 +367,31 @@ def merged(settings, mark, lists, notes):
     return block
 
 
-def write_settings(path, settings, stamp):
-    """Copy the file, then replace it through a temporary file. Return the copy path."""
-    copy = None
+def write_settings(path, settings, stamp, copy=True):
+    """Copy the file, then replace it through a temporary file. Return the copy path.
+
+    With copy=False there is no copy, and the function returns None (PLAN-STORY-1258: git can see the name of a
+    copy beside .claude/settings.local.json, and that file can hold secrets)."""
+    saved = None
     mode = 0o600
     path = path.resolve()  # a symbolic link stays a link: the file that it names changes
     try:
         if path.exists():
             mode = stat.S_IMODE(path.stat().st_mode)
-            copy = path.with_name(f"{path.name}.sofa-copy-{stamp}")
-            n = 1
-            while True:
-                try:
-                    fd = os.open(copy, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-                    break
-                except FileExistsError:
-                    n += 1
-                    if n > 99:
-                        raise Fail("a copy of the settings file is there already; no change")
-                    copy = path.with_name(f"{path.name}.sofa-copy-{stamp}-{n}")
-            with os.fdopen(fd, "wb") as f:
-                f.write(path.read_bytes())
+            if copy:
+                saved = path.with_name(f"{path.name}.sofa-copy-{stamp}")
+                n = 1
+                while True:
+                    try:
+                        fd = os.open(saved, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                        break
+                    except FileExistsError:
+                        n += 1
+                        if n > 99:
+                            raise Fail("a copy of the settings file is there already; no change")
+                        saved = path.with_name(f"{path.name}.sofa-copy-{stamp}-{n}")
+                with os.fdopen(fd, "wb") as f:
+                    f.write(path.read_bytes())
         else:
             path.parent.mkdir(parents=True, exist_ok=True)
         fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=".settings-", suffix=".tmp")
@@ -405,7 +409,7 @@ def write_settings(path, settings, stamp):
         except OSError:
             pass
         raise Fail(f"cannot write the settings file ({type(e).__name__}); no change")
-    return copy
+    return saved
 
 
 def broad_rules(settings):

@@ -64,7 +64,7 @@ The default run does this step only for the items with `blocks_start` true. Use 
 
 There are 3 kinds of fix:
 
-- **The skill does it** (a script or a file change): add `.sofa/` to `.git/info/exclude`; `scripts/sofa-state init`; `knowledge.py registry add <name> --path <path>` for a brain folder that exists but is not registered; install the scheduler cron line (step 4); write `docs/adlc.md` (step 3); set `crossSessionInbound` with `sofa_inbound.py set` (step 5.10).
+- **The skill does it** (a script or a file change): add `.sofa/` to `.git/info/exclude`; `scripts/sofa-state init`; `knowledge.py registry add <name> --path <path>` for a brain folder that exists but is not registered; install the scheduler cron line (step 4); write `docs/adlc.md` (step 3); set `crossSessionInbound` with `sofa_inbound.py set` (step 5.10); add `EnterWorktree` to `permissions.allow` with `sofa_worktree_allow.py set` (step 5.11).
 - **The user runs a command** (built-in commands and `disable-model-invocation` skills that you cannot run): show the command with the `$ ` prefix on its own line, wait for the user to say it is done, then check again. Examples: `/init`, `/config` (autocompact, project instructions), `/advisor`, `/code-review:setup` (the review contract; it writes files in the working tree, so land them on `main` as the next kind of fix says), `/auto-mode-setup`, `/knowledge:setup`, `/architecture:setup`, `/system-design:setup`, `/business-domain:setup`, `/product:setup`, `gh auth login`, `claude plugin install <plugin>@<marketplace>`.
 - **A change in the repository** (a router `CLAUDE.md`, a `.gitignore` line, a project `verify` skill): make it in a worktree, open a PR, and tell the user. In a named run on a repository with a running team, send it to the orchestrator as a `TASK` for the designer instead.
 
@@ -211,6 +211,12 @@ Read `<skill folder>/references/setup/step-5-9-definition-of-done.md` in full be
 Do this step in a named run: the user names this step or the readiness item `cross-session-inbound`. Do it also when step 2 sends the run here.
 
 Read `<skill folder>/references/setup/step-5-10-cross-session-messages.md` in full before the first action of this step.
+
+## Step 5.11 — The EnterWorktree permission (any time)
+
+Do this step in a named run: the user names this step or the readiness item `enterworktree-allow`. Do it also when step 2 sends the run here.
+
+Read `<skill folder>/references/setup/step-5-11-enterworktree-permission.md` in full before the first action of this step.
 
 ## Step 6 — The human team
 
