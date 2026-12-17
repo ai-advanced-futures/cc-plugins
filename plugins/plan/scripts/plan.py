@@ -21,6 +21,7 @@ import yaml
 from planlib import ItemError, NoTextError, PlanError, model
 from planlib.proc import scrub
 from planlib.beads import BeadsError, has_marker
+from planlib import compact as store_compact
 from planlib.migration import apply as import_snapshot, preview
 from planlib.service import Service
 from planlib.sources import PRD, _json_value, snapshot
@@ -88,6 +89,14 @@ def parser():
     backup.add_argument("--timeout", help="time limit of this push in seconds, from 1 to 3600; default: PLAN_BACKUP_TIMEOUT")
     backup.add_argument("--auto", choices=("on", "off"),
                         help="save the remote and the automatic push after each content write; no push now")
+    compact = command("compact", "make the local store smaller and replace the backup ref with 1 forced push; "
+                                 "only the operator runs it (PLAN-STORY-1191)")
+    compact.add_argument("--remote", help="the backup remote; it must be the backup remote of the profile when "
+                                           "the profile has one; default: that remote")
+    compact.add_argument("--timeout", help="the limit of each of the 2 pushes in seconds, from 1 to 3600; "
+                                           "default: PLAN_BACKUP_MAX_TIMEOUT")
+    compact.add_argument("--confirm-replace-backup", action="store_true",
+                         help="confirm the replacement of refs/dolt/data on the remote")
     command("describe", "show selected store identity and supported operations")
     prd = command("prd", "read Product requirements without running Product")
     prd.add_argument("id", nargs="?")
@@ -411,6 +420,9 @@ def execute(args):
                 raise PlanError("backup --timeout is for a push; --auto saves a setting and makes no push")
             return workspace.configure_backup(args.remote, args.auto == "on"), 0
         return workspace.backup(args.remote, push_seconds(args.timeout)), 0
+    if command == "compact":
+        return store_compact.compact(workspace, actor=args.actor, confirm=args.confirm_replace_backup,
+                                     remote=args.remote, timeout=compact_seconds(args.timeout)), 0
     if command == "jira":
         return execute_jira(args, workspace)
     if command == "github":
@@ -489,7 +501,7 @@ def execute(args):
                 "writes": "single-machine Plan callers",
                 "operations": ["list", "show", "new", "set", "body", "link", "unlink", "accept-drift", "assign",
                                "status", "claim", "heartbeat", "release", "expire", "ready", "check", "migrate",
-                               "recover", "unshare", "backup", "github", "jira", "server", "lock"],
+                               "recover", "unshare", "backup", "compact", "github", "jira", "server", "lock"],
                 "group_claims": False, "factory_activated": False, "backup": workspace.backup_status(),
                 "store": store}, 0
     if command == "prd":
@@ -654,6 +666,14 @@ def push_seconds(raw):
     return value
 
 
+def compact_seconds(raw):
+    """Read the value of compact --timeout. A bad value is a refusal (exit 2)."""
+    try:
+        return push_seconds(raw)
+    except PlanError:
+        raise store_compact.Refused("compact refused: --timeout needs a number of seconds from 1 to 3600") from None
+
+
 def main(argv=None):
     args = parser().parse_args(argv)
     if args.command == "new" and args.title is None and not _security_type(args.type):
@@ -661,7 +681,7 @@ def main(argv=None):
         args.new_parser.error("the following arguments are required: --title")
     try:
         result, code = execute(args)
-    except NoTextError as exc:
+    except (NoTextError, store_compact.Refused) as exc:
         # Issue 4910: a refusal of free text, before any store write. The exit code is the one of a usage error.
         print(f"plan: {exc}", file=sys.stderr)
         return 2

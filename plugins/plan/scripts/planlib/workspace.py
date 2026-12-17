@@ -133,6 +133,10 @@ def integrity_warning(integrity) -> str | None:
             "grows more; a person can push with backup --timeout SECONDS (with SOFA_PLAN_TIMEOUT above it)")
 
 
+COMPACT_JOURNAL = "plan-compact.json"  # the journal of `compact` (PLAN-STORY-1191)
+COMPACT_JOIN_SECONDS = 120.0  # the part of the hold limit of `compact` for the copy and the join
+COMPACT_OPEN = ("a compact run is not complete: the store is joined and the backup has the old data, so each normal "
+                "push fails; it continues only with a new TASK of the orchestrator for the operator station")
 LOCK_MARGIN = 20.0  # the lock budget of a content write is this much below the lock wait of another session
 READ_RETRY_PAUSE = 0.2  # the pause between 2 tries of a read with no lock (PLAN-STORY-851)
 READ_RETRY_DEFAULT = 5.0
@@ -249,6 +253,22 @@ def push_lock(beads_dir: Path, timeout: float) -> PushLock:
         os.close(descriptor)
         raise
     return PushLock(descriptor)
+
+
+def read_compact_journal(beads_dir: Path) -> dict | None:
+    """The journal of `compact`, or None when no run is open (the usual case: 1 stat)."""
+    path = beads_dir / COMPACT_JOURNAL
+    if path.is_symlink():
+        raise PlanError("the journal " + COMPACT_JOURNAL + " is a symbolic link")
+    if not path.exists():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise PlanError("the journal " + COMPACT_JOURNAL + " cannot be read") from None
+    if not isinstance(data, dict):
+        raise PlanError("the journal " + COMPACT_JOURNAL + " cannot be read")
+    return data
 
 
 GITHUB_LOCK_FILE = "plan-github.lock"  # 1 publisher at a time: `github apply` and `github configure` (PLAN-STORY-985)
@@ -1183,8 +1203,19 @@ class Workspace:
 
     def backup_status(self) -> dict:
         block = self.config.get("backup") or {}
-        return {"remote": block.get("remote"), "auto": bool(block.get("auto")), **self.backup_state(),
-                "integrity": self._integrity() if block else None}
+        status = {"remote": block.get("remote"), "auto": bool(block.get("auto")), **self.backup_state(),
+                  "integrity": self._integrity() if block else None}
+        if self.compact_joined():
+            status["compact"] = COMPACT_OPEN
+        return status
+
+    def compact_joined(self) -> bool:
+        """True when the journal of `compact` has the phase `joined` (PLAN-STORY-1191, "Re-run after a stop")."""
+        try:
+            journal = read_compact_journal(self.beads_dir)
+        except PlanError:
+            return False
+        return journal is not None and journal.get("phase") == "joined"
 
     def _integrity(self) -> dict | None:
         """The size of the checked data and the times of the last server pushes (PLAN-STORY-1183). bd does not give the time
@@ -1339,6 +1370,8 @@ class Workspace:
             raise PlanError("backup has no remote; give --remote NAME, or save one with backup --remote NAME --auto on")
         if not isinstance(remote, str) or not _REMOTE.fullmatch(remote):
             raise PlanError("backup remote name is invalid")
+        if self.compact_joined():
+            raise PlanError(COMPACT_OPEN)
         self.push_limit = backup_timeout() if timeout is None else timeout
         if self.backend.form == "server":
             done = self._server_backup(remote, self.push_limit)
@@ -1763,6 +1796,9 @@ class Workspace:
         # normal lock budget.
         if self.operation in ("migrate", "server-move"):
             return None
+        if self.operation == "compact" and self.push_limit is not None:
+            # PLAN-STORY-1191, step 1: 2 pushes, the copy and the join.
+            return 2 * self.push_limit + LOCK_MARGIN + COMPACT_JOIN_SECONDS
         if self.operation == "backup" and self.push_limit is not None and self.backend.form != "server":
             # In the server form, the push of `backup` runs after the store lock (PLAN-STORY-853).
             return self.push_limit + LOCK_MARGIN

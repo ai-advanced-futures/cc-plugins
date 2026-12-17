@@ -86,6 +86,7 @@ The following table gives the command forms after the prefix:
 | `unshare` | Convert a profile and a store from the removed shared mode to local, one time | `unshared: true` and the list `changed`; a second run gives an empty list |
 | `backup` or `backup --remote NAME` `[--timeout SECONDS]` | Commit pending Dolt changes and push the Plan data one time to `refs/dolt/data` of the backup remote of the profile, or of `NAME`. `--timeout` is the limit of this push, from 1 to 3600 seconds; default `PLAN_BACKUP_TIMEOUT`; no lock budget. A manual push does not change `missed`. A good manual push resets `missed` and the automatic limit, but a push that took more than 80 % of `PLAN_BACKUP_TIMEOUT` keeps that limit. In the server form, the integrity check gets 80 % of the limit of the push. A failed manual push resets the automatic limit too, so the next automatic push starts again at `PLAN_BACKUP_TIMEOUT` | `backed_up: true`, the remote address (with no user and password), and the pushed commit in `data_commit` |
 | `backup pushes [--hours N]` | Read the push log `plan-lock/pushes.jsonl` of the Beads directory for the last `N` hours (1 to 720, default 24). It takes no lock and writes nothing. Each push try writes 1 line: the end time, the kind (`write`, `round`, `part`, `manual`), the form, the time it took, its limit, the outcome (`pushed`, `time-limit`, `check-limit` when the integrity check reached its limit, `failed`), the size of the store data folder, and `pending` after the try. The push of the `github apply` call that completes a publication has the kind `round` in both forms. A failure before the upload (the remote, the commit) is a try and writes a line. A line has no path, no remote and no error text. A skip writes no line | `tries`, `pushed`, `time_limit`, `check_limit`, `failed`, `took_max`, `took_p50`, `limit_max`, `store_bytes_last`, `gap_max` (the longest time between 2 good pushes in the window, in seconds), and `bad_lines` |
+| `compact --actor agent:PREFIX-operator --confirm-replace-backup [--remote NAME] [--timeout SECONDS]` | Make the local store smaller and replace `refs/dolt/data` with 1 forced Beads push. Only the operator runs it. See [Compact](#compact) | `r1`, `n`, the sizes and the `dolt fsck` times before and after, the push times, `lock_seconds`, and `check` |
 | `backup --remote NAME --auto on` or `backup --auto off` | Save the backup remote and the automatic push after each content write in the profile; no push | `configured: true` and the block `backup` |
 | `describe` | Read selected store identity and supported operations | `workspace_id`, paths, `import_state`, the list `operations`, `backup` with `remote`, `auto`, `pending`, `last_push_at`, `last_error`, `missed` (automatic pushes in a row that sent no data), and `integrity` (`bytes`, `last_seconds`, `median_seconds`, `limit_seconds`, `slow_checks`; `null` in the embedded form), and `store` with `form`, `marker` (true when `.beads/dolt/plan-store.json` is there) and, for a server store, `server` (`state`, `started_now`, `port`, `bind`) |
 | `server status` | Show the server of a server store; take no lock, read no store, start nothing | `state` (`running` or `stopped`), `pid`, `port`, `bind` (or `unknown` with `bind_error` when `lsof` is missing), `dolt_version`, `socket`, `auth` (`password`, `unchecked`, or `unknown`) |
@@ -212,6 +213,105 @@ Traces name typed requirement pages, such as a Capability or Scope.
 A full PRD path must match that exact path.
 Bare IDs and aliases can find a page at its current path.
 Moving a page leaves a broken stored trace until you remove that trace and add its current target.
+
+## Compact
+
+`compact` makes the local store smaller and replaces the backup ref `refs/dolt/data` with 1 forced Beads push (PLAN-STORY-1191, ADR-0035 decision 6, ADR-0020 decision 9).
+The old history stays on the remote as Dolt data: a clone of `refs/dolt/data` can read the Dolt head from before the join, with its full history (D-12477, D-12589).
+It is not a chain of Git commits, because Dolt starts a new Git history of the ref after 64 commits, also in a normal backup push.
+Only the store on this machine gets smaller.
+A caller through `sofa-plan` sets its outer limit above the full run, for example `SOFA_PLAN_TIMEOUT=7200`: the default is 300 seconds, and the fetch of the restore check alone can take about that time.
+
+The command exits 2 with 1 line, makes no bd call and changes no file when:
+
+- The store is in the server form, in each journal phase (D-12590).
+- `docs/adlc.md` of the source root of the profile has no line with `Only the operator runs the Plan command that replaces the backup on`.
+- The actor (`--actor` or `PLAN_ACTOR`) is not `agent:<prefix>-operator`.
+- `--confirm-replace-backup` is not given.
+- The profile has no backup remote and `--remote` is not given, or the store has no Git address for the remote.
+- The profile has a backup remote and `--remote` names another one, because each later backup push to the remote of the profile would then fail.
+- The free space of the file system of `.beads` is less than the size of the store folder.
+- The journal `.beads/plan-compact.json` has a phase that `compact` does not know, or does not have a valid value that a re-run from its phase reads.
+- The journal of a stopped run has another remote than this run.
+- Another `compact` run is not complete: a run holds `.beads/plan-compact.lock` from its start to the end of its restore check.
+- `--timeout` is not a number of seconds from 1 to 3600 (the default is `PLAN_BACKUP_MAX_TIMEOUT`).
+
+The steps:
+
+- Step 1: take the store lock, with a hold limit of 2 times `--timeout`, plus 20 seconds, plus 120 seconds.
+- Step 2: make a normal backup push, and stop with no change when it fails.
+- Step 3: read `R1`, the commit of `refs/dolt/data` on the remote.
+- Step 4: make `H0`, the hash of the `plan list` rows and the `bd export` rows.
+- Step 5: copy the store folder, `metadata.json` and `config.yaml` to `.beads/plan-compact-copy/`, and run `dolt fsck` in the copy (journal phase `copied`, with the Dolt head of the store and the number of commits in its history).
+- Step 6: run `bd flatten --force`, put the copy back and stop when it fails or the hash is not `H0`, else write the journal phase `joined`.
+- Step 7: read the ref, stop with no forced push when it is not `R1`, else make the hash `HP` and read the ref 1 more time.
+  That last read is in each run, directly before the forced push, because the hash takes time: when the ref is not `R1` any more, the run stops with no push.
+- Step 8: run `bd dolt push --force`, and read the new commit `N` of the ref (journal phase `pushed`).
+  The push log of `backup pushes` gets 1 line with the kind `manual` for this push, for the normal push of step 2, and for the normal push of a re-run.
+- Step 9: release the locks of step 1, and keep the run lock `.beads/plan-compact.lock` to the end of step 11.
+- Step 10: fetch the backup into a temporary folder and restore a store from it, prove there that the old Dolt history is complete, make the hash `H2` of the data at the Dolt head that the push sent (in a copy of the restored store), and run `dolt gc --full` for the size.
+  The proof makes a Dolt branch at the head of step 5, counts its commits, and runs `dolt fsck`.
+- Step 11: delete the copy and the journal (phase `done`) when the hash of the restored store is `HP`, else keep the copy (phase `check-failed`) and exit 1.
+
+Each stop in a step exits 1 with 1 line that names the step and the journal phase, or `no journal`.
+A try is 1 start of `compact`, also one that ends with a refusal, and a re-run is a run after a stop.
+Each try needs its own `TASK` of the orchestrator, also a try after a stop or a refusal (D-12651).
+`compact` cannot read a `TASK`, so it does not check this rule.
+The operator is the operator station, the session with the actor `agent:<prefix>-operator`, and not the person who runs the team.
+After a stop, the operator does these steps:
+
+- Do not make a new try.
+- Send `BLOCKED · team` to the orchestrator, with the stop line and the journal phase.
+- After a kill there is no stop line: send the fact that the run was killed, and the phase in `.beads/plan-compact.json`.
+- Wait for a new `TASK` that names the next try.
+
+A refusal (exit 2) also ends the try, so send its line in the same way and wait for a new `TASK`.
+
+A re-run has the same flags and reads the journal: phase `copied` starts again at step 1, `joined` starts at step 7, `pushed` and `check-failed` start at step 10, and `done` or no journal starts a new run.
+A station can write and push after step 9: the restore check reads the data at the Dolt head that the forced push sent, so the check and each re-run complete, also when Dolt started a new Git history.
+A journal that does not have the number of commits or the sent Dolt head is from an earlier version of `compact`: the command refuses it and changes nothing.
+A stop during the join can leave the phase `copied` with a joined store: the re-run finds that the head commit of step 5 is not in the Dolt history, runs `bd flatten --force` again so that the full `dolt gc` is complete, and goes to step 7 with no put back.
+When the data of that join is not the data before it, the re-run stops at step 6 with no forced push and keeps the copy: compare `.beads/plan-compact-copy/` with the store, because the copy has the data from before the join and not the later station writes.
+A re-run from `joined` whose ref is not `R1` fetches the backup with no lock and reads its Dolt head, because a Git commit does not show which data the remote has:
+
+- The Dolt head is in the history of the store: the forced push was complete, so the re-run makes a normal push, makes `HP` again, and starts at step 10.
+- The Dolt head is the head of step 5: the forced push stopped between its 2 writes of the ref, and the backup still has the data that the run may replace, so the re-run writes the fetched commit to the journal as `R1`, makes the forced push again and goes on with steps 9 to 11 (D-12605).
+  It pushes only from that commit: when the ref moves after the fetch, the re-run stops at step 7 with no push and no second fetch.
+- Another Dolt head: the data does not come from this store, so the re-run stops at step 7 and makes no push.
+
+A new run, a re-run from `copied`, and a re-run from `joined` whose ref moves only after step 1 read no Dolt head: they stop at step 7 with no forced push, because a full fetch is too long under the locks.
+When that fetch found other data than the old data and the ref moves again, the re-run fetches the new commits under the locks, with a limit of 60 seconds or `--timeout` when that is less, and stops at step 7 with no push at that limit.
+The next re-run after each of these stops fetches the backup with no lock, and the list above says what it does.
+
+In the phase `joined`, each normal push fails as non-fast-forward, a write still completes, `backup` stops with a message that names `compact`, and the `backup` block of `describe` has the key `compact`.
+The 2 texts say that the run continues only with a new `TASK` for the operator station, and they do not give the command, because each station can read them.
+
+A re-run after a failed restore check makes the full check again, and it makes no push.
+When each run stops with `the old Dolt history is not complete in the backup` or with a smaller number of Dolt commits, the remote does not have the full old history, and `.beads/plan-compact-copy/` is the only full copy:
+
+- Do not delete the copy, and tell the owner of the repository: the owner decides what happens to the old history.
+- Move `.beads/plan-compact-copy/` out of `.beads/` to a folder that stays, because a new run of `compact` deletes a copy that is in `.beads/`.
+- After the decision of the owner, delete `.beads/plan-compact.json`: the next `TASK` then starts a new run.
+
+The store and its normal backup pushes work during that time.
+
+### After a stop at step 7
+
+Do these steps only when the stop line names this section: the ref is not `R1`, and the data on it does not come from this store.
+After each other stop at step 7, for example a network error, a re-run is enough.
+A re-run passes only when the ref has data of this store again, so first find the session or the machine that pushed.
+When the ref stays moved, a person puts the copy back, with no session at work on the store:
+
+- Make a list of the writes since the stop, because the copy does not have them.
+- In the server form, run `server stop`.
+- Move the store folder (`.beads/embeddeddolt/`, in the server form `.beads/dolt/`) out of `.beads/`, and keep it.
+- Move the folder of the same name from `.beads/plan-compact-copy/` into its place, and delete `.beads/plan-compact.json`.
+- Run `backup`: when it completes, make the writes of the list again, and the next `TASK` starts a new run of `compact`.
+- When `backup` fails as non-fast-forward, the remote has data that this store does not have: run no `compact`, and use `restore` into a new folder to read that data.
+
+### After a stop in the put back of step 6
+
+A stop in the put back can come between its 2 folder moves, and then the store folder is not in `.beads/`: do the same move of the copy.
 
 ## GitHub Project publication
 
