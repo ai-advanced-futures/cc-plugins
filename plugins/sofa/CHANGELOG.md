@@ -1,5 +1,10 @@
 # Changelog
 
+## 22.10.8
+
+- The dispatch gate: an `open`, `probing` or `held` hold of named keys no longer covers a stall record with no profile or with an `unknown` value, so a later group of such records from `N` stations opens a `factory` hold. A `closed` or `released` hold still covers each record in its scope up to its end.
+  This applies only to a team that has the gate on (`dispatch.gate`), and no team has it on today. To keep the smaller scope of named keys, set the account label (`dispatch.account`) and the host, so no profile has an `unknown` value.
+
 ## 22.10.7
 
 - The station skill is smaller: 6,063 words, from 8,389. Each role session loads this skill at start and again after each compaction, so each load is about 2,300 words less.
