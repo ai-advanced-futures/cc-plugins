@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.18.2
+
+A Plan write, also a heartbeat, holds the store lock for a shorter time in a large store: the view of the saved record now builds the record index 1 time, not 1 time for each linked record. The output does not change (PLAN-STORY-1271, PLAN-BUG-06).
+
 ## 0.18.1
 
 Add the command `compact`: it makes the local Plan store smaller with `bd flatten`, and replaces `refs/dolt/data` with 1 forced Beads push (PLAN-STORY-1191). The old history stays in the backup as Dolt data, and the command proves that it is complete. `compact` refuses a store in the server form. Only the operator runs it, with `--actor agent:<prefix>-operator --confirm-replace-backup`, and only when `docs/adlc.md` names the operator for it. A copy of the store stays until a restore from the new backup gives the same data. Each try needs its own `TASK` of the orchestrator, also a try after a stop or a refusal. After a stop between the join and the end of the forced push, `backup` stops with a message that names `compact`, until a re-run completes that push. `compact` needs dolt 2.2.0 also for an embedded store.
