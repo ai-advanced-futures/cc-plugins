@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.10.14
+
+- New command `scripts/sofa-leftovers --repo <main folder>`: a read-only report of the remote branches, the worktrees and the stopped sessions that the team left behind. Each one gets 1 class (`remove`, `pick up` or `keep`) and 1 reason. The command removes nothing. It needs the Plan version with `list --no-lock`: with an older Plan, no item is `remove`, and the report names the update (PLAN-STORY-1260).
+
 ## 22.10.13
 
 - The live artifact of the Board (`/sofa:board live artifact`) gets a small data file, so that a session can read it whole before it publishes it (PLAN-STORY-794).

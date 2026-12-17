@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.18.3
+
+- New option `list --no-lock`: `list` never takes the store lock. Where `list` takes the lock, the command stops with `no read without the store lock: <case>`. Without the option, `list` does not change (PLAN-STORY-1260).
+
 ## 0.18.2
 
 A Plan write, also a heartbeat, holds the store lock for a shorter time in a large store: the view of the saved record now builds the record index 1 time, not 1 time for each linked record. The output does not change (PLAN-STORY-1271, PLAN-BUG-06).
