@@ -1,5 +1,12 @@
 # Changelog
 
+## 22.10.10
+
+- A judge of a story station cannot run `git init --bare`, or a fetch with `git -C` or `git --git-dir`, on a quoted path that ends with a space, `;` or a newline. The hook checked a shorter path than the path that git uses, so git could change another repository through a link. A judge also cannot hide the subcommand of git in a quoted `-C` value, in a continued line, or in an open `${...}`. The same is true for a quote character inside the other type of quotes, and for a carriage return in the path of `git init --bare`.
+- The hook reads a new command that it read before as text of another command, for each caller of a story station: the command on the line after `\\\\` or a backslash and a carriage return, and the command after an assignment whose value has a space or an operator (`A='b c' <command>`).
+- New stop: the hook refuses a git command of a judge when a word before the subcommand has a quote with a space or with another quote character, a backslash, an empty quote, a `{`, `<` or `>`, or a `${` or `$[` that does not close in the word. It also refuses a continued line that joins the subcommand to the next word. The judge writes the path with no space and no quotes, and puts the command on 1 line. `"$D"` and `${D}` stay allowed.
+- New stop: the hook refuses a Bash command of each caller when a comment line ends with a backslash and another line comes after it. Remove the backslash, or put the text into a file with the Write tool.
+
 ## 22.10.9
 
 - `/sofa:review` now shows each table and each step in full. It ends the turn with a numbered list of choices, and you type the number or the words of your choice. Before, a question card came after the text, and the screen showed only a short summary line of the text. The skill no longer uses `AskUserQuestion`. It reads all data, also the message headers, in the first turn and runs no command later. A feature walk ends with 1 `/sofa:review <story>` line for each story: type it to walk that story. Type `/sofa:review <id>` again to get new data.
