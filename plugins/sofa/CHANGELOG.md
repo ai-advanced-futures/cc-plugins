@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.10.9
+
+- `/sofa:review` now shows each table and each step in full. It ends the turn with a numbered list of choices, and you type the number or the words of your choice. Before, a question card came after the text, and the screen showed only a short summary line of the text. The skill no longer uses `AskUserQuestion`. It reads all data, also the message headers, in the first turn and runs no command later. A feature walk ends with 1 `/sofa:review <story>` line for each story: type it to walk that story. Type `/sofa:review <id>` again to get new data.
+
 ## 22.10.8
 
 - The dispatch gate: an `open`, `probing` or `held` hold of named keys no longer covers a stall record with no profile or with an `unknown` value, so a later group of such records from `N` stations opens a `factory` hold. A `closed` or `released` hold still covers each record in its scope up to its end.
