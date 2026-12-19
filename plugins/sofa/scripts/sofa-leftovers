@@ -8,6 +8,12 @@
 # It reads the store `<main folder>/.sofa/state.db`, not the store that SOFA_STATE_DB names, because --repo selects the factory.
 # An item that needs a failed read is `keep` with `cannot check: <read>`. An item that is not of the team is only counted.
 # GitHub goes through `sofa-github gh` when the store has an App, else through the `gh` of the PATH. A store that cannot be read stops the GitHub reads, because the account is then not known.
+# Unusual states (PLAN-STORY-1281, spec `docs/superpowers/specs/2026-12-17-PLAN-STORY-1281-leftovers-unusual-states-design.md`):
+# - The output of each program is bytes (no text mode), so a carriage return in a file name stays (D-12724).
+# - A ref of a worktree record that git cannot read is a failed read: a walk with `onerror`, a look at each name of the walk, and `for-each-ref` with quiet (D-12723).
+# - A git folder that the remove of a worktree deletes is a failed read of the worktree, in 4 places: `<record>/modules`, a submodule with a `.git` in the files, a `.git` (a folder, a file or a link) or a bare repository (a file `HEAD` with the folders `objects` and `refs`, or a folder `objects` that holds a git object: a 2-hex folder with a file of 38 or 62 hex characters, or `pack/pack-<hex>.pack` or `.idx`, also with no `HEAD`, D-12763) in an ignored path, and the same in a folder that `git status` does not list. 1 walk of the full folder of the worktree covers the last 3; it skips only the top `.git` file and follows no link (D-12759). The report does not look into it (D-12722, D-12731). The names are compared in the letter case of their disk, with 1 `ignores_case` result for each device (PLAN-SECURITY-25). Limits: a tracked copy of a real git object store gives keep, exit 5, on each run (safe direction); no test has a real second mount point below a worktree, because a test cannot make a mount point without root.
+# - Letter case: 2 paths that differ only in the letters a to z are 1 path only when the disk shows it (`ignores_case`, stops at a mount point). Limits: other letters, other Unicode forms, and a path with no letter in a folder name up to its mount point (D-12721).
+# - A commit time that is empty or not a number is a failed read of the last change of that item only (D-12725).
 # Exit 0: each read passed. Exit 2: bad input. Exit 5: 1 or more reads failed; the readable part is still printed.
 # Test hooks (environment): SOFA_LEFTOVERS_GH (the gh program), SOFA_LSOF (the lsof program), and the hooks of the modules that it imports (DISPATCH_JOBS_DIR, SOFA_LOGS_DIR, SOFA_PLAN_ROOT).
 # END NOTES
@@ -74,6 +80,9 @@ LOG_LINE = re.compile(r"([0-9a-f]{40,64}) ([0-9a-f]{40,64}) (.*?) ?<([^>]*)> ([0
 UNFINISHED = (("MERGE_HEAD", "merge"), ("rebase-merge", "rebase"), ("rebase-apply", "rebase"),
               ("CHERRY_PICK_HEAD", "cherry-pick"), ("REVERT_HEAD", "revert"), ("sequencer", "cherry-pick or a revert"),
               ("BISECT_LOG", "bisect"))
+HEX2 = re.compile(r"[0-9a-f]{2}")  # the name of a folder of loose objects of git
+LOOSE = re.compile(r"[0-9a-f]{38}|[0-9a-f]{62}")  # the name of a loose object file (SHA-1 or SHA-256)
+PACKED = re.compile(r"pack-[0-9a-f]+\.(?:pack|idx)")  # the name of a pack file or of its index
 
 
 class Unread(Exception):
@@ -89,17 +98,17 @@ class Unread(Exception):
 def call(read, argv, cwd, text=None, check=True, quiet=False):
     """Run 1 command in its own process group and give its stdout. Each failure is an Unread of READ. The cause holds
     no output of the command, because an error text can hold a URL with a login. With QUIET, a text on stderr is a
-    failure too, also with exit 0."""
+    failure too, also with exit 0. The output is read as bytes: text mode changes a carriage return to a newline, and a
+    file name can hold one."""
     name = os.path.basename(argv[0])
     try:
         child = subprocess.Popen(argv, cwd=cwd, stdin=subprocess.DEVNULL if text is None else subprocess.PIPE,
                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE if quiet else subprocess.DEVNULL,
-                                 start_new_session=True,
-                                 encoding="utf-8", errors="surrogateescape")
+                                 start_new_session=True)
     except OSError as error:
         raise Unread(read, f"{name} did not start ({type(error).__name__})") from None
     try:
-        out, warning = child.communicate(text, timeout=LIMIT)
+        out, warning = child.communicate(None if text is None else text.encode("utf-8", "surrogateescape"), timeout=LIMIT)
     except subprocess.TimeoutExpired:
         try:
             os.killpg(child.pid, signal.SIGKILL)
@@ -116,7 +125,7 @@ def call(read, argv, cwd, text=None, check=True, quiet=False):
         raise Unread(read, f"{name} exited {child.returncode}")
     if warning:
         raise Unread(read, f"{name} gave a warning")
-    return out
+    return out.decode("utf-8", "surrogateescape")
 
 
 def count(number, word):
@@ -127,10 +136,11 @@ def stamp(seconds):
     return datetime.fromtimestamp(seconds, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def usable(seconds):
-    """SECONDS, when `stamp` can show it. The time of a commit or of a log line is text, and can be after the
-    year 9999."""
+def usable(value):
+    """The seconds of VALUE, when `stamp` can show them. The time of a commit or of a log line is text: git gives an
+    empty text for a time that it cannot parse, and a time can be after the year 9999."""
     try:
+        seconds = float(value)
         stamp(seconds)
     except (ValueError, OverflowError, OSError):
         raise Unread("changed", "a last change is not a time that can be shown") from None
@@ -143,13 +153,36 @@ def group_of(rank):
 
 
 @functools.cache
+def ignores_case(path):
+    """True when the disk of PATH ignores the letter case: the nearest folder on disk that has a letter in its name is
+    then the same folder with that name in the other letter case. The name of a mount point is on another disk, so it
+    shows nothing, and the letter case then counts. It reads names and writes nothing."""
+    for folder in map(str, (pathlib.PurePath(path), *pathlib.PurePath(path).parents)):
+        if os.path.ismount(folder):
+            return False
+        parent, name = os.path.split(folder)
+        other = os.fsdecode(os.fsencode(name).swapcase())  # bytes: only the letters a to z change
+        if other != name and os.path.lexists(folder):
+            other = os.path.join(parent, other)
+            return os.path.lexists(other) and os.path.samestat(os.lstat(folder), os.lstat(other))
+    return False
+
+
+def same_case(text, *paths):
+    """What to compare in place of TEXT, a name on the disk of 1 of PATHS. Only the letters a to z change, because
+    `ignores_case` proves no other letter."""
+    return os.fsdecode(os.fsencode(text).lower()) if any(map(ignores_case, paths)) else text
+
+
+@functools.cache
 def identity(path):
     """What to compare in place of PATH: its device and inode, because a disk can ignore the letter case. A path that
-    does not exist gives its text."""
+    does not exist gives the identity of its nearest folder on disk and the rest of its text."""
     try:
         found = os.stat(path)
     except OSError:
-        return path
+        parent, name = os.path.split(path)
+        return path if parent == path else (identity(parent), same_case(name, parent))
     return found.st_dev, found.st_ino
 
 
@@ -169,6 +202,94 @@ def there(read, path):
     except OSError as error:
         raise Unread(read, f"a path cannot be read ({type(error).__name__})") from None
     return True
+
+
+class DiskCase:
+    """The letter case of the names in a walk: 1 `ignores_case` result for each device (`st_dev`), because a folder
+    below another mount point is on another disk. The probe is a name of the folder on the same device, because the
+    name of a mount point is on the disk above it (PLAN-SECURITY-25, D-12763)."""
+
+    def __init__(self):
+        self.devices = {}
+
+    def fold(self, folder, names):
+        """The function that gives each name of FOLDER in the form to compare."""
+        device = os.lstat(folder).st_dev
+        if device not in self.devices:
+            probes = [os.path.join(folder, name) for name in names if re.search("[A-Za-z]", name)]
+            probes = [path for path in probes if os.lstat(path).st_dev == device]
+            self.devices[device] = ignores_case(probes[0] if probes else folder)
+        return (lambda name: os.fsdecode(os.fsencode(name).lower())) if self.devices[device] else (lambda name: name)
+
+
+def names_in(path):
+    """The names of the folders and of the files (no link) in PATH. A folder that cannot be read is an Unread."""
+    try:
+        with os.scandir(path) as entries:
+            return [(entry.name, entry.is_dir(follow_symlinks=False), entry.is_file(follow_symlinks=False))
+                    for entry in entries]
+    except OSError as error:
+        raise Unread("files", f"a path cannot be read ({type(error).__name__})") from None
+
+
+def holds_objects(objects, fold):
+    """True when OBJECTS, a folder `objects`, holds a git object: a folder of 2 lower-case hexadecimal characters with
+    a file of 38 or 62 such characters, or a folder `pack` with a file `pack-<hex>.pack` or `pack-<hex>.idx`. Its
+    folder is then a bare repository, also with no `HEAD` and no `refs`, because its commits are still there (D-12763).
+    Other files, for example `objects/db/schema.sql`, are not git objects. A link is not followed. FOLD gives each name
+    in the form to compare (PLAN-SECURITY-25)."""
+    for name, folder, _ in names_in(objects):
+        form = HEX2 if HEX2.fullmatch(fold(name)) else PACKED if fold(name) == "pack" else None
+        if folder and form is not None:
+            path = os.path.join(objects, name)
+            if any(file and (LOOSE if form is HEX2 else PACKED).fullmatch(fold(inner))
+                   for inner, _, file in names_in(path)):
+                return True
+    return False
+
+
+def bare(folder, objects, folders, names, fold):
+    """True when FOLDER, with its folder OBJECTS, its folders FOLDERS and its other names NAMES, is a bare repository:
+    it holds a file `HEAD` and a folder `refs` (spec Part 3), or OBJECTS holds a git object (`holds_objects`,
+    D-12763). A link is not followed."""
+    path = os.path.join(folder, objects)
+    if os.path.islink(path):
+        return False
+    head = any(fold(name) == fold("HEAD") and os.path.isfile(os.path.join(folder, name))
+               and not os.path.islink(os.path.join(folder, name)) for name in names)
+    refs = any(fold(name) == "refs" and os.path.isdir(os.path.join(folder, name))
+               and not os.path.islink(os.path.join(folder, name)) for name in folders)
+    return (head and refs) or holds_objects(path, fold)
+
+
+def git_folder_in(tree):
+    """An Unread when the folder TREE of a worktree holds a git folder other than its own `.git` file at the top: the
+    remove of the worktree also removes each commit in it. This walks the full folder, because `git status` gives a
+    fully ignored folder as 1 path, and lists no folder whose only content is a `.git` folder that is not a valid
+    repository (PLAN-BUG-18). A git folder is a name `.git` (a folder, a file or a link), or a bare repository: a
+    folder with a file `HEAD` and the folders `objects` and `refs`, or a folder whose `objects` holds a git object
+    (`holds_objects`, D-12763). A link is not followed: the remove deletes the link and not its target. A folder that
+    the walk cannot open, or whose names it cannot look at, is an Unread too. On a disk that ignores the letter case,
+    git also uses `.GIT`, so each name is compared in the form of its disk (`DiskCase`, PLAN-SECURITY-25)."""
+    def closed(error):
+        raise Unread("files", f"a path cannot be read ({type(error).__name__})")
+    if not there("files", tree) or os.path.islink(tree) or not os.path.isdir(tree):
+        return  # a link or a folder that is gone holds no git folder that the remove deletes
+    own = os.path.join(tree, ".git")
+    disks = DiskCase()
+    for folder, folders, names in os.walk(tree, onerror=closed):
+        if not os.access(folder, os.R_OK | os.X_OK):
+            closed(PermissionError())
+        try:
+            fold = disks.fold(folder, [*folders, *names])
+        except OSError as error:
+            closed(error)
+        found = {fold(name) for name in (*folders, *names)}
+        if folder == tree and not os.path.islink(own) and os.path.isfile(own):
+            found.discard(".git")  # the own `.git` file of the worktree names its record
+        if ".git" in found or any(fold(name) == "objects" and bare(folder, name, folders, names, fold)
+                                  for name in folders):
+            raise Unread("files", "a worktree has a git folder that git status does not check")
 
 
 def clean(text):
@@ -669,11 +790,11 @@ class Report:
         return found
 
     def tip(self, sha):
-        """The author name, the author email and the commit time of a tip."""
+        """The author name, the author email and the text of the commit time of a tip."""
         self.in_clone(sha)
         out = self.git("commits", "show", "-s", "--no-show-signature", "--format=%an%x00%ae%x00%ct", sha)
         name, email, at = out.rstrip("\n").split("\0")
-        return name, email, int(at)
+        return name, email, at
 
     def build_sessions(self):
         rows = self.values.get("R5", [])
@@ -938,9 +1059,13 @@ class Item:
                 "reason": clean(self.reason), "facts": self.facts()}
 
 
-def transcript_names(tree):
-    """The names of the transcript folder of a worktree (Claude Code changes each other character to `-`)."""
-    return {re.sub(r"[^A-Za-z0-9]", "-", path) for path in (tree.path, tree.raw)}
+def transcript_match(tree, folders):
+    """True when 1 of FOLDERS has the name of the transcript folder of a worktree (Claude Code changes each other
+    character to `-`). The disk of the worktree and the disk of the transcript folders can each ignore the letter case:
+    the list then shows the letter case of the first session, also for a session in another letter case."""
+    disks = (tree.path, str(sofa_state.logs_root()))
+    names = {same_case(re.sub(r"[^A-Za-z0-9]", "-", path), *disks) for path in (tree.path, tree.raw)}
+    return not names.isdisjoint(same_case(folder, *disks) for folder in folders)
 
 
 class NamedItem(Item):
@@ -975,7 +1100,7 @@ class NamedItem(Item):
         folders = self.report.get("R11")
         if len(tree.path) > PATH_LIMIT:
             raise Unread("R11", f"the path of a worktree has more than {PATH_LIMIT} characters")
-        if any(folders.get(str(row.get("sessionId") or ""), set()) & transcript_names(tree) for row in self.report.live):
+        if any(transcript_match(tree, folders.get(str(row.get("sessionId") or ""), set())) for row in self.report.live):
             yield LIVE, "a live session uses it"
 
     def program_in(self, tree):
@@ -1010,10 +1135,17 @@ class NamedItem(Item):
 
     def marked(self, tree):
         """The number of files on disk that `git status` does not compare: the index marks them as assume-unchanged (a
-        small letter) or skip-worktree (`S`). A file that a sparse checkout leaves out is not on disk."""
-        out = self.report.git("files", f"--git-dir={tree.admin}", f"--work-tree={tree.path}", "ls-files", "-v", "-z")
-        return sum((field[0].islower() or field[0] == "S") and there("files", os.path.join(tree.path, field[2:]))
-                   for field in out.split("\0") if field)
+        small letter) or skip-worktree (`S`). A file that a sparse checkout leaves out is not on disk. A submodule on disk
+        (mode 160000) can have its git folder in its own folder: `git status` shows no branch and no stash of it."""
+        out = self.report.git("files", f"--git-dir={tree.admin}", f"--work-tree={tree.path}", "ls-files", "-v", "-s", "-z")
+        number = 0
+        for field in filter(None, out.split("\0")):
+            facts, _, name = field.partition("\t")
+            path = os.path.join(tree.path, name)
+            if facts[2:].startswith("160000 ") and there("files", os.path.join(path, ".git")):
+                raise Unread("files", "a worktree has a submodule with a git folder")
+            number += (facts[0].islower() or facts[0] == "S") and there("files", path)
+        return number
 
     def status(self, tree, *words):
         """The lines of `git status`. With `--no-renames`, each field is 1 line: 2 state characters and a path.
@@ -1063,7 +1195,7 @@ class BranchItem(NamedItem):
         """The later of the commit time of the tip and the close time of the newest PR."""
         if isinstance(self.pulls, Unread):
             raise self.pulls
-        self.changed = usable(float(self.report.tip(self.sha)[2]))
+        self.changed = usable(self.report.tip(self.sha)[2])
         if self.pulls:
             closed = iso(max(self.pulls, key=lambda p: p["number"])["closed_at"])
             if closed is None:
@@ -1101,15 +1233,27 @@ class WorktreeItem(NamedItem):
         commit is in no other place. A logged commit that the clone does not have was removed by git before."""
         if self.tree.problem:
             raise Unread("R10", self.tree.problem)
+        # The remove of the worktree also removes the git folder of each submodule, with the branches in it.
+        if there("commits", os.path.join(self.tree.admin, "modules")):
+            raise Unread("commits", "a worktree has the git folder of a submodule")
         self.report.in_clone(self.sha)
         number = self.report.unsafe({self.sha, *self.tree.logged, *self.own_refs()}, self.report.tips(branches=True))
         if number:
             yield UNSAFE, f"{count(number, 'commit')} {'is' if number == 1 else 'are'} not safe on GitHub"
 
     def own_refs(self):
-        """The objects of the refs that only this worktree has: the remove of the worktree also removes them."""
+        """The objects of the refs that only this worktree has: the remove of the worktree also removes them. git gives
+        a warning for a ref that it cannot read, and nothing at all for a folder of refs that it cannot open."""
+        def closed(error):
+            raise Unread("R10", f"a folder of refs cannot be read ({type(error).__name__})")
+
+        refs = os.path.join(self.tree.admin, "refs")
+        if there("R10", refs):
+            for folder, _, names in os.walk(refs, onerror=closed):
+                for name in names:  # `os.walk` gives a folder that it cannot look at as a name, with no error
+                    there("R10", os.path.join(folder, name))
         return self.report.git("R10", f"--git-dir={self.tree.admin}", "for-each-ref", "--format=%(objectname)",
-                               "refs/worktree", "refs/bisect", "refs/rewritten").split()
+                               "refs/worktree", "refs/bisect", "refs/rewritten", quiet=True).split()
 
     def files(self):
         yield from self.file_lines(self.tree)
@@ -1143,6 +1287,7 @@ class WorktreeItem(NamedItem):
         # `normal` gives a folder that is fully ignored as 1 path.
         self.ignored = [line[3:] for line in self.status(self.tree, "--untracked-files=normal", "--ignored=traditional")
                         if line.startswith("!! ")]
+        git_folder_in(self.path)
         ignored = f", {count(len(self.ignored), 'ignored file')}" if self.ignored else ""
         return f"clean, {place}{ignored}"
 
@@ -1207,7 +1352,7 @@ class SessionItem(Item):
         """The worktree whose folder holds the transcript of the session (R11)."""
         folders = self.report.get("R11").get(str(self.row.get("sessionId") or ""), set())
         for tree in self.report.get("R10"):
-            if not tree.main and folders & transcript_names(tree):
+            if not tree.main and transcript_match(tree, folders):
                 yield from self.add(tree)
 
     def add(self, tree):
