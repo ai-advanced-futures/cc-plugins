@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.18.4
+
+- `compact` works on a store in the server form: the refusal of that form ends (PLAN-STORY-1259, D-12751). The number of Dolt commits is a whole number in both forms, so the restore check and each re-run work with a running server. When a `server move` ends while `compact` waits for the store lock, the command exits 2 with `compact refused: the form of the store changed before the store lock; nothing changed`. The part of the hold limit of the store lock for the copy and the join is now 240 seconds, not 120, from a rehearsal on a copy of a store with 1.7 GB of Dolt data.
+  
+  New stop: while a `compact` run is not complete (the journal `.beads/plan-compact.json` is there, also after a stop), each read of a server store takes the store lock, so `list`, `show`, `ready` and the other reads wait while `compact` holds that lock, at most `PLAN_LOCK_TIMEOUT`. `list --no-lock` stops with exit 1 and `no read without the store lock: a compact run is not complete`. A caller of `list --no-lock` waits for the end of the run, or uses `list`.
+
 ## 0.18.3
 
 - New option `list --no-lock`: `list` never takes the store lock. Where `list` takes the lock, the command stops with `no read without the store lock: <case>`. Without the option, `list` does not change (PLAN-STORY-1260).
