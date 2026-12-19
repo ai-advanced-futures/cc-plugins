@@ -13,17 +13,21 @@
 #    `claude --bg --resume <full id> <prompt>`, then the same resume with `--settings '{"outputStyle":"default"}'`.
 # 3. A resume is refused only when it exits with a code that is not 0, no new session with a pid
 #    comes into `claude agents --json --all`, the original still has its pid, and the output names the
-#    running original (its id and the word `running`).
+#    running original (its id and the word `running`). The output of a refused resume has no terminal
+#    code, no line that starts with `backgrounded`, and no id of another job at any place.
 # The script fails closed: it prints `hold: met` only when both resumes are refused. Each other result
 # (a copy, exit 0, a stopped original, a timeout, output that it cannot read, no `claude`) is `hold: not met`.
-# In a `finally` step it stops the original and each new session of the probe (the printed id, the probe
-# name, or the session id of the original) by its job id (`claude stop <job id>`),
+# In a `finally` step it stops the original and each new session of the probe (the id that a `claude` with
+# exit 0 printed, the probe name, or the session id of the original) by its job id (`claude stop <job id>`),
 # because a copy runs in auto mode with no deny rule of its start.
 #
 # `--if-new` runs the probe only when `claude --version` is not the version of the store key
 # `automode.resume-probe` (D-11870: the probe runs on each new Claude Code version). Else it prints the
 # saved line again with the version and the time of the saved run, and starts no session.
 # After a definite run (`hold: met`, a copy, or a failed stop of a probe session) it saves `{"version", "result", "at"}` in that key with `sofa-state kv set`.
+# Each other run that started the probe saves no result. When the key then holds an older `hold: met`, the run clears it, because
+# it did not see a refusal (D-12726). A run that cannot read the version changes nothing. When the save of a
+# copy or a failed stop fails or does not end, the run also clears an older `hold: met`, 1 time (D-12730).
 # Give `--name` with the team prefix (for example `plugins-resume-probe`), because the team session rules
 # permit a stop only of a session of the team. The script cannot read the prefix, so it does not check it.
 import argparse
@@ -37,7 +41,10 @@ from datetime import datetime, timezone
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 KEY = "automode.resume-probe"
-SHORT_ID = re.compile(r"[0-9a-z]{8}")
+SHORT_ID = re.compile(r"[0-9a-z]{8}")  # the id of a row of `claude agents`
+# A job id at any place in a text of small letters. It takes only hexadecimal characters, because with all letters a
+# word such as `sessions` in a true refusal would keep the hold.
+JOB_ID = re.compile(r"(?<![0-9a-f])[0-9a-f]{8}(?![0-9a-f])")
 NAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")  # the _NAME of sofa_state.py
 PROMPT = "Reply with the word ok, then stop. Run no tool."
 SETTINGS = '{"outputStyle":"default"}'
@@ -51,8 +58,9 @@ class Copy(NotMet):
     """Claude Code did not refuse the resume: a definite result for this version."""
 
 
-def run(argv, limit, cwd=None):
-    """Run 1 command. Returns (exit code, stdout + stderr). Raises NotMet at the limit or when it cannot start."""
+def run(argv, limit, cwd=None, joined=False):
+    """Run 1 command. Returns (exit code, stdout + a line end + stderr), and with `joined` also stdout + stderr.
+    Raises NotMet at the limit or when it cannot start."""
     try:
         done = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, text=True,
                               timeout=limit, cwd=cwd, start_new_session=True)
@@ -60,7 +68,10 @@ def run(argv, limit, cwd=None):
         raise NotMet(f"`{' '.join(argv[:3])}` did not end in {limit:g} seconds") from None
     except OSError as error:
         raise NotMet(f"`{argv[0]}` did not start ({type(error).__name__})") from None
-    return done.returncode, (done.stdout or "") + (done.stderr or "")
+    # With no line end between them, the first letter of stderr joins an id at the end of stdout (PLAN-SECURITY-20).
+    # Only the read of the ids of a failed resume also takes the joined text (D-12727).
+    out = (done.stdout or "") + "\n" + (done.stderr or "")
+    return (done.returncode, out, (done.stdout or "") + (done.stderr or "")) if joined else (done.returncode, out)
 
 
 def rows(limit):
@@ -81,11 +92,14 @@ def live(row):
     return row.get("pid") is not None
 
 
-def started_id(out):
-    """The job id that `claude --bg` prints (`backgrounded · <id> · <name>`, or `claude attach <id>`)."""
-    found = re.search(r"backgrounded\W*([0-9a-z]{8})", out)
+def started_id(code, out):
+    """The job id that `claude --bg` prints at the start of a line (`backgrounded · <id> · <name>`, or
+    `claude attach <id>`). It is stricter than the rule of dispatch.sh. A claude that failed gives no id (PLAN-STORY-1270)."""
+    if code != 0:
+        return None
+    found = re.search(r"(?m)^[ \t]*backgrounded[^\w\n]*([0-9a-z]{8})\b", out)
     if not found:
-        found = re.search(r"(?m)^\s*claude attach ([0-9a-z]{8})", out)
+        found = re.search(r"(?m)^[ \t]*claude attach ([0-9a-z]{8})\b", out)
     return found.group(1) if found else None
 
 
@@ -120,23 +134,31 @@ def probe(args, started):
     folder = args.repo
     before = {str(row.get("sessionId")) for row in rows(args.limit)}
     code, out = run(["claude", "--bg", "-n", args.name, "--model", "haiku", PROMPT], args.limit, cwd=folder)
-    job = started_id(out)
-    if job:
-        started.add(job)
-    if code != 0 or not job:
-        raise NotMet(f"the original did not start (exit {code}): {' '.join(out.split())[:200]}")
+    job = started_id(code, out)
+    if not job:
+        why = f"the original did not start (exit {code}): {' '.join(out.split())[:200]}"
+        # A start with no id can leave a session behind: stop it by the name of the probe.
+        time.sleep(args.settle)
+        try:
+            started.update(row["id"] for row in rows(args.limit)
+                           if str(row.get("sessionId")) not in before and row.get("name") == args.name
+                           and SHORT_ID.fullmatch(str(row.get("id") or "")))
+        except NotMet as error:
+            why += f"; the sessions of the probe were not read: {error}"
+        raise NotMet(why)
+    started.add(job)
     original = wait_live(job, args.limit, args.settle)
     session = original["sessionId"]
     time.sleep(args.settle)
     for form, extra in (("plain", []), ("--settings", ["--settings", SETTINGS])):
-        code, out = run(["claude", "--bg", "--resume", session, *extra, PROMPT], args.limit, cwd=folder)
-        other = started_id(out)
+        code, out, joined = run(["claude", "--bg", "--resume", session, *extra, PROMPT], args.limit, cwd=folder, joined=True)
+        other = started_id(code, out)
         if other and other != job:
             started.add(other)
         time.sleep(args.settle)
         now = rows(args.limit)
         new = [row for row in now if str(row.get("sessionId")) not in before and row.get("id") != job]
-        # Stop only a row of the probe: the id that the resume printed, the name of the probe, or the
+        # Stop only a row of the probe: the id that a resume with exit 0 printed, the name of the probe, or the
         # session id of the original. A new row of another session (a station, a bg-watch restart, a job
         # of the user) is never stopped; it only makes the result `hold: not met`.
         for row in new:
@@ -145,10 +167,22 @@ def probe(args, started):
                 started.add(row["id"])
         if code == 0:
             raise Copy(f"the {form} resume exited 0: {' '.join(out.split())[:200]}")
-        if other and other != job:
-            raise Copy(f"the {form} resume started a copy {other}")
         if [row for row in new if live(row)]:
             raise NotMet(f"the {form} resume started a new session")
+        # A terminal code can hide the id of another job, so an output with such a code is no refusal (D-12714).
+        if re.search(r"[\x1b\x9b]", out):
+            shown = ' '.join(out.split())[:200].replace("\x1b", r"\x1b").replace("\x9b", r"\x9b")
+            raise NotMet(f"the {form} resume exited {code} and printed a terminal code: {shown}")
+        # A failed resume that names another job can have started it, so it is no refusal. This read only
+        # keeps the hold, and stops no session, so it takes each job id at any place in the output. It also reads the
+        # 2 streams joined with nothing between them, as the probe did before PLAN-STORY-1270, because a line end can split an id
+        # (D-12727).
+        texts = [part.lower().replace(session, " ") for part in (out, joined)]
+        named = [name for text in texts for name in
+                 re.findall(r"(?:backgrounded[^\w\n]*|claude attach )([0-9a-z]{8})\b", text) + JOB_ID.findall(text)]
+        if re.search(r"(?m)^[ \t]*backgrounded\b", texts[0]) or any(name != job for name in named):
+            raise NotMet(f"the {form} resume exited {code} and named a started session: "
+                         f"{' '.join(out.split())[:200]}")
         # A non-0 exit is a refusal only when the output names the running original. A rate limit, an
         # auth error or a usage error also exits non-0, and must not end the hold.
         if not (job in out or session in out) or "running" not in out:
@@ -172,6 +206,30 @@ def state(repo, words, limit):
                limit, cwd=repo)
 
 
+def record_of(code, out):
+    """The saved record in the answer of `kv get`, or {} when there is none. It takes the first JSON value, because
+    a line on stderr can follow it, and `sofa-automode` reads only stdout (D-12728)."""
+    try:
+        record = json.JSONDecoder().raw_decode(out.lstrip())[0] if code == 0 else None
+    except ValueError:
+        record = None
+    return record if isinstance(record, dict) else {}
+
+
+def clear_met(repo, limit):
+    """Clear an older `hold: met` of any version in the store, and keep each other value (D-12726, D-12729). Returns the
+    cause of a failed clear."""
+    try:
+        code, out = state(repo, ["kv", "get", KEY], limit)
+        if record_of(code, out).get("result") == "hold: met":
+            code, out = state(repo, ["kv", "set", KEY, ""], limit)
+    except NotMet as why:
+        return str(why)
+    if code == 0 or f"no key {KEY}" in out:
+        return None
+    return ' '.join(out.split()) or f"sofa-state exited {code}"
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="sofa-resume-probe", description="the resume probe of the D-9577 hold")
     parser.add_argument("--repo", required=True, help="the main folder of the factory")
@@ -193,6 +251,8 @@ def main(argv=None):
         print(f"hold: not met: {why}")
         return 1
     if args.if_new:
+        # A whole JSON read, as before PLAN-STORY-1270: an answer with more than 1 value gives a new probe. Only the clear
+        # reads the first JSON value (D-12728).
         code, out = state(args.repo, ["kv", "get", KEY], args.limit)
         try:
             saved = json.loads(out) if code == 0 else None
@@ -221,9 +281,21 @@ def main(argv=None):
               "at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
     # Save only a definite result (`hold: met`, or a copy), so that `--if-new` runs a probe again after a
     # transient fault (a timeout, a failed start, an error output) and does not keep it until a new version.
-    code, out = state(args.repo, ["kv", "set", KEY, json.dumps(record)], args.limit) if definite else (0, "")
-    if code != 0:
-        print(f"sofa-resume-probe: the store key {KEY} was not saved: {' '.join(out.split())}", file=sys.stderr)
+    unsaved = None
+    if definite:
+        try:
+            code, out = state(args.repo, ["kv", "set", KEY, json.dumps(record)], args.limit)
+            unsaved = None if code == 0 else ' '.join(out.split()) or f"sofa-state exited {code}"
+        except NotMet as why:
+            unsaved = str(why)
+        if unsaved:
+            print(f"sofa-resume-probe: the store key {KEY} was not saved: {unsaved}", file=sys.stderr)
+    # A `hold: not met` that is not saved, by design or by a failed save, clears an older `hold: met`
+    # (D-12726, D-12730). A failed save of `hold: met` clears nothing: this run saw a refusal.
+    if cause is not None and (unsaved or not definite):
+        problem = clear_met(args.repo, args.limit)
+        if problem:
+            print(f"sofa-resume-probe: an older `hold: met` can stay in the store key {KEY}: {problem}", file=sys.stderr)
     print(f"{line} (Claude Code {current})")
     return 0 if cause is None else 1
 
