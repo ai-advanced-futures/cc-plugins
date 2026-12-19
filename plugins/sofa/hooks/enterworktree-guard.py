@@ -1,12 +1,23 @@
 #!/usr/bin/env python3
-"""enterworktree-guard: the PreToolUse hook of the tool EnterWorktree.
+"""enterworktree-guard: the PreToolUse hook of the tools EnterWorktree and ExitWorktree.
 
 In auto mode, `EnterWorktree` with a `path` that is not a worktree stops on a dialog until a person answers.
 No allow rule and no auto mode rule removes the dialog, and a yes then fails with `ENOENT` (D-9415).
 This hook runs before the dialog. It refuses such a call with a reason that the session can act on, so no
 person has to answer.
 
-It refuses a call with a `path` when one of these is true:
+It refuses `EnterWorktree` when the folder of the session (`cwd` of the hook input) is gone, also with the path
+of a good item worktree and also with no `path` (PLAN-BUG-02, E1 of PLAN-STORY-1258, M2). No `EnterWorktree` can
+run from such a folder, and Claude Code asks a person before the call fails. The reason tells the session to
+call `ExitWorktree` with `keep` 1 time, then `EnterWorktree` again with the same input (D-12732, a narrow
+exception to D-9444 for this 1 cause only). It refuses only when `cwd` is a string, is absolute and is not a
+folder.
+
+In a sofa station (`SOFA_SESSION_NAME` is set and not empty) it refuses `ExitWorktree` with an action other than
+the string `keep`, also with no `action`, because the action `remove` deletes a worktree that the session made
+(PLAN-SECURITY-24). `ExitWorktree` with `keep` passes, also from a folder that is gone.
+
+It refuses `EnterWorktree` with a `path` when one of these is true:
 - the path is not absolute, or is not its own real path;
 - the folder is not there (also a worktree record that git calls prunable);
 - the folder is not in a git repository;
@@ -19,8 +30,9 @@ It refuses a call with a `path` when one of these is true:
 It reads the list of the repository that holds the path, so a worktree of a repository nested in the launch
 folder passes when it is below `.claude/worktrees/` of that repository.
 
-It allows each other call: no `path` (a new worktree by `name`), bad input, and a git that cannot run or
-does not answer in time. This hook is not a security boundary, so it fails open.
+It allows each other call: no `path` (a new worktree by `name`) from a folder that is there, `ExitWorktree`
+with `keep` or in a session that is not a station, bad input, and a git that cannot run or does not answer in
+time. This hook is not a security boundary, so it fails open.
 """
 import json
 import os
@@ -43,6 +55,18 @@ HOW_OUTSIDE = (
     "an item worktree: run `<skill folder>/scripts/sofa-worktree add --repo <main folder> --branch <branch>` and "
     "enter the path of its last output line; if that command fails, send `BLOCKED · team` with its output."
 )
+HOW_GONE = (
+    "EnterWorktree cannot run from a folder that is gone, and Claude Code asks a person before the call fails. "
+    "Call ExitWorktree with {\"action\": \"keep\"} 1 time: it moves the session back to the folder where it "
+    "started and deletes nothing. Then call EnterWorktree again with the same input. A sofa station does this "
+    "only as station Rule 3 says. When ExitWorktree fails, or the second EnterWorktree gets this error again, "
+    "a sofa station sends `BLOCKED · team` with the error, and another session stops and tells the person."
+)
+HOW_EXIT = (
+    "A sofa station calls ExitWorktree only with {\"action\": \"keep\"}: after the error that the folder of "
+    "the session is gone (station Rule 3), and in the wrapup skill. Do not call ExitWorktree again with this "
+    "action. Remove a worktree only with `git worktree remove` in the wrapup skill."
+)
 
 
 def refuse(path, why, how=HOW_ITEM):
@@ -50,6 +74,15 @@ def refuse(path, why, how=HOW_ITEM):
     reason = f"enterworktree-guard: {why}: {shown}. {how}"
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                                              "permissionDecisionReason": reason}}))
+    sys.exit(0)
+
+
+def exit_check(data):
+    """ExitWorktree: in a sofa station, refuse each action other than keep. Exit in each case."""
+    name = os.environ.get("SOFA_SESSION_NAME")
+    tool_input = data.get("tool_input")
+    if isinstance(name, str) and name and isinstance(tool_input, dict) and tool_input.get("action") != "keep":
+        refuse(str(tool_input.get("action")), "a sofa station calls ExitWorktree only with action keep", HOW_EXIT)
     sys.exit(0)
 
 
@@ -83,8 +116,16 @@ def main():
         data = json.load(sys.stdin)
     except ValueError:
         sys.exit(0)
-    if not isinstance(data, dict) or data.get("tool_name") != "EnterWorktree":
+    if not isinstance(data, dict):
         sys.exit(0)
+    tool = data.get("tool_name")
+    if tool == "ExitWorktree":
+        exit_check(data)
+    if tool != "EnterWorktree":
+        sys.exit(0)
+    cwd = data.get("cwd")
+    if isinstance(cwd, str) and os.path.isabs(cwd) and not os.path.isdir(cwd):
+        refuse(cwd, "the folder of the session is gone", HOW_GONE)
     tool_input = data.get("tool_input")
     path = tool_input.get("path") if isinstance(tool_input, dict) else None
     if not isinstance(path, str) or not path:

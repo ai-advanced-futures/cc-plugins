@@ -9,7 +9,7 @@
         ]
       },
       {
-        "matcher": "EnterWorktree",
+        "matcher": "EnterWorktree|ExitWorktree",
         "hooks": [
           {"type": "command", "command": "[ \"${CC_PLUGINS_SOFA_ENTERWORKTREE_GUARD_ENABLED:-1}\" = 0 ] || python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/enterworktree-guard.py\"", "timeout": 30}
         ]
