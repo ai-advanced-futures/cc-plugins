@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.10.20
+
+- `sofa-resume-probe` no longer stops a session that is only named in an error text of `claude`. It reads a job id only when `claude` exits 0, and only at the start of a line. A probe session that a failed start or a failed resume leaves is stopped through its row in `claude agents`. A failed resume whose output names another job now gives `hold: not met`, saves no result, and clears an older `hold: met`. An output with a terminal code (for example a colour) does the same. Before, some of these outputs gave `hold: met`. Exception: the probe does not stop a session that a failed resume leaves with another name and another session id. When that session has a pid, the result is `hold: not met`. Each other run that gives `hold: not met` and saves no result also clears an older `hold: met`, so `sofa-automode apply` does not go on from it. This includes a copy or a failed stop whose save fails or does not end; before, a save that did not end stopped the probe with a traceback. A job id at the end of stdout no longer joins the first word of stderr.
+
 ## 22.10.19
 
 - Setup step 5.11 now writes 3 entries into `permissions.allow` of `.claude/settings.local.json`: `EnterWorktree`, `ExitWorktree` and `Bash(git worktree list:*)`. It adds each missing entry in 1 write. A repository with only `EnterWorktree` now shows the readiness item `enterworktree-allow` as `missing` until the person runs `/sofa:setup enterworktree-allow` again. In the tested forms no entry removes a question of Claude Code.
