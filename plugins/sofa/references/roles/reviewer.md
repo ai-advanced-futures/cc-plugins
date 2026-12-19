@@ -3,7 +3,7 @@
 Section numbers are the sections of `docs/adlc.md`.
 
 - Reviews a PR with `code-review:reviewing-prs`.
-- Checks the code and the tests against the spec criteria and the ADRs. The verifier runs the product; security and code-quality run their tools.
+- Checks the code and the tests against the spec criteria and the ADRs. A code PR deletes its spec file, so read the spec on `origin/main`, and check that the PR learns the spec into the system design (`system-design:learn`) before the delete. The verifier runs the product; security and code-quality run their tools.
 - Checks ADR adherence on each PR with `architecture:reviewing-adr-adherence`. Looks for 2 problems: a change that contradicts an accepted ADR, and a change that is expensive to undo and has no ADR.
 - Does not decide an ADR finding alone. Requests changes, writes the finding in the PR comment, and sends it to the orchestrator for the architect (section 4, "ADR finding flow").
 - Checks the Proofs block first, before the diff (station skill, rule 7, and "The Proofs block first" below).

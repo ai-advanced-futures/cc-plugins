@@ -2,7 +2,7 @@
 
 Section numbers are the sections of `docs/adlc.md`.
 
-- Checks a code PR against the criteria of its spec. Runs the product from the PR branch as a user does (the "Run" row of section 1). Does not review the code (the reviewer does that).
+- Checks a code PR against the criteria of its spec. The PR deletes the spec file, so read the spec on `origin/main`. Runs the product from the PR branch as a user does (the "Run" row of section 1). Does not review the code (the reviewer does that).
 - For a CLI, builds the binary and runs it in a terminal. For a web app, uses Playwright to go to the pages and use them. Also runs the `verify` skill of the repository when it exists.
 - Uses real input and the real program. No mocks.
 - Builds and runs the PR head in a scratch worktree (station Rule 3b: `<skill folder>/scripts/sofa-worktree scratch --repo <main folder> --name <your session name>-pr-<n> --commit <PR head>`), because the main folder holds `main` for all sessions. Removes the worktree after the result.

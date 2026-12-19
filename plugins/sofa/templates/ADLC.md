@@ -131,7 +131,7 @@ Tier: `always` sessions start with the team. `on demand` sessions start at the f
 | designer | `on demand` | `claude-opus-5-5` | `high` | `400k` | `Concise` | 1 | A system design question, a new module, or a PR that adds or removes a folder | station, system-design:*, wrapup | Design question, folder change | PR with system design, `CLAUDE.md` routers, `.claude/rules` |
 | business-domain | `on demand` | `claude-opus-5-5` | `high` | `400k` | `Concise` | 1 | A domain question, or a spec PR is open | station, business-domain:*, wrapup | Domain question, spec PR | Answer, domain review, PR with domain pages |
 | specifier | `on demand` | `claude-opus-5-5` | `xhigh` | `400k` | `Concise` | 1–2 | The orchestrator assigns a feature | station, plan:read, plan:status, wrapup | Feature id | Spec PR, then checked post-merge attachment and promotion |
-| implementer | `on demand` | `claude-sonnet-5-5` | `high` | `300k` | `Concise` | 1–4 | The orchestrator assigns a merged spec | station, relay (non-interactive), wrapup | Spec on `main` | PR, then `wrapup` after the merge |
+| implementer | `on demand` | `claude-sonnet-5-5` | `high` | `300k` | `Concise` | 1–4 | The orchestrator assigns a merged spec | station, relay (non-interactive), system-design:learn, wrapup | Spec on `main` | PR that also learns and deletes the spec, then `wrapup` after the merge |
 | reviewer | `on demand` | `claude-opus-5-5` | `high` | `400k` | `Concise` | 1–4 | A PR is open | station, code-review:reviewing-prs, architecture:reviewing-adr-adherence | PR number | Approve or request changes |
 | verifier | `on demand` | `claude-opus-5-5` | `high` | `400k` | `Concise` | 1–4 | An implementer opens a code PR | station, verify, playwright | PR number and spec | Approve or request changes, the `product` proof line, and test scenarios |
 | tester | `on demand` | `claude-sonnet-5-5` | `high` | `300k` | `Concise` | 1 | A verifier sends test scenarios | station, playwright, wrapup | Test scenarios | PR with new or changed e2e tests |
@@ -166,7 +166,7 @@ The work of each role is in `<skill folder>/references/roles/<role>.md` and, if 
 |---|---|
 | PRD, planned roadmap stories and features | planner |
 | Plan criteria (the Done when text of a story or a feature). A specifier sends a new text to the orchestrator. | planner |
-| Specs, post-merge Plan spec attachment and approved promotion | specifier |
+| Specs, post-merge Plan spec attachment and approved promotion | specifier; the implementer deletes the spec file in the PR that implements it |
 | Roadmap completion reconciliation, Sofa roadmap projections, and metrics (`docs/adlc/metrics/` reports) | plan-auditor |
 | Plan responsibility and claim coordination | tracker |
 | GitHub Project publication from Plan; board from `main` for legacy Product | tracker, as the board publisher of section 1 |
@@ -176,7 +176,7 @@ The work of each role is in `<skill folder>/references/roles/<role>.md` and, if 
 | Plan claims and heartbeats | the actual working station |
 | Roadmap release state | monitoring |
 | `adr` brain (`docs/adr`) | architect |
-| `system-design` brain, nested `CLAUDE.md` routers, `.claude/rules` | designer |
+| `system-design` brain, nested `CLAUDE.md` routers, `.claude/rules` | designer; the implementer learns its spec into the system design in its code PR |
 | `ddd` brain | business-domain |
 | `knowledge` brain, veracity of every brain | scribe |
 | `docs/adlc.md`, `docs/adlc/roles/`, `docs/adlc/colours.md` | retro |
@@ -201,14 +201,13 @@ Plan store of the factory
        architect, designer or researcher learn the result into their brain
   → specifier attaches the merged spec through Plan, then requests approved promotion (rule 1)
   → orchestrator assigns a ready Story to a free implementer (or starts one); that station takes its own claim
-  → implementer: code PR with the Proofs block → REVIEW
+  → implementer: code PR with the Proofs block → REVIEW; the same PR learns the spec into the system design (`system-design:learn`) and deletes the spec file (a spec lives only until its implementation)
   → reviewer (code, Proofs block, autonomous decisions), verifier (functions, product line), security and code-quality, at the same time
        request changes → implementer fixes → the same roles again (max 3 rounds)
        after 3 rounds  → decision-judge → card → orchestrator forwards it unchanged → hitl
   → merger: squash merge, also when the PR is behind main; on a conflict the merger updates the branch (a merge, or a rebase with a lease push) and the review roles check the new head → author runs `wrapup`
   → tester: e2e tests from the verifier scenarios → test PR → reviewer and verifier, at the same time → merger
   → plan-auditor: approved Plan completion after code and required tests merge; Sofa projections and metrics
-  → when each story of the feature is closed in Plan: specifier deletes the spec files of the feature in 1 document PR (a spec is the work order of its stories; the decisions stay in the decision log)
   → Plan check → the publisher process of the tracker (`sofa-publish start`) publishes
 ```
 
