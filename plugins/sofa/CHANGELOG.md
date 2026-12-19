@@ -1,5 +1,11 @@
 # Changelog
 
+## 22.10.15
+
+- `sofa-chat post --thread <id>` now also removes the hourglass mark itself, after the post succeeds, from each message of a person in that thread. The `unreact` step of a role stays valid, but a role that skips it leaves no mark: the hitl role left the mark on each answered message when its card steps did not hold that step. `sofa-chat` also removes an hourglass that is 24 hours old, for an event that ended with no post.
+- New: message 1 of each card that waits for a person has the waiting mark `red_circle`, so a person who scrolls the channel sees each card that still needs an answer. `sofa-chat` adds it for each key `hitl.thread.<id of message 1>` whose ask is open, and removes it after `sofa-state ask close`. No role runs a command for it.
+- `sofa-chat` keeps these marks after each `post`, `react` and `unreact` that succeeds, and after a `read` at most 1 time each 60 seconds. Its ledger is the new file `.sofa/chat/<adapter>/marks.json` (IDs and times only). A mark that fails prints 1 line on stderr, and changes no JSON line and no exit code.
+
 ## 22.10.14
 
 - New command `scripts/sofa-leftovers --repo <main folder>`: a read-only report of the remote branches, the worktrees and the stopped sessions that the team left behind. Each one gets 1 class (`remove`, `pick up` or `keep`) and 1 reason. The command removes nothing. It needs the Plan version with `list --no-lock`: with an older Plan, no item is `remove`, and the report names the update (PLAN-STORY-1260).
