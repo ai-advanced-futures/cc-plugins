@@ -1,5 +1,13 @@
 # Changelog
 
+## 22.10.19
+
+- Setup step 5.11 now writes 3 entries into `permissions.allow` of `.claude/settings.local.json`: `EnterWorktree`, `ExitWorktree` and `Bash(git worktree list:*)`. It adds each missing entry in 1 write. A repository with only `EnterWorktree` now shows the readiness item `enterworktree-allow` as `missing` until the person runs `/sofa:setup enterworktree-allow` again. In the tested forms no entry removes a question of Claude Code.
+  
+  The hook `enterworktree-guard` now refuses `EnterWorktree` when the folder of the session is gone, also with the path of a good worktree, so no person gets a question before the call fails. A station then calls `ExitWorktree` with `keep` 1 time and `EnterWorktree` again with the same input (station Rule 3), and sends `BLOCKED · team` when that fails.
+  
+  New stop: in a sofa station, `enterworktree-guard` refuses `ExitWorktree` with `remove` or with no `keep`. A station removes a worktree with `git worktree remove` in the wrapup skill. In a session that is not a station, the `ExitWorktree` entry permits `remove`. `CC_PLUGINS_SOFA_ENTERWORKTREE_GUARD_ENABLED=0` turns off both refusals.
+
 ## 22.10.18
 
 - A spec now lives only until its implementation. The implementer's code PR learns the spec into the system design (`system-design:learn`), changes each reference to the spec path, and deletes the spec file. When another story of the spec is still open, the PR keeps the file, and the PR of the last open story deletes it. The specifier no longer gets the `TASK` `remove the specs of <feature>`. The reviewer and the verifier read the spec on `origin/main`. The new template step `spec-learn-then-remove` changes the feature flow and the owner table of `docs/adlc.md`.
