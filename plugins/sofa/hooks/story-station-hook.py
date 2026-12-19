@@ -14,10 +14,28 @@ The hook fails closed: bad JSON, a missing or bad rules file, an unknown input s
 any exception gives a refusal.
 
 The Bash rules match the text of the command. A command that hides its text passes: this is not a full boundary
-(accepted risk, ADR-0008). The hook does not parse shell. It cuts the text at the shell operators, normalizes each
-part, and matches each part and the full text. A normalized part has no shell quote; after a wrapper, an interpreter
-or a shell keyword (`bash -c`, `timeout`, `then`) each later word can start the command; git has no option before its
-subcommand, and gh has no `-R`/`--repo`.
+(accepted risk, ADR-0008). The hook cuts the text at the shell operators, normalizes each part, and matches each part
+and the full text. A normalized part has no shell quote; after a wrapper, an interpreter or a shell keyword
+(`bash -c`, `timeout`, `then`) each later word can start the command, except a program of the closed text list below;
+git has no option before its subcommand, and gh has no `-R`/`--repo`.
+
+PLAN-STORY-1238: before the cut, 1 scan (Scan) reads the command as a shell reads it: quotes, a backslash, `${NAME}`, a
+real comment, a redirection and a heredoc. Each operator character that is text (in quotes, after a backslash, or in a
+heredoc body) becomes a private-use mark (MARKS), so the cut and the rules do not see it. The marks hold only when each
+program of the pipeline (a compound command counts as 1 pipeline) is on the closed list TEXT_PROGRAMS, with no option
+that runs a command and no word with a brace or a `$`. A quoted `>` is text, except in a pipeline with a program
+outside the list and a word that expands or a glob that can name a shell (PLAN-BUG-25). A heredoc body of such a
+pipeline is text, and no program starts in it; after `cat <<'EOF' |`, the program after the body joins its pipeline.
+The scan gives up, and the old check holds for the full command, on a substitution, an open quote or heredoc, `((`,
+a function definition, a mark in the input, a word with a brace expansion, a zsh `=name` word, a glob qualifier
+`word(`, or a program name that it cannot read. Also:
+- a helper set with `"lists": true` can join allowed reads with `|`, `;`, `&&`, `||` or a newline, with no `$(`, no
+  backtick and no output file;
+- a judge can name a relative path only after a first `cd <scratch folder> &&`, when each later part starts with a
+  text program or a scratch program (Context.start_folder);
+- check_sed() reads each sed script: the command or the flag `e` is refused, a `w` of a judge writes only in a scratch
+  place, and a script that the hook cannot read is refused;
+- Context.target() checks each path that the braces of a path word give, and refuses an open quote and a dot glob.
 
 A judge set (contract contracts-10) has a deny list for programs in general, so a judge runs its tests, linters and
 scanners, and an allow list (`program_allow`) for each program of the team and of the system that can write: a
@@ -116,6 +134,10 @@ ASSIGNED = re.compile(r"""(?<![^\s;&|()`{!])(?=([A-Za-z_]\w*(?:\[[^]\s]*\])?\+?=
                       r"""|\$(?![{'(]))*) +(?=\S))""", re.S)
 # Each match gives 1 more part to check. With no limit, a long text takes more time than Claude Code gives the hook.
 MAX_ASSIGNED = 100
+# The forms that a helper set with `lists` may not use: a substitution and an output redirection to a file.
+LIST_REFUSED = re.compile(r"`|\$\(|>")
+# The redirections that a helper set with `lists` may use: to /dev/null, and `2>&1`.
+NULL_REDIRECT = re.compile(r"(?:[0-9]?|&)>{1,2} ?/dev/null(?=[\s;|&]|$)|[0-9]?>&[0-9](?=[\s;|&]|$)")
 # A comment, and a backslash at the end of its line: the line after it is a new command.
 COMMENT_CONTINUED = re.compile(r"(?:^|[ \t;&|()`])#[^\n]*\\\n", re.M)
 # The options of the `git init --bare` of a judge. The value of `-b` is the next word.
@@ -125,6 +147,352 @@ BARE_FIXTURE = ("a fetch with a refspec writes only into a bare repository below
 OPEN_GIT_WORD = ("each word of a git command of a judge before the subcommand is closed: its quotes close in the word "
                  "and hold no space, newline or other quote, it is not empty, and it has no backslash, no `{`, `<` or "
                  "`>`, and no open `${` or `$[`")
+
+
+# --- The scan of quoted text (PLAN-STORY-1238) ---
+# Scan reads the raw command 1 time, as a shell reads it. It changes each operator character that the shell reads as
+# text (in quotes, after a backslash, or in a heredoc body) into a mark, so CUT, COMPOUND and the rules do not see it.
+TEXT_OPS = "|;&()`<\n\r>"
+MARKS = {c: chr(0xE000 + i) for i, c in enumerate(TEXT_OPS)}
+UNMARK = {ord(m): c for c, m in MARKS.items()}
+UNMARK[ord(MARKS["\n"])] = UNMARK[ord(MARKS["\r"])] = " "  # `.` of a rule matches no newline
+KEYWORDS = {"if", "then", "else", "elif", "do", "while", "until", "!", "{", "}"}
+# The first word of a compound command, and the word that ends it: 1 pipeline number covers the full compound command.
+OPENS = {"{", "if", "for", "while", "until"}
+CLOSES = {"}", "fi", "done"}
+# Words that the scan does not read: the hook keeps the old check for the full command.
+UNREAD = {"case", "esac", "select", "coproc", "function", "alias", "hash"}
+LINTERS = {"shellcheck", "shellcheck-py", "ruff", "mypy", "semgrep"}
+# The closed list of text programs (spec Part 2): programs that run no argument and no input as a command.
+TEXT_PROGRAMS = LINTERS | {
+    "grep", "egrep", "fgrep", "rg", "git", "gh", "jq", "sed", "find", "cat", "echo", "printf", "head", "tail", "wc",
+    "ls", "sort", "uniq", "cut", "tr", "diff", "cmp", "comm", "nl", "tee", "stat", "file", "date", "pwd", "basename",
+    "dirname", "realpath", "shasum", "cd", "mkdir", "rmdir", "rm", "cp", "mv", "touch", "chmod", "true", "false",
+    "sleep", "for", "in", "done", "fi", "sofa-state", "sofa_state.py", "sofa-plan", "sofa-pr-flow", "sofa-pr-body",
+    "sofa-worktree"}
+TEXT_GIT = {"log", "diff", "show", "grep", "status", "commit", "rev-parse", "ls-files", "ls-tree", "blame", "add",
+            "fetch", "merge-base", "merge-tree", "cat-file", "rev-list", "for-each-ref", "ls-remote", "branch",
+            "worktree"}
+TEXT_GH = {"api", "pr", "issue", "run", "search", "release"}
+# An option of a text program that runs a command. A long option counts with each prefix that the program accepts.
+RUNS_LONG = {"git": ("--config-env", "--exec-path", "--open-files-in-pager", "--exec", "--ext-diff", "--upload-pack"),
+             "rg": ("--pre", "--hostname-bin"), "sort": ("--compress-program",)}
+RUNS_WORD = {"git": re.compile(r"-[cx]|-(?!-)[A-Za-z0-9]*O.*|ext::.*", re.DOTALL),
+             "find": re.compile(r"-exec\S*|-ok\S*"),
+             "printf": re.compile(r"-v.*|.*(?:\$\(|`).*", re.DOTALL)}
+FIND_RUNS = {"-exec", "-execdir", "-ok", "-okdir"}
+RUNNERS = set(SHELL_WORDS) - {".", "source"}
+# A program name that the scan can read: no `$`, no quote and no other character that is not a plain name.
+HEAD = re.compile(r"[A-Za-z0-9_./+:@%~\[-]+")
+HEREDOC = re.compile(r"<<(-?)[ \t]*(?:'([^'\n]+)'|\"([^\"\n$`\\]+)\"|([A-Za-z0-9_.]+))(?=[\s;|&)<>]|$)")
+NAME_EXPANSION = re.compile(r"\$\{[A-Za-z0-9_]+\}")
+
+
+def lint_only(words):
+    """`bash -n <file>...`: the shell reads the files and runs no command."""
+    return (len(words) > 2 and os.path.basename(words[0]) in ("bash", "sh", "zsh", "dash", "ksh") and words[1] == "-n"
+            and not any(w[:1] in ("-", "+") for w in words[2:]))
+
+
+def program_at(words):
+    """The index of the program that 1 simple command runs, after keywords, assignments, `timeout <n>` and the closed
+    forms of uvx and `uv run` before a linter. None when the hook cannot tell."""
+    i = 0
+    while i < len(words) and (words[i] in KEYWORDS or ASSIGN.fullmatch(words[i])):
+        i += 1
+    if i < len(words) and os.path.basename(words[i]) in ("timeout", "gtimeout") and re.fullmatch(
+            r"[0-9]+[smh]?", words[i + 1] if i + 1 < len(words) else ""):
+        i += 2
+    if i >= len(words):
+        return None
+    head = os.path.basename(words[i])
+    if head in ("uvx", "uv"):
+        j = i + 1
+        if head == "uv":
+            if words[j:j + 1] != ["run"]:
+                return None
+            j += 1
+        while j < len(words) and words[j].startswith("-"):
+            opt = words[j]
+            if opt in ("--from", "--with", "--python", "-p"):
+                j += 2
+            elif opt in ("-q", "--quiet", "--isolated", "--no-project") or re.match(r"--(?:from|with|python)=", opt):
+                j += 1
+            else:
+                return None
+        return j if j < len(words) and re.split(r"[@=]", words[j])[0] in LINTERS else None
+    return None if head in WRAPPERS or INTERPRETER.fullmatch(head) else i
+
+
+def runs_command(head, words):
+    """True when an argument of a text program can make it run a command."""
+    for w in words:
+        if head in RUNS_WORD and RUNS_WORD[head].fullmatch(w):
+            return True
+        name = w.split("=", 1)[0]
+        if len(name) > 2 and name.startswith("--") and any(o.startswith(name) for o in RUNS_LONG.get(head, ())):
+            return True
+    return False
+
+
+def text_command(words):
+    """True when the words of 1 simple command start a program of the closed list, with no option that runs a
+    command."""
+    k = program_at(words)
+    if k is None:
+        return False
+    head, rest = os.path.basename(words[k]), words[k + 1:]
+    if (head not in TEXT_PROGRAMS and re.split(r"[@=]", head)[0] not in LINTERS) or runs_command(head, rest):
+        return False
+    sub = canonical([head, *rest])[1:2]
+    if head == "git" and sub == ["ls-remote"] and any(re.fullmatch(r"-(?!-)[A-Za-z0-9]*u.*", w, re.DOTALL)
+                                                      for w in rest):
+        return False  # `git ls-remote -u <program>` is the short form of --upload-pack
+    return head not in ("git", "gh") or not sub or sub[0] in (TEXT_GIT if head == "git" else TEXT_GH)
+
+
+class Scan:
+    """1 pass over the raw command: its simple commands, and each operator character that is text.
+
+    `cmds` holds [pipeline number, words, True when a word has a brace or a `$` outside single quotes]. `text` holds
+    (position, index of the command that owns the text operator). `ok` is False when the scan gives up: then the old
+    check holds for the full command (spec Part 1)."""
+
+    def __init__(self, cmd):
+        self.cmd, self.ok, self.comment = cmd, True, False
+        self.cmds, self.text = [[0, [], False]], []
+        try:
+            self.ok = self.read() and self.known()
+        except IndexError:
+            self.ok = False
+
+    def read(self):
+        cmd, i, n = self.cmd, 0, len(self.cmd)
+        word, opened, expands, quote, target, docs = [], False, False, "", False, []
+        depth, after_pipe, brace, eq = 0, False, False, False
+        if any(m in cmd for m in MARKS.values()):
+            return False
+
+        def end():
+            """Close the current word. False when the scan cannot read the word."""
+            nonlocal word, opened, expands, target, depth, brace, eq
+            if word or opened:
+                w = "".join(word)
+                # PLAN-SECURITY-30: a brace expansion or a zsh `=name` word can give a shell as the program, so the
+                # scan cannot tell which quoted text a shell runs.
+                if (brace and w not in ("{", "}", "{}")) or eq:
+                    return False
+                current = self.cmds[-1]
+                if not target:
+                    first = not opened and all(x in KEYWORDS for x in current[1])
+                    if first and w in UNREAD:
+                        return False
+                    if first and w in OPENS:
+                        depth += 1
+                    elif first and w in CLOSES:
+                        depth -= 1
+                        if depth < 0:
+                            return False
+                    current[1].append(w)
+                    current[2] = current[2] or (expands and not (first and w in ("{", "}")))
+                target = False
+            word, opened, expands, brace, eq = [], False, False, False, False
+            return True
+
+        def new_command(same):
+            self.cmds.append([self.cmds[-1][0] + (not same), [], False])
+
+        def text(at):
+            if cmd[at] in MARKS:
+                self.text.append((at, len(self.cmds) - 1))
+        while i < n:
+            c = cmd[i]
+            if c == "`" and quote != "'":
+                return False
+            if c == "$" and quote != "'":
+                expands = True
+                if cmd[i + 1:i + 2] in ("(", "[", "{") or (not quote and cmd[i + 1:i + 2] in ("'", '"')):
+                    m = NAME_EXPANSION.match(cmd, i)
+                    if not m:
+                        return False
+                    word.append(m.group())
+                    i = m.end()
+                    continue
+            if c == "\\" and quote != "'":
+                if cmd[i + 1] != "\n":
+                    text(i + 1)
+                    word.append(cmd[i + 1])
+                    after_pipe = False
+                i += 2
+                continue
+            if quote:
+                if c == quote:
+                    quote = ""
+                else:
+                    text(i)
+                    word.append(c)
+                    # Spec Part 2: a brace or a `$` outside single quotes makes the program no text program.
+                    expands = expands or (quote == '"' and c in "{}")
+            elif c in "'\"":
+                quote, opened, after_pipe = c, True, False
+            elif c == "#" and not word and not opened:
+                end_line = cmd.find("\n", i)
+                end_line = n if end_line < 0 else end_line
+                self.comment = self.comment or (end_line < n and cmd[end_line - 1] == "\\")
+                i = end_line
+                continue
+            elif c in " \t":
+                if not end():
+                    return False
+            elif c in "<>" or (c == "&" and cmd[i + 1:i + 2] == ">"):
+                if "".join(word).isdigit() and not opened:
+                    word = []
+                if not end():
+                    return False
+                if cmd.startswith("<<", i) and not cmd.startswith("<<<", i):
+                    m = HEREDOC.match(cmd, i)
+                    if not m:
+                        return False
+                    docs.append((m.group(1), m.group(2) or m.group(3) or m.group(4), not m.group(4),
+                                 len(self.cmds) - 1))
+                    i = m.end()
+                    continue
+                j = i + 1
+                while j < n and cmd[j] in "<>":
+                    j += 1
+                if cmd[j:j + 1] == "(":
+                    i = j  # a process substitution: the `(` below keeps the pipeline number of its reader
+                    continue
+                if cmd[j:j + 1] in ("&", "|"):
+                    j += 1
+                i, target = j, True
+                continue
+            elif c in ";|&()\n\r":
+                if c == "(" and (word or opened):
+                    return False  # `word(`: a zsh glob qualifier or a function definition
+                if not end():
+                    return False
+                target = False
+                if c == "(" and cmd[i + 1:i + 2] == "(":
+                    return False  # `((`: bash runs a `$(...)` in the quoted text of an arithmetic command
+                if c == "(" and re.match(r"\([ \t]*\)", cmd[i:]):
+                    return False  # `name()` or `name ()`: a function definition can replace a text program
+                if c == "(":
+                    depth += 1
+                elif c == ")":
+                    depth -= 1
+                    if depth < 0:
+                        return False
+                pipe = c == "|" and cmd[i + 1:i + 2] != "|" and cmd[i - 1:i] != "|"
+                pipe_and = c == "&" and cmd[i - 1:i] == "|"  # `|&`
+                line_after_pipe = c in "\n\r" and after_pipe
+                if c == "\n" and docs:
+                    if not self.bodies(docs, i):
+                        return False
+                    # PLAN-BUG-23: after `cat <<'EOF' |`, the program after the body reads the body, so it joins the
+                    # pipeline that owns the body.
+                    i, docs = self.after_bodies, []
+                    if not after_pipe:
+                        new_command(depth > 0)
+                    continue
+                same = depth > 0 or c in "()" or pipe or pipe_and or line_after_pipe
+                if not (pipe_and or line_after_pipe):
+                    new_command(same)
+                after_pipe = pipe or pipe_and or line_after_pipe
+            else:
+                eq = eq or (c == "=" and not word and not opened)
+                brace = brace or c == "{"
+                word.append(c)
+                after_pipe = False
+                expands = expands or (c in "{}")
+            i += 1
+        if not end():
+            return False
+        return not quote and not docs and depth == 0
+
+    def bodies(self, docs, i):
+        """Read the heredoc bodies after the newline at `i`. The newline and each operator character of a body are text
+        of the command of its operator (spec Part 3). False when a body does not end, or when the shell can run a text
+        of a body with an unquoted delimiter."""
+        cmd, n = self.cmd, len(self.cmd)
+        for *_, owner in docs:
+            self.text.append((i, owner))
+        i += 1
+        for k, (tabs, stop, quoted, owner) in enumerate(docs):
+            while True:
+                if i >= n:
+                    return False
+                e = cmd.find("\n", i)
+                e = n if e < 0 else e
+                line = cmd[i:e]
+                last = (line.lstrip("\t") if tabs else line) == stop
+                if not last and not quoted and re.search(r"`|\$[({\[]|\\$", line):
+                    return False
+                # The newline after the last delimiter ends the command; each newline before it is text.
+                stop_at = e if last and k == len(docs) - 1 else e + 1
+                self.text += [(at, owner) for at in range(i, min(stop_at, n)) if cmd[at] in MARKS]
+                i = e + 1
+                if last:
+                    break
+        self.after_bodies = min(i, n)
+        return True
+
+    def known(self):
+        """False when a shell can run a text of the command, or when the hook cannot see a program name."""
+        for _, words, _ in self.cmds:
+            while words and (words[0] in KEYWORDS or re.match(r"[A-Za-z_]\w*=", words[0])):
+                if words[0] not in KEYWORDS and any(c in words[0] for c in TEXT_OPS):
+                    return False  # a program can run the value (PAGER, BASH_ENV, GIT_SSH_COMMAND): spec Part 2
+                words = words[1:]
+            if not words or lint_only(words):
+                continue
+            head = os.path.basename(words[0])
+            if not HEAD.fullmatch(head) or head.lower() in SHELL_WORDS or head in UNREAD:
+                return False
+            if head in ("command", "builtin") and words[1:2] not in (["-v"], ["-V"]):
+                return False
+            if not self.text_program(words) and any(
+                    os.path.basename(w).lower() in RUNNERS
+                    or (re.search(r"[*?\[$]", os.path.basename(w)) and head in WRAPPERS) for w in words[1:]):
+                return False
+        return True
+
+    @staticmethod
+    def text_program(words, expands=False):
+        """True when the simple command runs a program of the closed list of spec Part 2."""
+        if expands:
+            return False  # the shell makes new words from a brace or a `$`: they can give an option that runs a command
+        while words and (words[0] in KEYWORDS or re.match(r"[A-Za-z_]\w*=", words[0])):
+            if any(c in words[0] for c in TEXT_OPS):
+                return False  # the value of a variable can be a command (PAGER, GIT_SSH_COMMAND)
+            words = words[1:]
+        if not words or lint_only(words) or (words[0] == "command" and words[1:2] in (["-v"], ["-V"])):
+            return True
+        return text_command(words)
+
+    def marked(self):
+        """The command with each text operator as its mark, or None when the old check must hold. A text operator stays
+        visible when its pipeline has a program that is not a text program. A quoted `>` is text, except in such a
+        pipeline with a word that expands or a glob word that can name a shell (PLAN-BUG-25, D-12544:
+        `arch /bin/b?sh -c '...'`, `strace $SH -c '...'`)."""
+        if not self.ok:
+            return None
+        bad = {p for p, words, expands in self.cmds if not self.text_program(words, expands)}
+        unclear = {p for p, words, expands in self.cmds if p in bad and (expands or any(
+            re.search(r"[*?[]", w) and fnmatch.filter(SHELL_WORDS, os.path.basename(w).lower()) for w in words))}
+        keep = {}
+        for at, owner in self.text:
+            pipeline = self.cmds[owner][0]
+            keep[at] = keep.get(at, True) and ((self.cmd[at] == ">" and pipeline not in unclear) or pipeline not in bad)
+        out = list(self.cmd)
+        for at, ok in keep.items():
+            if ok:
+                out[at] = MARKS[out[at]]
+        return "".join(out)
+
+
+def unmark(text, gt=">"):
+    return text.translate({**UNMARK, ord(MARKS[">"]): gt})
 
 
 class Refuse(Exception):
@@ -179,7 +547,7 @@ def rule_set(rules, caller):
             or not isinstance(types, list) or not all(isinstance(t, str) for t in types)
             or write not in WRITE_MODES or not isinstance(bash, dict)
             or bash.get("mode", "allow_list") not in BASH_MODES or not isinstance(rs.get("mcp", False), bool)
-            or not isinstance(bash.get("simple_only", True), bool)):
+            or not isinstance(bash.get("simple_only", True), bool) or not isinstance(bash.get("lists", False), bool)):
         raise Refuse(f"the rule set {name} has a bad shape")
     lists = rules.get("lists", {})
     programs = bash.get("program_allow", {})
@@ -196,6 +564,7 @@ def rule_set(rules, caller):
         raise Refuse("the rules file has a bad scratch_programs object")
     return {"tools": set(tools), "mcp": rs.get("mcp", False), "agent_types": set(types), "write_paths": write,
             "mode": bash.get("mode", "allow_list"), "simple_only": bash.get("simple_only", True),
+            "lists": bash.get("lists", False),
             "allow": regexes(bash.get("allow", []), lists), "deny": regexes(bash.get("deny", []), lists),
             "programs": {k: regexes(v, lists) for k, v in programs.items()}, "scratch": scratch,
             "scratch_writes": bash.get("scratch_writes", False), "comment_post": bash.get("comment_post", False)}
@@ -275,16 +644,29 @@ def canonical(words):
 
 def starts(words):
     """The commands in 1 part: after leading `VAR=value` words, and after each later word when a wrapper, an
-    interpreter or a shell keyword comes first (`bash -c 'gh pr merge 1'`, `timeout 60 gh ...`)."""
+    interpreter or a shell keyword comes first (`bash -c 'gh pr merge 1'`, `timeout 60 gh ...`). A program of the
+    closed text list after keywords or `timeout <n>`, `bash -n <file>` and `command -v <name>` are 1 command. After
+    `find ... -exec`, `-execdir`, `-ok` or `-okdir` the next word also starts a command."""
     i = 0
     while i < len(words) and ASSIGN.fullmatch(words[i]):
         i += 1
     if i >= len(words):
         return []
+    j = i
+    while j < len(words) and words[j] in KEYWORDS:
+        j += 1
+    if j < len(words) and (lint_only(words[j:]) or (words[j] == "command" and words[j + 1:j + 2] in (["-v"], ["-V"]))):
+        return [words[j:]]
+    k = program_at(words[i:])
+    if k is not None and text_command(words[i:]):
+        return [words[i + k:]]
     head = os.path.basename(words[i])
     if head in WRAPPERS or INTERPRETER.fullmatch(head):
         return [words[j:] for j in range(i, len(words))]
-    return [words[i:]]
+    out = [words[i:]]
+    if head == "find":
+        out += [words[p + 1:] for p in range(i, len(words) - 1) if words[p] in FIND_RUNS]
+    return out
 
 
 def joined(cmd):
@@ -336,17 +718,26 @@ def real_redirects(text):
     return found
 
 
-def bash_forms(cmd):
+def bash_forms(cmd, quiet=False):
     """(the full text, the marked text, the parts as written, the normalized commands of each part, the dequoted
     commands as word lists). The marked text has TEXT_GT for each `>` that is text. A part is the text between shell
     operators. A normalized command has no quote, a base name as its first word, and the canonical git or gh form.
-    Each dequoted command comes from the marked text, with the word before it, its part and the position of the part."""
-    text = re.sub(r"[ \t]+", " ", joined(cmd))
+    Each dequoted command comes from the marked text, with the word before it, its part and the position of the part.
+    With `quiet` (a helper set with `lists`) and a scan that did not give up, the redirections to /dev/null and `2>&1`
+    are removed before the cut, so no part is only such a redirection (spec Part 10)."""
+    scan = Scan(cmd).marked()
+    if quiet and scan is not None:
+        scan = NULL_REDIRECT.sub(" ", scan)
+    seen = re.sub(r"[ \t]+", " ", joined(cmd if scan is None else scan))
+    text = unmark(seen)
     redirects = real_redirects(text) if ">" in text else []
+    if scan is not None:
+        real = {i for i, c in enumerate(seen) if c == ">"}
+        redirects = real if redirects is None else real & set(redirects)
     marked = text if redirects is None else "".join(
         TEXT_GT if c == ">" and i not in redirects else c for i, c in enumerate(text))
     parts, at, pos = [], [], 0
-    for start, end in [*(m.span() for m in CUT.finditer(text)), (len(text), len(text))]:
+    for start, end in [*(m.span() for m in CUT.finditer(seen)), (len(text), len(text))]:
         p = text[pos:start]
         if p.strip(" "):
             at.append(pos + len(p) - len(p.lstrip(" ")))
@@ -359,7 +750,7 @@ def bash_forms(cmd):
     if len(after) > MAX_ASSIGNED:
         raise Refuse(f"more than {MAX_ASSIGNED} assignments with a space or an operator in the value")
     for start in after:
-        cut = CUT.search(text, start)
+        cut = CUT.search(seen, start)
         parts.append(text[start:cut.start() if cut else len(text)].strip(" "))
         at.append(start)
     norm, cands = [], []
@@ -374,17 +765,20 @@ def bash_forms(cmd):
         for cmd_words in starts(words):
             before = words[:len(words) - len(cmd_words)]
             cands.append((before[-1] if before else None, base(cmd_words), marked_part, i))
-    return text, marked, plain, norm, cands
+    return text, marked, plain, norm, cands, seen
 
 
 def check_bash(rs, cmd, data):
     if not isinstance(cmd, str) or not cmd.strip():
         raise Refuse("Bash with no command text")
-    if COMMENT_CONTINUED.search(cmd):
+    scan = Scan(cmd)
+    if scan.comment if scan.ok else COMMENT_CONTINUED.search(cmd):
         return "a comment line ends with a backslash: the next line is a new command, so remove the backslash"
-    text, marked, plain, norm, cands = bash_forms(cmd)
-    if rs["simple_only"] and COMPOUND.search(joined(cmd)):
+    text, marked, plain, norm, cands, seen = bash_forms(cmd, rs["simple_only"] and rs["lists"])
+    if rs["simple_only"] and not (rs["lists"] and scan.ok) and COMPOUND.search(seen if scan.ok else joined(cmd)):
         return "only a simple command is allowed (no ; && || | ` $( > or newline)"
+    if rs["simple_only"] and rs["lists"] and scan.ok and LIST_REFUSED.search(seen):
+        return "only commands joined by | ; && || or a newline are allowed, with no output file, no $( and no backtick"
     full = first_word(text.split(" "))
     for rx in rs["deny"]:
         if any(rx.search(t) for t in [full, text, *plain, *norm]):
@@ -392,7 +786,7 @@ def check_bash(rs, cmd, data):
     if rs["mode"] == "allow_list":
         if not plain or not all(any(rx.search(p) for rx in rs["allow"]) for p in plain):
             return "the command matches no allow rule"
-    ctx = Context(data, text, marked)
+    ctx = Context(data, text, marked, seen, scan.ok, set(rs["scratch"]))
     if rs["scratch_writes"]:
         why = check_redirects(marked, ctx)
         if why:
@@ -401,10 +795,13 @@ def check_bash(rs, cmd, data):
         prog = words[0]
         if prog == "install" and before in ("pip", "pip3"):
             continue  # `pip install` and `uv pip install`: the install of pip, not the file program install
-        if prog in rs["programs"]:
+        if prog.lower() in ("sed", "gsed"):  # a file system that ignores case runs `SED` as sed
+            why = check_sed(rs, ctx, seen, at, part, words, before)
+        elif prog in rs["programs"]:
             why = check_program(rs, prog, words, ctx, part, at)
         elif prog in rs["scratch"]:
-            why = check_scratch_program(rs["scratch"][prog], prog, words, ctx)
+            place = ctx.place if before is None else None
+            why = check_scratch_program(rs["scratch"][prog], prog, words, ctx, part, place)
         else:
             continue
         if why:
@@ -415,13 +812,15 @@ def check_bash(rs, cmd, data):
 class Context:
     """The input of 1 Bash call, and the store and git reads of the hook, each at most 1 time."""
 
-    def __init__(self, data, text, marked):
+    def __init__(self, data, text, marked, seen, clear, files=()):
         self.data, self.text, self.marked = data, text, marked
         pad = data.get("scratchpad_dir")
         self.roots = list(SCRATCH) + ([pad] if isinstance(pad, str) and os.path.isabs(pad) else [])
         cwd = data.get("cwd")
         self.cwd = cwd if isinstance(cwd, str) and os.path.isabs(cwd) and os.path.isdir(cwd) else None
         self._prs, self._origin = None, None
+        self.seen, self.clear, self.files = seen, clear, set(files)
+        self.place = self.start_folder(seen) if clear else None
 
     def story_prs(self):
         """The PR numbers of the story of SOFA_STORY in the team store. Refuse when they cannot be read."""
@@ -469,6 +868,46 @@ class Context:
         out = run.stdout.splitlines()
         return run.returncode == 0 and len(out) == 2 and out[0] == "true" and self.scratch(out[1])
 
+    def start_folder(self, seen):
+        """The scratch folder in which each command of the call runs, or None. Only a call that starts with
+        `cd <folder>`, with a literal scratch path that exists, has one. No other cd, no `(` and no background `&`.
+        Only `&&` and `|` join the parts, so no part runs when the cd fails."""
+        first = re.match(r"cd (?P<q>['\"]?)(/[A-Za-z0-9._/@%+,-]*)(?P=q) ?&&", seen)
+        # A heredoc body is text in `seen`, but its newline still ends the logical line: refuse each newline.
+        raw = self.data["tool_input"]["command"]
+        if not first or "\n" in raw or "\r" in raw or re.search(r"[()`;]|\|\||(?<![&>])&(?![&>])", seen.strip()):
+            return None
+        words = [os.path.basename(w) for w in re.split(r"[\s;|&()=]+", dequote(self.text))]
+        heads = [p.split()[0] for p in CUT.split(dequote(self.text)) if p.split()]
+        if {"env", "sudo", "eval", "source", "alias"} & set(words) or any(
+                re.fullmatch(r"\.+", h) or "$" in h for h in heads):
+            return None
+        if sum(w in ("cd", "pushd", "popd", "chdir", "chroot") for w in words) != 1:
+            return None
+        # PLAN-SECURITY-29: each later part starts with a known program. zsh can make `-`, `1` or `j` a folder change.
+        later = [dequote(p.split()[0]) for p in CUT.split(seen)[1:] if p.split()]
+        if not all(h in TEXT_PROGRAMS or h in self.files for h in later):
+            return None
+        folder = first.group(2)
+        return folder if os.path.isdir(folder) and self.deep(folder) else None
+
+    def deep(self, path):
+        return self.scratch(path) and under(os.path.realpath(path), [os.path.realpath(r) for r in self.roots])
+
+    def target(self, raw, place=None):
+        """True when each path that the shell can make from the raw word is a scratch path. A relative path has only
+        plain characters, and it counts only in `place`, the scratch folder of the call."""
+        path = dequote(raw)
+        if not closed(re.sub(r"\\(?=[A-Za-z0-9])", "", raw)) or "\x02" in path.split("/")[:2]:
+            return False
+        if not path.startswith("/"):
+            return bool(place and re.fullmatch(r"[A-Za-z0-9._@%+,][A-Za-z0-9._/@%+,-]*", path)
+                        and ".." not in path.split("/") and self.deep(os.path.join(place, path)))
+        paths = braces(re.sub(r"\$\{([A-Za-z0-9_]+)\}", r"$\1", path))
+        return len(paths) <= MAX_PATHS and all(
+            "{" not in p and not any(x.startswith(".") and fnmatch.fnmatchcase("..", x) for x in p.split("/"))
+            and self.scratch(p) for p in paths)
+
     def scratch(self, path):
         """True for an absolute path below /tmp/, /private/tmp/ or the scratchpad folder, with no `..` part."""
         if not path.startswith("/") or ".." in path.split("/"):
@@ -477,14 +916,38 @@ class Context:
         return under(path, self.roots) and real not in {os.path.realpath(r) for r in self.roots}
 
 
+def redirect_word(src, i):
+    """The raw target word at `i`, with its quotes: it ends at a space or an operator outside quotes, and at the mark
+    of a newline (the start of a heredoc body). A quoted space or `|` stays in the word (`> /tmp/d/'b c'`)."""
+    out, quote = [], ""
+    while i < len(src):
+        c = src[i]
+        if quote:
+            quote = "" if c == quote else quote
+        elif c in "'\"":
+            quote = c
+        elif c == "\\":
+            out.append(src[i:i + 2])
+            i += 2
+            continue
+        elif c in " \t\n\r;|()<>&" or c in (MARKS["\n"], MARKS["\r"]):
+            break
+        out.append(c)
+        i += 1
+    return "".join(out)
+
+
 def check_redirects(marked, ctx):
-    """Refuse an output redirection whose target is not /dev/null, a file number, or a scratch path."""
-    for m in REDIRECT.finditer(marked):
-        amp, target = m.group(1), m.group(2)
+    """Refuse an output redirection whose target is not /dev/null, a file number, or a scratch path. When the scan
+    did not give up, the hook reads the targets in the text with the marks, so a quoted `|` or `;` stays in the
+    target word (`> /tmp/d/'b|c'`)."""
+    src = ctx.seen if ctx.clear else marked
+    for m in REDIRECT.finditer(src):
+        amp, target = m.group(1), unmark(redirect_word(src, m.start(2)))
         if amp and re.fullmatch(r"[0-9]+|-", target):
             continue
-        target = dequote(target)
-        if target in ("/dev/null", "/dev/stdout", "/dev/stderr") or ctx.scratch(target):
+        raw, target = target, dequote(target)
+        if target in ("/dev/null", "/dev/stdout", "/dev/stderr") or ctx.target(raw, ctx.place):
             continue
         return (f"an output redirection to {target.replace(TEXT_GT, '>') or 'a process'} is not allowed: write only below /tmp/, "
                 "/private/tmp/ or the scratchpad folder")
@@ -563,6 +1026,8 @@ def check_program(rs, prog, words, ctx, part, at):
     if len(words) == 1:
         return f"{prog} with no arguments is not allowed (xargs or a pipe can give them)"
     if prog == "git":
+        if words[1:] == ["--version"]:
+            return None
         raw, pos = closed_raw(part, words)
         i = 1
         while i < len(words) and words[i].startswith("-"):
@@ -750,16 +1215,386 @@ def check_pr_body(words, ctx):
     return check_story_repo(owner, repo, ctx) or check_story_pr(int(prs[0]), ctx)
 
 
-def check_scratch_program(spec, prog, words, ctx):
+MAX_PATHS = 64
+# A backup suffix of sed -i: a closed literal class, with no `/`, `$`, backquote, quote mark or glob, so the backup
+# stays next to the file (PLAN-BUG-24, PLAN-BUG-26, PLAN-BUG-27, PLAN-SECURITY-31).
+SED_SUFFIX = re.compile(r"[A-Za-z0-9._~+,@%-]*")
+SED_LONG = {"expression": 1, "file": 1, "line-length": 1, "in-place": 0, "quiet": 0, "silent": 0, "regexp-extended": 0,
+            "separate": 0, "null-data": 0, "zero-terminated": 0, "posix": 0, "debug": 0, "sandbox": 0, "unbuffered": 0,
+            "follow-symlinks": 0, "binary": 0, "help": 0, "version": 0}
+
+
+def braces(word):
+    """Each word of the brace expansion of `word`, the inner group first."""
+    m = re.search(r"\{([^{}]*,[^{}]*)\}", word)
+    if not m:
+        return [word]
+    out = []
+    for item in m.group(1).split(","):
+        out += braces(word[:m.start()] + item + word[m.end():])
+        if len(out) > MAX_PATHS:
+            break
+    return out
+
+
+def shell_words(seen, i):
+    """[(value, raw)] of the simple command at `i`, with a `\x02` for each value that the hook cannot see, or None."""
+    out, value, start, quote, target, n = [], None, i, "", False, len(seen)
+
+    def skip_value(i):
+        """The end of the `$...` or backtick at `i`."""
+        if seen[i] == "`":
+            return seen.index("`", i + 1) + 1
+        if seen[i + 1] in "({":
+            depth, q = 0, ""
+            for j in range(i + 1, n):
+                c = seen[j]
+                if q:
+                    q = "" if c == q else q
+                elif c in "'\"":
+                    q = c
+                elif c in "({":
+                    depth += 1
+                elif c in ")}":
+                    depth -= 1
+                    if not depth:
+                        return j + 1
+            raise ValueError
+        return re.compile(r"\$(?:[A-Za-z_]\w*|.)", re.DOTALL).match(seen, i).end()
+    while True:
+        c = seen[i] if i < n else ""
+        if quote != "'" and (c == "`" or c == "$" and re.match(r"[A-Za-z0-9_({?#@*!$-]", seen[i + 1:i + 2] or " ")):
+            if c == "`" and quote and "`" not in seen[i + 1:]:
+                return None
+            try:
+                j = skip_value(i)
+            except (ValueError, IndexError):
+                return None
+            if value is None:
+                start, value = i, ""
+            value, i = value + "\x02", j
+            continue
+        if c == "$" and not quote and seen[i + 1:i + 2] in ("'", '"'):
+            return None
+        if quote:
+            if not c:
+                return None
+            if c == quote:
+                quote = ""
+            elif c == "\\" and quote == '"' and seen[i + 1:i + 2] and unmark(seen[i + 1]) in '$`"\\':
+                i += 1
+                value += unmark(seen[i])
+            else:
+                value += "\n" if c == MARKS["\n"] else unmark(c)
+            i += 1
+            continue
+        if not c or c in " \t;|&()\n\r<>":
+            if value is not None and not (c and c in "<>" and value.isdigit()):
+                if not target:
+                    out.append((value, seen[start:i]))
+                target = False
+            value = None
+            if c in "<>" and c or c == "&" and seen[i + 1:i + 2] == ">":
+                while seen[i:i + 1] and seen[i] in "<>&|":
+                    i += 1
+                target = True
+                continue
+            if not c or c not in " \t":
+                return out
+            i += 1
+            continue
+        if value is None:
+            start, value = i, ""
+        if c in "'\"":
+            quote = c
+        elif c == "\\":
+            i += 1
+            value += unmark(seen[i:i + 1])
+        else:
+            value += unmark(c)
+        i += 1
+
+
+def sed_read(script, brackets, lines):
+    """(True when the script is clear, its effects): `("e", "")` for a command that runs, `("w", <file>)` for a write.
+    `brackets`: a delimiter in `[...]` is text (BSD). `lines`: a label ends at the newline (BSD), not at a `;`."""
+    s, i, n, found = script, 0, len(script), []
+
+    def to(i, d, regex):
+        while i < n and s[i] != d:
+            if s[i] == "\\":
+                i += 1
+            elif s[i] == "[" and regex and brackets:
+                j = i + 1 + (s[i + 1:i + 2] == "^")
+                j = s.find("]", j + 1)
+                while 0 < j < n and re.search(r"\[([:.=])(?:(?!\1\]).)*\1$", s[i + 1:j]):
+                    j = s.find("]", j + 1)
+                if j < 0:
+                    raise ValueError
+                i = j
+            i += 1
+        if i >= n:
+            raise ValueError
+        return i + 1
+
+    def skip(i, chars):
+        while i < n and s[i] in chars:
+            i += 1
+        return i
+
+    def line(i):
+        j = s.find("\n", i)
+        return n if j < 0 else j
+
+    def address(i):
+        if i < n and s[i] in "0123456789\x02":
+            i = skip(i, "0123456789\x02")
+            return skip(i + 1, "0123456789\x02") if s[i:i + 1] == "~" else i
+        if s[i:i + 1] == "$":
+            return i + 1
+        if s[i:i + 1] == "/":
+            return skip(to(i + 1, "/", True), "IM")
+        if s[i:i + 1] == "\\" and i + 1 < n:
+            return skip(to(i + 2, s[i + 1], True), "IM")
+        return i
+    try:
+        while True:
+            i = skip(i, " \t\n;")
+            if i >= n:
+                return True, found
+            if s[i] == "#":
+                i = line(i)
+                continue
+            first = i
+            i = skip(address(i), " \t")
+            if i > first and s[i:i + 1] == ",":
+                i = skip(i + 1, " \t")
+                i = skip(i + 1, "0123456789\x02") if s[i:i + 1] in ("+", "~") else address(i)
+            i = skip(i, " \t!")
+            if i >= n or s[i] in ";\n":
+                if "\x02" in s[first:i]:
+                    continue  # a value that the hook cannot see
+                return False, found
+            c, i = s[i], i + 1
+            if c == "{":
+                continue
+            if c in "sy":
+                d = s[i]
+                if d in "\n\\":
+                    return False, found
+                i = to(to(i + 1, d, c == "s"), d, False)
+                while c == "s" and i < n and s[i] in "gpiImMe0123456789\x02w":
+                    if s[i] == "e":
+                        found.append(("e", ""))
+                    if s[i] == "w":
+                        found.append(("w", s[i + 1:line(i)].strip(" \t")))
+                        i = line(i)
+                        break
+                    i += 1
+            elif c == "e":
+                found.append(("e", ""))
+                i = line(i)
+            elif c in "wW":
+                found.append(("w", s[i:line(i)].strip(" \t")))
+                i = line(i)
+            elif c in "rR":
+                i = line(i)
+            elif c == "v":
+                # The optional version of GNU sed ends at a space, a `;` or a newline: the next command follows it.
+                i = skip(i, " \t")
+                while i < n and s[i] not in " \t;\n}":
+                    i += 1
+            elif c in "aic":
+                while i < n and s[i] != "\n":
+                    i += 2 if s[i] == "\\" else 1
+            elif c in ":btT":
+                if not lines:
+                    # GNU sed: the label ends at a space or a `;`, and the next command can follow it (`:a e id`).
+                    i = re.compile(r"[ \t]*[^;\s]*").match(s, i).end()
+                    continue
+                i = line(i)
+            elif c in "lLqQ":
+                i = skip(i, " 0123456789\x02")
+            elif c not in "dDgGhHnNpPxzF=}":
+                return False, found
+            i = skip(i, " \t")
+            if i < n and s[i] not in ";\n}#":
+                return False, found
+    except (ValueError, IndexError):
+        return False, found
+
+
+def sed_call(words):
+    """(scripts, raw words of the files, True with `-i`) of the words of 1 sed call, or None when it is not clear. The
+    third value is "suffix" when the backup suffix of `-i` is not a plain literal (SED_SUFFIX)."""
+    scripts, args, in_place, k, done = [], [], False, 0, False
+    while k < len(words):
+        w, raw = words[k]
+        k += 1
+        if done or not w.startswith("-") or w == "-":
+            args.append((w, raw))
+        elif w == "--":
+            done = True
+        elif w.startswith("--"):
+            name, eq, value = w[2:].partition("=")
+            hits = [o for o in SED_LONG if o.startswith(name)]
+            if name not in SED_LONG and len(hits) != 1:
+                return None
+            name = name if name in SED_LONG else hits[0]
+            in_place = in_place or name == "in-place"
+            if name == "in-place" and eq and not SED_SUFFIX.fullmatch(value):
+                in_place = "suffix"  # `--in-place=<suffix>` with a suffix that can leave the folder of the file
+            if SED_LONG[name] and not eq:
+                if k >= len(words):
+                    return None
+                value, k = words[k][0], k + 1
+            if name in ("expression", "file"):
+                scripts.append(value if name == "expression" else "")
+        else:
+            for j, o in enumerate(w[1:], 2):
+                if o in "ef":
+                    if j == len(w) and k >= len(words):
+                        return None
+                    value, k = (w[j:], k) if j < len(w) else (words[k][0], k + 1)
+                    scripts.append(value if o == "e" else "")
+                    break
+                if o in "iI":
+                    in_place = in_place or True
+                    if j < len(w) and not SED_SUFFIX.fullmatch(w[j:]):
+                        in_place = "suffix"  # an attached suffix (`-i<suffix>`) that can leave the folder of the file
+                    if j == len(w) and k < len(words) and (words[k][0] == "" or words[k][0][:1] == "."):
+                        # The separate suffix of BSD sed. A suffix that the shell can change, or with a `/`, can
+                        # leave the folder of the file (PLAN-BUG-24, PLAN-BUG-26, PLAN-BUG-27).
+                        if not SED_SUFFIX.fullmatch(words[k][0]) or re.search(r"[$`]", words[k][1]):
+                            in_place = "suffix"
+                        k += 1
+                    break
+                if o == "l" and k < len(words) and words[k][0].isdigit():
+                    k += 1
+                elif o not in "nErsuzalb":
+                    return None
+    if not scripts:
+        if not args:
+            return None
+        scripts = [args.pop(0)[0]]
+    return scripts, [raw for _, raw in args], in_place
+
+
+def sed_calls(seen, at, part, words):
+    """[(the shell words after a sed program word, True for the program word words[0])] of the simple command at `at`,
+    or None when the hook cannot read its words. The program word is found after quote removal (`s''ed`, `\\sed`), and
+    a later word `sed` is then an argument of that call. When the 2 word counts do not agree (a quoted space or a
+    redirection before the program word), each word `sed` or `gsed` of the command counts as a call."""
+    all_words = shell_words(seen, at)
+    if all_words is None:
+        return None
+    k = len(dequoted_words(part)) - len(words)  # the program word is the word after k words that are not empty
+    seen_words = [p for p, (value, _) in enumerate(all_words) if value]
+    if 0 <= k < len(seen_words) and os.path.basename(all_words[seen_words[k]][0]).lower() in ("sed", "gsed"):
+        return [(all_words[seen_words[k] + 1:], True)]
+    return [(all_words[p + 1:], False) for p, (value, _) in enumerate(all_words)
+            if os.path.basename(value).lower() in ("sed", "gsed")]
+
+
+def sed_after_wrapper(part_words, words):
+    """True when the sed word words[0] follows a wrapper (`xargs`, `timeout`, `stdbuf`, `env`) or `find -exec`, with
+    only options, option values, assignments, numbers and `{}` between them: `xargs -0 sed`, `stdbuf -oL sed`,
+    `env A=1 sed`, `timeout -s KILL 5 sed` (PLAN-BUG-21). A word after an option counts as its value only when the
+    wrapper takes a value for that option (WRAPPER_VALUES), so `xargs -0 grep sed` has no sed call (PLAN-BUG-22)."""
+    at = len(part_words) - len(words)
+    for k in range(at):
+        name = os.path.basename(part_words[k])
+        if name not in WRAPPERS and part_words[k] not in FIND_RUNS:
+            continue
+        values, j = WRAPPER_VALUES.get(name, set()), k + 1
+        while j < at:
+            w = part_words[j]
+            if w in values:
+                j += 2
+            elif w.startswith("-") or ASSIGN.fullmatch(w) or re.fullmatch(r"[0-9]+[smh]?|\{\}", w):
+                j += 1
+            else:
+                break
+        if j == at:
+            return True
+    return False
+
+
+# The options of a wrapper that take the next word as their value (PLAN-BUG-22). An option that is not here takes no
+# separate value, so the next word is the program: `xargs -0 grep`, `env -i grep`, `stdbuf -oL grep`.
+WRAPPER_VALUES = {
+    "timeout": {"-s", "--signal", "-k", "--kill-after"},
+    "gtimeout": {"-s", "--signal", "-k", "--kill-after"},
+    "env": {"-u", "--unset", "-C", "--chdir", "-S", "--split-string"},
+    "stdbuf": {"-i", "-o", "-e", "--input", "--output", "--error"},
+    "xargs": {"-I", "-J", "-R", "-S", "-n", "-P", "-d", "-L", "-s", "-E", "-a", "--arg-file", "--delimiter",
+              "--max-args", "--max-procs", "--max-lines", "--max-chars", "--replace", "--eof", "--process-slot-var"},
+    "nice": {"-n", "--adjustment"},
+    "ionice": {"-c", "-n", "-p", "-P", "-u", "--class", "--classdata", "--pid", "--pgid", "--uid"},
+    "sudo": {"-u", "-g", "-C", "-D", "-h", "-p", "-r", "-t", "-U", "--user", "--group", "--chdir", "--prompt"},
+    "doas": {"-u", "-C"},
+    "time": {"-o", "-f", "--output", "--format"},
+    "caffeinate": {"-t", "-w"},
+    "exec": {"-a"},
+    "uvx": {"--from", "--with", "-w", "-p", "--python"},
+}
+
+
+def check_sed(rs, ctx, seen, at, part, words, before):
+    """No sed script runs a command (spec Part 8). For a caller that writes only in a scratch place, each file of a `w`
+    and each file of `-i` is a scratch path. A sed call at the start of a command, after a wrapper or after
+    `find -exec` must have a script that the hook can read. A word `sed` in another place can be text: it is
+    refused only when its script runs a command or writes outside a scratch place."""
+    program = before is None or sed_after_wrapper(dequoted_words(part), words)
+    unread = "the hook cannot read the sed script: write it as 1 quoted word with plain commands"
+    calls = sed_calls(seen, at, part, words)
+    if not calls:
+        return unread if program else None
+    for args, main in calls:
+        why = check_sed_call(rs, ctx, args, program, ctx.place if before is None and main else None)
+        if why:
+            return why
+    return None
+
+
+def check_sed_call(rs, ctx, args, program, place):
+    """The check of 1 sed call with the shell words `args` after its program word (check_sed)."""
+    unread = "the hook cannot read the sed script: write it as 1 quoted word with plain commands"
+    call = sed_call(args)
+    if call is None:
+        return unread if program else None
+    reads = [sed_read("\n".join(call[0]), b, n) for b in (False, True) for n in (False, True)]
+    if any(("e", "") in found for _, found in reads):
+        return "a sed script may not run a command (the command or the flag e)"
+    if rs["scratch_writes"]:
+        for _, found in reads:
+            if not all(f in ("/dev/stdout", "/dev/stderr", "/dev/null")
+                       or (f[:1] == "/" and "$" not in f and "\x02" not in f and ctx.target(f)) for _, f in found):
+                return "a w command or flag of sed may write only below /tmp/, /private/tmp/ or the scratchpad folder"
+        if call[2] == "suffix":
+            return "the backup suffix of sed -i may hold only letters, digits and . _ ~ + , @ % -: write a plain suffix"
+        if call[2] and (not call[1] or not all(ctx.target(raw, place) for raw in call[1])):
+            return "sed -i may change only a path below /tmp/, /private/tmp/ or the scratchpad folder, with no .. part"
+    if program and not any(ok for ok, _ in reads):
+        return unread
+    return None
+
+
+def check_scratch_program(spec, prog, words, ctx, part, place):
     """A program that changes files: each path that it writes must be a scratch path."""
     kind = spec["paths"]
+    raw, pos = closed_raw(part, words)
+    raws = [raw[p] for p in pos] if raw else words
+    if place and any(w.startswith("-") and "/" in w for w in words[1:]):
+        # After `cd <scratch folder> &&`, an option can name a target (`mv f -t/repo`): spec Part 7.
+        return f"{prog} with an option that holds a / is not allowed after cd: name each path as a plain word"
     args, skip, opts_done, scripts = [], False, False, False
     for j, w in enumerate(words[1:], 1):
         if skip:
             skip = False
             continue
         if opts_done or not w.startswith("-") or w == "-":
-            args.append(w)
+            args.append(raws[j])
             continue
         if w == "--":
             opts_done = True
@@ -777,8 +1612,8 @@ def check_scratch_program(spec, prog, words, ctx):
             scripts = True
     where = "below /tmp/, /private/tmp/ or the scratchpad folder"
     if kind == "dd":
-        targets = [w[3:] for w in args if w.startswith("of=")]
-        bad = [t for t in targets if not ctx.scratch(t)]
+        targets = [w for w in args if dequote(w).startswith("of=")]
+        bad = [t for t in targets if not closed(t) or not ctx.target(dequote(t)[3:], place)]
         return f"{prog} may write only {where}" if bad else None
     if kind == "in_place":
         opts = [w for w in words[1:] if w.startswith("-") and w != "-"]
@@ -794,7 +1629,7 @@ def check_scratch_program(spec, prog, words, ctx):
         targets = args[1:]
     else:
         targets = args
-    if not targets or not all(ctx.scratch(t) for t in targets):
+    if not targets or not all(ctx.target(t, place) for t in targets):
         return f"{prog} may change only an absolute path {where}, with no .. part"
     return None
 

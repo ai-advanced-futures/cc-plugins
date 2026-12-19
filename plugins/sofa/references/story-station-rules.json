@@ -22,7 +22,7 @@
       "^git(?:\\s+\\S+)*?\\s+-c\\s*(?:alias\\.|remote\\.\\S+\\.(?:push|mirror)(?=[=\\s]|$))",
       "^git\\s+config\\b.*\\s(?:alias\\.|remote\\.\\S+\\.(?:push|mirror)(?=[=\\s]|$))",
       "^claude(?=\\s|$)(?=.*\\s(?:stop|rm|respawn|--bg|--resume|-r|-p|--print)(?=[\\s=]|$))",
-      "^(?:(?:ba|z|da)?sh\\s+(?:-\\S+\\s+)*)?['\"]?(?:\\S*/)?dispatch\\.sh(?=[\\s\"']|$)"
+      "^(?:(?:ba|z|da)?sh\\s+(?:-(?!n\\s)\\S+\\s+)*)?['\"]?(?:\\S*/)?dispatch\\.sh(?=[\\s\"']|$)"
     ],
     "sofa_state_merge_deny": [
       "^(?:sofa-state|sofa_state\\.py)(?:\\s+--(?:db|at)(?:=\\S+|\\s+\\S+))*\\s+(?:lease|gate|merge)(?=\\s|$)"
@@ -51,7 +51,7 @@
       "^gh api(?=\\s|$)(?!.*\\s(?:-(?!-)[A-Za-z]*[XfF]\\S*|--method\\S*|--field\\S*|--raw-field\\S*|--input\\S*)(?=\\s|$))(?!.*\\sgraphql(?=\\s|$))"
     ],
     "git_read": [
-      "^git (?:status|log|diff|show|rev-parse|ls-files|grep|blame|ls-remote|merge-base|cat-file|describe|shortlog|rev-list|for-each-ref|name-rev|diff-tree|show-ref|check-ignore)(?=\\s|$)",
+      "^git (?:status|log|diff|show|rev-parse|ls-files|ls-tree|merge-tree|version|grep|blame|ls-remote|merge-base|cat-file|describe|shortlog|rev-list|for-each-ref|name-rev|diff-tree|show-ref|check-ignore)(?=\\s|$)",
       "^git fetch(?=\\s|$)(?!.*\\s(?:\\S*:\\S*|--refmap\\S*|--update-head-ok)(?=\\s|$))",
       "^git branch(?:\\s+(?:-[arv]+|--all|--remotes|--verbose|--show-current|--no-color))*$",
       "^git branch(?=\\s)(?=.*\\s(?:--list|-(?!-)[A-Za-z]*l[A-Za-z]*|--show-current|--contains|--no-contains|--merged|--no-merged|--points-at)(?=[\\s=]|$))(?!.*\\s(?:-(?!-)[A-Za-z]*[dDmMcCfut][A-Za-z]*|--delete|--move|--copy|--force|--set-upstream-to\\S*|--unset-upstream|--edit-description|--track\\S*|--no-track|--create-reflog)(?=\\s|$))",
@@ -75,7 +75,8 @@
       "^sofa-worktree scratch(?=\\s|$)"
     ],
     "sofa_plan_read": [
-      "^sofa-plan(?:\\s+--repo(?:=|\\s+)\\S+)?\\s+(?:list|show|history|ready|check|describe)(?=\\s|$)"
+      "^sofa-plan(?:\\s+--repo(?:=|\\s+)\\S+)?\\s+(?:list|show|history|ready|check|describe)(?=\\s|$)",
+      "^sofa-plan(?:\\s+--repo(?:=|\\s+)\\S+)?(?!\\s+(?:publication|github|jira)\\b)(?:\\s+[a-z][a-z-]*){0,2}\\s+(?:--help|-h)$"
     ],
     "sofa_plan_record": [
       "^sofa-plan(?:\\s+--repo(?:=|\\s+)\\S+)?\\s+new\\s+(?:bug|security-finding)(?=\\s|$)",
@@ -605,18 +606,23 @@
         "mode": "allow_list",
         "simple_only": true,
         "allow": [
-          "^git(?:\\s+-C\\s+\\S+|\\s+--no-pager)*\\s+(?:status|log|diff|show|rev-parse|ls-files|grep|blame)(?=\\s|$)",
+          "^git(?:\\s+-C\\s+\\S+|\\s+--no-pager)*\\s+(?:status|log|diff|show|rev-parse|ls-files|ls-tree|merge-tree|merge-base|grep|blame)(?=\\s|$)",
           "^(?:ls|pwd|wc|head|tail|cat|rg|grep|find)(?=\\s|$)",
           "^(?:uv\\s+run(?:\\s+(?:--with\\s+(?:pyyaml|PyYAML)|--with=(?:pyyaml|PyYAML)|--no-project|--script|--quiet|-q|--frozen|--offline|--isolated|--no-sync))*\\s+(?:python3?(?:\\.\\d+)?\\s+)?|python3?(?:\\.\\d+)?\\s+)['\\\"]?(?:\\S*/)?(?:kq|knowledge|prd|adr|ddd|system_design|plan)\\.py['\\\"]?(?:\\s+--(?:root|project|workspace|bundle|graph)(?:=|\\s+)\\S+|\\s+-[\\w-]+)*\\s+(?:find|near|get|neighbors|list|resolve|pages|map|check|brain-check|brain-root|state|drift|status|preview|due|required-areas)(?=\\s|$)",
           "^gh api(?=\\s|$)",
-          "^gh pr (?:view|diff)(?=\\s|$)"
+          "^gh pr (?:view|diff)(?=\\s|$)",
+          "^sed -n ['\\\"]?[0-9]+(?:,[0-9]+)?p['\\\"]?(?:\\s+(?!['\\\"\\\\]*-)[^\\s{}$]+)*$",
+          "^sort(?:\\s+-[bdfhnruVk0-9,.t]+)*$",
+          "^cd(?=\\s|$)",
+          "^cut(?=\\s|$)"
         ],
         "deny": [
           "@gh_api_write_options",
           "@git_read_guard",
           "^find\\b.*\\s-(?:delete|exec|execdir|ok|okdir|fprint|fprint0|fprintf|fls)(?=\\s|$)",
           "^rg\\b.*\\s--pre(?:[=\\s]|$)"
-        ]
+        ],
+        "lists": true
       }
     }
   },
