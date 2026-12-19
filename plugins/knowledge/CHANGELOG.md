@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.2.49
+
+- The benchmark runner can measure `knowledge:ask` and `knowledge:ponder` on the local graphs of your own repository. `evals/benchmark.py run-real --set <set folder> --part development|final` reads a private set of questions, checks it, and gives the reader only the graph folders and the registry of 1 commit. `--repo` names the repository of the graphs. `plan --set <set folder> --part <part>` prints the counts and starts no model.
+- `evals/benchmark_report.py <output folder> --private-summary <file>` writes the counts and the medians of such a run, with no text of a question or an answer.
+- A set and its results stay in your repository. The plugin holds no real question, answer or result. The synthetic sets do not change.
+
 ## 2.2.48
 
 Security: the skill that opens a public issue in `ai-advanced-futures/cc-plugins` says that only the person in the session gives the 2 yes answers. A `gh` login, a GitHub App or another session is not that person (STORY-309).
