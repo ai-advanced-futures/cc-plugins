@@ -1,5 +1,16 @@
 # Changelog
 
+## 22.10.16
+
+- The story-station hook reads quoted text and heredoc bodies as text (PLAN-STORY-1238, PLAN-BUG-04). These commands now pass: a quoted `|`, `\|`, `;`, `(` or `)` of a text program, for example `grep -n 'a\|b' <file>` or `gh api <path> --jq '.[] | {id, body}'`; a heredoc body to a file or to a text program, also when a line names a program; a `#` in quotes before a continued line; `bash -n`, `sh -n` and `uvx --from shellcheck-py shellcheck` with `dispatch.sh`; `git --version`, `git ls-tree`, `git merge-tree`, `command -v` and the `--help` of `sofa-plan` for the judges; a relative path of a judge after a first `cd <scratch folder> &&`, when each later part starts with a text program (for example `grep`, `ls` or `sed`) or a program that the judge can run in a scratch folder; and the reads of a helper joined with `|`, `;`, `&&`, `||` or a newline. New stops, and what to write in their place:
+  
+  - A `sed` script with the command or the flag `e` (judges and builders): run the command in its own call.
+  - A `w` or `W` of a `sed` script to a file that is not below a scratch place (judges): name a file in a scratch folder.
+  - A `sed` script that the hook cannot read, for example an unknown option, `-e` with no value, an open delimiter or no script (judges and builders): write it as 1 quoted word with plain commands.
+  - A path word of a judge whose braces or dots can give `..`, or that has an open quote: write the plain path.
+  - An output redirection of a judge to a target word with a quoted space, for example `echo a > /tmp/d/'b c'`: name a file with no space.
+  - A `sed -i` backup suffix of a judge that is not a plain literal, for example `-i'./../x'`, `--in-place=./../x` or `-i ".$X"`: write a plain suffix such as `.bak`, or no suffix.
+
 ## 22.10.15
 
 - `sofa-chat post --thread <id>` now also removes the hourglass mark itself, after the post succeeds, from each message of a person in that thread. The `unreact` step of a role stays valid, but a role that skips it leaves no mark: the hitl role left the mark on each answered message when its card steps did not hold that step. `sofa-chat` also removes an hourglass that is 24 hours old, for an event that ended with no post.
