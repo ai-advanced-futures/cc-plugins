@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.10.21
+
+- `sofa-people add` can update a person page or the hub page when an entry of its `sources` starts with a key other than `resource` (D-12710). Before, it exited 1 with `None is not of type 'string'`, and left a raw file, its Source page and each person page that it wrote before the stop, with no change in the state store, or it removed the keys `id`, `title` and `last_modified` of an entry. No page has lost a resource in the runs that stopped. `sofa-people sync` wrote an empty text for such an entry into the state store: after the update, run `sofa-people sync` 1 time in a folder that has the current person pages (D-12713). If a run of `add` stopped with that error, keep the files and run `add` again with the same batch. This also writes the state store.
+
 ## 22.10.20
 
 - `sofa-resume-probe` no longer stops a session that is only named in an error text of `claude`. It reads a job id only when `claude` exits 0, and only at the start of a line. A probe session that a failed start or a failed resume leaves is stopped through its row in `claude agents`. A failed resume whose output names another job now gives `hold: not met`, saves no result, and clears an older `hold: met`. An output with a terminal code (for example a colour) does the same. Before, some of these outputs gave `hold: met`. Exception: the probe does not stop a session that a failed resume leaves with another name and another session id. When that session has a pid, the result is `hold: not met`. Each other run that gives `hold: not met` and saves no result also clears an older `hold: met`, so `sofa-automode apply` does not go on from it. This includes a copy or a failed stop whose save fails or does not end; before, a save that did not end stopped the probe with a traceback. A job id at the end of stdout no longer joins the first word of stderr.
