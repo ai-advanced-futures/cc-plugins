@@ -291,6 +291,28 @@ def kv_set(key, value):
         raise Fail(f"sofa-state kv set {key} failed: {done.stderr.strip()}", 1)
 
 
+def open_asks():
+    """{question ID: channel} of the open asks of the store, for the waiting mark of a card (chat_door.py). None when
+    the store gives no list: the door then changes no waiting mark."""
+    done = state(["ask", "list", "--json"])
+    try:
+        rows = json.loads(done.stdout) if done.returncode == 0 else None
+    except ValueError:
+        rows = None
+    if not isinstance(rows, list):
+        return None
+    return {row["id"]: row.get("channel") for row in rows
+            if isinstance(row, dict) and row.get("id") and not row.get("closed_at")}
+
+
+def kv_list(prefix):
+    """{key: value} of the kv keys of the store with PREFIX, or None when the store gives no list."""
+    done = state(["kv", "list", "--prefix", prefix])
+    if done.returncode != 0:
+        return None
+    return dict(line.split("\t", 1) for line in done.stdout.splitlines() if "\t" in line)
+
+
 # ---------------------------------------------------------------- the switch
 
 def teams_values():
@@ -329,7 +351,7 @@ def show_line():
 
 def door():
     """The chat contract commands (chat_door.py) with the store and the folder of this call."""
-    return chat_door.Door(Fail, kv_get, kv_set, lambda: store_path(ROOT).parent, lambda: ROOT, target)
+    return chat_door.Door(Fail, kv_get, kv_set, lambda: store_path(ROOT).parent, lambda: ROOT, target, open_asks, kv_list)
 
 
 def subject():

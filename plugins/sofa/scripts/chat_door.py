@@ -9,9 +9,14 @@
       Put 1 send in the outbox of the adapter of the target (slack or generic), wait up to S seconds (default 30)
       and print 1 JSON line: adapter, entry, state, and id or error. Exit 0 for sent, 1 for not-sent, 4 for
       uncertain. An uncertain send is NOT sent again by a second call of the same text: read the chat first.
+      After a sent command, the door keeps 2 marks itself, also when a role skips its mark step (the section "the
+      marks of the door" below): it removes the work mark (hourglass_flowing_sand) from each message of a person in
+      the thread of a sent post, and it keeps the waiting mark (red_circle) on message 1 of each card whose ask is
+      open in the state store. A failed mark changes no output line on stdout and no exit code.
   read --id ID [--wait S]
       Print 1 JSON line for each message of the thread ID (type message: id, thread, user, text, own) and for each
       reaction of the message ID (type reaction: target, reaction, users). Exit 3 when the adapter has no read.
+      A read also keeps the waiting marks, at most 1 time each 60 seconds: it can add or remove a red_circle.
   link --id ID
       Print the link of the message ID. Exit 3 when the adapter gives no link (the generic adapter).
   adapter set [--can-read] [--env NAME]... -- COMMAND [ARG]...
@@ -29,6 +34,7 @@
 """
 
 import contextlib
+import fcntl
 import json
 import os
 import shutil
@@ -63,14 +69,27 @@ SLUG_OK = cc.re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
 RESERVED_ENV = (cc.ENV_SPOOL, cc.ENV_OUTBOX, cc.ENV_HEARTBEAT, cc.ENV_ADAPTER, "SOFA_CHAT_HELPER", "SOFA_CHAT_CHECK")
 EXIT = {"sent": 0, "not-sent": 1, "uncertain": 4}
 CHECK_TEXT = "sofa conformance test: ignore this message"
+WORK_MARK = "hourglass_flowing_sand"            # on a message of a person: the team works on it
+WAIT_MARK = "red_circle"                        # on message 1 of a card: the card waits for a person
+CARD_KEY = "hitl.thread."                       # hitl.thread.<id of message 1> holds the question ID of a card (hitl.md)
+MARK_WAIT = 10.0                                # the longest wait for 1 mark that the door sends by itself
+MARK_TRY_SECONDS = 300                          # the door lets a mark go when it fails this long after its first failure
+MARK_FAILS = 2                                  # after this count of failed marks, 1 call sends no more marks
+WORK_MARK_SECONDS = 24 * 3600                   # the door removes a work mark of this age, also with no post
+READ_SYNC_SECONDS = 60                          # a read keeps the waiting marks at most 1 time in this time
+MARKS_FILE, MARKS_LOCK = "marks.json", "marks.lock"
 
 
 class Door:
     """What sofa-chat gives: fail(message, code) makes its Fail, kv_get and kv_set use the state store, sofa() is the
-    folder of the store (.sofa), root() the folder of --root, and target() the chat target."""
+    folder of the store (.sofa), root() the folder of --root, target() the chat target, and open_asks() and
+    kv_list(prefix) read the open asks and the keys with a prefix."""
 
-    def __init__(self, fail, kv_get, kv_set, sofa, root, target):
+    def __init__(self, fail, kv_get, kv_set, sofa, root, target, open_asks=None, kv_list=None):
         self.fail, self.kv_get, self.kv_set, self.sofa, self.root, self.target = fail, kv_get, kv_set, sofa, root, target
+        # For the marks of the door. Each gives None when the store gave no answer.
+        self.open_asks = open_asks or (lambda: None)        # {question ID: channel} of the open asks
+        self.kv_list = kv_list or (lambda prefix: None)     # {key: value} of the keys with the prefix
 
     def command(self):
         value = self.kv_get(COMMAND_KEY)
@@ -168,16 +187,161 @@ def print_result(adapter, result):
     return EXIT[result["state"]]
 
 
+# ---------------------------------------------------------------- the marks of the door
+# A role forgets a mark step that is not in its list of steps: from 2026-12-16 to 2026-12-18 the hitl station left
+# the work mark on each of the 5 messages that it answered. So the door keeps the 2 marks whose end it can know, and
+# a skipped step of a role leaves no mark. The ledger is the file marks.json in the folder of the adapter. It holds
+# IDs and times only, and no text of a person:
+#   {"work": {<message id>: {"thread": <thread id>, "at": <epoch>}}, "wait": {<message id>: <question ID>},
+#    "failed": {"<op> <name> <message id>": <epoch of the first failure>}, "synced": <epoch>}
+#   work  `react --name hourglass_flowing_sand` writes the entry, and `unreact` of that name deletes it. A sent
+#         `post --thread T` removes the mark from each entry of the thread T (the thread of an entry comes from its
+#         message line in the spool; a message at the top level is its own thread). 1 post clears each entry of the
+#         thread, also a later question of that thread: a mark that ends too early costs less than a mark that stays.
+#         An entry of 24 hours loses its mark at the next call, so an event that ended with no post leaves no mark.
+#   wait  A card is a key hitl.thread.<id of message 1> whose value is the question ID of an ask. When that ask is
+#         open with the channel of this adapter, message 1 gets the mark. When the ask is not open, the mark goes.
+#         The ask row is thus the 1 source: an answer, a cancel, a new card in place of the card and the end of a
+#         card series all end with `ask close`. A sent post, react and unreact checks this, and a read at most 1 time
+#         each 60 seconds, because a watch of the open cards reads again and again.
+# A mark is a display only. A failure prints 1 line on stderr and changes neither the JSON line nor the exit code of
+# the command. The next call tries again. When a mark fails 5 minutes or more after its first failure, the door lets
+# it go: a message that is gone can take no mark.
+
+@contextlib.contextmanager
+def marks_ledger(folder):
+    """The ledger of FOLDER under its lock. The caller changes the object, and a changed object is written again."""
+    with open(os.open(folder.dir / MARKS_LOCK, os.O_WRONLY | os.O_CREAT, 0o600), "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        path = folder.dir / MARKS_FILE
+        try:
+            ledger = json.loads(path.read_text())
+        except (OSError, ValueError):
+            ledger = None
+        if not isinstance(ledger, dict):
+            ledger = {}
+        for name in ("work", "wait", "failed"):
+            ledger.setdefault(name, {})
+        before = json.dumps(ledger, sort_keys=True)
+        try:
+            yield ledger
+        finally:  # also after a failure of the caller: each change before it is in the file
+            after = json.dumps(ledger, sort_keys=True)
+            if after != before:
+                fd, temp = tempfile.mkstemp(dir=folder.dir, prefix=".marks.")
+                with os.fdopen(fd, "w") as fh:  # mkstemp gives mode 0600
+                    fh.write(after + "\n")
+                os.replace(temp, path)
+
+
+def thread_of(folder, message):
+    """The thread ID of the message MESSAGE from its line in the spool: MESSAGE itself at the top level, and "" when
+    the spool has no such line."""
+    for _, obj in cc.read_spool(folder.dir):
+        if obj.get("type") == "message" and obj.get("id") == message:
+            return obj.get("thread") or message
+    return ""
+
+
+def planned_marks(door, adapter, ledger, thread, now):
+    """The marks to change now, as (op, message, name, part, value). When the mark is over, the entry MESSAGE of the
+    ledger part PART gets VALUE, or is deleted for the value None."""
+    work, waits = ledger["work"], ledger["wait"]
+    plan = [("unreact", message, WORK_MARK, "work", None) for message, entry in sorted(work.items())
+            if now - entry["at"] >= WORK_MARK_SECONDS or (thread and thread in (message, entry["thread"]))]
+    asks = door.open_asks()
+    if asks is None:
+        if waits:
+            print("sofa-chat: the open asks cannot be read, so the waiting marks are not changed", file=sys.stderr)
+        return plan
+    if any(channel == adapter for channel in asks.values()):
+        cards = door.kv_list(CARD_KEY)
+        if cards is None:
+            print("sofa-chat: the card keys cannot be read, so no card gets a waiting mark now", file=sys.stderr)
+        for key, ask in sorted((cards or {}).items()):
+            message = key[len(CARD_KEY):]
+            if asks.get(ask) == adapter and message not in waits and cc.is_id(message):
+                plan.append(("react", message, WAIT_MARK, "wait", ask))
+    plan += [("unreact", message, WAIT_MARK, "wait", None) for message, ask in sorted(waits.items()) if ask not in asks]
+    return plan
+
+
+def keep_marks(door, adapter, wait, thread=None, worked=None, unworked=None, read=False, clock=time.time):
+    """After a sent command of the door: write the work entry of the message WORKED, delete the one of UNWORKED,
+    then change each planned mark. READ is the call of a read, which does this at most 1 time each 60 seconds."""
+    folder, now = door.folder(adapter), clock()
+    with marks_ledger(folder) as ledger:
+        if read and now - ledger.get("synced", 0) < READ_SYNC_SECONDS:
+            return
+        ledger["synced"] = int(now)
+        if worked:
+            ledger["work"][worked] = {"thread": thread_of(folder, worked), "at": int(now)}
+        if unworked:
+            ledger["work"].pop(unworked, None)
+        plan, failed = planned_marks(door, adapter, ledger, thread, now), dict(ledger["failed"])
+    # The sends run with no lock, so no other call of the door waits for the chat tool. 2 calls can then send the same
+    # mark. That is safe: a mark that is there already, or gone already, is a sent result.
+    over, fails = [], 0
+    for op, message, name, part, value in plan:
+        key = f"{op} {name} {message}"
+        _, result = send(door, {"op": op, "target": message, "reaction": name}, min(wait, MARK_WAIT), adapter)
+        if result["state"] == "sent":
+            over.append((key, message, part, value, True))
+            continue
+        last = now - failed.get(key, now) >= MARK_TRY_SECONDS  # let it go, so it stops no other mark
+        over.append((key, message, part, value, last))
+        print(f"sofa-chat: the mark {name} of the message {message} is not changed ({op}: {result['state']}, "
+              f"{result.get('error', 'no reason given')}). "
+              + ("The door lets this mark go" if last else "The next sofa-chat call tries again"), file=sys.stderr)
+        fails += 1
+        if fails >= MARK_FAILS:  # the adapter gives no answer now: do not wait for each next mark
+            break
+    if not over:
+        return
+    with marks_ledger(folder) as ledger:
+        for key, message, part, value, ended in over:
+            if not ended:
+                ledger["failed"].setdefault(key, int(now))
+                continue
+            ledger["failed"].pop(key, None)
+            if value is None:
+                ledger[part].pop(message, None)
+            else:
+                ledger[part][message] = value
+
+
+def guard_marks(door, adapter, wait, **what):
+    """keep_marks, with no failure for the caller: a mark never changes the result of a command."""
+    try:
+        keep_marks(door, adapter, wait, **what)
+    except Exception as e:  # noqa: BLE001 also not with a Fail
+        print(f"sofa-chat: the marks are not changed ({type(e).__name__}: {e})", file=sys.stderr)
+
+
+def finish(door, adapter, result, wait, **what):
+    """Print the result line of a send, then keep the marks when it is sent. Return the exit code of the command."""
+    code = print_result(adapter, result)
+    sys.stdout.flush()
+    if result["state"] == "sent":
+        guard_marks(door, adapter, wait, **what)
+    return code
+
+
 def cmd_post(door, args):
     entry = {"op": "post", "text": read_text(door, args.text_file)}
     if args.thread:
         entry["thread"] = args.thread
-    return print_result(*send(door, entry, args.wait, args.adapter))
+    adapter, result = send(door, entry, args.wait, args.adapter)
+    return finish(door, adapter, result, args.wait, thread=args.thread)
 
 
 def cmd_react(door, args):
     entry = {"op": args.command, "target": args.id, "reaction": args.name}
-    return print_result(*send(door, entry, args.wait, args.adapter))
+    adapter, result = send(door, entry, args.wait, args.adapter)
+    what = {}
+    if args.name == WORK_MARK:
+        what["worked" if args.command == "react" else "unworked"] = args.id
+    return finish(door, adapter, result, args.wait, **what)
 
 
 def slack_tool(door, *args):
@@ -217,6 +381,8 @@ def cmd_read(door, args):
                 item["own"] = item.get("own") is True  # a script can leave it out for the message of a person
     for item in items:
         print(json.dumps(item, ensure_ascii=False))
+    sys.stdout.flush()
+    guard_marks(door, adapter, DEFAULT_WAIT, read=True)
     return 0
 
 

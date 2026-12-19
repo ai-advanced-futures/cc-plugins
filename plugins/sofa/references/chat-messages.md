@@ -22,11 +22,20 @@ Marks apply only to a `type: message` event of a person in Slack or in the gener
 
 The chat-connector adds `eyes` when it reads the event, removes `eyes` before a route, then adds `hourglass_flowing_sand` before it sends the `TASK`. A drop removes `eyes`. A pleasantry removes `eyes` after its answer is posted, with no hourglass.
 
-The session that posts the first answer to that message removes `hourglass_flowing_sand` after the post succeeds: `sofa-chat unreact --id <message id> --name hourglass_flowing_sand --adapter <adapter>`. This is requests, hitl, or the chat-connector for an `ANSWER` of the orchestrator. Before the handover, requests and hitl also remove the hourglass after an answer from their own poll. A `sofa-slack history` record has no `type` field: for this cleanup, a record with no `bot_id` is a person's message. In a `message` line of `sofa-chat read`, `own` is `false` for a person's message.
+The session that posts the first answer to that message removes `hourglass_flowing_sand` after the post succeeds: `sofa-chat unreact --id <message id> --name hourglass_flowing_sand --adapter <adapter>`. This is requests, hitl, or the chat-connector for an `ANSWER` of the orchestrator. Before the handover, requests and hitl also remove the hourglass after an answer from their own poll. `sofa-chat post --thread <thread id>` also removes this mark itself after the post succeeds, from each message of a person in that thread, so a skipped step leaves no mark there. A top-level message of a person is its own thread. Your `unreact` stays valid: it exits 0 when the mark is gone already. It is the only removal when the answer is not a post in the thread of the message, and when the event ends with no post. A `sofa-slack history` record has no `type` field: for this cleanup, a record with no `bot_id` is a person's message. In a `message` line of `sofa-chat read`, `own` is `false` for a person's message.
 
 When a receiver ends an event with no post, remove its hourglass before reporting it handled. This includes a duplicate at or before `requests.last` or `hitl.<thread>`, a silent hitl turn, and a reply on a chores thread that needs no chat answer. A failed post is not a handled event: keep its hourglass until the answer succeeds or the event is ended without a post.
 
 A restart can repeat an event with no receipt. `already_reacted` and `no_reaction` are success, so repeated mark calls are safe.
+
+## The marks that `sofa-chat` keeps
+
+`sofa-chat` keeps 2 marks itself after each `post`, `react` and `unreact` that succeeds, and after a `read` at most 1 time each 60 seconds. Run no command for them.
+
+- The waiting mark: message 1 of a card that waits for a person has `red_circle`, so a person who scrolls the channel sees each card that still needs an answer. The script finds a card by its key `hitl.thread.<id of message 1>` and its open ask row. It adds the mark while the ask is open, and it removes the mark after `sofa-state ask close`, for an answer, a cancelled card, and a card that a new card replaces. Only a card gets this mark: a digest, a report and a PR post have no ask row. A `reaction` line of `sofa-chat read` with `red_circle` is this mark of the app, not an answer.
+- An old hourglass: the script removes an hourglass that is 24 hours old, so an event that ended with no post and with no `unreact` leaves no mark.
+
+When the script cannot change a mark, it prints 1 line on stderr that starts with `sofa-chat: the mark`, and tries again at its next call. When a mark fails 5 minutes or more after its first failure, the script lets that mark go. The JSON line and the exit code of your command do not change, so send no `BLOCKED` for that line.
 
 ## Mark failures
 
