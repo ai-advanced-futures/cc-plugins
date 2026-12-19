@@ -482,7 +482,7 @@ def cmd_add(args):
         "--set", f"resource=raw/{raw.name}")).name
 
     hub = f"/synthesis/{HUB_SLUG}.md"
-    people = []
+    people, updated = [], []
     for item in batch:
         page = find_page(item, known) or {}
         # An update keeps the handles that the batch does not give, so a later lookup by alias still works.
@@ -493,24 +493,28 @@ def cmd_add(args):
                        f"Escalates to {p.get('escalates_to') or 'no one'}.")
         # The person page cites the hub too, so the hub has a page that links to it (rule G4).
         fields = ["entity_kind=person", f"tags={yaml_list(person_tags(p, targets))}",
-                  f"sources={yaml_sources([*page.get('sources', []), source, hub])}",
                   *([f"aliases={yaml_list(aliases)}"] if aliases else [])]
         if page:
             kg.write("set", page["slug"], f"description={json.dumps(description)}", *fields)
+            kg.write("link", page["slug"], "sources", source)
+            updated.append(page["slug"])
             people.append(f"/entities/{page['slug']}.md")
         else:
             path = kg.write("new", "Entity", "--title", p["name"], "--description", description,
-                            *itertools.chain.from_iterable(("--set", f) for f in fields))
+                            *itertools.chain.from_iterable(
+                                ("--set", f) for f in [*fields, f"sources={yaml_sources([source, hub])}"]))
             people.append(f"/entities/{Path(path).name}")
 
     hub_sources = [source, *people]
     if (bundle / "synthesis" / f"{HUB_SLUG}.md").is_file():
-        old = rd.frontmatter(bundle / "synthesis" / f"{HUB_SLUG}.md").get("sources", [])
-        kg.write("set", HUB_SLUG, f"sources={yaml_sources([*old, *hub_sources])}")
+        for target in hub_sources:
+            kg.write("link", HUB_SLUG, "sources", target)
     else:
         kg.write("new", "Synthesis", "--title", "The human team",
                  "--description", "Each person of the human team: role, decisions owned, escalation, Slack handle.",
                  "--set", f"sources={yaml_sources(hub_sources)}")
+    for slug in updated:
+        kg.write("link", slug, "sources", hub)
 
     check = kg.run("check", check=False)
     print(f"raw: {raw.relative_to(root)}")

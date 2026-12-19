@@ -843,6 +843,11 @@ def frontmatter(path):
     return page_data(read_text(path))
 
 
+# The key `resource` of an item of `sources`: at the start of a line of the item, or in braces.
+SOURCE_KEY = re.compile(r"""(?:- |  )resource:\s*(.*)""")
+SOURCE_BRACE = re.compile(r"""[{,]\s*([a-z_]+):\s*('(?:[^']|'')*'|"(?:[^"\\]|\\.)*"|[^,}]*)""")
+
+
 def page_data(text):
     """The keys of the frontmatter of the text of a page, as frontmatter() gives them."""
     if not text.startswith("---\n"):
@@ -850,15 +855,18 @@ def page_data(text):
     data, key = {}, None
     for line in text[4:].split("\n---", 1)[0].splitlines():
         if line.startswith("- ") and key in ("tags", "aliases", "sources"):
-            value = line[2:].strip()
-            if key == "sources":
-                value = value.partition("resource:")[2].strip()
-            data[key].append(value.strip("'\""))
+            if key != "sources":
+                data[key].append(line[2:].strip().strip("'\""))
         elif re.match(r"^[a-z_]+:", line):
             key, _, value = line.partition(":")
             data[key] = [] if value.strip() == "" else value.strip().strip("'\"")
         elif not line.startswith(" "):
             key = None
+        if key == "sources" and isinstance(data[key], list):
+            found = (next((v for k, v in SOURCE_BRACE.findall(line) if k == "resource"), "") if line.startswith("- {")
+                     else (SOURCE_KEY.fullmatch(line) or ["", ""])[1])
+            if value := found.strip().strip("'\""):
+                data[key].append(value)
     return data
 
 

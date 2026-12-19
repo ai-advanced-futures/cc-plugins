@@ -29,7 +29,7 @@ sofa-people sync [--dry-run]                # write the state store again from t
 
 `draft` reads the repository and the Slack channel from `docs/adlc.md`, and the Slack token from `SLACK_BOT_TOKEN` or from `.claude/settings.local.json`. It writes nothing. A source that fails shows as `unavailable` with its cause, and the other sources still run. It joins rows only when the GitHub login, the email or the lowercase name is equal, so a person with 2 names shows as 2 rows. The human joins them.
 
-`add` finds the knowledge save code from `--kg`, then `$SOFA_KNOWLEDGE_GRAPH`, then the knowledge plugin in `~/.claude/plugins/installed_plugins.json`. It stops with exit code 1 when it finds none.
+`add` finds the knowledge save code from `--kg`, then `$SOFA_KNOWLEDGE_GRAPH`, then the knowledge plugin in `~/.claude/plugins/installed_plugins.json`. It stops with exit code 1 when it finds none. When `add` updates a page, it keeps each entry of `sources` with all its keys, and adds each new entry with the command `link` of the save code.
 
 ## The state store
 
