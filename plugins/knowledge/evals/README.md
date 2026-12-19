@@ -162,3 +162,17 @@ are separate. A missing measurement is unavailable, not zero.
 
 A full benchmark needs fixed questions, reviewed source facts, scoring rules, model IDs,
 and run counts before it starts. The pilot alone does not meet that requirement.
+
+## Real-graph sets
+
+The runner can also measure the readers on the local graphs of your own repository, with a
+set of questions that you keep. The set and its results stay in a private folder of the
+repository that owns the graphs. This folder holds no real-graph set and no result of one.
+Check a set and print its counts without starting a model:
+
+```bash
+$ python3 plugins/knowledge/evals/benchmark.py plan --set <set folder> --part development
+```
+
+`run-real` starts the live run, with `--set`, `--part` and `--output`. See
+[Real-graph sets](RUNNING.md#real-graph-sets) for each option and the rules of the 2 parts.

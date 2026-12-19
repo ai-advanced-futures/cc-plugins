@@ -5,7 +5,7 @@ import argparse
 from collections import defaultdict
 import json
 from pathlib import Path
-from statistics import mean
+from statistics import mean, median
 
 from metrics import TOKEN_FIELDS
 
@@ -13,6 +13,12 @@ QUALITY = ("accuracy", "fact_retrieval", "context_retrieval")
 PERFORMANCE = ("answer_seconds", "tool_calls", "model_turns", "subagent_starts",
                "answer_cost_usd", "grading_cost_usd")
 TOKENS = TOKEN_FIELDS
+PRIVATE_RECORD = ("set", "part", "set_hash", "graph_commit", "reader_version", "runtime_hash", "runner_hash",
+                  "answer_model", "judge_model", "runs_per_question")
+GRADES = {"fact-": ("key_facts", "passed"), "context-": ("context_facts", "passed"),
+          "forbidden-": ("forbidden_claims", "made")}
+MEDIANS = {"cost_usd": lambda m: m["answer_cost_usd"], "tokens": lambda m: sum(m["tokens"][key] for key in TOKENS),
+           "answer_seconds": lambda m: m["answer_seconds"], "tool_calls": lambda m: m["tool_calls"]}
 
 
 def summarize(config, rows):
@@ -94,14 +100,86 @@ def readme_table(summary):
     return "\n".join(lines) + "\n"
 
 
+def private_group(rows):
+    """The counts and the medians of 1 group of attempts. A failed attempt has no grade and no median."""
+    complete = [row for row in rows if row["measurement"].get("benchmark_eligible")]
+    result = {"attempts": {"complete": len(complete), "failed": len(rows) - len(complete)}}
+    for prefix, (name, verb) in GRADES.items():
+        grades = [passed for row in complete for grader, passed in row["grades"].items() if grader.startswith(prefix)]
+        # The judge passes a forbidden-claim grader when the answer does not make the claim.
+        result[name] = {verb: sum(passed is (verb == "passed") for passed in grades), "total": len(grades)}
+    result["medians"] = {name: median(read(row["measurement"]) for row in complete) if complete else None
+                         for name, read in MEDIANS.items()}
+    return result
+
+
+def private_summary(config, rows):
+    """Reduce a finished run of a real set to IDs, counts and medians. Copy no text of a question or an answer."""
+    if "set" not in config:
+        raise ValueError("A private summary needs a run of a real set")
+    keys = [(row["variant"], row["case"], row["repetition"]) for row in rows]
+    if len(set(keys)) != len(keys):
+        raise ValueError("Duplicate attempts; a repeated run must not replace an earlier result")
+    expected = {(item["variant"], item["case"], item["repetition"]) for item in config["schedule"]}
+    if set(keys) != expected:
+        raise ValueError(f"The run is not finished: {len(keys)} attempts, {len(expected)} required")
+    if not any(row["measurement"].get("benchmark_eligible") for row in rows):
+        raise ValueError("The run has no complete attempt")
+    variants, cases = defaultdict(list), defaultdict(lambda: defaultdict(list))
+    for row in rows:
+        variants[row["variant"]].append(row)
+        cases[row["case"]][row["variant"]].append(row)
+    return {**{key: config[key] for key in PRIVATE_RECORD}, "date": min(row["date"] for row in rows),
+            "variants": {name: private_group(group) for name, group in sorted(variants.items())},
+            "questions": {case: {name: private_group(group) for name, group in sorted(groups.items())}
+                          for case, groups in sorted(cases.items())}}
+
+
+def private_report(summary):
+    """The Markdown form of a private summary, with the same fields."""
+    first = ("set_hash", "graph_commit")
+    lines = ["# Result of a real-graph set", "",
+             "Compare 2 results only when these 2 values are the same:", "",
+             *(f"- {key}: `{summary[key]}`" for key in first), "",
+             *(f"- {key}: `{summary[key]}`" for key in (*PRIVATE_RECORD, "date") if key not in first)]
+    head = ["Complete", "Failed", "Key facts", "Context facts", "Forbidden claims made",
+            "Median cost", "Median tokens", "Median seconds", "Median tool calls"]
+
+    def cells(group):
+        counts = [f"{group[name][verb]}/{group[name]['total']}" for name, verb in GRADES.values()]
+        values = ["n/a" if value is None else f"{value:,.4f}" if name == "cost_usd" else f"{value:,.1f}"
+                  for name, value in group["medians"].items()]
+        return [str(group["attempts"]["complete"]), str(group["attempts"]["failed"]), *counts, *values]
+
+    def table(names, rows):
+        yield "| " + " | ".join(names + head) + " |"
+        yield "|" + " --- |" * len(names) + " ---: |" * len(head)
+        for labels, group in rows:
+            yield "| " + " | ".join([*labels, *cells(group)]) + " |"
+
+    lines += ["", "## Variants", "", *table(["Variant"], [([name], group) for name, group in summary["variants"].items()])]
+    lines += ["", "## Questions", "", *table(["Question", "Variant"], [
+        ([case, name], group) for case, groups in summary["questions"].items() for name, group in groups.items()])]
+    return "\n".join(lines) + "\n"
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("experiment", type=Path)
-    parser.add_argument("--readme-table", action="store_true")
+    form = parser.add_mutually_exclusive_group()
+    form.add_argument("--readme-table", action="store_true")
+    form.add_argument("--private-summary", type=Path, metavar="FILE",
+                      help="Write the counts and medians of a real-set run to a new JSON file, and print its Markdown form.")
     args = parser.parse_args()
     try:
         config = json.loads((args.experiment / "experiment.json").read_text())
         rows = [json.loads(line) for line in (args.experiment / "attempts.jsonl").read_text().splitlines()]
+        if args.private_summary:
+            summary = private_summary(config, rows)
+            with args.private_summary.open("x") as stream:
+                stream.write(json.dumps(summary, indent=2) + "\n")
+            print(private_report(summary), end="")
+            return 0
         summary = summarize(config, rows)
         print(readme_table(summary) if args.readme_table else json.dumps(summary, indent=2))
         return 0

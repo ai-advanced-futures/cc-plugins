@@ -143,6 +143,57 @@ records the selected tool paths, versions, and file hashes. A resume must match 
 Native eval runs shell commands in its sandbox. No sandbox settings change. This benchmark
 grant is separate from the live test of the skill's own permission rules.
 
+## Real-graph sets
+
+A real-graph set holds questions about the local graphs of 1 repository. Make 1 to measure the
+readers on your own graphs, beside the synthetic datasets. The set, the answers and the results
+are private data of the repository that owns the graphs. Keep them in a private folder of that
+repository, outside each graph folder and outside each published path. This plugin contains
+no real-graph set and no result of one.
+
+`<set folder>` holds 1 file, `set.json`. `check_real_set` in `real_set.py` gives each required
+field. The file names the commit of the graphs, has a development part and a final part, and
+holds its own minimum counts. Each fact names a page as `<graph>:/<path>` and quotes it.
+
+Print the counts of a part. This command also checks the set, and it starts no model:
+
+```bash
+$ python3 plugins/knowledge/evals/benchmark.py plan --set <set folder> --part development
+```
+
+The next command starts live model calls, so run it only on an explicit request:
+
+```bash
+$ python3 plugins/knowledge/evals/benchmark.py run-real --set <set folder> --part development --expected-model SERVED_MODEL_ID --output <output folder>
+```
+
+- `--set`: the set folder. The runner then ignores `--dataset`.
+- `--part`: `development` or `final`. Tune a reader only on the development part.
+- `--repo`: the repository that holds the commit of the graphs. The default is the repository
+  of the set folder.
+- `--case` and `--runs`: for the development part only. Its default is 1 run per question.
+  The final part always uses all its questions and 3 runs.
+- `--variant`: `search-then-walk-2` and `search-then-walk-3` by default. The snapshot
+  `search-then-walk-1` is not available.
+- `--output`: a new folder outside the repository of the set. It holds private text.
+- `--prepare-only` and `--resume` operate as for the synthetic datasets.
+
+The final part also needs a frozen set: `set.json` must be the same as on `origin/main`.
+The answer session gets only the graph folders and the registry of the commit. Its case files
+hold the question and the answer-present check, with no fact, no forbidden claim and no shape.
+The checked judges also grade each forbidden claim. These grades are separate counts and
+do not change the accuracy, fact or context scores.
+
+Write the counts and the medians of a finished run to a new JSON file, and print them as Markdown:
+
+```bash
+$ python3 plugins/knowledge/evals/benchmark_report.py <output folder> --private-summary <file>
+```
+
+The summary has no question text, answer, judge reason, local path or session ID. It
+refuses an unfinished run. Compare 2 results only when `set_hash` and `graph_commit` are
+the same.
+
 ## Check grading before a benchmark
 
 The benchmark runner uses native eval to produce and record the answer. Its `case.yaml`

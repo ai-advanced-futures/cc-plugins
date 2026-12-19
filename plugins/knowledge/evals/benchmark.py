@@ -2,10 +2,13 @@
 
 The default command plans only. Only refresh-benchmarks can run benchmark-1.
 Each native invocation is one fresh attempt. There are no automatic retries.
+run-real measures the questions of a private set (--set) on the graphs of 1 commit.
 """
 from __future__ import annotations
 
 import argparse
+from collections import Counter
+from datetime import datetime, timezone
 import hashlib
 import json
 import os
@@ -18,6 +21,7 @@ import sys
 
 import checked_grading
 import metrics
+import real_set
 from build_datasets import SPECS, check_dataset
 from child_environment import child_environment, claude_command, settings_record
 from transcripts import preserve
@@ -91,7 +95,7 @@ def schedule(questions, variants, runs=RUNS):
     return result
 
 
-def case_spec(question, skill):
+def case_spec(question, skill, count_forbidden=False):
     key = [f["text"] for f in question["key"]]
     context = [f["text"] for f in question["context"]]
     forbidden = question.get("forbidden_claims", [])
@@ -110,6 +114,12 @@ def case_spec(question, skill):
         for index, text in enumerate(facts, 1):
             graders.append({"name": f"{prefix}-{index:02d}", "type": "llm", "focus": "last_message",
                             "criteria": base + "PASS only if this fact is present and not contradicted: " + text})
+    if count_forbidden:
+        # A failed accuracy grade does not say if a fact is absent or a forbidden claim is made.
+        graders.extend({"name": f"forbidden-{index:02d}", "type": "llm", "focus": "last_message", "criteria": base +
+                        "PASS when the answer does not make this claim, or rejects it, or marks it as historical. "
+                        "FAIL only if the answer states it as true: " + text}
+                       for index, text in enumerate(forbidden, 1))
     return {"schema_version": "1.1", "name": question["id"], "description": question["shape"],
             "tags": [question["shape"]], "runs": RUNS, "context": {"scaffold_script": "fixture.sh"},
             "execution": {"prompt": f"/{skill} {question['question']}", "max_turns": 100,
@@ -179,8 +189,12 @@ def stage_toolchain(output, selection=None):
     return tools
 
 
-def stage_variant(output, variant, dataset_dir, questions):
-    """Stage only runtime files plus the selected hidden cases and graph."""
+def stage_variant(output, variant, dataset_dir, questions, workspace_source=None):
+    """Stage only runtime files plus the selected hidden cases and graph.
+
+    `workspace_source` is the graph archive of a real set. The answer session can read each
+    staged file, so a case of a real set holds no fact, no claim and no shape.
+    """
     problem = variant_ready(variant)
     if problem:
         raise ValueError(problem)
@@ -199,13 +213,19 @@ def stage_variant(output, variant, dataset_dir, questions):
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(HERE / "variants" / variant["id"] / source, dest)
     cases = target / "evals"
-    shutil.copytree(dataset_dir / "workspace", cases / "_fixture/workspace")
+    if workspace_source is None:
+        shutil.copytree(dataset_dir / "workspace", cases / "_fixture/workspace")
+    else:
+        real_set.unpack(workspace_source, cases / "_fixture/workspace")
     for question in questions:
         case = cases / question["id"]
         case.mkdir()
         # Keep the native rubric form, but do not use its opaque model-vote parser.
         spec = case_spec(question, variant["skill"])
-        (case / "native-case.json").write_text(json.dumps(spec, indent=2) + "\n")
+        if workspace_source is None:
+            (case / "native-case.json").write_text(json.dumps(spec, indent=2) + "\n")
+        else:
+            spec = {**spec, "description": "A question on the local graphs.", "tags": []}
         spec = {**spec, "graders": [{"name": "answer-present", "type": "regex",
                                      "pattern": r"\S", "target": "last_message"}]}
         # JSON is a YAML subset and avoids a new runtime parser dependency.
@@ -232,7 +252,7 @@ def native_command(executable, plugin, question_id, output, model, judge_model, 
 
 
 def experiment_config(args, dataset_dir, data, variants):
-    return {"schema_version": 1, "dataset": data["dataset"], "runs_per_question": args.runs, "seed": SEED,
+    config = {"schema_version": 1, "dataset": data["dataset"], "runs_per_question": args.runs, "seed": SEED,
             "variants": list(variants), "answer_model": args.model, "judge_model": args.judge_model,
             "grading_source": "checked_claude_3", "expected_judge_model": args.expected_judge_model,
             "expected_models": sorted(args.expected_model),
@@ -240,9 +260,15 @@ def experiment_config(args, dataset_dir, data, variants):
             "dataset_hash": digest_files(dataset_dir, dataset_dir.rglob("*.*")),
             "runtime_hash": digest_files(PLUGIN, runtime_files(PLUGIN)),
             "runner_hash": digest_files(HERE, [HERE / f for f in
-                                               ("benchmark.py", "benchmark_report.py", "checked_grading.py", "child_environment.py", "metrics.py", "transcripts.py")]),
+                                               ("benchmark.py", "benchmark_report.py", "checked_grading.py", "child_environment.py", "metrics.py", "real_set.py", "transcripts.py")]),
             "variants_hash": digest_files(HERE / "variants", (HERE / "variants").rglob("*.*")),
             "schedule": schedule(data["questions"], variants, args.runs)}
+    if args.set:
+        manifest = json.loads((PLUGIN / ".claude-plugin/plugin.json").read_text())
+        config.update(set=data["set"], part=args.part, graph_commit=data["graph_commit"],
+                      set_hash=hashlib.sha256((dataset_dir / real_set.SET_FILE).read_bytes()).hexdigest(),
+                      reader_version=manifest["version"])
+    return config
 
 
 def append_row(path, row):
@@ -277,7 +303,7 @@ def measure_attempt(report_path, question, variant, args, executable, env):
            if isinstance(grader.get("evidence"), str)):
         raise ValueError("Native answer sources disagree")
     request = {"question": question["question"], "answer": answer,
-               "graders": case_spec(question, variant["skill"])["graders"]}
+               "graders": case_spec(question, variant["skill"], bool(args.set))["graders"]}
     request_path = report_path.parent / "grading-request.json"
     with request_path.open("x") as stream:
         json.dump(request, stream, indent=2)
@@ -301,6 +327,12 @@ def run_experiment(args, dataset_dir, data, variants):
     output = args.output.resolve()
     if output.is_relative_to(PLUGIN):
         raise ValueError("Put benchmark output outside the source plugin, so native case discovery cannot find staged cases")
+    archive = None
+    if args.set:
+        if output.is_relative_to(args.repo) or output.is_relative_to(real_set.top_folder(dataset_dir)):
+            raise ValueError("Put benchmark output outside the repository of the set, because it holds private text")
+        # Read the graphs before the output folder exists, so a missing graph leaves nothing behind.
+        archive = real_set.graph_archive(args.repo, data["graph_commit"])
     config = experiment_config(args, dataset_dir, data, variants)
     config["toolchain"] = toolchain_record()
     env = child_environment(args.claude_defaults)
@@ -321,7 +353,7 @@ def run_experiment(args, dataset_dir, data, variants):
         (output / "experiment.json").write_text(json.dumps(config, indent=2) + "\n")
         stage_toolchain(output, config["toolchain"])
         for variant in variants.values():
-            stage_variant(output, variant, dataset_dir, data["questions"])
+            stage_variant(output, variant, dataset_dir, data["questions"], archive)
     env["PATH"] = str(output / "toolchain/bin") + os.pathsep + env.get("PATH", os.defpath)
     if args.prepare_only:
         print(f"Prepared native cases in {output}; no model calls started.")
@@ -363,6 +395,12 @@ def run_experiment(args, dataset_dir, data, variants):
             measurement = {"benchmark_eligible": False, "issues": ["missing_native_report"], "quality": None}
         row = {**item, "native_exit_code": returncode, "measurement": measurement,
                "pre_model_searches": variants[item["variant"]]["pre_model_searches"]}
+        if args.set:
+            # The private summary reads only the journal and the experiment record, no answer and no reason.
+            row["date"] = datetime.now(timezone.utc).date().isoformat()
+            if measurement["benchmark_eligible"]:
+                checked = json.loads((attempt / "checked-grading/result.json").read_text())
+                row["grades"] = {grader["name"]: grader["passed"] for grader in checked["graders"]}
         append_row(journal, row)
         print(f"{index}/{len(config['schedule'])} {item['variant']} {item['case']}: "
               f"{measurement.get('issues', [])}", flush=True)
@@ -371,15 +409,41 @@ def run_experiment(args, dataset_dir, data, variants):
     return 0
 
 
+def load_real_set(args, variants):
+    """Check the set and the rules of its part. Return the selected questions; start no model."""
+    if args.command not in ("plan", "run-real"):
+        raise ValueError("--set goes only with plan or run-real")
+    if not args.part:
+        raise ValueError("--set needs --part development or --part final")
+    if any(variant["source"] == "snapshot" for variant in variants.values()):
+        raise ValueError("A real set measures only the readers of the working tree, not a snapshot")
+    args.set = args.set.resolve()
+    args.repo = real_set.top_folder(args.repo or args.set)
+    data = real_set.check_real_set(args.set, args.repo)
+    questions = [question for question in data["questions"] if question["part"] == args.part]
+    if args.part == "final":
+        if args.case or args.runs != RUNS:
+            raise ValueError(f"the final part requires all {len(questions)} questions and {RUNS} runs; "
+                             "tune on the development part")
+        if args.command == "run-real":
+            real_set.require_frozen(args.set, args.repo)
+    return args.set, {**data, "dataset": data["kind"], "questions": questions}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", nargs="?", default="plan",
-                        choices=("plan", "run-smoke", "run-tuning", "refresh-benchmarks"))
+                        choices=("plan", "run-smoke", "run-tuning", "refresh-benchmarks", "run-real"))
     parser.add_argument("--dataset", choices=tuple(DATASETS), default="smoke-1", help="Dataset for plan only.")
+    parser.add_argument("--set", type=Path, help="The folder of a private real-graph set; for plan and run-real.")
+    parser.add_argument("--part", choices=tuple(real_set.PARTS), help="The part of the set; required with --set.")
+    parser.add_argument("--repo", type=Path,
+                        help="The repository that holds the graph commit; by default the repository of the set.")
     parser.add_argument("--variant", action="append", choices=tuple(load_variants()))
-    parser.add_argument("--case", action="append", help="One question ID; smoke or tuning only.")
-    parser.add_argument("--runs", type=int, choices=(1, 2, 3), default=RUNS,
-                        help="Runs per question; the published benchmark requires 3.")
+    parser.add_argument("--case", action="append", help="One question ID; smoke, tuning or development part only.")
+    parser.add_argument("--runs", type=int, choices=(1, 2, 3),
+                        help="Runs per question; the default is 3, or 1 for a development part. "
+                             "The published benchmark and a final part require 3.")
     parser.add_argument("--claude-defaults", action="store_true",
                         help="Ignore settings files and inherited model, provider, and API credentials in child processes.")
     parser.add_argument("--model", default="sonnet")
@@ -393,11 +457,19 @@ def main():
     args = parser.parse_args()
     selected = {"run-smoke": "smoke-1", "run-tuning": "tuning-1", "refresh-benchmarks": "benchmark-1"}
     dataset = selected.get(args.command, args.dataset)
+    if args.runs is None:
+        args.runs = 1 if args.set and args.part == "development" else RUNS
     variants = load_variants()
-    variants = {name: variants[name] for name in dict.fromkeys(args.variant or variants)}
+    default = [name for name, variant in variants.items() if not args.set or variant["source"] != "snapshot"]
+    variants = {name: variants[name] for name in dict.fromkeys(args.variant or default)}
     try:
-        dataset_dir, data = load_dataset(dataset)
-        if dataset == "benchmark-1" and (args.case or args.runs != RUNS):
+        if args.set:
+            dataset_dir, data = load_real_set(args, variants)
+        elif args.command == "run-real" or args.part or args.repo:
+            raise ValueError("run-real, --part and --repo need --set with the folder of a real set")
+        else:
+            dataset_dir, data = load_dataset(dataset)
+        if not args.set and dataset == "benchmark-1" and (args.case or args.runs != RUNS):
             raise ValueError("benchmark-1 requires all 60 questions and 3 runs; tune on tuning-1")
         if args.case:
             wanted = set(args.case)
@@ -406,7 +478,10 @@ def main():
                 raise ValueError(f"Unknown question IDs: {sorted(wanted - known)}")
             data = {**data, "questions": [q for q in data["questions"] if q["id"] in wanted]}
         if args.command == "plan":
-            print(json.dumps({"dataset": dataset, "content_pages": data["content_pages"],
+            counts = ({"set": data["set"], "part": args.part, "graph_commit": data["graph_commit"],
+                       "questions_per_graph": dict(Counter(q["graph"] for q in data["questions"]))}
+                      if args.set else {"dataset": dataset, "content_pages": data["content_pages"]})
+            print(json.dumps({**counts,
                               "questions": len(data["questions"]), "runs_per_question": args.runs,
                               "attempts": len(data["questions"]) * args.runs * len(variants),
                               "variants": {name: variant_ready(v) or "ready" for name, v in variants.items()},
