@@ -6,6 +6,17 @@ When a step adds a row to section 9, write the date of today in the column `Date
 
 The floor configuration `.claude/sofa-floor.json` has its own revision, not a step of this file. To move it from revision 1 to revision 2 (sofa 22.6.131, PLAN-STORY-667): first update the sofa plugin on each station of the factory, because an older plugin stops on a revision 2 file. Then run `sofa-state floor migrate --write` in a worktree, and merge the file in a PR.
 
+## 44 → 45
+<!-- step: spec-learn-then-remove -->
+
+A spec lives only until its implementation. The code PR that implements a spec also learns it into the system design (`system-design:learn`) and deletes the spec file. The old text kept the spec files until each story of the feature was closed, and then the specifier deleted them in a separate PR with no learn step, so the design of a feature was only in the code. This step changes only the feature flow block, section 3, the role files in `docs/adlc/roles/` when present, and section 9. It starts no session.
+
+1. The feature flow block: when the line that starts with ``  → implementer: code PR`` has the words `deletes the spec file`, skip this item. Else replace that line with the template line that starts with ``  → implementer: code PR``, and remove the line that starts with ``  → when each story of the feature is closed in Plan: specifier deletes the spec files``. Keep each other line.
+2. Section 3: in the row that starts with `| implementer |`, add `system-design:learn` before `wrapup` in the skills cell, and replace the last cell with the template cell. Skip a cell that already has these words. In "Who writes which file", add the template words after `designer` in the row of the `system-design` brain, and after `specifier` in the row of the specs. Skip a row that already names the implementer.
+3. Find each sentence of the files in `docs/adlc/roles/` that says that the specifier deletes the spec files of a closed feature, or that a spec text is not copied to the system design. Change it to the rule of item 1, because a repository role wins over the plugin role.
+4. Section 9: add the row `Migrated to sofa template version 45; the code PR that implements a spec learns it into the system design and deletes it`.
+5. Set `<!-- sofa-template-version: 45 -->`.
+
 ## 43 → 44
 <!-- step: plan-bug-records -->
 

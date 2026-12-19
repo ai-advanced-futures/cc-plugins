@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.10.18
+
+- A spec now lives only until its implementation. The implementer's code PR learns the spec into the system design (`system-design:learn`), changes each reference to the spec path, and deletes the spec file. When another story of the spec is still open, the PR keeps the file, and the PR of the last open story deletes it. The specifier no longer gets the `TASK` `remove the specs of <feature>`. The reviewer and the verifier read the spec on `origin/main`. The new template step `spec-learn-then-remove` changes the feature flow and the owner table of `docs/adlc.md`.
+
 ## 22.10.17
 
 - `sofa-leftovers` gives no wrong `remove` in unusual states: a changed file with a carriage return in its name, a ref of a worktree that git cannot read, a submodule with a git folder, a git folder in an ignored path or in a folder that `git status` does not list, and a path or a transcript folder in another letter case on a disk that ignores the letter case. A commit time that is empty or not a number now gives `cannot check: last change` for that item only, and no longer stops the full report. New stop: a worktree with a submodule that has a git folder, or with a git folder in an ignored path or in a folder that `git status` does not list, now gives `keep` with `cannot check` and exit 5 on each run. A git folder is a `.git` folder, file or link, or a bare repository that holds git objects, also one with no `HEAD`. A folder `objects` with other files, for example `objects/db/schema.sql`, does not stop `remove`, but a tracked copy of a real git object store gives `keep` and exit 5 on each run. To clear it, check the commits in that git folder, then remove the worktree yourself.
