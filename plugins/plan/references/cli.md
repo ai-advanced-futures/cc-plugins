@@ -97,7 +97,7 @@ The following table gives the command forms after the prefix:
 | `prd ID` | Read one full PRD page | Requirement fields, body, relationships, and hash |
 | `new TYPE --title TEXT` | Create an item. A `security-finding` takes no `--title`: Plan writes its title (see `roadmap-model.md`) | Assigned ID in `record.id` |
 | `list` or `list --type TYPE` | List Plan items | Candidate IDs and existing children; `--milestone ID` filters the phase. In the server form, the command reads with no store lock when the server answers, and it tries again for `PLAN_READ_RETRY` seconds before it waits for the store lock |
-| `list --no-lock` | List Plan items, and never take the store lock | The records of `list`. Where `list` takes the store lock, the command stops with `no read without the store lock: CASE` and exit 1: the embedded form, no server that answers, no server record or no password login in it, no password file that can be read, a store move, a leftover of `unshare`, `PLAN_READ_RETRY=0`, or the end of the retry time. It starts no server, and it writes no holder record and no line of `plan-lock/waits.jsonl`. Only `list` has the option |
+| `list --no-lock` | List Plan items, and never take the store lock | The records of `list`. Where `list` takes the store lock, the command stops with `no read without the store lock: CASE` and exit 1: the embedded form, no server that answers, no server record or no password login in it, no password file that can be read, a store move, a `compact` run that is not complete, a leftover of `unshare`, `PLAN_READ_RETRY=0`, or the end of the retry time. It starts no server, and it writes no holder record and no line of `plan-lock/waits.jsonl`. Only `list` has the option |
 | `show ID` or `show TYPE NUMBER` | Read an item | Stored fields, links, criteria, and body. In the server form, the command reads with no store lock when the server answers, and it tries again for `PLAN_READ_RETRY` seconds before it waits for the store lock |
 | `link ID REL TARGET` | Add a supported relationship | Stored relationship |
 | `unlink ID REL TARGET` | Remove a supported relationship | Remaining relationships |
@@ -225,7 +225,6 @@ A caller through `sofa-plan` sets its outer limit above the full run, for exampl
 
 The command exits 2 with 1 line, makes no bd call and changes no file when:
 
-- The store is in the server form, in each journal phase (D-12590).
 - `docs/adlc.md` of the source root of the profile has no line with `Only the operator runs the Plan command that replaces the backup on`.
 - The actor (`--actor` or `PLAN_ACTOR`) is not `agent:<prefix>-operator`.
 - `--confirm-replace-backup` is not given.
@@ -239,7 +238,7 @@ The command exits 2 with 1 line, makes no bd call and changes no file when:
 
 The steps:
 
-- Step 1: take the store lock, with a hold limit of 2 times `--timeout`, plus 20 seconds, plus 120 seconds.
+- Step 1: take the store lock, with a hold limit of 2 times `--timeout`, plus 20 seconds, plus 240 seconds.
 - Step 2: make a normal backup push, and stop with no change when it fails.
 - Step 3: read `R1`, the commit of `refs/dolt/data` on the remote.
 - Step 4: make `H0`, the hash of the `plan list` rows and the `bd export` rows.
@@ -253,6 +252,24 @@ The steps:
 - Step 10: fetch the backup into a temporary folder and restore a store from it, prove there that the old Dolt history is complete, make the hash `H2` of the data at the Dolt head that the push sent (in a copy of the restored store), and run `dolt gc --full` for the size.
   The proof makes a Dolt branch at the head of step 5, counts its commits, and runs `dolt fsck`.
 - Step 11: delete the copy and the journal (phase `done`) when the hash of the restored store is `HP`, else keep the copy (phase `check-failed`) and exit 1.
+
+The command works on a store in each form.
+It reads the form 1 time before the locks of step 1, and again directly after them.
+When a `server move` ended between the 2 reads, it exits 2 with `compact refused: the form of the store changed before the store lock; nothing changed`, in each journal phase.
+
+A run is open from the first write of `.beads/plan-compact.json` to its delete at the end of a complete run, also after a stop, when no process runs.
+A journal that cannot be read, or that is a symbolic link, is the same case.
+While a run is open, these rules apply to the reads:
+
+- In the server form, `list`, `show`, `history`, `ready`, `check`, `github preview` and the other reads take the store lock, as in the embedded form.
+  While `compact` holds the store lock (steps 1 to 9), a read waits, at most `PLAN_LOCK_TIMEOUT`.
+  In each other part of the run, also after a stop, it reads at once.
+- `list --no-lock` stops with exit 1 and `no read without the store lock: a compact run is not complete`.
+  It gives no item, and it changes no file.
+
+The reason: `compact` joins the store first and compares the data hash after that, so a read with no lock can show the data of a join that is not correct.
+The same rule holds for a store move.
+Before the first write of the journal, the command makes a normal push and a copy, which do not change the data, so the reads run as before.
 
 Each stop in a step exits 1 with 1 line that names the step and the journal phase, or `no journal`.
 A try is 1 start of `compact`, also one that ends with a refusal, and a re-run is a run after a stop.

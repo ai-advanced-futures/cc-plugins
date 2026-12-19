@@ -68,6 +68,9 @@ BY_HAND_HEADING = "After a stop at step 7"
 BY_HAND = f'the steps for a person are in "{BY_HAND_HEADING}" of references/cli.md'
 
 
+FORM_CHANGED = "compact refused: the form of the store changed before the store lock; nothing changed"
+
+
 class Refused(PlanError):
     """A refusal of `compact` before a change of a file and before a bd call. The CLI exits 2."""
 
@@ -250,9 +253,17 @@ def _count_query(revision: str) -> str:
     return f"SELECT count(*) AS commits FROM dolt_log('{revision}')"
 
 
+def _count(rows: list[dict]) -> int:
+    """The number of a `_count_query`. With a running server, `dolt sql -r json` gives a count as text."""
+    value = rows[0].get("commits") if rows else None
+    if type(value) is not int and not (isinstance(value, str) and re.fullmatch(r"[0-9]+", value)):
+        raise PlanError("dolt sql gave no whole number for commits")
+    return int(value)
+
+
 def commit_count(workspace, commit: str) -> int:
     """The number of Dolt commits in the history of the commit, with the commit itself."""
-    return _sql(workspace, _count_query(commit))[0]["commits"]
+    return _count(_sql(workspace, _count_query(commit)))
 
 
 def in_history(workspace, commit: str) -> bool:
@@ -337,7 +348,7 @@ def old_history(dolt: str, database: Path, head: str, commits: int) -> str | Non
     from each branch, so it also finds missing data of an old commit, which the count does not find."""
     try:
         _rows(dolt, database, f"CALL DOLT_BRANCH('{CHECK_BRANCH}', '{head}')")
-        found = _rows(dolt, database, _count_query(CHECK_BRANCH))[0]["commits"]
+        found = _count(_rows(dolt, database, _count_query(CHECK_BRANCH)))
         if found != commits:
             return f"the backup has {found} of the {commits} Dolt commits of the old history"
         _run([dolt, "fsck", "--quiet"], database, CHECK_SECONDS, "dolt fsck")
@@ -435,13 +446,6 @@ def refuse(workspace, actor: str | None, confirm: bool, remote: str | None) -> t
     return remote, url, _journal_of(workspace, remote)
 
 
-def refuse_server_form(workspace) -> None:
-    """D-12590: refuse a store in the server form, in each journal phase. It reads only files. The branches of this
-    module for the server form stay, so a later change removes only this function and its 2 calls."""
-    if workspace.backend.form == "server":
-        raise Refused("compact refused: a store in the server form is not supported; nothing changed")
-
-
 def refuse_space(workspace) -> None:
     """Refusal 5: the free space of the file system of .beads is less than the size of the store folder."""
     size = plan_workspace._folder_bytes(workspace.beads_dir / _store_name(workspace))
@@ -468,10 +472,13 @@ def _run_lock(beads_dir: Path):
 
 
 @contextlib.contextmanager
-def _locks(workspace, limit: float):
-    """Step 1: the locks of a backup push. Embedded: the store lock. Server: plan-push.lock, then the store lock."""
+def _locks(workspace, limit: float, form: str):
+    """Step 1: the locks of a backup push. Embedded: the store lock. Server: plan-push.lock, then the store lock.
+    `form` is the form that the run read before the locks. A `server move` can end while the run waits for the store
+    lock: then the locks and the store path are those of the old form, so the run stops before each change
+    (PLAN-STORY-1259)."""
     workspace.push_limit = limit
-    if workspace.backend.form == "server":
+    if form == "server":
         try:
             handle: contextlib.AbstractContextManager = plan_workspace.push_lock(workspace.beads_dir, limit)
         except plan_workspace.PushBusy:
@@ -479,6 +486,8 @@ def _locks(workspace, limit: float):
     else:
         handle = contextlib.nullcontext()
     with handle, workspace.lock():
+        if workspace.backend.form != form:
+            raise Refused(FORM_CHANGED)
         workspace.control()
         yield
 
@@ -648,7 +657,7 @@ def _phase(beads_dir: Path) -> str:
 def compact(workspace, *, actor: str | None, confirm: bool, remote: str | None = None,
             timeout: float | None = None) -> dict:
     """The command `compact` (spec PLAN-STORY-1191, "Sequence" and "Re-run after a stop")."""
-    refuse_server_form(workspace)
+    form = workspace.backend.form  # read 1 time before the locks, and again directly after them (PLAN-STORY-1259)
     remote, url, journal = refuse(workspace, actor, confirm, remote)
     if journal is None or journal["phase"] in ("done", "copied"):
         refuse_space(workspace)
@@ -659,7 +668,7 @@ def compact(workspace, *, actor: str | None, confirm: bool, remote: str | None =
         # run lock writes it, so it stays the same in the wait for the store lock.
         journal = _journal_of(workspace, remote) or {}
         try:
-            return _steps(workspace, journal, remote, url[4:], limit, at)
+            return _steps(workspace, journal, remote, url[4:], limit, at, form)
         except (PlanError, BeadsError, OSError, ValueError) as exc:
             if isinstance(exc, Refused) and at.step == 1:  # nothing changed yet
                 raise
@@ -667,17 +676,18 @@ def compact(workspace, *, actor: str | None, confirm: bool, remote: str | None =
             raise Stopped(at.step, _phase(workspace.beads_dir), detail) from exc
 
 
-def _steps(workspace, journal: dict, remote: str, address: str, limit: float, at: _At) -> dict:
+def _steps(workspace, journal: dict, remote: str, address: str, limit: float, at: _At, form: str) -> dict:
     beads = workspace.beads_dir
     phase = journal.get("phase")
-    store = beads / _store_name(workspace)
-    result: dict = {"workspace_id": workspace.id, "remote": remote, "form": workspace.backend.form,
+    store = beads / ("dolt" if form == "server" else "embeddeddolt")
+    result: dict = {"workspace_id": workspace.id, "remote": remote, "form": form,
                     "remote_size": "unchanged: the backup keeps the old Dolt history", "saved": "local"}
     if phase in ("pushed", "check-failed"):
         result.update({"r1": journal["r1"], "n": journal["n"], "rerun_from": phase})
         return _check(workspace, journal, address, result, at)
     with tempfile.TemporaryDirectory(prefix="plan-compact-backup-") as name:
-        journal = _locked_steps(workspace, journal, remote, address, limit, store, result, at, Path(name).resolve())
+        journal = _locked_steps(workspace, journal, remote, address, limit, store, result, at, Path(name).resolve(),
+                                form)
     result.update({"r1": journal["r1"], "n": journal["n"],
                    "store_bytes_after": plan_workspace._folder_bytes(store),
                    "noms_bytes_after": _noms_bytes(workspace, store)})
@@ -685,7 +695,7 @@ def _steps(workspace, journal: dict, remote: str, address: str, limit: float, at
 
 
 def _locked_steps(workspace, journal: dict, remote: str, address: str, limit: float, store: Path, result: dict, at: _At,
-                  folder: Path) -> dict:
+                  folder: Path, form: str) -> dict:
     """Steps 1 to 9. A re-run from `joined` whose ref moved first reads the backup with no lock: a fetch of the live
     backup takes about 300 s, and a station write waits 240 s for the store lock. When the ref moves first under the
     locks, step 7 stops, and the next re-run does that read (D-12602)."""
@@ -707,8 +717,7 @@ def _locked_steps(workspace, journal: dict, remote: str, address: str, limit: fl
                                 "its limit; no push was made; " + READ_NEXT) from exc
         return found[1]
 
-    with _locks(workspace, limit):
-        refuse_server_form(workspace)  # `server move` can end between the first refusal and the store lock
+    with _locks(workspace, limit, form):
         held_from = time.monotonic()
         if phase == "copied":
             at.step = 6

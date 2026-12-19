@@ -134,7 +134,7 @@ def integrity_warning(integrity) -> str | None:
 
 
 COMPACT_JOURNAL = "plan-compact.json"  # the journal of `compact` (PLAN-STORY-1191)
-COMPACT_JOIN_SECONDS = 120.0  # the part of the hold limit of `compact` for the copy and the join
+COMPACT_JOIN_SECONDS = 240.0  # the hold limit part of `compact` for the copy and the join (PLAN-STORY-1259)
 COMPACT_OPEN = ("a compact run is not complete: the store is joined and the backup has the old data, so each normal "
                 "push fails; it continues only with a new TASK of the orchestrator for the operator station")
 LOCK_MARGIN = 20.0  # the lock budget of a content write is this much below the lock wait of another session
@@ -1918,6 +1918,9 @@ class Workspace:
             return "the store has the embedded form"
         if has_journal(self.beads_dir):
             return "a store move runs or stopped before its end"
+        compact_journal = self.beads_dir / COMPACT_JOURNAL  # also a journal that cannot be read (PLAN-STORY-1259)
+        if compact_journal.exists() or compact_journal.is_symlink():
+            return "a compact run is not complete"
         path = self.beads_dir / LEFTOVERS[0]
         if path.exists() or path.is_symlink():
             return "a leftover of unshare is there"
