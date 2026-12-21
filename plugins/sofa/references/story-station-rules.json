@@ -36,7 +36,8 @@
       "^gh (?:pr|issue) comment(?=\\s|$)",
       "^gh api(?=\\s|$)(?=.*\\s/?repos/[^/\\s]+/[^/\\s]+/(?:issues/\\d+/comments|issues/comments/\\d+|pulls/\\d+/comments|pulls/comments/\\d+|pulls/\\d+/reviews)(?=[/?\\s]|$))(?=.*\\s(?:-(?!-)[A-Za-z]*[XfF]\\S*|--method\\S*|--field\\S*|--raw-field\\S*|--input\\S*)(?=\\s|$))",
       "^gh api\\b.*\\bgraphql\\b.*(?i:addComment|addPullRequestReview|updateIssueComment|updatePullRequestReviewComment|submitPullRequestReview)",
-      "^gh api\\b.*\\bgraphql\\b.*\\s(?:-(?!-)[A-Za-z]*[fF]\\S*|--field\\S*|--raw-field\\S*)\\s+query=@"
+      "^gh api\\b.*\\bgraphql\\b.*\\s(?:-(?!-)[A-Za-z]*[fF]\\S*|--field\\S*|--raw-field\\S*)\\s+query=@",
+      "^(?i:sofa-post-verdict)(?=\\s|$)"
     ],
     "gh_issue_create": [
       "^gh issue create(?=\\s|$)"
@@ -346,6 +347,9 @@
             "@sofa_github_wrapper"
           ],
           "sofa-pr-body": [],
+          "sofa-post-verdict": [
+            "^sofa-post-verdict(?=\\s)(?=.*\\s--role(?:=|\\s+)reviewer(?=\\s|$))(?=.*\\s--pr(?:=|\\s+)[1-9][0-9]{0,8}(?=\\s|$))(?=.*\\s--head(?:=|\\s+)[0-9a-f]{40}(?=\\s|$))(?=.*\\s--file(?:=|\\s+)/[A-Za-z0-9._/-]+(?=\\s|$))(?!.*\\s--(role|pr|head|file|plain-gh)(?=[=\\s]).*\\s--\\1(?=[=\\s]|$))(?:\\s+(?:--(?:role|pr|head|file)(?:=|\\s+)[^\\s=-]\\S*|--plain-gh))+$"
+          ],
           "sofa-publish": [],
           "sofa-automode": [],
           "sofa-slack": [],
@@ -357,7 +361,6 @@
             "@claude_plugin_test"
           ]
         },
-        "comment_post": true,
         "scratch_writes": true
       }
     },
@@ -422,6 +425,9 @@
           "sofa-pr-body": [
             "@pr_body_product_line"
           ],
+          "sofa-post-verdict": [
+            "^sofa-post-verdict(?=\\s)(?=.*\\s--role(?:=|\\s+)verifier(?=\\s|$))(?=.*\\s--pr(?:=|\\s+)[1-9][0-9]{0,8}(?=\\s|$))(?=.*\\s--head(?:=|\\s+)[0-9a-f]{40}(?=\\s|$))(?=.*\\s--file(?:=|\\s+)/[A-Za-z0-9._/-]+(?=\\s|$))(?!.*\\s--(role|pr|head|file|plain-gh)(?=[=\\s]).*\\s--\\1(?=[=\\s]|$))(?:\\s+(?:--(?:role|pr|head|file)(?:=|\\s+)[^\\s=-]\\S*|--plain-gh))+$"
+          ],
           "sofa-publish": [],
           "sofa-automode": [],
           "sofa-slack": [],
@@ -433,7 +439,6 @@
             "@claude_plugin_test"
           ]
         },
-        "comment_post": true,
         "scratch_writes": true
       }
     },
@@ -497,6 +502,9 @@
             "@sofa_github_wrapper"
           ],
           "sofa-pr-body": [],
+          "sofa-post-verdict": [
+            "^sofa-post-verdict(?=\\s)(?=.*\\s--role(?:=|\\s+)security(?=\\s|$))(?=.*\\s--pr(?:=|\\s+)[1-9][0-9]{0,8}(?=\\s|$))(?=.*\\s--head(?:=|\\s+)[0-9a-f]{40}(?=\\s|$))(?=.*\\s--file(?:=|\\s+)/[A-Za-z0-9._/-]+(?=\\s|$))(?!.*\\s--(role|pr|head|file|plain-gh)(?=[=\\s]).*\\s--\\1(?=[=\\s]|$))(?:\\s+(?:--(?:role|pr|head|file)(?:=|\\s+)[^\\s=-]\\S*|--plain-gh))+$"
+          ],
           "sofa-publish": [],
           "sofa-automode": [],
           "sofa-slack": [],
@@ -508,7 +516,6 @@
             "@claude_plugin_test"
           ]
         },
-        "comment_post": true,
         "scratch_writes": true
       }
     },
@@ -572,6 +579,9 @@
             "@sofa_github_wrapper"
           ],
           "sofa-pr-body": [],
+          "sofa-post-verdict": [
+            "^sofa-post-verdict(?=\\s)(?=.*\\s--role(?:=|\\s+)code-quality(?=\\s|$))(?=.*\\s--pr(?:=|\\s+)[1-9][0-9]{0,8}(?=\\s|$))(?=.*\\s--head(?:=|\\s+)[0-9a-f]{40}(?=\\s|$))(?=.*\\s--file(?:=|\\s+)/[A-Za-z0-9._/-]+(?=\\s|$))(?!.*\\s--(role|pr|head|file|plain-gh)(?=[=\\s]).*\\s--\\1(?=[=\\s]|$))(?:\\s+(?:--(?:role|pr|head|file)(?:=|\\s+)[^\\s=-]\\S*|--plain-gh))+$"
+          ],
           "sofa-publish": [],
           "sofa-automode": [],
           "sofa-slack": [],
@@ -583,7 +593,6 @@
             "@claude_plugin_test"
           ]
         },
-        "comment_post": true,
         "scratch_writes": true
       }
     },

@@ -1,0 +1,167 @@
+#!/usr/bin/env python3
+# NOTES (a new note goes as a comment at its function, not here)
+# `sofa-post-verdict --role <role> --pr <n> --head <commit> --file <path> [--plain-gh]` (PLAN-STORY-1257): 1 judge of a story station posts its VERDICT comment, 1 time.
+# The 4 roles are the judges of a story station. `live-verifier` (the team verifier) is not a judge of the station, so it is not a value of `--role`: do not add it as a missing role. `story-tester` posts no verdict.
+# The repository is the `owner/repo` of the remote `origin` of the current folder. There is no option for the name, because the name of the main folder can be an old name of the repository.
+# The form check reads lines 1 to 3 and the size of the text. The rest of the text is free. It does not compare `--head` with the live head of the PR: the story station does that.
+# The gh call runs `<own folder>/sofa-github gh api`; `--plain-gh` runs `gh api` from `PATH`; `SOFA_POST_VERDICT_GH` names a program that replaces both (tests).
+# stdout: 1 JSON line `{"pr", "comment"}`. stderr: 1 line of fixed words, never the text of the file, the URL of the remote, the output of gh or the environment, because a remote URL can hold a token.
+# Exit 2: wrong arguments, or the file cannot be read. Exit 3: wrong form. Exit 4: no GitHub repository in `origin`. No comment is on the PR after 2, 3 and 4.
+# Exit 5: gh failed, or its answer has no comment id. It is not known if the comment is on the PR, so the script makes no second try.
+# END NOTES
+"""Post the VERDICT comment of 1 judge of a story station on 1 PR, in the repository of the remote `origin`.
+
+sofa-post-verdict --role ROLE --pr N --head COMMIT --file PATH [--plain-gh]
+
+ROLE is reviewer, verifier, security or code-quality. COMMIT is the full 40-character commit that the judge read.
+PATH is a UTF-8 file with the full text of the comment. Its first 3 lines are:
+
+    VERDICT: APPROVE        (or VERDICT: CHANGES)
+    Role: ROLE
+    Head: COMMIT
+
+stdout: 1 JSON line with the PR and the comment id.
+Exit 0: posted. Exit 2: wrong arguments, or the file cannot be read. Exit 3: wrong form; correct the line that the
+message names. Exit 4: the remote `origin` is not a GitHub repository. Exit 5: gh failed, and it is not known if the
+comment is on the PR: read the comments of the PR before a second run.
+"""
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+
+ROLES = ("reviewer", "verifier", "security", "code-quality")
+VERDICTS = ("VERDICT: APPROVE", "VERDICT: CHANGES")
+MAX_TEXT = 65536  # GitHub refuses a longer comment
+# The same expression as ORIGIN of hooks/story-station-hook.py (test_post_verdict.py compares the 2).
+ORIGIN = re.compile(r"(?:git@github\.com:|(?:https|ssh|git)://(?:[^@/]+@)?github\.com/)([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)"
+                    r"(?:\.git)?/?")
+USAGE = ("wrong arguments: give --role reviewer|verifier|security|code-quality, --pr <number>, "
+         "--head <40 characters of 0-9a-f> and --file <path>; nothing was posted")
+GH_FAILED = ("gh failed, so it is not known if the comment is on the PR; read the comments of the PR before a second "
+             "run")
+
+
+class Stop(Exception):
+    def __init__(self, code, words):
+        super().__init__(words)
+        self.code = code
+        self.words = words
+
+
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        # The message of argparse repeats an argument: stderr has fixed words only.
+        raise Stop(2, USAGE)
+
+
+def matching(pattern):
+    def check(value):
+        if not re.fullmatch(pattern, value):
+            raise argparse.ArgumentTypeError("bad value")
+        return value
+    return check
+
+
+def parse(argv):
+    parser = Parser(prog="sofa-post-verdict", description=__doc__, allow_abbrev=False,
+                    formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--role", required=True, choices=ROLES)
+    parser.add_argument("--pr", required=True, type=matching(r"[1-9][0-9]*"))
+    parser.add_argument("--head", required=True, type=matching(r"[0-9a-f]{40}"))
+    parser.add_argument("--file", required=True)
+    parser.add_argument("--plain-gh", action="store_true")
+    return parser.parse_args(argv)
+
+
+def read_text(path):
+    """The text with its line ends as they are, and at most 1 character more than the limit."""
+    try:
+        with open(path, encoding="utf-8", newline="") as source:
+            return source.read(MAX_TEXT + 1)
+    except (OSError, ValueError):  # ValueError: the file is not UTF-8
+        raise Stop(2, "the file of --file cannot be read as UTF-8 text; nothing was posted") from None
+
+
+def check_form(text, role, head):
+    """Stop on the first wrong line. A line end is `\\n` or `\\r\\n`."""
+    parts = text.split("\n")
+    lines = [p[:-1] if p.endswith("\r") else p for p in parts[:-1]] + parts[-1:]
+    lines += [""] * (3 - len(lines))
+    wrong = None
+    if lines[0] not in VERDICTS:
+        wrong = "line 1 must be: " + " or ".join(VERDICTS)
+    elif lines[1] != f"Role: {role}":
+        wrong = f"line 2 must be: Role: {role}"
+    elif lines[2] != f"Head: {head}":
+        wrong = f"line 3 must be: Head: {head}"
+    elif len(parts) < 4:
+        wrong = "line 3 needs a line break after it"  # the regex of the merger checks reads it
+    elif len(text) > MAX_TEXT:
+        wrong = f"the text is longer than {MAX_TEXT} characters"
+    if wrong:
+        raise Stop(3, wrong + "; nothing was posted")
+
+
+def origin():
+    """(owner, repo) of the remote `origin` of the current folder."""
+    try:
+        done = subprocess.run(["git", "remote", "get-url", "origin"], stdin=subprocess.DEVNULL, capture_output=True,
+                              text=True, check=False)
+        found = ORIGIN.fullmatch(done.stdout.strip()) if done.returncode == 0 else None
+    except (OSError, ValueError):
+        found = None
+    if not found:
+        raise Stop(4, "the remote origin of this folder cannot be read as a GitHub repository; nothing was posted")
+    return found.group(1), found.group(2)
+
+
+def gh_command(plain):
+    test = os.environ.get("SOFA_POST_VERDICT_GH")
+    if test:
+        return [test]
+    if plain:
+        return ["gh"]
+    return [os.path.join(os.path.dirname(os.path.abspath(__file__)), "sofa-github"), "gh"]
+
+
+def post(command, owner, repo, number, text):
+    """The id of the new comment. 1 call of gh, with no second try: after a lost answer it can make 2 comments."""
+    path = None
+    try:
+        handle, path = tempfile.mkstemp(prefix="sofa-post-verdict-", suffix=".json")  # mode 600
+        with os.fdopen(handle, "w", encoding="utf-8") as out:
+            json.dump({"body": text}, out)
+        done = subprocess.run([*command, "api", "-X", "POST", f"repos/{owner}/{repo}/issues/{number}/comments",
+                               "--input", path], stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False)
+        comment = json.loads(done.stdout)["id"] if done.returncode == 0 else None
+    except (OSError, ValueError, KeyError, TypeError):
+        comment = None
+    finally:
+        if path and os.path.exists(path):
+            os.unlink(path)
+    if not isinstance(comment, int) or isinstance(comment, bool):
+        raise Stop(5, GH_FAILED)
+    return comment
+
+
+def main(argv):
+    try:
+        args = parse(argv)
+        text = read_text(args.file)
+        check_form(text, args.role, args.head)
+        owner, repo = origin()
+        comment = post(gh_command(args.plain_gh), owner, repo, args.pr, text)
+    except Stop as stop:
+        print(f"sofa-post-verdict: {stop.words}", file=sys.stderr)
+        return stop.code
+    print(json.dumps({"pr": int(args.pr), "comment": comment}))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

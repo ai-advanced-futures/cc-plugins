@@ -223,6 +223,7 @@ A bullet is the spec of one script or of one area of `sofa-state`.
 - `sofa-people`: the human team in the `knowledge` brain (the record) and in the state store (the read copy). (notes: the NOTES block at the top of the file)
 - `sofa-post`: `sofa-post --repo <main folder> <decision ID>` (PLAN-STORY-1069): makes the approved public issue writes of 1 hitl decision (comment, labels, close, `support.issue.<n>`), 1 time. (notes: the NOTES block at the top of the file)
 - `sofa-pr-body`: `sofa-pr-body line|section --repo <owner/name> --pr <n> ... [--plain-gh]` (PLAN-STORY-678): changes 1 named line or 1 section of a PR body. (notes: the NOTES block at the top of the file)
+- `sofa-post-verdict`: `sofa-post-verdict --role <role> --pr <n> --head <commit> --file <path> [--plain-gh]` (PLAN-STORY-1257): posts the VERDICT comment of 1 judge of a story station. (notes: the NOTES block at the top of the file)
 - `sofa-github`: the GitHub App identity of the team (STORY-148). (notes: the NOTES block at the top of the file)
 - `slack_web.py`: the Slack Web API calls of `sofa-slack` and `sofa-people` (a module, not a command). (notes: the NOTES block at the top of the file)
 - `sofa-slack`: the Slack app of the team. (notes: the NOTES block at the top of the file)

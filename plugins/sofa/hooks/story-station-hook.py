@@ -39,11 +39,11 @@ a function definition, a mark in the input, a word with a brace expansion, a zsh
 
 A judge set (contract contracts-10) has a deny list for programs in general, so a judge runs its tests, linters and
 scanners, and an allow list (`program_allow`) for each program of the team and of the system that can write: a
-command that starts with such a program must match an allow rule of that program. The only `gh` write of each judge
-is 1 comment POST on a PR of its story (`gh api` with the endpoint word `repos/<owner>/<repo>/issues/<n>/comments`):
-the hook reads the PR numbers of the story (`SOFA_STORY`) with `sofa-state story show --json`, and the repository
-with `git remote get-url origin`. The variable `SOFA_STORY_STATION_STORE_CMD` names another store command (for
-tests). With `scratch_writes`, a file program of `scratch_programs` (`rm`, `cp`, `sed -i`, ...) and an output
+command that starts with such a program must match an allow rule of that program. A judge posts its VERDICT comment only
+with `scripts/sofa-post-verdict`, alone in its call, with its own role, on a PR of its story, and with a file in a
+scratch place (check_post_verdict(), PLAN-STORY-1257); it has no `gh` write to a comments endpoint. The hook reads the PR
+numbers of the story (`SOFA_STORY`) with `sofa-state story show --json`; the script reads the repository from the remote
+`origin`. The variable `SOFA_STORY_STATION_STORE_CMD` names another store command (for tests). With `scratch_writes`, a file program of `scratch_programs` (`rm`, `cp`, `sed -i`, ...) and an output
 redirection may write only below /tmp/, /private/tmp/ or the scratchpad folder.
 
 2 more rules of a judge (PLAN-STORY-1237): a `>` in quotes is text when no shell can run the quoted text
@@ -62,7 +62,6 @@ import fnmatch
 import json
 import os
 import re
-import shlex
 import subprocess
 import sys
 import tempfile
@@ -106,8 +105,11 @@ STORE_CMD = os.path.join(HERE, "..", "scripts", "sofa-state")
 # in story_station.py), so the hook always gives its own answer before Claude Code stops it.
 STORE_READ_TIMEOUT = 18
 STORY_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
-# The endpoint of the 1 comment POST of a judge: a PR of its story, in the repository of origin.
-COMMENT_ENDPOINT = re.compile(r"/?repos/([A-Za-z0-9_.-]+|\{owner\})/([A-Za-z0-9_.-]+|\{repo\})/issues/([0-9]+)/comments")
+POST_VERDICT = "sofa-post-verdict"
+# 1 word of the POST_VERDICT command after dequote(): no character that a shell changes, and no operator.
+PLAIN_WORD = re.compile(r"[A-Za-z0-9._/@%+:,=-]+")
+# A gh write to a comments endpoint. The allow rules of a judge match each read before this.
+COMMENT_WRITE = re.compile(r"gh (?:api .*/comments(?=[/?\s]|$)|(?:pr|issue) comment(?=\s|$))", re.S)
 ORIGIN = re.compile(r"(?:git@github\.com:|(?:https|ssh|git)://(?:[^@/]+@)?github\.com/)([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)"
                     r"(?:\.git)?/?")
 # An output redirection: `>`, `>>`, `>|`, also after a file number or `&`; the target word follows.
@@ -552,9 +554,12 @@ def rule_set(rules, caller):
     lists = rules.get("lists", {})
     programs = bash.get("program_allow", {})
     if (not isinstance(programs, dict) or not all(isinstance(k, str) and k for k in programs)
-            or not isinstance(bash.get("scratch_writes", False), bool)
-            or not isinstance(bash.get("comment_post", False), bool)):
+            or not isinstance(bash.get("scratch_writes", False), bool)):
         raise Refuse(f"the rule set {name} has a bad shape")
+    if "comment_post" in bash:
+        # PLAN-SECURITY-41: the hook reads no other unknown key, so an old rules file would load with no role check.
+        raise Refuse(f"the rule set {name} has the old key comment_post: remove it, and give {POST_VERDICT} a rule in "
+                     "program_allow")
     scratch = rules.get("scratch_programs", {}) if bash.get("scratch_writes", False) else {}
     if not isinstance(scratch, dict) or not all(
             isinstance(v, dict) and v.get("paths") in PATH_KINDS
@@ -567,7 +572,7 @@ def rule_set(rules, caller):
             "lists": bash.get("lists", False),
             "allow": regexes(bash.get("allow", []), lists), "deny": regexes(bash.get("deny", []), lists),
             "programs": {k: regexes(v, lists) for k, v in programs.items()}, "scratch": scratch,
-            "scratch_writes": bash.get("scratch_writes", False), "comment_post": bash.get("comment_post", False)}
+            "scratch_writes": bash.get("scratch_writes", False)}
 
 
 def dequote(word):
@@ -797,6 +802,8 @@ def check_bash(rs, cmd, data):
             continue  # `pip install` and `uv pip install`: the install of pip, not the file program install
         if prog.lower() in ("sed", "gsed"):  # a file system that ignores case runs `SED` as sed
             why = check_sed(rs, ctx, seen, at, part, words, before)
+        elif prog.lower() == POST_VERDICT:  # for each caller, also one whose set has no rule for it (PLAN-SECURITY-41)
+            why = check_post_verdict(rs, words, ctx)
         elif prog in rs["programs"]:
             why = check_program(rs, prog, words, ctx, part, at)
         elif prog in rs["scratch"]:
@@ -1052,8 +1059,8 @@ def check_program(rs, prog, words, ctx, part, at):
         if prog == "sofa-pr-body":
             return check_pr_body(words, ctx)
         return None
-    if prog == "gh" and rs["comment_post"] and words[1:2] == ["api"]:
-        return check_comment_post(no_redirects(jq_words(part, words) or words), ctx)
+    if prog == "gh" and COMMENT_WRITE.match(text):
+        return f"{refused}: post the verdict with {POST_VERDICT}"
     if prog == "git" and rs["scratch_writes"]:
         return check_git_scratch(words, ctx, part, at, refused)
     return refused
@@ -1079,14 +1086,13 @@ def check_story_pr(number, ctx):
     return None
 
 
-JQ_OPTIONS = ("--jq", "-q", "--template", "-t")
 # An output redirection word: `2>`, `>`, `>>`, `&>`, `>|`, also with its target in the same word (`2>/dev/null`).
 REDIRECT_WORD = re.compile(r"[0-9]*&?>{1,2}\|?(.*)")
 
 
 def no_redirects(words):
-    """The words of 1 command with no output redirection: the shell takes them, gh does not get them. The hook cuts
-    `2>&1` at the `&`, so a POST with `2>&1` had the word `2>` (live run of 2026-12-11). check_redirects() checks the
+    """The words of 1 command with no output redirection: the shell takes them, the program does not get them. The hook cuts
+    `2>&1` at the `&`, so a command with `2>&1` has the word `2>` (live run of 2026-12-11). check_redirects() checks the
     target of each redirection before this."""
     out, skip = [], False
     for w in words:
@@ -1101,103 +1107,29 @@ def no_redirects(words):
     return out
 
 
-def jq_words(part, words):
-    """The words of 1 `gh api` command with each quoted `--jq` or `--template` value as 1 word: `--jq '.id, .url'`.
+def check_post_verdict(rs, words, ctx):
+    """The VERDICT comment of a judge: only with the rule of its set, alone in the call, on a PR of the story, with a file
+    in a scratch place.
 
-    The hook splits a command at each space, so a quoted value with a space is 2 words, and the comment POST check
-    refuses the second as an endpoint (live run of 2026-12-11). The result differs from `words` only in the grouping
-    of these values: when `shlex` does not split the part, or its words with each such value split again at its
-    spaces are not the words of the hook, the result is None and the check uses `words` (fail closed)."""
-    try:
-        toks = shlex.split(part)
-    except ValueError:
-        return None
-    flat, starts_at = [], []
-    for j, tok in enumerate(toks):
-        starts_at.append(len(flat))
-        if (j and toks[j - 1] in JQ_OPTIONS) or tok.startswith(("--jq=", "--template=")):
-            flat.extend(x for x in tok.split(" ") if x)
-        else:
-            flat.append(tok)
-    plain = dequoted_words(part)
-    k = len(plain) - len(words)
-    if flat != plain or k < 0 or k not in starts_at or plain[k + 1:] != words[1:]:
-        return None
-    return [words[0], *toks[starts_at.index(k) + 1:]]
-
-
-def check_comment_post(words, ctx):
-    """The 1 gh write of a judge: `gh api` POST of 1 comment on a PR of its story, in the repository of origin."""
-    bad = "a gh api write other than 1 comment POST on a PR of the story is not allowed"
-    # The hook cuts the text at each `&`: after `&>` or `>& <file>` the next words of the command are in another part.
-    # Only `<n>>&<m>` at the end of a command keeps the words of the POST in 1 part.
-    if re.search(r"&>|>&(?![0-9-]+[ \t]*(?:$|[;|)\n]|&&))", ctx.text):
-        return "a comment POST with &> or >& <file> is not allowed: use 2>&1 at the end, or no redirection"
-    endpoint, method, body, i = None, None, False, 2
-
-    def value(j, word, k):
-        # The value of a short option at letter k of word j: the rest of the word, or the next word.
-        rest = word[k + 1:].lstrip("=")
-        return (rest, j) if rest else ((words[j + 1], j + 1) if j + 1 < len(words) else (None, j))
-
-    while i < len(words):
-        w = words[i]
-        field = None
-        if w in ("-X", "--method") or w.startswith("--method="):
-            v, i = (w.split("=", 1)[1], i) if "=" in w else ((words[i + 1], i + 1) if i + 1 < len(words) else (None, i))
-            method = v
-        elif w in ("--jq", "-q", "-t", "--template") or w.startswith(("--jq=", "--template=")):
-            i += 0 if "=" in w else 1
-        elif w in ("--silent", "-i", "--include", "--verbose"):
-            pass
-        elif w in ("-f", "-F", "--field", "--raw-field") or w.startswith(("--field=", "--raw-field=")):
-            v, i = (w.split("=", 1)[1], i) if "=" in w else ((words[i + 1], i + 1) if i + 1 < len(words) else (None, i))
-            field = (w == "-F" or w.startswith("--field"), v)
-        elif w == "--input" or w.startswith("--input="):
-            v, i = (w.split("=", 1)[1], i) if "=" in w else ((words[i + 1], i + 1) if i + 1 < len(words) else (None, i))
-            if body or not v or not ctx.scratch(v):
-                return "gh api --input is allowed only once, with a file below /tmp/, /private/tmp/ or the scratchpad"
-            body = True
-        elif w.startswith("-") and not w.startswith("--") and len(w) > 1:
-            k = 1
-            while k < len(w):
-                c = w[k]
-                if c == "i":
-                    k += 1
-                    continue
-                if c not in "XfFq":
-                    return bad
-                v, i = value(i, w, k)
-                if c == "X":
-                    method = v
-                elif c in "fF":
-                    field = (c == "F", v)
-                break
-        elif not w.startswith("-") and endpoint is None:
-            endpoint = w
-        else:
-            return bad
-        i += 1
-        if field is not None:
-            typed, v = field
-            if body or not v or not v.startswith("body="):
-                return "the comment POST takes exactly 1 field, body"
-            body = True
-            if typed and v.startswith("body=@"):
-                if not ctx.scratch(v[len("body=@"):]):
-                    return "-F body=@<file> must name a file below /tmp/, /private/tmp/ or the scratchpad"
-            else:
-                # An inline body is the last option: the words after it are its text (the hook keeps no quotes).
-                for rest in words[i:]:
-                    if re.match(r"-{1,2}[A-Za-z]", rest) or re.match(r"/?(?:repos/|graphql$)", rest):
-                        return "an inline body must be the last argument (use -F body=@<file>)"
-                break
-    if method is not None and method.upper() != "POST":
-        return bad
-    m = COMMENT_ENDPOINT.fullmatch(endpoint or "")
-    if not m or not body:
-        return bad
-    return check_story_repo(m.group(1), m.group(2), ctx) or check_story_pr(int(m.group(3)), ctx)
+    The check reads the raw command, because each other command, a `NAME=value` word, a wrapper, a `cd` or a
+    redirection can change the `origin` or the program that the script reads. So the first word is the script, and each
+    word is closed and plain: then the shell and the hook read the same words. joined() makes a continued line 1 line."""
+    rules = rs["programs"].get(POST_VERDICT)
+    if not rules:
+        return f"{POST_VERDICT} is for a judge only, and the rule set of the caller has no rule for it"
+    raw = [w for w in re.split(r"[ \t]+", joined(ctx.data["tool_input"]["command"])) if w]
+    plain = [dequote(w) for w in raw]
+    if not all(closed(w) for w in raw) or not all(PLAIN_WORD.fullmatch(w) for w in plain) or base(plain) != words:
+        return (f"{POST_VERDICT} is alone in its call, with plain words only: no other command, no assignment, no wrapper, "
+                "no cd, no pipe, no redirection and no variable")
+    text = " ".join(words)
+    if not any(rx.search(text) for rx in rules):
+        return (f"{POST_VERDICT} needs the role of the caller, --pr <number>, --head <40 characters of 0-9a-f> and --file "
+                "<absolute path>, each 1 time, and no other option but --plain-gh")
+    given = dict(re.findall(r" --(pr|file)[= ](\S+)", text))
+    if not ctx.scratch(given["file"]):
+        return f"the --file of {POST_VERDICT} must be below /tmp/, /private/tmp/ or the scratchpad folder, with no .. part"
+    return check_story_pr(int(given["pr"]), ctx)
 
 
 def check_pr_body(words, ctx):

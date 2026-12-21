@@ -64,7 +64,7 @@ Before each action, write 1 row with `sofa-state story step --story <story id> -
 ## A judge round
 
 1. Read the head of the PR by REST: `gh api repos/{owner}/{repo}/pulls/<pr> --jq .head.sha`. Write it down as `<head>`.
-2. Start the 4 judges (2 for a test PR), each with a `start` row with `--round <n>`, `--pr <pr>` and `--head <head>`. The hook lets a judge post its comment only on a PR that a row of the story names, so a judge with no such row cannot post its verdict.
+2. Start the 4 judges (2 for a test PR), each with a `start` row with `--round <n>`, `--pr <pr>` and `--head <head>`. The hook lets a judge post its comment only with `scripts/sofa-post-verdict`, and only on a PR that a row of the story names, so a judge with no such row cannot post its verdict.
 3. When a judge reports, write its `report` row first, because a `start` with no `report` stays an open subagent in `story show`. Then read the comments of the PR by REST: `gh api --paginate repos/{owner}/{repo}/issues/<pr>/comments --jq '.[]'`. It prints 1 comment on each line. Find the comment that has `VERDICT:`, the line `Role: <role>` and the line `Head: <head>`. Write a `verdict` row with its id.
 4. No such comment: write a `verdict` row with `--result missing`, and start that judge 1 more time, new. A second miss for the same role and head: send `BLOCKED · team` with the role name and both reports.
 5. You write no verdict text, and you never change or overrule a verdict, because the merger reads only the comments of the judges.
