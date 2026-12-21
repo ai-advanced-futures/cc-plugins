@@ -9,6 +9,38 @@
             "command": "[ \"${CC_PLUGINS_KNOWLEDGE_KNOWLEDGE_HOOK_ENABLED:-1}\" = 0 ] || \"${CLAUDE_PLUGIN_ROOT}/hooks/knowledge-hook.sh\""
           }
         ]
+      },
+      {
+        "matcher": "EnterWorktree",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ \"${CC_PLUGINS_KNOWLEDGE_KNOWLEDGE_BRANCH_ENABLED:-1}\" = 0 ] || python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/knowledge_branch.py\" sync --hook-input --quiet",
+            "timeout": 60
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ \"${CC_PLUGINS_KNOWLEDGE_KNOWLEDGE_BRANCH_ENABLED:-1}\" = 0 ] || python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/knowledge_branch.py\" session",
+            "timeout": 60
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ \"${CC_PLUGINS_KNOWLEDGE_KNOWLEDGE_BRANCH_ENABLED:-1}\" = 0 ] || python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/knowledge_branch.py\" stop",
+            "timeout": 30
+          }
+        ]
       }
     ]
   }

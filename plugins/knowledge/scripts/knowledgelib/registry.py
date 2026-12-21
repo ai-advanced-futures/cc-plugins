@@ -18,6 +18,7 @@ class Graph:
     path: str
     repo: str | None = None
     git: bool = True  # False: git does not keep the folder, so a new clone has no folder until the setup of its brain
+    branch: str | None = None  # a branch of the remote keeps the folder, not the default branch (knowledge_branch.py)
 
     @property
     def remote(self) -> bool:
@@ -79,7 +80,11 @@ def read(root) -> Graphs:
         git = entry.get("git", True)
         if not isinstance(git, bool):
             raise UsageError(f"the git key of {name!r} in {REGISTRY} is not true or false")
-        graphs[name] = Graph(name, check_path(entry.get("path"), name), repo.strip() if repo else None, git)
+        branch = entry.get("branch")
+        if branch is not None and (not isinstance(branch, str) or not branch.strip()):
+            raise UsageError(f"the branch key of {name!r} in {REGISTRY} is not a branch name or null")
+        graphs[name] = Graph(name, check_path(entry.get("path"), name), repo.strip() if repo else None, git,
+                             branch.strip() if branch else None)
     return Graphs(graphs, root, registry_file(root).is_file())
 
 
@@ -87,10 +92,16 @@ def add(root, name, path, repo=None) -> bool:
     check_name(name)
     data = _load(root)
     read(root)
-    entry = {"path": check_path(path, name)}
+    old = data["graphs"].get(name)
+    if isinstance(old, dict) and isinstance(old.get("branch"), str) and check_path(old.get("path"), name) != check_path(path, name):
+        raise UsageError(f"the graph {name!r} is on the branch {old['branch']}: its folder cannot move. "
+                         f"Move it on that branch first, then change the path in {REGISTRY}.")
+    # Each other key of the entry stays (git, branch), so a setup run does not drop a choice of the person.
+    entry = {**(old if isinstance(old, dict) else {}), "path": check_path(path, name)}
+    entry.pop("repo", None)
     if repo:
         entry["repo"] = repo
-    if data["graphs"].get(name) == entry:
+    if old == entry:
         return False
     data["graphs"][name] = entry
     file = registry_file(root)

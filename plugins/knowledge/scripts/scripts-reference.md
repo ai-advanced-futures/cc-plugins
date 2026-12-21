@@ -44,8 +44,9 @@ The local search of the `ask` and `ponder` skills. Standard library only, so the
 ## Other scripts
 
 - `scaffold.py` writes the files of a new knowledge graph and the router block in CLAUDE.md.
+- `knowledge_branch.py` keeps the generic graph on its own branch (the registry key `branch`), standard library only. The hooks run `session`, `sync --hook-input` and `stop`. `learn` and `forget` run `begin` first and `save` last. `setup` runs `migrate` or `keep`. Its NOTES block gives each command and exit code.
 - `claude_md_router.py` is the router writer, `probe-plugin.sh` is the plugin finder, and `gen-schema.sh` is the schema generator.
 
 ## Callers
 
-The `ponder` and `ask` skills (`kq.py` only), the `checking`, `forget`, `learn`, and `setup` skills, `hooks/knowledge-hook.sh`, `eval/fixture_project.py`, and the hooks of the other brain plugins (they run `knowledge.py check`).
+The `ponder` and `ask` skills (`kq.py` only), the `checking`, `forget`, `learn`, and `setup` skills, `hooks/knowledge-hook.sh`, the hooks of `hooks/hooks.json` (`knowledge_branch.py`), `eval/fixture_project.py`, and the hooks of the other brain plugins (they run `knowledge.py check`).

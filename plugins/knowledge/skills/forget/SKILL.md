@@ -1,7 +1,7 @@
 ---
 description: Removes one page from any brain, each page that cannot exist without it, and each reference to it in every graph, after one yes. A protected page, a missing brain plugin, or a graph with no manifest stops it before any change. Use for "/knowledge:forget <graph>:/<path>", "forget this page", and "remove this decision everywhere".
 argument-hint: "<graph>:/<path>"
-allowed-tools: Read, Edit, Grep, Glob, Skill, AskUserQuestion, Bash(git rev-parse --show-toplevel), Bash(MSYS_NO_PATHCONV=1 uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py" forget-plan *), Bash(MSYS_NO_PATHCONV=1 uv run ${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py forget-plan *), Bash(MSYS_NO_PATHCONV=1 uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py" brain-save unlink *), Bash(MSYS_NO_PATHCONV=1 uv run ${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py brain-save unlink *), Bash(MSYS_NO_PATHCONV=1 uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py" brain-save remove *), Bash(MSYS_NO_PATHCONV=1 uv run ${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py brain-save remove *), Bash(MSYS_NO_PATHCONV=1 uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py" brain-save log *), Bash(MSYS_NO_PATHCONV=1 uv run ${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py brain-save log *), Bash(MSYS_NO_PATHCONV=1 uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py" remote-checkout *), Bash(MSYS_NO_PATHCONV=1 uv run ${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py remote-checkout *), Bash(MSYS_NO_PATHCONV=1 uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py" remote-publish *), Bash(MSYS_NO_PATHCONV=1 uv run ${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py remote-publish *), Bash(gh issue create --repo ai-advanced-futures/cc-plugins *)
+allowed-tools: Read, Edit, Grep, Glob, Skill, AskUserQuestion, Bash(git rev-parse --show-toplevel), Bash(MSYS_NO_PATHCONV=1 uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py" forget-plan *), Bash(MSYS_NO_PATHCONV=1 uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge_branch.py" *), Bash(MSYS_NO_PATHCONV=1 uv run ${CLAUDE_PLUGIN_ROOT}/scripts/knowledge_branch.py *), Bash(MSYS_NO_PATHCONV=1 uv run ${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py forget-plan *), Bash(MSYS_NO_PATHCONV=1 uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py" brain-save unlink *), Bash(MSYS_NO_PATHCONV=1 uv run ${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py brain-save unlink *), Bash(MSYS_NO_PATHCONV=1 uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py" brain-save remove *), Bash(MSYS_NO_PATHCONV=1 uv run ${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py brain-save remove *), Bash(MSYS_NO_PATHCONV=1 uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py" brain-save log *), Bash(MSYS_NO_PATHCONV=1 uv run ${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py brain-save log *), Bash(MSYS_NO_PATHCONV=1 uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py" remote-checkout *), Bash(MSYS_NO_PATHCONV=1 uv run ${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py remote-checkout *), Bash(MSYS_NO_PATHCONV=1 uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py" remote-publish *), Bash(MSYS_NO_PATHCONV=1 uv run ${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py remote-publish *), Bash(gh issue create --repo ai-advanced-futures/cc-plugins *)
 ---
 
 # Forget a page
@@ -20,6 +20,18 @@ do not use `$(...)`, backticks, `echo "exit $?"` or a redirect such as
 Claude Code then asks.
 Put a long text on standard input with the here-document of the step. Write a
 file only with the Write tool.
+
+## Step 0: the branch of the knowledge graph
+
+Run `MSYS_NO_PATHCONV=1 uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge_branch.py" begin --root "<git root>"`. It prints 1 JSON line. When `storage`
+is `branch`, the branch of `branch` keeps the graph `knowledge`, and Step 6
+saves to it. When `changed` lists files, the copy already has changes that no
+learn saved. List them, and ask one question: "Keep these changes in this
+forget, or drop them?" When no person can answer (the session has no
+`AskUserQuestion` tool), keep them, and name each one in the report. To drop
+them, run
+`MSYS_NO_PATHCONV=1 uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge_branch.py" sync --discard --root "<git root>"`. When `begin` exits 2 or 3, stop, show its `reason`, and tell
+the person that this run saves nothing.
 
 ## Step 1: the plan
 
@@ -104,6 +116,13 @@ writes the page ID to `retired_ids` and a Forget entry in the log (`log/`). No n
 page gets that ID.
 
 ## Step 6: report
+
+When `begin` of Step 0 gave the storage `branch` and the graph `knowledge`
+changed, save it first:
+`MSYS_NO_PATHCONV=1 uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge_branch.py" save --root "<git root>" --message "docs(knowledge): forget <target>"`.
+`saved` and `nothing to save` are a success. Exit 1 is `refused`: correct the
+cause of the `reason`, and run `save` again. Exit 2 or 3: stop, show the
+`reason`, and tell the person that the change is not saved.
 
 Report each removed page, each removed link, each edit, each pull request,
 and each ERROR, WARN, and SKIP line of the checks. When Step 3 wrote a Report

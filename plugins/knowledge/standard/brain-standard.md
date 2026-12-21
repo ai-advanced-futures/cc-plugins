@@ -114,6 +114,13 @@ graphs and inspect linked pages. They do not load a full graph into the reader.
   new clone has no folder until the person runs the setup skill of that brain
   in it. A missing folder of such an entry is a warning, and the warning gives
   the steps to fix it (section 9). An entry with no `git` key is kept by git.
+- The entry `knowledge` can have the key `branch`. A name, for example
+  `"branch": "context/knowledge"`, means that this branch of the remote keeps
+  the files of its container (the parent folder of `path`) except
+  `AGENTS.md`, and that the default branch ignores them. `null` means that the
+  default branch keeps them. With no key, the person has not chosen yet.
+  `knowledge:setup` writes the key, and `knowledge_branch.py` keeps the copy of
+  each worktree. A missing folder of an entry with a branch is a warning.
 - For a remote graph, the code makes a shallow clone of the default branch
   into a cache outside the project. A private repository needs `gh`
   authentication (`gh auth setup-git`). A remote link that does not resolve
@@ -210,7 +217,7 @@ it reports the problem and the reason (section 10).
 
 | Rule | Level | What it checks |
 |---|---|---|
-| `K-registry` | ERROR | The project has `.claude/knowledge.json`, and each local path is a folder. A missing folder of an entry with `"git": false` is a WARN. Its text gives the steps to fix it: run the setup skill of that brain in this clone and choose out of git, or change the path of the entry in the registry, then run the check again. |
+| `K-registry` | ERROR | The project has `.claude/knowledge.json`, and each local path is a folder. A missing folder of an entry with `"git": false` or a `branch` is a WARN. Its text gives the steps to fix it: run the setup skill of that brain in this clone and choose out of git, or change the path of the entry in the registry, then run the check again. |
 | `K-manifest` | WARN, ERROR | WARN when the bundle has no `manifest.md` ("not on the standard yet"). Then no other rule runs on it. ERROR when a manifest field is missing or wrong. |
 | `K-root-index` | ERROR | The root `index.md` exists and its frontmatter holds `okf_version` only. |
 | `K-dir-index` | ERROR | A directory `index.md` has no frontmatter. |
@@ -223,7 +230,7 @@ it reports the problem and the reason (section 10).
 | `K-id` | ERROR | Each page in `id_folders` matches `id_pattern`, or `fixed_pages` names it. |
 | `K-links-block` | ERROR | A page with frontmatter links has a `LINKS` block. |
 | `K-fresh` | ERROR, SKIP | The `regen --check` of the copy of the brain that is installed for the project finds no stale file. It takes an install of local or project scope for the project, then an install of user scope, and never the newest cache folder. With no install, it gives `SKIP: K-fresh (no installed <plugin> for this project)`. |
-| `K-link` | ERROR, SKIP | A `/` link or a link into a local graph resolves. SKIP when the graph of the link is a local entry with `"git": false` and its folder is absent in this clone. |
+| `K-link` | ERROR, SKIP | A `/` link or a link into a local graph resolves. SKIP when the graph of the link is a local entry with `"git": false` or a `branch`, and its folder is absent in this clone. |
 | `K-remote-link` | WARN, SKIP | A link into a remote graph resolves. SKIP when the hook finds no cache. |
 | `K-unknown-graph` | WARN | A `<graph>:/<path>` link names a graph that is in the registry. |
 | `K-size` | WARN | A page has fewer lines and fewer words than the `size_limit` of the manifest, else fewer than 100 lines and fewer than 600 words. |

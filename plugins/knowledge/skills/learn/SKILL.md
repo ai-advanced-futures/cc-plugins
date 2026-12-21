@@ -1,7 +1,7 @@
 ---
 description: Saves knowledge into the generic knowledge graph - a document, a URL, or an answer that the person accepted from an ask - through the save code knowledge_graph.py, then runs both checks and reports. Use for "/knowledge:learn", "ingest this", "add this source to the wiki", and the "Learn this answer?" offer of an ask.
 argument-hint: "[path | URL | answer]"
-allowed-tools: Read, Write, Edit, Glob, Grep, WebFetch, Skill, AskUserQuestion, Bash(git rev-parse --show-toplevel), Bash(uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge_graph.py" *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/knowledge_graph.py *), Bash(uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py" brain-save set *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py brain-save set *), Bash(uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py" remote-checkout *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py remote-checkout *), Bash(uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py" remote-publish *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py remote-publish *), Bash(gh issue create --repo ai-advanced-futures/cc-plugins *), Bash(cp *), Bash(mkdir -p *), Bash(ls *)
+allowed-tools: Read, Write, Edit, Glob, Grep, WebFetch, Skill, AskUserQuestion, Bash(git rev-parse --show-toplevel), Bash(uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge_graph.py" *), Bash(uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge_branch.py" *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/knowledge_branch.py *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/knowledge_graph.py *), Bash(uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py" brain-save set *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py brain-save set *), Bash(uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py" remote-checkout *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py remote-checkout *), Bash(uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py" remote-publish *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py remote-publish *), Bash(gh issue create --repo ai-advanced-futures/cc-plugins *), Bash(cp *), Bash(mkdir -p *), Bash(ls *)
 ---
 
 # Learn into the knowledge graph
@@ -26,6 +26,16 @@ file only with the Write tool.
 Run `uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge_graph.py" --root "<git root>" regen --check`.
 When it exits 2, stop, and show its error text as it is. Exit 0 and exit 1
 are not a stop, because Step 5 runs the checks.
+
+Then run `uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge_branch.py" begin --root "<git root>"`. It prints 1 JSON line. When
+`storage` is `branch`, the branch of `branch` keeps the graph, and Step 6
+saves to it. When `changed` lists files, the copy already has changes that no
+learn saved. List them, and ask one question: "Keep these changes in this
+learn, or drop them?" When no person can answer (the session has no
+`AskUserQuestion` tool), keep them, and name each one in the report. To drop
+them, run
+`uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge_branch.py" sync --discard --root "<git root>"`. When `begin` exits 2 or 3, stop, show its `reason`, and tell
+the person that this run saves nothing.
 
 ## Step 1: the input
 
@@ -212,4 +222,14 @@ CC_PLUGINS_ISSUE_BODY_END
 
 The here-document holds only the body that the person accepted.
 
-Leave the diff uncommitted, so that the person reviews it before the commit.
+When `begin` of Step 0 gave the storage `branch`, save the graph to its
+branch as the last step, after the checks pass:
+`uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge_branch.py" save --root "<git root>" --message "docs(knowledge): learn <slug>"`.
+It prints 1 JSON line. `saved` and `nothing to save` are a success: give the
+person the commit. Exit 1 is `refused`: correct the cause of the `reason`
+with the save code, and run `save` again. Exit 2 or 3: stop, and show the
+`reason`. Tell the person that the change is not saved. Never commit the
+graph files on the default branch, because it ignores them.
+
+With any other storage, leave the diff uncommitted, so that the person
+reviews it before the commit.

@@ -211,7 +211,8 @@ def check_bundle(root, bundle) -> list[Issue]:
 
 def not_in_clone(root, graph) -> bool:
     """True for a local graph that git does not keep and whose folder is absent in this clone."""
-    return graph is not None and not graph.remote and not graph.git and not (Path(root) / graph.path).is_dir()
+    return graph is not None and not graph.remote and (not graph.git or graph.branch is not None) \
+        and not (Path(root) / graph.path).is_dir()
 
 
 def check_links(root, graphs, name, bundle, cache_only) -> list[Issue]:
@@ -288,6 +289,11 @@ def check_graph(root, graphs, name, cache_only=False, probe_find=None) -> list[I
         return [] if data else [Issue(WARN, "K-manifest", f"not on the standard yet: the remote graph {name} has no manifest.md", f"{name}:/manifest.md")]
     bundle = Path(root) / graph.path
     if not bundle.is_dir():
+        if graph.branch:
+            return [Issue(WARN, "K-registry", f"{name} is not in this clone: the branch {graph.branch} keeps "
+                          f"{graph.path}, and this clone has no copy of it. To fix it: start a Claude Code session "
+                          f"in this clone (its session-start hook makes the copy), or fetch the branch and check "
+                          f"out its files. Then run this check again.", str(registry.REGISTRY))]
         if not graph.git:
             return [Issue(WARN, "K-registry", f"{name} is not in this clone: git does not keep {graph.path}. "
                           f"To fix it: 1. Run the setup skill of the brain {name} in this clone. When it asks if git "

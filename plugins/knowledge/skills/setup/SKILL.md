@@ -98,10 +98,46 @@ bundles to LF and adds `eol=lf` lines to `.gitattributes`. Keep its lines for th
 receipt.
 
 Call the `knowledge:checking` skill with the graph `knowledge`. Setup is done
-only when it returns `CHECKS: PASSED`. Then report:
+only when it returns `CHECKS: PASSED`. Then do Step 7.
+
+## Step 7: where to keep the graph
+
+Read the entry `knowledge` of `.claude/knowledge.json`:
+
+| Entry | Do |
+|---|---|
+| has the key `branch` | Change nothing. `null` is the default branch; a name is the branch that keeps the graph. |
+| has `"git": false` | Change nothing. Git does not keep the graph. |
+| neither | Ask the question below. |
+
+Ask one question: "Where do you keep the knowledge graph? 1. On the default
+branch, as now: each learn is a change of the default branch, through a pull
+request when the project needs one. 2. On its own branch
+`context/knowledge`: each learn saves to that branch with no pull request, and
+the graph stays off the default branch." Say that the move pushes a new branch
+to the remote `origin`.
+
+- For 1, run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge_branch.py" keep --root "<git root>"`.
+- For 2, run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge_branch.py" migrate --root "<git root>" --dry-run`, and show its
+  `files` count and its `ignore` lines. Then run
+  `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge_branch.py" migrate --root "<git root>"`. It pushes the branch, stops tracking the
+  graph files (they stay on disk), adds the `ignore` lines to `.gitignore`, and
+  writes `"branch": "context/knowledge"` in the registry. Tell the person:
+  - to commit these changes (`git status` lists them) and to merge them into
+    the default branch soon, because a learn that another clone merges into
+    the default branch before that is not on the new branch;
+  - that a clone with an older version of this plugin loses its copy of the
+    graph at its next pull, so each person updates the plugin;
+  - that a CI job that checks the graph must fetch the branch first.
+
+Each command prints 1 JSON line. When it exits 2 or 3, show its `reason`, and
+stop: the registry stays with no `branch` key.
+
+Then report:
 
     knowledge setup complete: <bundle>
     case: new | migrated | upgraded
     CLAUDE.md router: written <path> | unchanged <path> | skipped (declined) | FAILED exit <n>
     line ends: <each line of eol, or "none">
     checks: <each ERROR, WARN, and SKIP line, or "none">
+    storage: default branch | branch <name> (moved <files> files, commit <commit>) | out of git | unchanged

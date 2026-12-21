@@ -107,6 +107,7 @@ checks, the reports, `forget`, and writes to a remote graph.
 | `scripts/kq.py` | The local search of `/knowledge:ask` and `/knowledge:ponder`: `find` (rank the passages, print the 8 best pages) and `near` (rank linked pages near the answer pages). Standard library only: run it with `python3`. `scripts/kq.json` holds its settings. |
 | `scripts/probe-plugin.sh` | Find another plugin. It never takes a plugin from the project folder. Each brain has a copy. With `--project`, it takes the install that Claude Code records for the project first. K-fresh takes only a recorded install or the home install, never a cache folder. The knowledge plugin itself runs no copy: `knowledgelib/probe.py` finds a plugin in the same order in Python, with no `bash` and no `python3` (STORY-180). |
 | `scripts/scaffold.py` | Write a new container for `knowledge:setup`. |
+| `scripts/knowledge_branch.py` | The graph on its own branch: `session`, `sync`, `begin`, `save`, `stop`, `status`, `migrate`, `keep`. Standard library only: the hooks run it with `python3`. See "The graph on its own branch". |
 
 Run `knowledge.py` and `knowledge_graph.py` with `uv run`; they need `pyyaml`
 and `jsonschema`. Run `kq.py` with `python3`; it needs only the standard library.
@@ -131,6 +132,35 @@ example a `SKIP` line of a missing plugin, shows 1 time in a session. The hook
 exits 2 only for an error on a changed page, or when a check fails as a step.
 An error on a page that did not change is a count line.
 
+## The graph on its own branch
+
+`/knowledge:setup` asks where to keep the generic knowledge graph, and writes the
+answer in the key `branch` of the entry `knowledge` in `.claude/knowledge.json`:
+
+| Value | Where the graph is |
+|---|---|
+| no key | Not chosen yet. Each session start recommends `/knowledge:setup`. |
+| `null` | The default branch, as before. Each learn is a change of the default branch. |
+| `"context/knowledge"` | Its own branch. The default branch never gets the graph, and a learn needs no pull request. |
+
+On its own branch:
+
+- The default branch ignores each file below the container (the parent folder of
+  the bundle) except `AGENTS.md`. Each worktree holds a copy of the files.
+- The session-start hook brings the copy to the head of the branch. The hook
+  after `EnterWorktree` makes the copy in the new worktree.
+- Only `/knowledge:learn` and `/knowledge:forget` save a change. Their last step
+  puts the changes of the copy on the branch, with no force. When the copy
+  already has changes at their start, they ask to keep the changes in the save
+  or to drop them.
+- The stop hook saves nothing. When the copy has changes that no learn saved,
+  it tells the session 1 time.
+- CI on the default branch has no graph. A job that checks the graph must fetch
+  the branch and check out its files first.
+- A remote graph (`repo` key) is read from the default branch of its
+  repository, so a project whose graph is on its own branch is not a remote
+  graph for other projects.
+
 ## Tests
 
 ```bash
@@ -154,6 +184,7 @@ Each command hook of this plugin has a switch, an environment variable.
 | Switch | Events and matchers | What stops at `0` |
 |---|---|---|
 | `CC_PLUGINS_KNOWLEDGE_KNOWLEDGE_HOOK_ENABLED` | PostToolUse `Write\|Edit` | The graph check and the regen after a write to a knowledge graph. |
+| `CC_PLUGINS_KNOWLEDGE_KNOWLEDGE_BRANCH_ENABLED` | SessionStart, PostToolUse `EnterWorktree`, Stop | The recommendation of `/knowledge:setup`, the sync of the copy of a graph on its own branch, and the note on changes that no learn saved. |
 
 Only the value `0` turns a hook off. Each other value, and no value, keeps it on.
 
