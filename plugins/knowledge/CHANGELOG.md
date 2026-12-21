@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.2.52
+
+- The benchmark reads the saved session time of Claude Code 2.1.353, as it does for 2.1.323 and 2.1.325. Before, each attempt with 2.1.353 failed with `answer_duration_unavailable`. Another version still has no time when its session has a saved state.
+
 ## 2.2.51
 
 - `benchmark.py run-stability` goes on when an attempt reaches the time limit of 30 minutes, or when the runner cannot save or measure its records. It records a failed attempt, writes the error to `attempt-error.txt` in the folder of the attempt, and stops after 3 failed attempts in a row. `run-real` still stops at the first such attempt.
