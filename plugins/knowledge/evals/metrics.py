@@ -48,7 +48,7 @@ def quality(run, expected_graders):
 
 USAGE_TOTAL_FIELDS = (*TOKEN_FIELDS, "costUSD", "thinkingTokens", "webSearchRequests",
                       "cacheCreationEphemeral5mInputTokens", "cacheCreationEphemeral1hInputTokens")
-SESSION_TIME_VERSIONS = ("2.1.323", "2.1.325")
+SESSION_TIME_VERSIONS = ("2.1.323", "2.1.325", "2.1.353")
 # Allow up to two seconds for startup and final record writes, not for model work.
 SESSION_TIME_TOLERANCE_MS = 2000
 

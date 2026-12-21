@@ -348,12 +348,13 @@ A deep walk can produce several result events in one session. Their token and co
 are cumulative: the reader takes one checked final total, not their sum. It counts shell
 tasks separately from agents. A sandbox failure has no accuracy score.
 
-For CLI 2.1.323 and 2.1.325, the reader checks each saved session duration against
+For CLI 2.1.323, 2.1.325, and 2.1.353, the reader checks each saved session duration against
 session identity, cost, model totals, and log timestamps. The timing-source label includes
 the actual CLI version. The 2.1.325 check used a retained native answer whose session
 duration was 8.035 seconds; its start and end matched the log within the existing
-two-second tolerance. This observation supports that record, not every possible run:
-each later record must pass the same checks.
+two-second tolerance. The 2.1.353 check used the native answers of 6 synthetic smoke attempts:
+each start was within 608 ms of the log, and each end within 10 ms. These observations support
+those records, not every possible run: each later record must pass the same checks.
 
 This saved `cost-state` format is internal, not a stable public interface. An unverified
 CLI version or an inconsistent saved state stops measurement. A single result with no
