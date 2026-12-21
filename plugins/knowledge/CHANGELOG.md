@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.2.50
+
+- The benchmark runner can measure how stable each question of a private set is, and make a new set of the stable questions.
+  
+  - `benchmark.py run-stability --set <set folder>` asks each question of both parts 5 times with each reader. `plan --set <set folder> --stability` prints its counts and starts no model.
+  - `benchmark_report.py <output folder> --stability-summary <file>` writes `true`, `false` or `null` for each run, and no question or answer text.
+  - `benchmark.py select-stable` writes a new set of questions that have the expected answer in each run. It starts no model.
+  - A set file can have `schema_version` 2. It then names an archive of its graphs, and `run-real` stages the graphs from that archive.
+  - The fault for a quote that is not in its page gives the question ID and the place of the evidence, and no longer the text of the quote.
+
 ## 2.2.49
 
 - The benchmark runner can measure `knowledge:ask` and `knowledge:ponder` on the local graphs of your own repository. `evals/benchmark.py run-real --set <set folder> --part development|final` reads a private set of questions, checks it, and gives the reader only the graph folders and the registry of 1 commit. `--repo` names the repository of the graphs. `plan --set <set folder> --part <part>` prints the counts and starts no model.
