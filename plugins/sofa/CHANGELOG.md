@@ -1,5 +1,12 @@
 # Changelog
 
+## 22.10.27
+
+- A judge of a story station posts its `VERDICT` comment with the new script `sofa-post-verdict`. The script checks the first 3 lines and the size of the text, and it reads the repository from the remote `origin`. So a wrong repository name or a wrong form no longer loses a verdict.
+- The role prompt of a judge names the repository as `{owner}/{repo}`, and the judge writes its verdict in a new folder with a random name.
+- New stop: the hook of a story station refuses each `gh api` write of a comment for a judge. A builder, a helper and the station cannot run `sofa-post-verdict`.
+- New stop: when `SOFA_STORY_STATION_RULES` names your own rules file, the hook refuses each call of a rule set that has the key `comment_post`. Remove that key, and copy the `sofa-post-verdict` entry of `program_allow` from `references/story-station-rules.json` into the set of each judge. Without this entry, a judge cannot post its verdict.
+
 ## 22.10.26
 
 - Each sofa script starts on Python 3.9, the `python3` of macOS. `sofa-floor` and `sofa-leftovers` stopped with an error at their start, and the first heartbeat of `chat-adapter-example` came too late for `sofa-chat adapter start`. When your own chat adapter script is a copy of `chat-adapter-example`, start it with `beat_at = None` too. The README names the minimum version: Python 3.9 or later, and Python 3.10 or later for `slack-listen run`.
