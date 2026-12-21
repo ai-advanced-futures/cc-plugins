@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.10.26
+
+- Each sofa script starts on Python 3.9, the `python3` of macOS. `sofa-floor` and `sofa-leftovers` stopped with an error at their start, and the first heartbeat of `chat-adapter-example` came too late for `sofa-chat adapter start`. When your own chat adapter script is a copy of `chat-adapter-example`, start it with `beat_at = None` too. The README names the minimum version: Python 3.9 or later, and Python 3.10 or later for `slack-listen run`.
+
 ## 22.10.25
 
 - The merger recovers a merge that a restart or an API error interrupted. At each start, resume and wake, it reads the PR on GitHub with the new script `sofa-merge-recover`. It records a merge that is complete, runs all gates again and merges an open PR at its approved head, and sends 1 card when the state is unclear.
