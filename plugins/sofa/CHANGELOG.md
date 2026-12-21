@@ -1,5 +1,10 @@
 # Changelog
 
+## 22.10.24
+
+- The Board shows the running merge gates again: 1 line for each pull request, with the name and the start time of each gate. It reads them, read only, from the gate results and the merge lease that the merger already saves in the state store. The line no longer shows the station of the merge lease, the tree or the number of files done.
+- The role files of the implementer and the tester get rules for the code change: list the open points of the spec before the first edit, write only the code that the spec needs, change only the lines that the spec needs, and write the test first. The implementer of a story station uses no relay, so these rules did not reach it before.
+
 ## 22.10.23
 
 - The orchestrator role gives the safe steps for a worktree that a stopped story station left locked: prove that the process ended, unlock, then a plain remove, never `--force`. Before a remove, it also reads the ignored files, because the remove deletes them with no warning.
