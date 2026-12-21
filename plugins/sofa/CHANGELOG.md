@@ -1,5 +1,12 @@
 # Changelog
 
+## 22.10.25
+
+- The merger recovers a merge that a restart or an API error interrupted. At each start, resume and wake, it reads the PR on GitHub with the new script `sofa-merge-recover`. It records a merge that is complete, runs all gates again and merges an open PR at its approved head, and sends 1 card when the state is unclear.
+- The merger writes the merge mark on its work order before each merge command, and it writes each hold of a person on the row. A hold stays in force after a restart, until a new `TASK` names its end.
+- New stop: an interrupted PR that changes `.github/workflows/` does not merge without the recorded permission of a person, when the repository asks for that permission. Give the decision ID in the `TASK` or the `RESUME`.
+- The orchestrator resumes a stopped merger, sends no card for the stop, and holds no other approved PR.
+
 ## 22.10.24
 
 - The Board shows the running merge gates again: 1 line for each pull request, with the name and the start time of each gate. It reads them, read only, from the gate results and the merge lease that the merger already saves in the state store. The line no longer shows the station of the merge lease, the tree or the number of files done.
