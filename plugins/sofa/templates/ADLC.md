@@ -293,7 +293,7 @@ A question with `priority: blocks later` at level `direction` is always `Ask`.
 - Problem in an environment → troubleshooter.
 - Command in an environment → operator.
 - Security question → security.
-- A new folder in a PR → designer (router).
+- A new folder in a PR → designer (router), except a folder in the Proofs folder of section 1.
 - A new fact (an answer, a result, a retro outcome) → scribe.
 - User changes a role → retro.
 - Blocker from any role → orchestrator → chores (`user step`, with the 3 items of station Rule 5: the commands, the folder and the check), decision-judge (`decision`) or the role that must act (`team`).

@@ -60,7 +60,7 @@ import sqlite3
 import subprocess
 import sys
 from datetime import datetime, timedelta
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from sofa_plan import STILL_SHARED, Plan, PlanFailure, legacy_roadmap, selection, still_shared, validation_environment
@@ -376,6 +376,20 @@ def code_folders(root):
     return found
 
 
+def proofs_folder(repo):
+    """The path parts of the row `Proofs folder` of docs/adlc.md, or () when no folder is to be skipped.
+
+    PLAN-STORY-1269 (D-12657): the item `folder-routers` skips this folder and each folder below it, because nobody
+    reads a router in each proof folder. The row counts only when docs/adlc.md has it: the template row never counts,
+    so an empty file gives (). A value that is not a folder below the root (empty, `.`, an absolute path, or a path
+    with `..`) also gives (), because it must not hide a code folder.
+    """
+    if not repo.adlc_text():
+        return ()
+    path = PurePosixPath(first_token(repo.setup_values().get("Proofs folder", "")))
+    return () if path.is_absolute() or ".." in path.parts else path.parts
+
+
 def check_repo(repo):
     items = []
     root = repo.root
@@ -385,6 +399,9 @@ def check_repo(repo):
         items.append(item("root-claude-md", "repo", "missing", "no CLAUDE.md or AGENTS.md at the root", "/init"))
 
     folders = code_folders(root)
+    proofs = proofs_folder(repo)
+    if proofs:
+        folders = [f for f in folders if Path(f).parts[:len(proofs)] != proofs]
     without = [f for f in folders if not (root / f / "CLAUDE.md").exists()]
     if not folders:
         items.append(item("folder-routers", "repo", "ok", "no code folder below the root"))
