@@ -22,16 +22,18 @@ TIER ?=
 # STORY-467; d4 has 2 turns of 1 session).
 # onemerge (25 live merger sessions, 5 runs of 5 cases: 1 merge command for each head, no parallel fetch, the author
 # and the branch in a BLOCKED for the author, STORY-501).
+# mergerecover (33 live merger runs, 3 runs of 11 cases, in the permission mode auto: a merger that starts or wakes with an
+# interrupted merge, PLAN-STORY-1301).
 # reviewwalk (1 live interactive session in tmux that walks a feature and 2 stories with /sofa:review, PLAN-FEATURE-103).
 PYTEST := SOFA_ITEST=1 python3 -m pytest tests/integration -m integration -rs
 
 .PHONY: itest
 itest:
-	@test -n "$(TIER)" || { echo "TIER is required: make itest TIER=rule2|readiness|start|slack|slacklive|skillslive|pendinglive|hitllive|snapshot|worktree|logfault|branchupdate|decisions|onemerge|chatrole|resume|liveness|jobdone|reviewwalk|all"; exit 2; }
+	@test -n "$(TIER)" || { echo "TIER is required: make itest TIER=rule2|readiness|start|slack|slacklive|skillslive|pendinglive|hitllive|snapshot|worktree|logfault|branchupdate|decisions|onemerge|chatrole|resume|liveness|jobdone|reviewwalk|mergerecover|all"; exit 2; }
 ifeq ($(TIER),all)
 	$(PYTEST)
-else ifneq ($(filter $(TIER),rule2 readiness start slack slacklive skillslive pendinglive hitllive snapshot worktree logfault branchupdate decisions onemerge chatrole resume liveness jobdone reviewwalk),)
+else ifneq ($(filter $(TIER),rule2 readiness start slack slacklive skillslive pendinglive hitllive snapshot worktree logfault branchupdate decisions onemerge chatrole resume liveness jobdone reviewwalk mergerecover),)
 	$(PYTEST) -k "test_$(TIER)_"
 else
-	@echo "unknown TIER '$(TIER)': use rule2|readiness|start|slack|slacklive|skillslive|pendinglive|hitllive|snapshot|worktree|logfault|branchupdate|decisions|onemerge|chatrole|resume|liveness|jobdone|reviewwalk|all"; exit 2
+	@echo "unknown TIER '$(TIER)': use rule2|readiness|start|slack|slacklive|skillslive|pendinglive|hitllive|snapshot|worktree|logfault|branchupdate|decisions|onemerge|chatrole|resume|liveness|jobdone|reviewwalk|mergerecover|all"; exit 2
 endif

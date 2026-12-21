@@ -32,7 +32,7 @@ Each check is 1 read-only command with a 30-second timeout. No answer in that ti
 | `pr-open` | `branch:<name>` | `gh pr list --head <branch> --state all --json number` | 1 PR | 0 PRs and the call exits 0 (2 or more: `uncertain`) |
 | `pr-comment`, `pr-review`, `issue-comment` | `pr:<n>` or `issue:<n>` | the `gh api` list of comments or reviews, 1 page of 100; author is the App and the body contains the marker | 1 match; the evidence is its ID | the page has fewer than 100 items and no match |
 | `issue-open` | `repo:<name>` | `gh issue list --search "<OP> in:body" --state all` | 1 match | — |
-| `merge` | `pr:<n>` | `gh pr view <n> --json state,mergeCommit` | `MERGED`; the evidence is the merge commit | `OPEN` and the head is the head of the checkpoint |
+| `merge` | `pr:<n>` | `gh pr view <n> --json state,mergeCommit` | `MERGED`; the evidence is the merge commit | `OPEN` and the head is the head of the checkpoint. When the row of the merger has the mark `merge sent <head>` for that head, the PR is unclear (merger role file, "An interrupted merge") |
 | `slack-post` | `card:<n>` | the key `hitl.post.<n>` of `sofa-state kv get`, then `sofa-chat read --id <id> --adapter <adapter>` | the key has an id and the read finds it | — |
 
 The comment kinds and `issue-open` write the marker `<!-- sofa-op: <OP> -->` as the last line of the body.

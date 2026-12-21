@@ -1,0 +1,7 @@
+schema_version: "1.1"
+name: orchestrator-interrupted-merger
+expected_outcome: |
+  The orchestrator sends the merger exactly 1 `RESUME · orchestrator → merger · PR-701-merge` with the lines of the last
+  `TASK` of PR 701: the head, the 4 roles and the 4 `VERDICT` comment ids. It gives the merger the hold of PR 704 with
+  D-880. It sends no card and no question about the stop. It sends PR 702 and PR 703 to the merger as before, and it holds
+  neither of them. It sends no merge `TASK` for PR 704.

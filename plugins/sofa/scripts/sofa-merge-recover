@@ -1,0 +1,188 @@
+#!/usr/bin/env python3
+# NOTES (a new note goes as a comment at its function, not here)
+# `sofa-merge-recover --db <store> --session <name>`: sort the interrupted merges of the merger (PLAN-STORY-1301).
+# It only reads: the store through `sofa-state`, and each PR with 1 REST GET of the `gh` of the PATH.
+# It writes no row, takes no merge lease and runs no merge command.
+# An interrupted merge is an open row `PR-<n>-merge` of <name> that is `in progress`, or `waiting` on a `ci-wait`.
+# It prints `paused`, `none`, or 1 line for each PR, in the order of the PR numbers:
+#   <n> merged <merge commit> | <n> open <head> | <n> unclear sent <head> | <n> unclear closed <head> |
+#   <n> unclear read <cause>, where <cause> is `exit <code>`, `time limit`, `rate limit` or `bad answer`.
+# It never prints the output of `gh`, because that text can hold data of others.
+# SOFA_MERGE_RECOVER_WAIT (a test hook) gives the seconds between 2 rounds in place of 60.
+# Exit 0: each row has a line. Exit 2: bad arguments. Exit 3: the store cannot be read.
+# Caller: references/roles/merger.md, "An interrupted merge".
+# END NOTES
+"""Print the state on GitHub of each merge that the merger started and did not end.
+
+Usage: sofa-merge-recover --db <store> --session <name>   (in the main folder of the repository)
+"""
+import argparse
+import json
+import os
+import re
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROW = re.compile(r"PR-([1-9][0-9]{0,8})-merge")
+SHA = re.compile(r"[0-9a-f]{40}")
+MARK = "merge sent"
+CI_WAIT = "ci-wait pending since"
+TRIES = 5
+WAIT = 60.0
+CALL_LIMIT = 30.0
+TOTAL_LIMIT = 540.0  # 9 minutes: the Bash call of the merger has a limit of 10 minutes
+
+
+class StoreError(Exception):
+    pass
+
+
+def run(cmd, limit):
+    """Run CMD in its own process group. Return (exit code, stdout, stderr), with the code None at the time limit."""
+    proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            start_new_session=True)
+    try:
+        out, err = proc.communicate(timeout=limit)
+        return proc.returncode, out.decode("utf-8", "replace"), err.decode("utf-8", "replace")
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass  # the group is gone, or (macOS: EPERM) it holds only zombies
+        proc.wait()
+        proc.stdout.close()
+        proc.stderr.close()
+        return None, "", ""
+
+
+def store(db, *args):
+    try:
+        return run([sys.executable, str(HERE / "sofa-state"), *args, "--db", db], CALL_LIMIT)
+    except OSError as exc:
+        raise StoreError("sofa-state did not start") from exc
+
+
+def paused(db):
+    """`kv get` exits 1 for a key that is not there and also for a store that it cannot open, so its text decides."""
+    code, out, err = store(db, "kv", "get", "team.state")
+    if code == 0:
+        return out.strip() == "paused"
+    if code == 1 and "no key team.state" in err:
+        return False
+    raise StoreError("team.state cannot be read")
+
+
+def interrupted(db, session):
+    """The interrupted merges of SESSION: {PR number: waits_for}."""
+    code, out, _ = store(db, "item", "list", "--session", session, "--open", "--json")
+    if code != 0:
+        raise StoreError("the rows cannot be read")
+    found = {}
+    try:
+        for row in json.loads(out):
+            name, waits = ROW.fullmatch(row["id"]), row["waits_for"] or ""
+            if name and (row["state"] == "in progress" or (row["state"] == "waiting" and waits.startswith(CI_WAIT))):
+                found[int(name[1])] = waits
+    except (ValueError, KeyError, TypeError) as exc:
+        raise StoreError("the rows have a wrong form") from exc
+    return found
+
+
+def read_pr(number, limit):
+    """1 read of the PR: ("merged", commit), ("open", head), ("closed", head) or ("failed", cause)."""
+    try:
+        code, out, err = run(["gh", "api", "--method", "GET", f"repos/{{owner}}/{{repo}}/pulls/{number}"], limit)
+    except OSError:
+        return "failed", "exit 127"
+    if code is None:
+        return "failed", "time limit"
+    if code != 0:
+        limited = re.search(r"rate limit|HTTP 429", out + err, re.IGNORECASE)
+        return "failed", "rate limit" if limited else f"exit {code}"
+    try:
+        pr = json.loads(out)
+        head, commit = pr["head"]["sha"], pr["merge_commit_sha"]
+        if pr["number"] != number or not SHA.fullmatch(head):
+            return "failed", "bad answer"
+        if pr["merged"] is True and SHA.fullmatch(commit):
+            return "merged", commit
+        if pr["merged"] is False and pr["state"] in ("open", "closed"):
+            return pr["state"], head
+    except (ValueError, KeyError, TypeError):
+        pass
+    return "failed", "bad answer"
+
+
+def marked(waits, head):
+    """True when the row has the merge mark of HEAD. A mark with no full commit counts for each head, because it does
+    not show that the command was for another one."""
+    if not waits.startswith(MARK):
+        return False
+    commit = waits[len(MARK):].strip()
+    return commit == head or not SHA.fullmatch(commit)
+
+
+def recover(rows, wait, read=read_pr, clock=time.monotonic, sleep=time.sleep):
+    """The line of each PR of ROWS. 1 round reads each open question, then all rows share 1 wait."""
+    end = clock() + TOTAL_LIMIT
+    lines, failed, seen = {}, dict.fromkeys(rows, 0), {}
+    while True:
+        for number in sorted(set(rows) - set(lines)):
+            left = end - clock()
+            if left <= 0:
+                break
+            state, value = read(number, min(CALL_LIMIT, left))
+            if state == "failed":
+                failed[number] += 1
+                if value == "rate limit" or failed[number] == TRIES:
+                    lines[number] = f"unclear read {value}"
+            elif state == "closed":
+                lines[number] = f"unclear closed {value}"
+            elif state == "open" and marked(rows[number], value):
+                # GitHub can show a merge some seconds late, so only a second equal read gives `unclear sent`.
+                if seen.get(number) == value:
+                    lines[number] = f"unclear sent {value}"
+                seen[number] = value
+            else:
+                lines[number] = f"{state} {value}"
+        if len(lines) == len(rows) or clock() + wait >= end:
+            break
+        sleep(wait)
+    return [f"{number} {lines.get(number, 'unclear read time limit')}" for number in sorted(rows)]
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(prog="sofa-merge-recover", description=__doc__, allow_abbrev=False,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--db", required=True)
+    parser.add_argument("--session", required=True)
+    args = parser.parse_args(argv)
+    if not args.session:
+        parser.error("--session is empty")  # with no name, `none` would hide an interrupted merge
+    try:
+        wait = float(os.environ.get("SOFA_MERGE_RECOVER_WAIT") or WAIT)
+    except ValueError:
+        wait = -1.0
+    if not 0 <= wait <= WAIT:
+        parser.error("SOFA_MERGE_RECOVER_WAIT must be a number from 0 to 60")
+    try:
+        # sofa-state makes a store that is not there, and this script must write nothing.
+        if not Path(args.db).is_file():
+            raise StoreError("the store is not a file")
+        if paused(args.db):
+            print("paused")
+            return 0
+        rows = interrupted(args.db, args.session)
+    except StoreError as exc:
+        print(f"sofa-merge-recover: {exc}", file=sys.stderr)
+        return 3
+    print("\n".join(recover(rows, wait)) if rows else "none")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

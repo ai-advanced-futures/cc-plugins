@@ -161,6 +161,16 @@ If `sofa-state kv get reload.pending` prints names, do a fresh restart of each f
   - The value is `station-start <UTC time>`, and the time is 10 or more minutes old: send 1 `TASK` to the troubleshooter with the name, the id, the role and the 2 times. Then run `sofa-state kv set ready.restart.<name> reported`. Never send a second `station-start` `TASK` for the same restart.
   - The value is `reported`, the empty value, or a time that is less than 10 minutes old: do nothing. The next fresh restart of the name writes a new time over `reported`.
 
+### A stopped merger
+
+A stop of the merger is not a hold of the merge queue, also when the cause is an API error, a restart, a stop of the process or a key press in its session. A hold is only an order of a person, in a message or in a recorded decision, not to merge 1 PR or all PRs. A person who wants to stop the merges uses `/sofa:pause` or says it in a message.
+
+- Send the merger `RESUME · orchestrator → merger · PR-<n>-merge` with the lines of the last `TASK` of that PR: the PR, the head, the roles, the tag with its values, the `VERDICT` comment ids, and the decision ID of a permission for `.github/workflows/`. For a stopped session, do a fresh restart, and put these lines below its first message.
+- Send no card about the interruption, and ask no person if the merger can continue. The merger starts the card when the state of the PR is unclear, or when a permission for `.github/workflows/` is missing (merger role file, "An interrupted merge").
+- Do not hold another approved PR: send it to the merger as before. Write no such hold in the `waits_for` of a row or in a start prompt.
+- Send each hold of a person to the merger at once, with the PRs that it covers and the message or the decision that shows it. Name each hold that is in force in the `RESUME` and in the start prompt of a fresh restart.
+- Send no `RESUME` and no merge `TASK` for a PR with a hold. When the hold ends, send a new `TASK` that names its end. `/sofa:resume` ends a pause, but not a hold of 1 PR.
+
 ### Merge rate
 
 The merge rate is the number of PRs merged in the last 2 hours, divided by 2. The scheduler counts it in the background before each check (`bg-watch`, every 5 minutes) and writes it to the store. Do not count it yourself, and make no `gh` call for it.
