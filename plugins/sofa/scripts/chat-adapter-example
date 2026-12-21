@@ -51,9 +51,10 @@ def main():
     stop = []
     signal.signal(signal.SIGTERM, lambda *_: stop.append(1))
     signal.signal(signal.SIGINT, lambda *_: stop.append(1))
-    beat_at = 0.0
+    # None, not 0: the clock of time.monotonic() can start near 0 in each process, so a 0 delays the first beat 30 seconds.
+    beat_at = None
     while not stop:
-        if time.monotonic() - beat_at >= BEAT_SECONDS:
+        if beat_at is None or time.monotonic() - beat_at >= BEAT_SECONDS:
             adapter.beat()
             beat_at = time.monotonic()
         # 1. The events of the chat tool. A real script drops each post and each reaction of its own account here.

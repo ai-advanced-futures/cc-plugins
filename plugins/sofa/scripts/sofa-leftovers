@@ -18,6 +18,8 @@
 # Test hooks (environment): SOFA_LEFTOVERS_GH (the gh program), SOFA_LSOF (the lsof program), and the hooks of the modules that it imports (DISPATCH_JOBS_DIR, SOFA_LOGS_DIR, SOFA_PLAN_ROOT).
 # END NOTES
 """List the leftover branches, worktrees and stopped sessions of the team, each with 1 class and 1 reason. Read-only."""
+from __future__ import annotations
+
 import argparse
 import collections
 import functools

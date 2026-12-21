@@ -2,6 +2,10 @@
 
 Software factory: a team of Claude Code background sessions that build a product from the PRD and roadmap of a repository. Skills start, station, readiness, onboarding-check, setup, maturity; commands for status, requests, pause, resume, handoff, stop and chat; a mod for role colours, the state store and the dashboard.
 
+## Python version
+
+The sofa scripts need Python 3.9 or later. `slack-listen run` needs Python 3.10 or later, because `slack-sdk` needs it. `slack-listen start` gets that Python with uv.
+
 ## Roadmap publication
 
 Plan is the work store of the factory. Two optional views publish it, and each needs a local approval in `/sofa:setup`:

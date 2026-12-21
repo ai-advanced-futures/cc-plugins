@@ -2408,10 +2408,11 @@ def render_value(card, kpis=None, first="week"):
             rows = "".join(kpi_row(label, c.get(key), (c.get("previous") or {}).get(key),
                                    change(c.get(key), (c.get("previous") or {}).get(key)), period)
                            for key, label in VALUE_ROWS) if c else ""
+            supply_key = f"supply:{card['stream']}:{period}:{scope}"
             parts.append(f'<div data-period="{period}" data-scope-block="{scope}" data-supply="{e(p.get("supply_word"))}"'
                          f'{hidden}><p class="muted" style="font-size:.78rem">{e(PERIOD_WORDS[period].capitalize())} vs '
                          f'{e(BEFORE_WORDS[period])}</p>'
-                         f'<div class="warn">{level_html(level, f"supply:{card["stream"]}:{period}:{scope}", word=False)}'
+                         f'<div class="warn">{level_html(level, supply_key, word=False)}'
                          f'<span>{e(" · ".join(warn))}</span></div>'
                          + (f'<table class="kpis"><tbody>{rows}</tbody></table>' if rows else "")
                          + '</div>')
