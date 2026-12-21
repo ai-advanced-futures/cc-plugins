@@ -417,19 +417,16 @@ footer { margin-top: 22px; font-size: 12px; color: var(--muted); max-width: 110c
   }
 
   /* ---------- header ---------- */
-  /* The merge gate that ran at the time of the data: its PRs, the time of its first open merge row (not always the start of the
-     gate), and the files done and the real start when the merger wrote them. */
+  /* The running merge gates at the time of the data: 1 line for each PR, with the name and the start time of each gate. */
   function gateLine(g) {
-    if (!g) return "";
-    var h = (g.gates || []).map(function (x) {
-      var prs = (x.prs || []).map(function (n) { return "#" + esc(n); }).join(", ");
-      return '<div class="gate">' + tag("plain", "Merge gate running") + " " + esc(x.label) + (x.tree ? ' <span class="mono">' + esc(x.tree.slice(0, 8)) + "</span>" : "") +
-        " · PRs " + prs + (x.since ? " · first gate row " + esc(fupdated(x.since)) : "") + (g.slot ? ' · stack slot: <span class="mono">' + esc(g.slot.holder) + "</span>" : "") + "</div>";
+    var prs = [], of = {};
+    ((g && g.gates) || []).forEach(function (x) {
+      if (!of[x.pr]) { of[x.pr] = []; prs.push(x.pr); }
+      of[x.pr].push(esc(x.gate) + " started " + esc(fupdated(x.since)));
+    });
+    return prs.map(function (n) {
+      return '<div class="gate">' + tag("plain", "Merge gate running") + " PR #" + esc(n) + " · " + of[n].join(" · ") + "</div>";
     }).join("");
-    var p = g.progress;
-    if (p) h += '<div class="gate">Gate files: ' + esc(p.done) + " of " + esc(p.total) + " done" + (p.file ? ' · running <span class="mono">' + esc(p.file) + "</span>" : "") + " · started " + esc(fupdated(p.start)) + "</div>";
-    else if (h) h += '<div class="gate muted small">The files done are not known: the merger writes them only at the end of the gate.</div>';
-    return h;
   }
 
   /* All stories of the roadmap: `counts.n` of the small data, else the listed stories and the hidden done stories. */

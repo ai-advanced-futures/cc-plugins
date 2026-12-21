@@ -725,20 +725,27 @@ def build_data(cfg, items, prs, desc, reqs, *, now, head, head_time, repo_url, g
     return data
 
 
-# ---------------------------------------------------------------- the merge gate (state store, read only)
+# ---------------------------------------------------------------- the running merge gates (state store, read only)
 
-OPEN_ROW = ("backlog", "ready", "in progress", "in review", "fix round", "waiting", "blocked")
-GATE_LABEL = re.compile(r"^gate ([A-Za-z0-9][A-Za-z0-9._-]{0,19})(?=$| )(?: \(([0-9a-f]{7,40})\))?")
-MERGE_ROW = re.compile(r"^PR-([0-9]{1,6})-merge$")
-SLOT = re.compile(r"^([a-z0-9][a-z0-9-]{0,40}) ([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z)$")
-GATE_KV = re.compile(r"^tree=([0-9a-f]{7,40}) done=([0-9]{1,3}) total=([0-9]{1,3}) start=([0-9T:Z-]{20})(?: file=([A-Za-z0-9_]{1,60}))?$")
+GATES_MAX = 40
+GATE_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
+GATE_TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
 
 
 def load_gate(root):
-    """The merge gate that runs now, from the rows that the merger writes to the state store (opened read only).
+    """The running merge gates, from the tables `gate_results` and `merge_lease` of the state store (opened read only).
 
-    Only numbers, ids, labels and times that match a strict form leave this function, never the free text of a row.
-    With no state store, or one that cannot be read, it returns None.
+    A `started` row is a running merge gate only with the 4 conditions of `gate_state` in `sofa_state.py`: the merge lease
+    did not expire, the row has the holder of the merge lease, the row has its generation, and the holder process runs.
+    `gate_state` runs `ps` for each row, so this function has its own check, which runs `ps` 1 time.
+
+    Only values with a strict form leave this function: `pr` is an integer from 1 to 999999999, `gate` matches GATE_NAME and
+    `started_at` matches GATE_TIME, each in full. A row with another value is dropped. The holder, the inputs and the detail
+    never leave it. At most GATES_MAX gates leave it, the ones with the latest starts.
+
+    The value is `{"gates": [{"pr", "gate", "since"}]}`. It holds no age, because the local server builds the page again when
+    the value changes. It is None with no state store, a store without the 2 tables, a store that cannot be read, or no
+    running merge gate.
     """
     import sqlite3
     db = os.path.join(root, ".sofa", "state.db")
@@ -746,33 +753,44 @@ def load_gate(root):
         return None
     try:
         con = sqlite3.connect("file:%s?mode=ro" % db, uri=True, timeout=5)
-        rows = con.execute("select id, state, waits_for, updated_at from items where id like 'PR-%-merge'").fetchall()
-        kv = dict(con.execute("select key, value from kv where key in ('stack.slot', 'merger.gate')").fetchall())
-        con.close()
+        try:
+            con.row_factory = sqlite3.Row
+            tables = con.execute("SELECT name FROM sqlite_master WHERE type = 'table' "
+                                 "AND name IN ('gate_results', 'merge_lease')").fetchall()
+            if len(tables) < 2:
+                return None  # an older store: not an error
+            lease = con.execute("SELECT holder_pid, holder_start, generation, expires_at FROM merge_lease "
+                                "WHERE id = 1").fetchone()
+            rows = con.execute("SELECT pr, gate, started_at, holder, lease_generation FROM gate_results "
+                               "WHERE result = 'started'").fetchall()
+        finally:
+            con.close()
     except sqlite3.Error:
+        return None  # a store that cannot be read
+    if lease is None or not rows:
         return None
-    gates = {}
-    for rid, state, waits, updated in rows:
-        m, g = MERGE_ROW.match(rid or ""), GATE_LABEL.match(waits or "")
-        if not (m and g and state in OPEN_ROW):
+    state = _load("sofa_state", "sofa-state")
+    try:
+        live = state.lease_live(lease, state.now_iso())
+    except (TypeError, ValueError):  # an `expires_at` that is not a time
+        return None
+    if not live:
+        return None
+    holder = state.holder_text(lease["holder_pid"], lease["holder_start"])
+    latest: dict = {}
+    for row in rows:
+        pr, gate, since = row["pr"], row["gate"], row["started_at"]
+        if row["holder"] != holder or row["lease_generation"] != lease["generation"]:
             continue
-        x = gates.setdefault(g.group(1), {"label": "gate " + g.group(1), "tree": g.group(2), "prs": [], "since": None})
-        x["tree"] = x["tree"] or g.group(2)
-        x["prs"].append(int(m.group(1)))
-        if updated and re.match(r"^[0-9T:Z.+-]{20,32}$", updated) and (x["since"] is None or updated < x["since"]):
-            x["since"] = updated
-    out = {"gates": [], "slot": None, "progress": None}
-    for x in sorted(gates.values(), key=lambda v: v["since"] or ""):
-        x["prs"].sort()
-        out["gates"].append(x)
-    s = SLOT.match(kv.get("stack.slot") or "")
-    if s:
-        out["slot"] = {"holder": s.group(1), "since": s.group(2)}
-    p = GATE_KV.match(kv.get("merger.gate") or "")
-    if p and int(p.group(2)) <= int(p.group(3)):
-        out["progress"] = {"tree": p.group(1), "done": int(p.group(2)), "total": int(p.group(3)),
-                           "start": p.group(4), "file": p.group(5)}
-    return out if (out["gates"] or out["progress"]) else None
+        if not (_is_int(pr) and 1 <= pr <= 999999999 and isinstance(gate, str) and GATE_NAME.fullmatch(gate)
+                and isinstance(since, str) and GATE_TIME.fullmatch(since)):
+            continue
+        latest[pr, gate] = max(since, latest.get((pr, gate), ""))
+    # The gates of 1 PR often start in the same second: `pr` and `gate` keep the cut the same at each read.
+    kept = sorted(sorted(latest), key=latest.__getitem__, reverse=True)[:GATES_MAX]
+    if not kept or not state.process_alive(lease["holder_pid"], lease["holder_start"]):
+        return None
+    return {"gates": [{"pr": pr, "gate": gate, "since": latest[pr, gate]} for pr, gate in sorted(kept)]}
 
 
 TITLE_MAX = 300

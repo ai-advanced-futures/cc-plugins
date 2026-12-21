@@ -4,7 +4,7 @@ section 4.5). The standard library only. `sofa-board serve` is its command line.
 
 `Live` keeps the current data of the Board and decides what to read again at each tick:
 
-- each tick (10 seconds): the head of `origin/main`, the merge-gate rows and the optional files of the configuration;
+- each tick (10 seconds): the head of `origin/main`, the running merge gates and the optional files of the configuration;
 - each `refresh.server_s` (10 seconds by default): the Plan roadmap. Plan has no cheap marker of a change for the whole roadmap (its
   `history` is for 1 record), so the roadmap itself is the detector;
 - each 60 seconds: GitHub (the pull requests and the request issues), in its own thread (`read_github`), so a slow read
@@ -69,7 +69,7 @@ class Live:
     """The current data of the Board. SRC gives the readers:
 
     - `plan()` gives `(items, describe)`; `github()` gives `(prs, requests, repo_url)`;
-    - `head()` gives `(short head, time of the head)`; `gate()` gives the merge gate or None;
+    - `head()` gives `(short head, time of the head)`; `gate()` gives the running merge gates or None;
     - `files()` gives `(gates_doc, waiting_rows)`; `title()` gives the default title.
 
     GUARD(data) gives the kinds of the private values that the data holds; the data is not published when it gives any.
