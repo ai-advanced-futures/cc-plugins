@@ -225,6 +225,8 @@ $ python3 plugins/knowledge/evals/benchmark.py run-stability --set <set folder> 
 - `set.json` must be the same as on `origin/main`, and `--output` must be outside the repository.
 - A failed attempt is an outcome of this run, so the run continues. After 3 failed attempts in a
   row it stops. Fix the cause, then repeat the command with `--resume`.
+- An attempt also fails when it reaches the time limit of 30 minutes, or when the runner cannot save
+  or measure its records. `attempt-error.txt` in the folder of the attempt then holds the error.
 - An interrupted attempt is not run again. `--resume` records it as a failed attempt.
 
 Write the outcome of each run to a new JSON file:

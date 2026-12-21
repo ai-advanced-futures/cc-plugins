@@ -18,8 +18,10 @@ from pathlib import Path
 import random
 import shutil
 import shlex
+import signal
 import subprocess
 import sys
+import traceback
 
 import checked_grading
 import metrics
@@ -337,6 +339,25 @@ def measure_attempt(report_path, question, variant, args, executable, env):
     return metrics.read_report(report_path, args.expected_model)["attempts"][0]
 
 
+def stop_group(process):
+    """End the program of an attempt and its children, because the next attempt starts by itself."""
+    try:
+        process.wait(timeout=30)
+    except subprocess.TimeoutExpired:
+        pass
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass
+    process.wait(timeout=30)
+
+
+def failed_attempt(attempt, issue):
+    """Return the measurement of an attempt that raised an error. Its text can be private, so it stays in the folder."""
+    (attempt / "attempt-error.txt").write_text(traceback.format_exc())
+    return {"benchmark_eligible": False, "issues": [issue], "quality": None}
+
+
 def run_experiment(args, dataset_dir, data, variants):
     executable = shutil.which("claude")
     if not executable:
@@ -399,25 +420,35 @@ def run_experiment(args, dataset_dir, data, variants):
         attempt.mkdir(parents=True, exist_ok=False)
         command = native_command(executable, output / "plugins" / item["variant"], item["case"], attempt,
                                  args.model, args.judge_model, args.claude_defaults)
+        measurement = None
         with (attempt / "stdout.txt").open("w") as stdout, (attempt / "stderr.txt").open("w") as stderr:
             process = subprocess.Popen(command, env=env, stdout=stdout, stderr=stderr, start_new_session=True)
             (attempt / "pid").write_text(str(process.pid) + "\n")
             try:
                 returncode = process.wait(timeout=1800)
-            except (subprocess.TimeoutExpired, KeyboardInterrupt):
-                import signal
+            except (subprocess.TimeoutExpired, KeyboardInterrupt) as error:
                 try:
                     os.killpg(process.pid, signal.SIGTERM)
                 except (ProcessLookupError, PermissionError):
                     pass
-                process.wait(timeout=30)
-                raise
+                if not stability or isinstance(error, KeyboardInterrupt):
+                    process.wait(timeout=30)
+                    raise
+                stop_group(process)
+                returncode, measurement = None, failed_attempt(attempt, "time_limit")
         report_path = attempt / "aggregate-result.json"
-        if report_path.is_file():
-            preserve(report_path)
-            measurement = measure_attempt(report_path, questions[item["case"]],
-                                          variants[item["variant"]], args, executable, env)
-        else:
+        if measurement is None and report_path.is_file():
+            issue = "preserve_error"
+            try:
+                preserve(report_path)
+                issue = "measurement_error"
+                measurement = measure_attempt(report_path, questions[item["case"]],
+                                              variants[item["variant"]], args, executable, env)
+            except Exception:
+                if not stability:
+                    raise
+                measurement = failed_attempt(attempt, issue)
+        elif measurement is None:
             measurement = {"benchmark_eligible": False, "issues": ["missing_native_report"], "quality": None}
         row = {**item, "native_exit_code": returncode, "measurement": measurement,
                "pre_model_searches": variants[item["variant"]]["pre_model_searches"]}
