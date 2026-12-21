@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.10.22
+
+- `/sofa:readiness`: the item `folder-routers` no longer reports a folder in the Proofs folder that `docs/adlc.md` section 1 names (D-12657, 2026-12-17). With no `Proofs folder` row, or with a value that is not a folder of the repository, the item reports each code folder as before. The item `router-length` still reads the routers that exist in the Proofs folder. The designer and the reviewer follow the same exception. The template line "A new folder in a PR" of section 4 names it, and a migration step changes that line in an installed `docs/adlc.md`.
+
 ## 22.10.21
 
 - `sofa-people add` can update a person page or the hub page when an entry of its `sources` starts with a key other than `resource` (D-12710). Before, it exited 1 with `None is not of type 'string'`, and left a raw file, its Source page and each person page that it wrote before the stop, with no change in the state store, or it removed the keys `id`, `title` and `last_modified` of an entry. No page has lost a resource in the runs that stopped. `sofa-people sync` wrote an empty text for such an entry into the state store: after the update, run `sofa-people sync` 1 time in a folder that has the current person pages (D-12713). If a run of `add` stopped with that error, keep the files and run `add` again with the same batch. This also writes the state store.

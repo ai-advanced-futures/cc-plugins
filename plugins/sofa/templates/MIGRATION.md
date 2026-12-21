@@ -6,6 +6,17 @@ When a step adds a row to section 9, write the date of today in the column `Date
 
 The floor configuration `.claude/sofa-floor.json` has its own revision, not a step of this file. To move it from revision 1 to revision 2 (sofa 22.6.131, PLAN-STORY-667): first update the sofa plugin on each station of the factory, because an older plugin stops on a revision 2 file. Then run `sofa-state floor migrate --write` in a worktree, and merge the file in a PR.
 
+## 45 → 46
+<!-- step: router-skips-proofs -->
+
+Nobody reads a router in each proof folder, so the router rule leaves out the Proofs folder of section 1 and each folder below it. The old text sent each new folder of a PR to the designer, also a proof folder. This step changes only 1 line of section 4, and section 9. It starts no session.
+
+1. Section 4, the line that starts with `- A new folder in a PR`: replace the old text with the new text. Skip this item when the line already has the words `except a folder in the Proofs folder`, or when the team has no such line.
+   - Old: `- A new folder in a PR → designer (router).`
+   - New: `- A new folder in a PR → designer (router), except a folder in the Proofs folder of section 1.`
+2. Section 9: add the row `Migrated to sofa template version 46; a folder in the Proofs folder needs no router`.
+3. Set `<!-- sofa-template-version: 46 -->`.
+
 ## 44 → 45
 <!-- step: spec-learn-then-remove -->
 
