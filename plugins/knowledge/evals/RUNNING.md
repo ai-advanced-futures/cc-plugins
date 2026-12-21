@@ -155,6 +155,17 @@ no real-graph set and no result of one.
 field. The file names the commit of the graphs, has a development part and a final part, and
 holds its own minimum counts. Each fact names a page as `<graph>:/<path>` and quotes it.
 
+A set with `schema_version` 2 also has `graph_archive`: the path of `<archive>` from the top folder
+of the repository, and its sha256. `<archive>` is a gzip tar file of the registry and the local
+graphs at `graph_commit`. A run stages the graphs from this file, so the staged bytes do not depend
+on the version of git. The check compares each member with the commit. Keep the archive outside
+each graph folder and outside each published path. In a schema 2 set, `minimums` also lists the
+`shapes` of each part. Make the archive with:
+
+```bash
+$ git archive --format=tar <graph commit> -- .claude/knowledge.json <graph folder> <graph folder> | gzip -n -9 > <archive>
+```
+
 Print the counts of a part. This command also checks the set, and it starts no model:
 
 ```bash
@@ -193,6 +204,58 @@ $ python3 plugins/knowledge/evals/benchmark_report.py <output folder> --private-
 The summary has no question text, answer, judge reason, local path or session ID. It
 refuses an unfinished run. Compare 2 results only when `set_hash` and `graph_commit` are
 the same.
+
+### Measure the stability of each question
+
+The answer model and the judges are not deterministic, so the result of a question can change
+from run to run. A stability run asks each question of both parts 5 times with each reader.
+Print its count of answer sessions and judge sessions first. This command starts no model:
+
+```bash
+$ python3 plugins/knowledge/evals/benchmark.py plan --set <set folder> --stability
+```
+
+The next command starts live model calls, so run it only on an explicit request:
+
+```bash
+$ python3 plugins/knowledge/evals/benchmark.py run-stability --set <set folder> --expected-model SERVED_MODEL_ID --output <output folder>
+```
+
+- The run has 1 form. It refuses `--case`, `--part`, `--runs` and `--variant`.
+- `set.json` must be the same as on `origin/main`, and `--output` must be outside the repository.
+- A failed attempt is an outcome of this run, so the run continues. After 3 failed attempts in a
+  row it stops. Fix the cause, then repeat the command with `--resume`.
+- An interrupted attempt is not run again. `--resume` records it as a failed attempt.
+
+Write the outcome of each run to a new JSON file:
+
+```bash
+$ python3 plugins/knowledge/evals/benchmark_report.py <output folder> --stability-summary <file>
+```
+
+An outcome is `true` when the answer has each key fact and makes no forbidden claim, `false` when
+not, and `null` for a failed attempt. A missing context fact does not change the outcome. The file
+has no question text, answer, judge reason, local path or session ID.
+
+### Make a set of stable questions
+
+`select-stable` writes a new set to `<new set folder>`. It starts no model:
+
+```bash
+$ python3 plugins/knowledge/evals/benchmark.py select-stable --source <set folder> <summary file> --graph-archive <archive> --name <new set name> --targets '<json>' --output <new set folder>
+```
+
+- `--source`: 1 set and the stability summary of its run. Repeat the option for each source set.
+  All summaries must have the same graph commit, reader, runner and models.
+- `--targets`: for `development` and for `final`, the numbers `questions`, `per_graph`,
+  `cross_graph` and `shapes`. `questions` is exact. `shapes` is the count for each question shape.
+- `--exclude`: the ID of a question that the new set must not take. Repeat the option for each ID.
+- `--graph-archive`: the archive of the graphs. The set and the archive are both in the repository.
+
+A question is a candidate only when each of its runs has the outcome `true`. The other targets only
+choose between candidates, and the command prints each target that the new set does not reach. When
+a part has fewer candidates than `questions`, the command writes no set, and prints the shortfall
+of each part. Each question keeps its part, and `source_id` gives its ID in its source set.
 
 ## Check grading before a benchmark
 

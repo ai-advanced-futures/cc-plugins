@@ -15,6 +15,10 @@ PERFORMANCE = ("answer_seconds", "tool_calls", "model_turns", "subagent_starts",
 TOKENS = TOKEN_FIELDS
 PRIVATE_RECORD = ("set", "part", "set_hash", "graph_commit", "reader_version", "runtime_hash", "runner_hash",
                   "answer_model", "judge_model", "runs_per_question")
+STABILITY_RECORD = ("set", "set_hash", "graph_commit", "reader_version", "runtime_hash", "reader_hash", "runner_hash",
+                    "answer_model", "judge_model", "runs_per_question")
+# A context fact is not required, so its grade does not change the outcome of an attempt.
+REQUIRED = ("accuracy", "fact-", "forbidden-")
 GRADES = {"fact-": ("key_facts", "passed"), "context-": ("context_facts", "passed"),
           "forbidden-": ("forbidden_claims", "made")}
 MEDIANS = {"cost_usd": lambda m: m["answer_cost_usd"], "tokens": lambda m: sum(m["tokens"][key] for key in TOKENS),
@@ -113,10 +117,8 @@ def private_group(rows):
     return result
 
 
-def private_summary(config, rows):
-    """Reduce a finished run of a real set to IDs, counts and medians. Copy no text of a question or an answer."""
-    if "set" not in config:
-        raise ValueError("A private summary needs a run of a real set")
+def require_finished(config, rows):
+    """A summary needs each planned attempt 1 time, and 1 complete attempt or more."""
     keys = [(row["variant"], row["case"], row["repetition"]) for row in rows]
     if len(set(keys)) != len(keys):
         raise ValueError("Duplicate attempts; a repeated run must not replace an earlier result")
@@ -125,6 +127,13 @@ def private_summary(config, rows):
         raise ValueError(f"The run is not finished: {len(keys)} attempts, {len(expected)} required")
     if not any(row["measurement"].get("benchmark_eligible") for row in rows):
         raise ValueError("The run has no complete attempt")
+
+
+def private_summary(config, rows):
+    """Reduce a finished run of a real set to IDs, counts and medians. Copy no text of a question or an answer."""
+    if "set" not in config:
+        raise ValueError("A private summary needs a run of a real set")
+    require_finished(config, rows)
     variants, cases = defaultdict(list), defaultdict(lambda: defaultdict(list))
     for row in rows:
         variants[row["variant"]].append(row)
@@ -133,6 +142,27 @@ def private_summary(config, rows):
             "variants": {name: private_group(group) for name, group in sorted(variants.items())},
             "questions": {case: {name: private_group(group) for name, group in sorted(groups.items())}
                           for case, groups in sorted(cases.items())}}
+
+
+def outcome(row):
+    """True when the answer has each key fact and no forbidden claim, False when not, None for a failed attempt."""
+    if not row["measurement"].get("benchmark_eligible"):
+        return None
+    return all(passed for grader, passed in row["grades"].items() if grader.startswith(REQUIRED))
+
+
+def stability_summary(config, rows):
+    """Reduce a finished stability run to 1 outcome for each run. Copy no text of a question or an answer."""
+    if config.get("mode") != "stability":
+        raise ValueError("A stability summary needs a run of run-stability")
+    require_finished(config, rows)
+    questions = defaultdict(lambda: defaultdict(dict))
+    for row in rows:
+        questions[row["case"]][row["variant"]][row["repetition"]] = outcome(row)
+    return {**{key: config[key] for key in STABILITY_RECORD}, "date": min(row["date"] for row in rows),
+            "questions": {case: {name: {"runs": [runs[number] for number in sorted(runs)]}
+                                 for name, runs in sorted(variants.items())}
+                          for case, variants in sorted(questions.items())}}
 
 
 def private_report(summary):
@@ -170,6 +200,8 @@ def main():
     form.add_argument("--readme-table", action="store_true")
     form.add_argument("--private-summary", type=Path, metavar="FILE",
                       help="Write the counts and medians of a real-set run to a new JSON file, and print its Markdown form.")
+    form.add_argument("--stability-summary", type=Path, metavar="FILE",
+                      help="Write the outcome of each run of a stability run to a new JSON file.")
     args = parser.parse_args()
     try:
         config = json.loads((args.experiment / "experiment.json").read_text())
@@ -179,6 +211,12 @@ def main():
             with args.private_summary.open("x") as stream:
                 stream.write(json.dumps(summary, indent=2) + "\n")
             print(private_report(summary), end="")
+            return 0
+        if args.stability_summary:
+            summary = stability_summary(config, rows)
+            with args.stability_summary.open("x") as stream:
+                stream.write(json.dumps(summary, indent=2) + "\n")
+            print(f"Wrote the outcomes of {len(summary['questions'])} questions.")
             return 0
         summary = summarize(config, rows)
         print(readme_table(summary) if args.readme_table else json.dumps(summary, indent=2))

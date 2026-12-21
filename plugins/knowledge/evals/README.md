@@ -176,3 +176,9 @@ $ python3 plugins/knowledge/evals/benchmark.py plan --set <set folder> --part de
 
 `run-real` starts the live run, with `--set`, `--part` and `--output`. See
 [Real-graph sets](RUNNING.md#real-graph-sets) for each option and the rules of the 2 parts.
+
+`run-stability` asks each question 5 times with each reader, and `benchmark_report.py
+--stability-summary` writes the outcome of each run. `select-stable` then makes a new set of the
+questions that have the expected answer in each run. A set with `schema_version` 2 names a
+`graph_archive`, `<archive>`, and its run stages the graphs from that file. See
+[Measure the stability of each question](RUNNING.md#measure-the-stability-of-each-question).

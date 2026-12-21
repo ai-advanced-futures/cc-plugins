@@ -3,6 +3,8 @@
 The default command plans only. Only refresh-benchmarks can run benchmark-1.
 Each native invocation is one fresh attempt. There are no automatic retries.
 run-real measures the questions of a private set (--set) on the graphs of 1 commit.
+run-stability asks each question of a private set 5 times with each reader, and
+select-stable writes a new set from the outcomes; select-stable starts no model.
 """
 from __future__ import annotations
 
@@ -34,6 +36,11 @@ DATASETS = tuple(SPECS)
 IGNORED = {"eval", "evals", "tests", "__pycache__", ".pytest_cache", ".git", ".venv"}
 SNAPSHOT_FILES = {"kq.py.txt": "scripts/kq.py", "kq.json": "scripts/kq.json",
                   "skill.md.txt": "skills/ask-fast/SKILL.md", "reader.md.txt": "agents/reader-s.md"}
+RELEASE_FILES = {".claude-plugin/plugin.json", "CHANGELOG.md"}
+STABILITY = "stability"
+# A stability run keeps a failed attempt as an outcome. This many in a row show a fault outside the question.
+FAILURES_IN_A_ROW = 3
+SELECT_OPTIONS = ("source", "exclude", "name", "targets", "graph_archive")
 
 
 def load_variants():
@@ -61,6 +68,12 @@ def digest_files(root, paths):
         digest.update(path.relative_to(root).as_posix().encode() + b"\0")
         digest.update(path.read_bytes() + b"\0")
     return digest.hexdigest()
+
+
+def reader_hash():
+    """The hash of the runtime files with no file that each release changes, so 2 releases of 1 reader compare."""
+    return digest_files(PLUGIN, [path for path in runtime_files(PLUGIN)
+                                 if path.relative_to(PLUGIN).as_posix() not in RELEASE_FILES])
 
 
 def variant_ready(variant):
@@ -266,9 +279,15 @@ def experiment_config(args, dataset_dir, data, variants):
     if args.set:
         manifest = json.loads((PLUGIN / ".claude-plugin/plugin.json").read_text())
         config.update(set=data["set"], part=args.part, graph_commit=data["graph_commit"],
-                      set_hash=hashlib.sha256((dataset_dir / real_set.SET_FILE).read_bytes()).hexdigest(),
+                      set_hash=real_set.sha256((dataset_dir / real_set.SET_FILE).read_bytes()),
                       reader_version=manifest["version"])
+        if args.stability:
+            config.update(mode=STABILITY, reader_hash=reader_hash())
     return config
+
+
+def today():
+    return datetime.now(timezone.utc).date().isoformat()
 
 
 def append_row(path, row):
@@ -332,7 +351,7 @@ def run_experiment(args, dataset_dir, data, variants):
         if output.is_relative_to(args.repo) or output.is_relative_to(real_set.top_folder(dataset_dir)):
             raise ValueError("Put benchmark output outside the repository of the set, because it holds private text")
         # Read the graphs before the output folder exists, so a missing graph leaves nothing behind.
-        archive = real_set.graph_archive(args.repo, data["graph_commit"])
+        archive = real_set.set_archive(args.repo, data)
     config = experiment_config(args, dataset_dir, data, variants)
     config["toolchain"] = toolchain_record()
     env = child_environment(args.claude_defaults)
@@ -360,16 +379,23 @@ def run_experiment(args, dataset_dir, data, variants):
         return 0
     journal = output / "attempts.jsonl"
     done = [json.loads(line) for line in journal.read_text().splitlines()] if journal.is_file() else []
-    if any(not row["measurement"].get("benchmark_eligible") for row in done):
+    stability = config.get("mode") == STABILITY
+    if not stability and any(not row["measurement"].get("benchmark_eligible") for row in done):
         raise ValueError("An earlier attempt has invalid measurements; retain it and start a new experiment")
     keys = {(r["variant"], r["case"], r["repetition"]) for r in done}
     questions = {question["id"]: question for question in data["questions"]}
+    failures = 0
     for index, item in enumerate(config["schedule"], 1):
         key = (item["variant"], item["case"], item["repetition"])
         if key in keys:
             continue
         attempt = output / "attempts" / f"{index:05d}"
         # A directory without a journal row is an interrupted attempt; never spend again silently.
+        if stability and attempt.is_dir():
+            append_row(journal, {**item, "native_exit_code": None, "date": today(),
+                                 "measurement": {"benchmark_eligible": False, "issues": ["interrupted"], "quality": None},
+                                 "pre_model_searches": variants[item["variant"]]["pre_model_searches"]})
+            continue
         attempt.mkdir(parents=True, exist_ok=False)
         command = native_command(executable, output / "plugins" / item["variant"], item["case"], attempt,
                                  args.model, args.judge_model, args.claude_defaults)
@@ -397,22 +423,28 @@ def run_experiment(args, dataset_dir, data, variants):
                "pre_model_searches": variants[item["variant"]]["pre_model_searches"]}
         if args.set:
             # The private summary reads only the journal and the experiment record, no answer and no reason.
-            row["date"] = datetime.now(timezone.utc).date().isoformat()
+            row["date"] = today()
             if measurement["benchmark_eligible"]:
                 checked = json.loads((attempt / "checked-grading/result.json").read_text())
                 row["grades"] = {grader["name"]: grader["passed"] for grader in checked["graders"]}
         append_row(journal, row)
         print(f"{index}/{len(config['schedule'])} {item['variant']} {item['case']}: "
               f"{measurement.get('issues', [])}", flush=True)
-        if not measurement["benchmark_eligible"]:
+        if measurement["benchmark_eligible"]:
+            failures = 0
+            continue
+        failures += 1
+        if not stability:
             return 1
+        if failures == FAILURES_IN_A_ROW:
+            raise ValueError(f"{failures} attempts in a row failed; fix the cause, then continue with --resume")
     return 0
 
 
 def load_real_set(args, variants):
     """Check the set and the rules of its part. Return the selected questions; start no model."""
-    if args.command not in ("plan", "run-real"):
-        raise ValueError("--set goes only with plan or run-real")
+    if args.command not in ("plan", "run-real", "run-stability"):
+        raise ValueError("--set goes only with plan, run-real or run-stability")
     if not args.part:
         raise ValueError("--set needs --part development or --part final")
     if any(variant["source"] == "snapshot" for variant in variants.values()):
@@ -420,6 +452,10 @@ def load_real_set(args, variants):
     args.set = args.set.resolve()
     args.repo = real_set.top_folder(args.repo or args.set)
     data = real_set.check_real_set(args.set, args.repo)
+    if args.stability:
+        if args.command == "run-stability":
+            real_set.require_frozen(args.set, args.repo, "the stability run")
+        return args.set, {**data, "dataset": data["kind"]}
     questions = [question for question in data["questions"] if question["part"] == args.part]
     if args.part == "final":
         if args.case or args.runs != RUNS:
@@ -430,13 +466,55 @@ def load_real_set(args, variants):
     return args.set, {**data, "dataset": data["kind"], "questions": questions}
 
 
+def report_faults(error):
+    """Print 1 line for each fault."""
+    for line in str(error).splitlines() or [type(error).__name__]:
+        print(f"ERROR: {line}", file=sys.stderr)
+    return 1
+
+
+def stability_options(args):
+    """Set the fixed options of a stability run. It has 1 form, so 2 runs always compare."""
+    if not args.set or args.command not in ("plan", "run-stability"):
+        raise ValueError("a stability run needs --set, and --stability goes only with plan")
+    given = [f"--{name}" for name in ("case", "part", "runs", "variant") if getattr(args, name)]
+    if given:
+        raise ValueError(f"a stability run asks each question of both parts {real_set.STABILITY_RUNS} times with "
+                         f"each reader, so it takes no {', '.join(given)}")
+    args.part, args.runs, args.variant = "all", real_set.STABILITY_RUNS, list(real_set.STABILITY_VARIANTS)
+
+
+def select_stable(args):
+    """Write the new set of stable questions, after the check of the full set."""
+    missing = [f"--{name.replace('_', '-')}" for name in SELECT_OPTIONS
+               if name != "exclude" and not getattr(args, name)] + ([] if args.output else ["--output"])
+    if missing:
+        raise ValueError(f"select-stable needs {', '.join(missing)}")
+    sources = [(Path(folder), Path(summary)) for folder, summary in args.source]
+    repo = real_set.top_folder(args.repo or sources[0][0])
+    data, unmet = real_set.selected_set(args.name, sources, json.loads(args.targets),
+                                        list(dict.fromkeys(args.exclude or [])), args.graph_archive, repo)
+    # Check the set before it is on the disk, so a fault leaves no set.
+    real_set.check_set_data(data, args.output, repo)
+    args.output.mkdir(parents=True, exist_ok=True)
+    content = (json.dumps(data, indent=2, ensure_ascii=False) + "\n").encode()
+    with (args.output / real_set.SET_FILE).open("xb") as stream:
+        stream.write(content)
+    print(json.dumps({"set": data["set"], "set_hash": real_set.sha256(content), "minimums": data["minimums"],
+                      "unmet_targets": unmet, "starts_models": False}, indent=2))
+    return 0
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", nargs="?", default="plan",
-                        choices=("plan", "run-smoke", "run-tuning", "refresh-benchmarks", "run-real"))
+                        choices=("plan", "run-smoke", "run-tuning", "refresh-benchmarks", "run-real",
+                                 "run-stability", "select-stable"))
     parser.add_argument("--dataset", choices=tuple(DATASETS), default="smoke-1", help="Dataset for plan only.")
-    parser.add_argument("--set", type=Path, help="The folder of a private real-graph set; for plan and run-real.")
-    parser.add_argument("--part", choices=tuple(real_set.PARTS), help="The part of the set; required with --set.")
+    parser.add_argument("--set", type=Path, help="The folder of a private real-graph set; for plan, run-real and run-stability.")
+    parser.add_argument("--part", choices=tuple(real_set.PARTS), help="The part of the set; required with --set, but not for a stability run.")
+    parser.add_argument("--stability", action="store_true",
+                        help="For plan with --set: print the counts of a stability run of the set.")
     parser.add_argument("--repo", type=Path,
                         help="The repository that holds the graph commit; by default the repository of the set.")
     parser.add_argument("--variant", action="append", choices=tuple(load_variants()))
@@ -452,11 +530,32 @@ def main():
                         help="The exact served model ID required for every checked judge response.")
     parser.add_argument("--expected-model", action="append", default=[])
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--source", nargs=2, action="append", metavar=("SET_FOLDER", "SUMMARY"),
+                        help="For select-stable: 1 set and the stability summary of its run. Repeat it for each source.")
+    parser.add_argument("--exclude", action="append", metavar="QUESTION_ID",
+                        help="For select-stable: a question of a source that the new set must not take.")
+    parser.add_argument("--name", help="For select-stable: the name of the new set.")
+    parser.add_argument("--targets", metavar="JSON",
+                        help="For select-stable: questions, per_graph, cross_graph and shapes for each part.")
+    parser.add_argument("--graph-archive", type=Path, metavar="ARCHIVE",
+                        help="For select-stable: the gzip tar file of the graphs at the graph commit.")
     parser.add_argument("--resume", action="store_true")
     parser.add_argument("--prepare-only", action="store_true", help="Write native cases; start no models.")
     args = parser.parse_args()
     selected = {"run-smoke": "smoke-1", "run-tuning": "tuning-1", "refresh-benchmarks": "benchmark-1"}
     dataset = selected.get(args.command, args.dataset)
+    try:
+        if args.command == "select-stable":
+            if args.set or args.part or args.case or args.runs or args.variant or args.stability:
+                raise ValueError("select-stable takes its sets only from --source")
+            return select_stable(args)
+        if any(getattr(args, name) for name in SELECT_OPTIONS):
+            raise ValueError("--source, --exclude, --name, --targets and --graph-archive go only with select-stable")
+        args.stability = args.stability or args.command == "run-stability"
+        if args.stability:
+            stability_options(args)
+    except (OSError, ValueError, KeyError) as error:
+        return report_faults(error)
     if args.runs is None:
         args.runs = 1 if args.set and args.part == "development" else RUNS
     variants = load_variants()
@@ -481,9 +580,12 @@ def main():
             counts = ({"set": data["set"], "part": args.part, "graph_commit": data["graph_commit"],
                        "questions_per_graph": dict(Counter(q["graph"] for q in data["questions"]))}
                       if args.set else {"dataset": dataset, "content_pages": data["content_pages"]})
+            attempts = len(data["questions"]) * args.runs * len(variants)
+            if args.stability:
+                counts.update(answer_sessions=attempts, judge_sessions=attempts * checked_grading.JUDGES)
             print(json.dumps({**counts,
                               "questions": len(data["questions"]), "runs_per_question": args.runs,
-                              "attempts": len(data["questions"]) * args.runs * len(variants),
+                              "attempts": attempts,
                               "variants": {name: variant_ready(v) or "ready" for name, v in variants.items()},
                               "starts_models": False}, indent=2))
             return 0
@@ -491,8 +593,7 @@ def main():
             parser.error("Set --output to a new folder for this experiment")
         return run_experiment(args, dataset_dir, data, variants)
     except (OSError, ValueError, KeyError) as error:
-        print(f"ERROR: {error}", file=sys.stderr)
-        return 1
+        return report_faults(error)
 
 
 if __name__ == "__main__":
