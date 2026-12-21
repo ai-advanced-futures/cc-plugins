@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.2.51
+
+- `benchmark.py run-stability` goes on when an attempt reaches the time limit of 30 minutes, or when the runner cannot save or measure its records. It records a failed attempt, writes the error to `attempt-error.txt` in the folder of the attempt, and stops after 3 failed attempts in a row. `run-real` still stops at the first such attempt.
+
 ## 2.2.50
 
 - The benchmark runner can measure how stable each question of a private set is, and make a new set of the stable questions.
