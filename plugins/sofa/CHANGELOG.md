@@ -1,5 +1,10 @@
 # Changelog
 
+## 22.10.23
+
+- The orchestrator role gives the safe steps for a worktree that a stopped story station left locked: prove that the process ended, unlock, then a plain remove, never `--force`. Before a remove, it also reads the ignored files, because the remove deletes them with no warning.
+- The status check of the orchestrator finds open rows that wait for a PR that is already merged or closed, also a row that names only the story. It does the next step, or sends the holder 1 `TASK`.
+
 ## 22.10.22
 
 - `/sofa:readiness`: the item `folder-routers` no longer reports a folder in the Proofs folder that `docs/adlc.md` section 1 names (D-12657, 2026-12-17). With no `Proofs folder` row, or with a value that is not a folder of the repository, the item reports each code folder as before. The item `router-length` still reads the routers that exist in the Proofs folder. The designer and the reviewer follow the same exception. The template line "A new folder in a PR" of section 4 names it, and a migration step changes that line in an installed `docs/adlc.md`.
