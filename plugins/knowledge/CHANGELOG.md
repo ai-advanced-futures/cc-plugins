@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.3.0
+
+- The generic knowledge graph can live on its own branch (`context/knowledge`), with no pull request for each learn. `/knowledge:setup` asks where to keep the graph, and for the branch it moves the graph: it pushes the branch, stops tracking the graph files, adds the ignore lines, and writes the key `branch` in `.claude/knowledge.json`. The person commits and merges that change. `/knowledge:learn` and `/knowledge:forget` save their changes to the branch as their last step, and ask first about changes that no learn saved. New hooks: the session start recommends `/knowledge:setup` until the person chooses, and syncs the copy of the graph; `EnterWorktree` makes the copy in a new worktree; the stop hook tells the session about changes that no learn saved. `CC_PLUGINS_KNOWLEDGE_KNOWLEDGE_BRANCH_ENABLED=0` turns these hooks off. `registry.add` now keeps the other keys of an entry.
+
 ## 2.2.52
 
 - The benchmark reads the saved session time of Claude Code 2.1.353, as it does for 2.1.323 and 2.1.325. Before, each attempt with 2.1.353 failed with `answer_duration_unavailable`. Another version still has no time when its session has a saved state.
