@@ -752,7 +752,7 @@ def running_gate(root):
 
     A `started` row is a running merge gate only with the 4 conditions of `gate_state` in `sofa_state.py`: the merge lease
     did not expire, the row has the holder of the merge lease, the row has its generation, and the holder process runs.
-    `gate_state` runs `ps` for each row, so this function has its own check, which runs `ps` 1 time.
+    `gate_state` runs `ps` for each row, so this function calls `gate_runs` of that file and runs `ps` 1 time.
 
     Only values with a strict form leave this function: `pr` is an integer from 1 to 999999999, `gate` matches GATE_NAME and
     `started_at` matches GATE_TIME, each in full. A row with another value is dropped. The holder, the inputs and the detail
@@ -772,34 +772,35 @@ def running_gate(root):
                              "AND name IN ('gate_results', 'merge_lease')").fetchall()
         if len(tables) < 2:
             return None  # an older store: not an error
-        lease = con.execute("SELECT holder_pid, holder_start, generation, expires_at FROM merge_lease "
-                            "WHERE id = 1").fetchone()
         rows = con.execute("SELECT pr, gate, started_at, holder, lease_generation FROM gate_results "
                            "WHERE result = 'started'").fetchall()
+        if not rows:
+            return None
+        state = _load("sofa_state", "sofa-state")
+        lease = state.lease_row(con)
     finally:
         con.close()
-    if lease is None or not rows:
+    if lease is None:
         return None
-    state = _load("sofa_state", "sofa-state")
     try:
         live = state.lease_live(lease, state.now_iso())
     except (TypeError, ValueError):  # an `expires_at` that is not a time
         return None
     if not live:
         return None
-    holder = state.holder_text(lease["holder_pid"], lease["holder_start"])
+    start = state.process_start(lease["holder_pid"])
     latest: dict = {}
     for row in rows:
         pr, gate, since = row["pr"], row["gate"], row["started_at"]
-        if row["holder"] != holder or row["lease_generation"] != lease["generation"]:
-            continue
         if not (_is_int(pr) and 1 <= pr <= 999999999 and isinstance(gate, str) and GATE_NAME.fullmatch(gate)
                 and isinstance(since, str) and GATE_TIME.fullmatch(since)):
+            continue
+        if not state.gate_runs(row, lease, start):
             continue
         latest[pr, gate] = max(since, latest.get((pr, gate), ""))
     # The gates of 1 PR often start in the same second: `pr` and `gate` keep the cut the same at each read.
     kept = sorted(sorted(latest), key=latest.__getitem__, reverse=True)[:GATES_MAX]
-    if not kept or not state.process_alive(lease["holder_pid"], lease["holder_start"]):
+    if not kept:
         return None
     return {"gates": [{"pr": pr, "gate": gate, "since": latest[pr, gate]} for pr, gate in sorted(kept)]}
 

@@ -31,7 +31,7 @@
 # `--by decision-judge` and `--by hitl` get no warning, and `--by architect` skips the subject `ADR` only.
 # `decision risky --id <D-id>` prints the same subjects of a stored row, joined with `, `, or nothing, and exits 0 (exit 1 for an id that is not in the store).
 # `--level`, `--confidence`, `--reversibility` and `--visibility` take only the values of the decision tables (`detail|middle|direction`, `high|medium|low`, `reversible|hard to reverse|irreversible`, `visible|hidden`); another value exits 2 and writes nothing.
-# The merge lease and the gate results (PLAN-STORY-896, ADR-0038): the holder of the merge lease is the first process above the call whose first command word has the base name `claude`, as its process ID and its `ps -o lstart=` start time; with no such process, each `lease` and `gate` write exits 1.
+# The merge lease and the gate results (PLAN-STORY-896, ADR-0038): the holder of the merge lease is the first process above the call whose first command word has the base name `claude`, as its process ID and its start time in UTC, `2026-12-21T17:16:37Z` (an older sofa stored the text of `ps -o lstart=`; `same_start` compares both forms, PLAN-STORY-1316); with no such process, each `lease` and `gate` write exits 1.
 # `lease take --station <name> [--ttl 60m]` reads and writes in 1 `BEGIN IMMEDIATE` transaction: it takes the 1 row of `merge_lease` when the row is empty, expired, of a process that is gone, or of the caller; another holder gets the next generation, and the caller keeps its generation.
 # Else it exits 3.
 # In the same transaction it writes the row of the caller in `merge_lease_holders` and removes only the rows of processes that are gone (D-10393).
@@ -356,7 +356,6 @@ file would hold a known private value (a session id, a path, a person login or a
 
 import argparse
 import bisect
-import calendar
 import hashlib
 import json
 import math
@@ -4962,19 +4961,52 @@ GATE_KEEP_DAYS = 14
 LEASE_PROCESS = "claude"
 
 
-def ps_line(pid, fields):
+def ps_line(pid, fields, env=None):
     """The `ps` output of 1 process, stripped, or None when the process is gone."""
     try:
-        run = subprocess.run(["ps", "-ww", "-o", fields, "-p", str(pid)], capture_output=True, text=True, timeout=10)
+        run = subprocess.run(["ps", "-ww", "-o", fields, "-p", str(pid)], capture_output=True, text=True, timeout=10,
+                             env=env)
     except (OSError, subprocess.TimeoutExpired):
         return None
     out = run.stdout.strip()
     return out if run.returncode == 0 and out else None
 
 
+# The start time of a process in 1 form (PLAN-STORY-1316). The text of `ps -o lstart=` changes with the locale and the
+# time zone of the caller, so `ps` runs in the C locale and in UTC, and the stored value is `2026-12-21T17:16:37Z`. The
+# month names are a table, because `strptime` reads them in the locale of this process. `../hooks/merge-gate-guard.py`
+# has its own copy of `process_start` and `same_start`; a test compares the 2 copies.
+MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+_LSTART = re.compile(rf"[A-Z][a-z]{{2}} +({'|'.join(MONTHS)}) +([0-9]{{1,2}}) ([0-9]{{2}}:[0-9]{{2}}:[0-9]{{2}}) ([0-9]{{4}})")
+_START = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
+
+
 def process_start(pid):
-    """The start time of a process as `ps -o lstart=` gives it, or None when the process is gone."""
-    return ps_line(pid, "lstart=")
+    """The start time of a process as `2026-12-21T17:16:37Z`, or None when the process is gone or `ps` gives another
+    text."""
+    found = _LSTART.fullmatch(ps_line(pid, "lstart=", dict(os.environ, LC_ALL="C", TZ="UTC0")) or "")
+    if found is None:
+        return None
+    month, day, clock, year = found.groups()
+    return f"{year}-{MONTHS.index(month) + 1:02}-{int(day):02}T{clock}Z"
+
+
+def new_form(stored):
+    """True when a stored start time has the form of `process_start`. An older sofa stored the text of `ps`."""
+    return _START.fullmatch(str(stored)) is not None
+
+
+def same_start(stored, start, written_at):
+    """True when the stored start time STORED is of the process that has its process ID now. START is `process_start` of
+    that process, and WRITTEN_AT is the time of the row, or None. The only compare of a stored start time.
+
+    No code reads a text of the old form. The holder had the process ID when it wrote the row, so a process that has
+    the ID now and started before that time is the same process. The 2 seconds are for a small step of the clock."""
+    if start is None:
+        return False
+    if new_form(stored):
+        return stored == start
+    return written_at is None or start <= iso_after(written_at, timedelta(seconds=2))
 
 
 def lease_caller():
@@ -5000,9 +5032,14 @@ def lease_caller():
     raise UsageError(f"no {LEASE_PROCESS} process above this call, so it cannot hold the merge lease; no change")
 
 
-def process_alive(pid, start):
-    """True when a process with this ID and this start time runs."""
-    return process_start(pid) == start
+def process_alive(pid, stored, written_at):
+    """True when the process of a row runs: its process ID, its stored start time and the time of the row."""
+    return same_start(stored, process_start(pid), written_at)
+
+
+def is_caller(pid, stored, written_at, caller):
+    """True when CALLER (the value of `lease_caller`) is the process of a row."""
+    return pid == caller[0] and same_start(stored, caller[1], written_at)
 
 
 def parse_ttl(text):
@@ -5017,8 +5054,10 @@ def iso_after(at, delta):
 
 
 def lease_row(con):
-    return con.execute("SELECT holder_pid, holder_start, station, generation, expires_at FROM merge_lease "
-                       "WHERE id = 1").fetchone()
+    """The merge lease, with `taken_at` of the row of its holder in `merge_lease_holders` (None with no such row)."""
+    return con.execute("SELECT l.holder_pid, l.holder_start, l.station, l.generation, l.expires_at, h.taken_at "
+                       "FROM merge_lease l LEFT JOIN merge_lease_holders h ON h.holder_pid = l.holder_pid "
+                       "AND h.holder_start = l.holder_start WHERE l.id = 1").fetchone()
 
 
 def lease_live(row, at):
@@ -5026,7 +5065,7 @@ def lease_live(row, at):
 
 
 def is_holder(row, caller):
-    return row is not None and (row["holder_pid"], row["holder_start"]) == caller
+    return row is not None and is_caller(row["holder_pid"], row["holder_start"], row["taken_at"], caller)
 
 
 def holder_text(pid, start):
@@ -5754,7 +5793,7 @@ def cmd_lease_take(con, a):
         row = lease_row(con)
         mine = is_holder(row, caller)
         free = (row is None or not lease_live(row, a.at)
-                or not process_alive(row["holder_pid"], row["holder_start"]))
+                or not process_alive(row["holder_pid"], row["holder_start"], row["taken_at"]))
         if not (mine or free):
             con.rollback()
             raise UsageError(f"lease take: the merge lease is held by station {row['station']} (generation "
@@ -5769,9 +5808,9 @@ def cmd_lease_take(con, a):
                     "generation = excluded.generation, expires_at = excluded.expires_at",
                     (caller[0], caller[1], a.station, generation, expires))
         # Only rows of gone processes go away (D-10393); the row of a live process stays, also of an old holder.
-        for old in con.execute("SELECT holder_pid, holder_start FROM merge_lease_holders").fetchall():
-            if (old["holder_pid"], old["holder_start"]) != caller and not process_alive(*old):
-                con.execute("DELETE FROM merge_lease_holders WHERE holder_pid = ? AND holder_start = ?", tuple(old))
+        for old in con.execute("SELECT holder_pid, holder_start, taken_at FROM merge_lease_holders").fetchall():
+            if not is_caller(*old, caller) and not process_alive(*old):
+                con.execute("DELETE FROM merge_lease_holders WHERE holder_pid = ? AND holder_start = ?", tuple(old)[:2])
         con.execute("INSERT INTO merge_lease_holders (holder_pid, holder_start, station, generation, taken_at) "
                     "VALUES (?, ?, ?, ?, ?) ON CONFLICT(holder_pid, holder_start) DO UPDATE SET "
                     "station = excluded.station, generation = excluded.generation, taken_at = excluded.taken_at",
@@ -5818,9 +5857,11 @@ def lease_check_reason(con, at, caller):
     row = lease_row(con)
     if not is_holder(row, caller):
         return "this process does not hold the merge lease"
-    own = con.execute("SELECT generation FROM merge_lease_holders WHERE holder_pid = ? AND holder_start = ?",
-                      caller).fetchone()
-    if own is None or own["generation"] != row["generation"]:
+    # 1 process can have a row of the old form and a row of the new form (PLAN-STORY-1316): the highest generation counts.
+    own = [h["generation"] for h in con.execute("SELECT holder_pid, holder_start, taken_at, generation FROM "
+                                                "merge_lease_holders WHERE holder_pid = ?", (caller[0],))
+           if is_caller(h["holder_pid"], h["holder_start"], h["taken_at"], caller)]
+    if not own or max(own) != row["generation"]:
         return "the generation of the merge lease changed"
     if not lease_live(row, at):
         return f"the merge lease expired at {row['expires_at']}"
@@ -5864,7 +5905,7 @@ def cmd_lease_show(con, a):
     holders = [dict(r) for r in con.execute("SELECT holder_pid, holder_start, station, generation, taken_at "
                                             "FROM merge_lease_holders ORDER BY taken_at")]
     for h in holders:
-        h["alive"] = process_alive(h["holder_pid"], h["holder_start"])
+        h["alive"] = process_alive(h["holder_pid"], h["holder_start"], h["taken_at"])
     out["holders"] = holders
     print(json.dumps(out, indent=2 if not a.json else None, sort_keys=True))
 
@@ -5974,7 +6015,7 @@ def prep_valid(con, at):
     row = lease_row(con)
     if rec is None or row is None or not lease_live(row, at) or row["generation"] != rec["generation"]:
         return None
-    return rec if process_alive(row["holder_pid"], row["holder_start"]) else None
+    return rec if process_alive(row["holder_pid"], row["holder_start"], row["taken_at"]) else None
 
 
 def prep_text(rec):
@@ -6156,6 +6197,19 @@ def cmd_gate_start(con, a):
     print("started")
 
 
+def started_by(row, pid, start):
+    """True when the process PID with the start time START wrote the gate row ROW (`holder` is `<pid>@<start>`)."""
+    holder, _, stored = str(row["holder"]).partition("@")
+    return holder == str(pid) and same_start(stored, start, row["started_at"])
+
+
+def gate_runs(row, lease, start):
+    """True when the holder of LEASE runs, and it wrote the started gate row ROW in the generation of LEASE. START is
+    `process_start` of the holder, from the caller, so a reader of many rows runs `ps` 1 time (the Board)."""
+    return (row["lease_generation"] == lease["generation"] and started_by(row, lease["holder_pid"], start)
+            and same_start(lease["holder_start"], start, lease["taken_at"]))
+
+
 def cmd_gate_end(con, a):
     key = gate_key(a)
     detail = a.detail or ""
@@ -6167,11 +6221,11 @@ def cmd_gate_end(con, a):
     caller = lease_caller()
     con.execute("BEGIN IMMEDIATE")
     try:
-        row = con.execute(f"SELECT result, holder, lease_generation FROM gate_results WHERE {GATE_KEY_SQL}",
+        row = con.execute(f"SELECT result, holder, started_at, lease_generation FROM gate_results WHERE {GATE_KEY_SQL}",
                           key).fetchone()
         if row is None:
             raise UsageError("gate end: no started row for this key; no change", code=3)
-        if row["holder"] != holder_text(*caller):
+        if not started_by(row, *caller):
             raise UsageError("gate end: the row was started by another holder; no change", code=3)
         if row["result"] != "started":
             raise UsageError(f"gate end: the row already ended ({row['result']}); no change", code=3)
@@ -6195,9 +6249,7 @@ def gate_state(con, row, at):
         return row["result"]
     lease = lease_row(con)
     if (row["result"] == "started" and lease is not None and lease_live(lease, at)
-            and row["holder"] == holder_text(lease["holder_pid"], lease["holder_start"])
-            and row["lease_generation"] == lease["generation"]
-            and process_alive(lease["holder_pid"], lease["holder_start"])):
+            and gate_runs(row, lease, process_start(lease["holder_pid"]))):
         return "running"
     return "unfinished"
 
@@ -9354,23 +9406,14 @@ EVIDENCE_MAX = 5
 CHILD_WORK_MAX = 10
 
 
-def start_order(start):
-    """A sort key of a `ps -o lstart=` start time (1-second steps), or None when the text does not parse."""
-    try:
-        return calendar.timegm(time.strptime(" ".join(start.split()), "%a %b %d %H:%M:%S %Y"))
-    except (ValueError, AttributeError):
-        return None
-
-
 def started_after(a_pid, a_start, b_pid, b_start):
-    """True when process A started after process B. 2 starts in the same second: the higher process ID is newer. A
-    start time that does not parse is never newer, so it takes no attempt."""
-    a, b = start_order(a_start), start_order(b_start)
-    if a is None:
+    """True when process A started after process B (2 values of `process_start`, which sort as text). 2 starts in the
+    same second: the higher process ID is newer. A start of None is never newer, so it takes no attempt."""
+    if a_start is None:
         return False
-    if b is None:
+    if b_start is None:
         return True
-    return a > b or (a == b and a_pid > b_pid)
+    return (a_start, a_pid) > (b_start, b_pid)
 
 
 def gate_on(con, station):
@@ -9396,13 +9439,18 @@ def open_attempt(con, station):
                        (station,)).fetchone()
 
 
+def holds_attempt(row, caller):
+    """True when CALLER is the process of the attempt ROW (None: no open attempt)."""
+    return row is not None and is_caller(row["holder_pid"], row["holder_start"], row["opened_at"], caller)
+
+
 def attempt_gate(con, station, caller):
     """The gate of 1 write. The caller holds the write lock. Exit 3 when the gate of STATION is on, the caller is
     known, the station has an open attempt, and the caller is not its holder."""
     if not gate_on(con, station) or caller is None:
         return
     row = open_attempt(con, station)
-    if row is None or (row["holder_pid"], row["holder_start"]) == tuple(caller):
+    if row is None or holds_attempt(row, caller):
         return
     raise UsageError(f"stale attempt: {station} generation {row['generation']} is open; this process is not its "
                      "holder; nothing written", 3)
@@ -9417,9 +9465,10 @@ def item_station(con, item_id, session=None):
 
 
 def cmd_attempt_open(con, a):
-    """Open the attempt of a station for this process. The holder of the open attempt writes nothing. A gone holder
-    or a holder that started before the caller: the next generation, and the older row closes as superseded. A live
-    holder that started after the caller: exit 3, nothing written."""
+    """Open the attempt of a station for this process. The holder of the open attempt keeps its generation, and it
+    writes only its start time, when the row has the old form (PLAN-STORY-1316). A gone holder or a holder that started
+    before the caller: the next generation, and the older row closes as superseded. A live holder that started after the
+    caller: exit 3, nothing written."""
     if not _NAME.fullmatch(a.station):
         raise UsageError(f"--station {plain(a.station)} is not a session name; nothing written", 2)
     try:
@@ -9430,12 +9479,15 @@ def cmd_attempt_open(con, a):
     con.execute("BEGIN IMMEDIATE")
     try:
         row = open_attempt(con, a.station)
-        if row is not None and (row["holder_pid"], row["holder_start"]) == tuple(caller):
-            con.rollback()
+        if holds_attempt(row, caller):
+            con.execute("UPDATE attempts SET holder_start = ? WHERE station = ? AND generation = ? AND holder_start <> ?",
+                        (caller[1], a.station, row["generation"], caller[1]))
+            con.commit()
             print(f"generation {row['generation']}")
             return
-        if (row is not None and process_alive(row["holder_pid"], row["holder_start"])
-                and not started_after(caller[0], caller[1], row["holder_pid"], row["holder_start"])):
+        live = process_start(row["holder_pid"]) if row is not None else None
+        if (row is not None and same_start(row["holder_start"], live, row["opened_at"])
+                and not started_after(caller[0], caller[1], row["holder_pid"], live)):
             raise UsageError(f"attempt open: {a.station} generation {row['generation']} is held by a newer live "
                              "process; nothing written", 3)
         top = con.execute("SELECT MAX(generation) FROM attempts WHERE station = ?", (a.station,)).fetchone()[0]
@@ -9463,7 +9515,7 @@ def cmd_attempt_show(con, a):
         caller = None
     if caller is None:
         me = "none"
-    elif row is not None and (row["holder_pid"], row["holder_start"]) == tuple(caller):
+    elif holds_attempt(row, caller):
         me = "holder"
     else:
         me = "not-holder"

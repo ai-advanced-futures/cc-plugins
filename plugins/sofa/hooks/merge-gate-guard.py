@@ -23,6 +23,7 @@ import re
 import sqlite3
 import subprocess
 import sys
+from datetime import datetime, timedelta
 
 LEASE_PROCESS = "claude"
 META = set("|&;<>$`(){}'\"\\\n\r")
@@ -37,13 +38,41 @@ def refuse(why):
     sys.exit(2)
 
 
-def ps_line(pid, fields):
+def ps_line(pid, fields, env=None):
     try:
-        run = subprocess.run(["ps", "-ww", "-o", fields, "-p", str(pid)], capture_output=True, text=True, timeout=10, start_new_session=True)
+        run = subprocess.run(["ps", "-ww", "-o", fields, "-p", str(pid)], capture_output=True, text=True, timeout=10,
+                             start_new_session=True, env=env)
     except (OSError, subprocess.TimeoutExpired):
         return None
     out = run.stdout.strip()
     return out if run.returncode == 0 and out else None
+
+
+# A copy of `process_start` and `same_start` of `../scripts/sofa_state.py`, which gives the reasons (PLAN-STORY-1316).
+# This hook imports no other file of the plugin. A test runs the 2 copies with the same inputs.
+MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+LSTART = re.compile(rf"[A-Z][a-z]{{2}} +({'|'.join(MONTHS)}) +([0-9]{{1,2}}) ([0-9]{{2}}:[0-9]{{2}}:[0-9]{{2}}) ([0-9]{{4}})")
+START = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
+ISO = "%Y-%m-%dT%H:%M:%SZ"
+
+
+def process_start(pid):
+    """The start time of a process as `2026-12-21T17:16:37Z`, or None."""
+    found = LSTART.fullmatch(ps_line(pid, "lstart=", dict(os.environ, LC_ALL="C", TZ="UTC0")) or "")
+    if found is None:
+        return None
+    month, day, clock, year = found.groups()
+    return f"{year}-{MONTHS.index(month) + 1:02}-{int(day):02}T{clock}Z"
+
+
+def same_start(stored, start, written_at):
+    """True when STORED is of the process that has its process ID now and the start time START. WRITTEN_AT is the time
+    of the row, or None. A STORED of an older sofa has another form, and no code reads it."""
+    if start is None:
+        return False
+    if START.fullmatch(str(stored)):
+        return stored == start
+    return written_at is None or start <= (datetime.strptime(written_at, ISO) + timedelta(seconds=2)).strftime(ISO)
 
 
 def claude_above():
@@ -58,7 +87,7 @@ def claude_above():
         ppid, _, command = line.partition(" ")
         words = command.split()
         if words and os.path.basename(words[0]) == LEASE_PROCESS:
-            start = ps_line(pid, "lstart=")
+            start = process_start(pid)
             return (pid, start) if start else None
         try:
             pid = int(ppid)
@@ -85,7 +114,7 @@ def guarded(db, caller):
         # call with no lease held. mode=rw never makes a missing file; a store that cannot be opened is refused below.
         con = sqlite3.connect(f"file:{db}?mode=rw", uri=True, timeout=5)
         try:
-            rows = con.execute("SELECT holder_start FROM merge_lease_holders WHERE holder_pid = ?",
+            rows = con.execute("SELECT holder_start, taken_at FROM merge_lease_holders WHERE holder_pid = ?",
                                (caller[0],)).fetchall()
         finally:
             con.close()
@@ -95,7 +124,7 @@ def guarded(db, caller):
         refuse(f"the sofa store cannot be read ({e})")
     except sqlite3.Error as e:
         refuse(f"the sofa store cannot be read ({e})")
-    return any(r[0] == caller[1] for r in rows)
+    return any(same_start(stored, caller[1], taken_at) for stored, taken_at in rows)
 
 
 def allowed_bash(cmd, main, ci_wait, plugin_gates=()):

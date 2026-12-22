@@ -265,13 +265,23 @@ def me():
     return os.getpid(), ss.process_start(os.getpid())
 
 
+def lock_held(row):
+    """True when the run of the lock row runs. The row has no time, so for a start time of the old form (an older sofa,
+    PLAN-STORY-1316) the command of the process tells: only `sofa-lifecycle` takes this lock."""
+    pid, stored = row["holder_pid"], row["holder_start"]
+    return (pid is not None and ss.process_alive(pid, stored, None)
+            and (ss.new_form(stored) or "sofa-lifecycle" in (ss.ps_line(pid, "command=") or "")))
+
+
 def take_lock(con):
     pid, start = me()
+    if start is None:
+        raise Stop(5, "unavailable: ps gives no start time of this run, so it takes no lock")
     deadline = time.monotonic() + env_seconds("SOFA_LIFECYCLE_LOCK_WAIT", 30)
     while True:
         con.execute("BEGIN IMMEDIATE")
         row = con.execute("SELECT * FROM lifecycle_lock WHERE id = 1").fetchone()
-        if row is None or row["holder_pid"] is None or not ss.process_alive(row["holder_pid"], row["holder_start"]):
+        if row is None or not lock_held(row):
             con.execute("INSERT OR REPLACE INTO lifecycle_lock (id, holder_pid, holder_start) VALUES (1, ?, ?)",
                         (pid, start))
             con.commit()
