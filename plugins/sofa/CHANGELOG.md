@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.10.33
+
+- The session of a story station now stops at `REVIEW`. While the PR waits for the merge, the new script `sofa-claim-renew` renews the Plan claim with no model, so a long wait costs no tokens. The end steps of the story move from the station to the orchestrator: after the merge it releases the claim, closes the work order, and removes the worktree and the local branch. A refused merge starts a fresh station only when the branch or the verdicts need work.
+
 ## 22.10.32
 
 - A story station starts with a smaller context. Its start prompt has a station brief: the values, the rules and the message format of `docs/adlc.md`, with a long rule only as its title and its file. The station does not read the full file, and each role gets the title of each rule. The prompt of a builder role has only the builder rules of the role prompt, and the prompt of a judge has only the judge rules. The memory of Claude Code is off in a story station, and `sofa-plan` gives it shorter JSON answers.

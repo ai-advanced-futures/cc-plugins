@@ -6,6 +6,17 @@ When a step adds a row to section 9, write the date of today in the column `Date
 
 The floor configuration `.claude/sofa-floor.json` has its own revision, not a step of this file. To move it from revision 1 to revision 2 (sofa 22.6.131, PLAN-STORY-667): first update the sofa plugin on each station of the factory, because an older plugin stops on a revision 2 file. Then run `sofa-state floor migrate --write` in a worktree, and merge the file in a PR.
 
+## 47 → 48
+<!-- step: story-station-stops-at-review -->
+
+A story station now ends at `REVIEW`. The orchestrator stops its session, the script `sofa-claim-renew` renews its Plan claim, and the orchestrator does the end steps after the merge. The old text gives each stopped session with an open item a fresh restart, so it would start a waiting station again. This step changes only the roles table, section 8, the role files in `docs/adlc/roles/` when present, and section 9. It starts no session.
+
+1. The roles table: in the row that starts with `| story-station |`, replace the last cell with the template cell. Skip this item when the table has no such row, or when the cell already names `REVIEW` as the end.
+2. Section 8: find the paragraph that starts with `If a session stops before its item is done`. After its sentence about the fresh restart after 15 minutes, add the template sentence that starts with `A story station that waits for its merge`. Skip this item when the paragraph already has it.
+3. Find each sentence of the files in `docs/adlc/roles/` that gives a step to a story station after the merge (the release of the claim, a `DONE` for its story, the end of a part), or that starts a step "on the `DONE` of a station". Change it to the subsections "A station that waits for its merge" and "The end of a merged story" of the orchestrator role file, because a repository role wins over the plugin role.
+4. Section 9: add the row `Migrated to sofa template version 48; a story station stops at REVIEW and the orchestrator finishes the story`.
+5. Set `<!-- sofa-template-version: 48 -->`.
+
 ## 46 → 47
 <!-- step: story-station-plugins-off -->
 
