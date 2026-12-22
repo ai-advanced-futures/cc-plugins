@@ -38,7 +38,7 @@ Each setup must end with `CHECKS: PASSED`, and the last check must print
 
 ## The local reader checks
 
-`kq_fixture.py` builds a synthetic graph of 12 pages, and `kq-questions.yaml`
+`kq_fixture.py` builds a synthetic graph of 14 pages, and `kq-questions.yaml`
 holds 6 questions for it. Each name, date and number is invented.
 
 Check local search, linked-page retrieval, permission rules, and the `ponder`

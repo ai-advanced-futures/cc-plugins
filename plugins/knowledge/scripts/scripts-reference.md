@@ -35,7 +35,9 @@ The log:
 
 The local search of the `ask` and `ponder` skills. Standard library only, so the skills run it with `python3`. It writes no graph file.
 
-- Its two commands are `find` (rank pages and passages by their words) and `near` (rank linked pages from the answer nodes).
+- Its three commands are `find` (rank pages and passages by their words), `near` (rank linked pages from the answer nodes), and `page` (print more text of 1 page that `find` or `near` printed).
+- `page NODE --section HEADING` prints 1 section, cut at 4,000 characters of passage text. `page NODE --all` prints the whole page, cut at 12,000 characters of passage text. The count is the length of each passage, plus 1 for each passage. The title line, the description and the heading before each passage are not in the count, so the output is longer. The limit of 27,000 characters for each output of the script also applies, and it can cut a page with long headings first. The limits are constants of the script, and a cut output says so.
+- `--section` takes the exact heading first, with case ignored. With no such heading, it compares only the letters and the digits. So the skills type a heading with no other characters, because a heading is text of a page, and a shell can run a part of it. `page` reads only the parsed pages of the local graphs, never a file by a path.
 - It excludes registry entries with a `repo` field and reports that neither local reader supports remote graphs.
 - Both readers use the same search budgets. Neither applies caller-supplied start nodes or neighbor filters, or falls back to a page-by-page walk.
 - The parsed-page cache is private temporary data. `KQ_CACHE=off` stops it.

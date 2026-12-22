@@ -28,7 +28,13 @@ search inputs and source citations. Its prompt asks for more relevant context
 and stronger evidence for unknown or disputed facts, not a larger search budget.
 `ask` retrieval is unchanged.
 
-Both commands search local graphs only and report excluded remote graphs.
+When a printed page stops before the fact, a reader can fetch more text of that
+page. `kq.py page NODE --section HEADING` prints 1 section, cut at 4,000
+characters of passage text. `kq.py page NODE --all` prints the whole page, cut at
+12,000 characters of passage text. Headings are not in the count. `ask` runs at
+most 2 fetches for 1 question, and `ponder` at most 3.
+
+`ask` and `ponder` read local graphs only and report excluded remote graphs.
 Neither applies caller-supplied start nodes or neighbor filters. `ponder` stops
 when a request requires these unsupported features; `ask` ignores caller walk
 hints. Neither uses the former page-by-page walker as a fallback. An excluded
@@ -104,7 +110,7 @@ checks, the reports, `forget`, and writes to a remote graph.
 |---|---|
 | `scripts/knowledge.py` | `registry`, `fetch`, `resolve`, `show`, `neighbors`, `pages`, `check`, `brain-root`, `brain-check`, `forget-plan`, `remote-checkout`, `remote-publish`. |
 | `scripts/knowledge_graph.py` | The save code of the generic graph: `init`, `upgrade`, `move`, `new`, `set`, `body`, `link`, `unlink`, `remove`, `resolve`, `regen`, `check`, `log`. `body KEY --file PATH [--append | --section HEADING | --replace --old-file PATH]` writes the text of a page above its `LINKS` block (`--file -` reads standard input). `--section` replaces only the section of 1 heading line. With `--replace --old-file PATH`, it replaces the 1 place of the old text above the `LINKS` block with the new text. No place, or 2 or more places, exits 2 and changes no byte. `link` adds a `sources` entry with `id`, `resource`, `title`, and `last_modified`, read from the target. `new --slug SLUG` names the page file. A Source page with a `raw/` resource takes the base name of its raw file. |
-| `scripts/kq.py` | The local search of `/knowledge:ask` and `/knowledge:ponder`: `find` (rank the passages, print the 8 best pages) and `near` (rank linked pages near the answer pages). Standard library only: run it with `python3`. `scripts/kq.json` holds its settings. |
+| `scripts/kq.py` | The local search of `/knowledge:ask` and `/knowledge:ponder`: `find` (rank the passages, print the 8 best pages), `near` (rank linked pages near the answer pages), and `page` (print 1 section, cut at 4,000 characters of passage text, or 1 whole page, cut at 12,000). Standard library only: run it with `python3`. `scripts/kq.json` holds its settings. |
 | `scripts/probe-plugin.sh` | Find another plugin. It never takes a plugin from the project folder. Each brain has a copy. With `--project`, it takes the install that Claude Code records for the project first. K-fresh takes only a recorded install or the home install, never a cache folder. The knowledge plugin itself runs no copy: `knowledgelib/probe.py` finds a plugin in the same order in Python, with no `bash` and no `python3` (STORY-180). |
 | `scripts/scaffold.py` | Write a new container for `knowledge:setup`. |
 | `scripts/knowledge_branch.py` | The graph on its own branch: `session`, `sync`, `begin`, `save`, `stop`, `status`, `migrate`, `keep`. Standard library only: the hooks run it with `python3`. See "The graph on its own branch". |

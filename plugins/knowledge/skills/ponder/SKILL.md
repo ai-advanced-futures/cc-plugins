@@ -15,8 +15,8 @@ Never write a page: saving an answer is a separate, user-approved `knowledge:lea
 
 Run `kq.py` with `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/kq.py"`. Write this in
 full in each Bash call, with the double quotes, because the plugin path can have
-a space. Use only its `find` and `near` commands, because they limit the text
-returned and keep graph files unchanged. Run each command on its own, because
+a space. Use only its `find`, `near` and `page` commands, because they limit the
+text returned and keep graph files unchanged. Run each command on its own, because
 pipes and added shell commands fall outside this skill's permission rule.
 
 ## Step 1: the first search
@@ -73,7 +73,25 @@ The script walks along the links from those pages and prints the pages that
 the walk comes to most. The context of an answer is on those pages. When you
 have no answer after step 2, run the command with the 2 nearest pages, if available.
 
-## Step 4: answer with sources
+## Step 4: fetch more text of 1 page
+
+When a page of a result holds the answer or a part of it, and its printed text
+stops before the fact, fetch more text of that page:
+
+    python3 "${CLAUDE_PLUGIN_ROOT}/scripts/kq.py" page <node> --section "<heading words>"
+    python3 "${CLAUDE_PLUGIN_ROOT}/scripts/kq.py" page <node> --all
+
+The first command prints 1 section. For `<heading words>`, write only the letters,
+the digits and the spaces of a heading that a result printed between `[` and `]`,
+because a shell can run other characters of a heading as a command. The script finds
+the section from these words: for the heading `What is "new"? (v2)`, write `What is new v2`.
+Use `--all` only when the fact can be in more than 1 section, because a whole page
+can be long. Run at most 3 `page` commands for 1 question. Fetch only a node that
+a `find` or `near` result printed, because a fetch is not a search. A cut output
+says that it is cut. Then run `find` with other words, inside the limit of Step 2,
+because a second fetch of that page stops at the same place.
+
+## Step 5: answer with sources
 
 Write the answer for your user. Use only the text that the tool gave you. Do
 not add a fact from another place. When the text does not hold the answer, say

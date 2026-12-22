@@ -617,7 +617,7 @@
         "allow": [
           "^git(?:\\s+-C\\s+\\S+|\\s+--no-pager)*\\s+(?:status|log|diff|show|rev-parse|ls-files|ls-tree|merge-tree|merge-base|grep|blame)(?=\\s|$)",
           "^(?:ls|pwd|wc|head|tail|cat|rg|grep|find)(?=\\s|$)",
-          "^(?:uv\\s+run(?:\\s+(?:--with\\s+(?:pyyaml|PyYAML)|--with=(?:pyyaml|PyYAML)|--no-project|--script|--quiet|-q|--frozen|--offline|--isolated|--no-sync))*\\s+(?:python3?(?:\\.\\d+)?\\s+)?|python3?(?:\\.\\d+)?\\s+)['\\\"]?(?:\\S*/)?(?:kq|knowledge|prd|adr|ddd|system_design|plan)\\.py['\\\"]?(?:\\s+--(?:root|project|workspace|bundle|graph)(?:=|\\s+)\\S+|\\s+-[\\w-]+)*\\s+(?:find|near|get|neighbors|list|resolve|pages|map|check|brain-check|brain-root|state|drift|status|preview|due|required-areas)(?=\\s|$)",
+          "^(?:uv\\s+run(?:\\s+(?:--with\\s+(?:pyyaml|PyYAML)|--with=(?:pyyaml|PyYAML)|--no-project|--script|--quiet|-q|--frozen|--offline|--isolated|--no-sync))*\\s+(?:python3?(?:\\.\\d+)?\\s+)?|python3?(?:\\.\\d+)?\\s+)['\\\"]?(?:\\S*/)?(?:kq|knowledge|prd|adr|ddd|system_design|plan)\\.py['\\\"]?(?:\\s+--(?:root|project|workspace|bundle|graph)(?:=|\\s+)\\S+|\\s+-[\\w-]+)*\\s+(?:find|near|get|neighbors|list|resolve|pages|page|map|check|brain-check|brain-root|state|drift|status|preview|due|required-areas)(?=\\s|$)",
           "^gh api(?=\\s|$)",
           "^gh pr (?:view|diff)(?=\\s|$)",
           "^sed -n ['\\\"]?[0-9]+(?:,[0-9]+)?p['\\\"]?(?:\\s+(?!['\\\"\\\\]*-)[^\\s{}$]+)*$",

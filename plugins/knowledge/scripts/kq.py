@@ -3,6 +3,10 @@
 
   kq.py find [--stdin] [QUERY ...]      print matching pages and passages
   kq.py near NODE [NODE ...] --q WORDS  print pages near the answer
+  kq.py page NODE --section HEADING     print the full body of 1 section of 1 page
+  kq.py page NODE --all                 print the whole page
+
+The letters and the digits of a HEADING are enough, so no caller has to type a character that a shell reads.
 
 A node is <graph>:/<path in the bundle>. Both readers exclude remote graphs.
 The private page cache is outside the project. KQ_CACHE selects its folder;
@@ -26,6 +30,7 @@ which who whom whose why will with would you your""".split())
 SKIP_FILES = {"index.md", "log.md", "manifest.md"}
 LINK = r"\]\(([^)\s#]+\.md)(?:#[^)]*)?\)"
 FIND_MAX, FIND_PAGES, FIND_PAGE_CHARS, NEAR_PAGE_CHARS = 24000, 8, 1800, 2500
+SECTION_CHARS, PAGE_CHARS = 4000, 12000  # the hard limits of the passage text of `page`; no option changes them
 PPR_DAMP, PPR_STEPS = 0.5, 30
 DESC_CHARS = 300
 TYPE_WEIGHT = {"OpenQuestion": 1.5, "Source": 0.6}
@@ -520,6 +525,42 @@ def do_near(ix, nodes, q, out, max_chars=FIND_MAX):
     return shown
 
 
+def plain(heading):
+    """The letters and the digits of a heading."""
+    return "".join(c for c in heading.lower() if c.isalnum())
+
+
+def do_page(ix, node, section, out):
+    """Print the passages of 1 section, or of the whole page when `section` is None, up to the hard limit."""
+    if node not in ix.pages:
+        out.append(f"not a page: {node}. Give the node of a page from a find or near result.")
+        return
+    every = ix.pages[node].passages
+    if section is None:
+        passages, limit, kind = every, PAGE_CHARS, "page"
+    else:
+        wanted = section.strip().lower()
+        passages, limit, kind = [x for x in every if x[0].strip().lower() == wanted], SECTION_CHARS, "section"
+        if not passages and plain(section):
+            passages = [x for x in every if plain(x[0]) == plain(section)]
+        if not passages:
+            headings = list(dict.fromkeys(h for h, _t, _toks in every if h))
+            listed = "The sections: " + "; ".join(headings[:40]) if headings else "The page has no section."
+            out.append(f'no section "{section}" in {node}. {listed}')
+            return
+    out.extend(page_lines(ix, node, []))
+    total, used = sum(len(t) + 1 for _h, t, _toks in passages), 0
+    for h, t, _toks in passages:
+        text = t[:max(limit - used - 1, 0)]
+        if text:
+            out.append(f"   > {('[' + h + '] ') if h else ''}{text}")
+            used += len(text) + 1
+        if text != t:
+            out.append(f"(cut at {limit} characters: {used} of {total} characters of this {kind} are shown. "
+                       "Use find with other words for the rest.)")
+            return
+
+
 def main():
     global LOOSE_NODES
     try:
@@ -538,6 +579,11 @@ def main():
     near = sub.add_parser("near", help="find pages near the answer")
     near.add_argument("nodes", nargs="+")
     near.add_argument("--q", default="")
+    page = sub.add_parser("page", help="print more text of 1 page")
+    page.add_argument("node")
+    form = page.add_mutually_exclusive_group(required=True)
+    form.add_argument("--section", metavar="HEADING", help="the full body of 1 section")
+    form.add_argument("--all", action="store_true", help="the whole page")
     a = ap.parse_args()
     if a.cmd == "find":
         queries = [q for q in a.queries if q.strip()][:6]
@@ -559,6 +605,8 @@ def main():
     out = []
     if a.cmd == "find":
         do_find(ix, queries, out)
+    elif a.cmd == "page":
+        do_page(ix, fix_nodes(ix, [a.node])[0], a.section, out)
     else:
         near_conf = conf.get("near", {})
         cap = near_conf.get("max", FIND_MAX) if isinstance(near_conf, dict) else FIND_MAX

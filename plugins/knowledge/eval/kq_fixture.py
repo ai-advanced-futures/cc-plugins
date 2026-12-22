@@ -13,6 +13,13 @@ from pathlib import Path
 
 SAVE = Path(__file__).resolve().parents[1] / "scripts" / "knowledge_graph.py"
 
+# The text of a long page: 6 parts with 20 entries each, together above PAGE_CHARS of scripts/kq.py.
+SEEDS = "\n\n".join(
+    f"## Shelf {shelf}\n\n" + "\n".join(
+        f"- Packet {shelf}{number:02d} holds a bean variety with the invented name Velmora {shelf * 100 + number}, "
+        f"and a gardener sows it {number} days after the frost." for number in range(1, 21))
+    for shelf in range(1, 7))
+
 # (type, title, description, extra --set values, text)
 PAGES = [
     ("Source", "Minutes of the March meeting", "The minutes of the garden committee, March 2031.",
@@ -91,6 +98,20 @@ PAGES = [
      "The notice of 9 July says that the fee is 40 florins. At 40 florins, 55 plots give 2,200 "
      "florins. No source gives the corrected income.\n\n"
      "A new report is due in September 2031."),
+    # Two sections with the same heading text, and one passage above 700 characters.
+    ("Concept", "Tool shed", "The wooden shed where the spades, barrows and ladders hang.",
+     [],
+     "The shed stands beside the compost heap and has a green door.\n\n"
+     "## Borrowing\n\n"
+     "A borrower writes the name of the tool in the blue book and brings it back before sunset.\n\n"
+     "- A ladder leaves the shed only with two borrowers.\n"
+     "- A barrow with a flat tyre stays behind the door.\n\n"
+     "## Cleaning\n\n"
+     "Each borrower scrapes the soil from the blade and oils it with linseed.\n\n"
+     "## Borrowing\n\n"
+     + " ".join(f"In winter, hook {n} keeps a spade that no borrower can take before the thaw." for n in range(1, 11))
+     + " The last hook stays empty for a visitor."),
+    ("Concept", "Seed catalogue", "The packets of beans on the six shelves of the cold room.", [], SEEDS),
 ]
 
 # (title of a page, title of the page that it names as a source)

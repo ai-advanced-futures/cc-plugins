@@ -177,7 +177,8 @@ its copy of `claude_md_router.py`.
 - Each brain has `setup`, `learn`, and `ask`. The plugin form is
   `<brain>:<skill>`.
 - The generic `knowledge:ask` and `knowledge:ponder` readers support local graphs
-  only. Both use `kq.py find` and `kq.py near` with the same search limits.
+  only. Both use `kq.py find` and `kq.py near` with the same search limits, and
+  `kq.py page` to fetch 1 section or 1 whole page after a search hit.
   `ponder` asks for fuller context and quotes for unknown or disputed facts.
   Remote graphs, caller-supplied start nodes, and neighbor filters are unsupported.
   Neither reader falls back to the shared page-by-page walk API. Other brain
