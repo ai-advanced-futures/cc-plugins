@@ -86,7 +86,10 @@ def parser():
                         help="pushes: show the push log (plan-lock/pushes.jsonl); take no lock and push nothing")
     backup.add_argument("--hours", type=int, help="the window of backup pushes in hours, 1 to 720 (default 24)")
     backup.add_argument("--remote", help="name of the Git remote that receives refs/dolt/data; default: the profile's backup remote")
-    backup.add_argument("--timeout", help="time limit of this push in seconds, from 1 to 3600; default: PLAN_BACKUP_TIMEOUT")
+    backup.add_argument("--timeout", help="time limit of this push in seconds, from 1 to 3600; "
+                                          "default: 2 times the longest of the last 5 good pushes, from "
+                                          "PLAN_BACKUP_TIMEOUT to PLAN_BACKUP_MAX_TIMEOUT; in the embedded form, "
+                                          "PLAN_BACKUP_TIMEOUT")
     backup.add_argument("--auto", choices=("on", "off"),
                         help="save the remote and the automatic push after each content write; no push now")
     compact = command("compact", "make the local store smaller and replace the backup ref with 1 forced push; "
@@ -94,7 +97,7 @@ def parser():
     compact.add_argument("--remote", help="the backup remote; it must be the backup remote of the profile when "
                                            "the profile has one; default: that remote")
     compact.add_argument("--timeout", help="the limit of each of the 2 pushes in seconds, from 1 to 3600; "
-                                           "default: PLAN_BACKUP_MAX_TIMEOUT")
+                                           "default: PLAN_BACKUP_MAX_TIMEOUT, 180 when it is not set")
     compact.add_argument("--confirm-replace-backup", action="store_true",
                          help="confirm the replacement of refs/dolt/data on the remote")
     command("describe", "show selected store identity and supported operations")
@@ -497,6 +500,10 @@ def execute(args):
         if form == "server":
             store["server"] = {"state": "running", "started_now": bool(started.get("started_now")),
                                "port": started.get("port"), "bind": started.get("bind")}
+        backup = workspace.backup_status()
+        slow = integrity_warning(backup["integrity"])  # D-12968
+        if slow:
+            print(json.dumps({"warning": slow}, ensure_ascii=True), file=sys.stderr)
         return {"provider": "plan", "contract_version": 2, "workspace_id": workspace.id,
                 "beads_dir": str(workspace.beads_dir), "source_root": str(workspace.source_root),
                 "import_state": control.get("import_state"),
@@ -504,7 +511,7 @@ def execute(args):
                 "operations": ["list", "show", "new", "set", "body", "link", "unlink", "accept-drift", "assign",
                                "status", "claim", "heartbeat", "release", "expire", "ready", "check", "migrate",
                                "recover", "unshare", "backup", "compact", "github", "jira", "server", "lock"],
-                "group_claims": False, "factory_activated": False, "backup": workspace.backup_status(),
+                "group_claims": False, "factory_activated": False, "backup": backup,
                 "store": store}, 0
     if command == "prd":
         reader = PRD(workspace.source_root)
@@ -575,7 +582,7 @@ def execute(args):
                 # A stale backup is visible in a status read (D-9251).
                 shown = {**shown, "backup": workspace.backup_status()}
                 # PLAN-STORY-960 row 10: 3 or more missed pushes give a warning; the exit code stays 0.
-                # PLAN-STORY-1183: so does an integrity check that gets slow.
+                # PLAN-STORY-1288: so does a push that gets near its largest limit.
                 for warning in filter(None, (missed_warning(shown["backup"]["missed"], shown["backup"]["last_push_at"]),
                                              integrity_warning(shown["backup"]["integrity"]))):
                     print(json.dumps({"warning": warning}, ensure_ascii=True), file=sys.stderr)
@@ -711,6 +718,10 @@ def main(argv=None):
             missed = missed_warning(pushed.get("missed"), pushed.get("last_push_at"))
             if missed:
                 print(json.dumps({"warning": missed}, ensure_ascii=True), file=sys.stderr)
+        else:
+            slow = args.plan_workspace.round_warning()
+            if slow:
+                print(json.dumps({"warning": slow}, ensure_ascii=True), file=sys.stderr)
     changed = getattr(getattr(args, "plan_workspace", None), "store_form_change", None)
     if changed is not None and isinstance(result, dict):
         result = {**result, "store_form_change": changed}

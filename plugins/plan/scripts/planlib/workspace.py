@@ -16,6 +16,7 @@ import time
 import uuid
 from contextlib import contextmanager
 from datetime import datetime, timezone
+from itertools import combinations
 from pathlib import Path
 from statistics import median
 
@@ -90,12 +91,12 @@ def backup_retry() -> float:
     return value if 0 <= value <= 3600 else 60.0
 
 
-MAX_TIMEOUT_DEFAULT = 90.0  # PLAN-STORY-960, D-11051: the largest limit of a grown automatic push
+MAX_TIMEOUT_DEFAULT = 180.0  # PLAN-STORY-1288, D-12964: the largest limit of an automatic push
 
 
 def backup_max_timeout() -> float:
     """Give the largest limit of an automatic push in the server form: PLAN_BACKUP_MAX_TIMEOUT, from PLAN_BACKUP_TIMEOUT
-    to 3600, default 90. Each other value gives max(90, PLAN_BACKUP_TIMEOUT) (PLAN-STORY-960, D-11051)."""
+    to 3600, default 180. Each other value gives max(180, PLAN_BACKUP_TIMEOUT) (PLAN-STORY-960, D-12964)."""
     base = backup_timeout()
     try:
         value = float(os.environ.get("PLAN_BACKUP_MAX_TIMEOUT", ""))
@@ -119,18 +120,68 @@ CHECK_LINES = 10  # PLAN-STORY-1183: the number of push log lines that `integrit
 CHECK_WARN = 0.6  # a median push above this part of the largest automatic limit gives a warning
 
 
+BASE_PUSHES = 5  # PLAN-STORY-1288, D-12963: the base of the push limit is 2 times the longest of the last good pushes
+GROWTH_DAYS = 7  # the days of the push log that give the growth of the push time
+GROWTH_PUSHES = 5  # a window of 24 hours with fewer good pushes gives no value
+SMALLER_STORE = 0.75  # a store below this part of its largest size became smaller, so the lines before it do not count
+DAYS_WARN = 7  # a warning comes when at most this number of days is left
+DAY_SECONDS = 86400
+# The step of a person when the check gets near the largest limit, or stops at it (D-12967). No path, no address.
+LIMIT_STEP = ("; first set PLAN_BACKUP_MAX_TIMEOUT to a larger number of seconds in each session that writes, with "
+              "SOFA_PLAN_TIMEOUT at least 120 seconds above it; when that is not sufficient, make the store smaller with "
+              "the compact command, in a pause of all Plan commands")
+
+
+def push_growth(rows: list[dict], now: float, maximum: float) -> tuple[float | None, float | None]:
+    """The growth of the push time in seconds for each day, and the days that are left before a push takes FSCK_SHARE of
+    `maximum` (PLAN-STORY-1288). `rows`: lines of the push log, of both forms and in each order, so this function filters
+    and sorts them itself. None when the lines do not give the value."""
+    good = sorted((row for row in rows if row["form"] == "server" and row["outcome"] == "pushed"
+                   and 0 <= now - row["at"] < GROWTH_DAYS * DAY_SECONDS), key=lambda row: row["at"])
+    start, largest = 0, 0
+    for index, row in enumerate(good):
+        size = row["store_bytes"]
+        if size is None:
+            continue
+        if size < SMALLER_STORE * largest:
+            start, largest = index, size
+        largest = max(largest, size)
+    windows: dict[int, list[float]] = {}  # the times of each window of 24 hours, by its age in days
+    for row in good[start:]:
+        windows.setdefault(int((now - row["at"]) // DAY_SECONDS), []).append(row["took"])
+    # The 90th percentile of each window.
+    levels = {age: sorted(took)[min(len(took) - 1, 9 * len(took) // 10)] for age, took in windows.items()
+              if len(took) >= GROWTH_PUSHES}
+    slopes = [(levels[new] - levels[old]) / (old - new) for new, old in combinations(sorted(levels), 2)]
+    if not slopes:
+        return None, None
+    growth = median(slopes)
+    if growth <= 0:
+        return round(growth, 1), None
+    left = (FSCK_SHARE * maximum - levels[min(levels)]) / growth
+    return round(growth, 1), round(max(left, 0.0), 1)
+
+
 def integrity_warning(integrity) -> str | None:
-    """The warning of PLAN-STORY-1183 when the integrity check of the backup push gets near the largest automatic limit,
-    or stopped 1 of the last pushes. Else None. `integrity` is the key of `backup_status`."""
+    """The warning when a push gets near the largest automatic limit, or the integrity check stopped 1 of the last pushes
+    at that limit: each true cause, then the step (PLAN-STORY-1288). Else None. `integrity` is the key of
+    `backup_status`."""
     if not integrity:
         return None
     middle, limit, slow = integrity["median_seconds"], integrity["limit_seconds"], integrity["slow_checks"]
-    if not slow and (middle is None or middle <= CHECK_WARN * limit):
-        return None
-    needs = "an unknown number" if middle is None else f"{middle:g}"
-    return (f"the integrity check of the backup push gets slow: a usual push needs {needs} of at most {limit:g} seconds, "
-            f"and {slow} of the last {CHECK_LINES} pushes stopped in the check; the automatic backup stops when the store "
-            "grows more; a person can push with backup --timeout SECONDS (with SOFA_PLAN_TIMEOUT above it)")
+    days = integrity["days_left"]
+    causes = []
+    if days is not None and days <= DAYS_WARN:
+        level = f"{FSCK_SHARE * 100:g} % of its largest limit"
+        if days == 0:
+            causes.append(f"the backup push has reached {level}")
+        else:
+            causes.append(f"the backup push reaches {level} in about {days:g} days")
+    if middle is not None and middle > CHECK_WARN * limit:
+        causes.append(f"a usual push needs {middle:g} of at most {limit:g} seconds")
+    if slow:
+        causes.append(f"{slow} of the last {CHECK_LINES} pushes stopped in the integrity check at the largest limit")
+    return "; ".join(causes) + LIMIT_STEP if causes else None
 
 
 COMPACT_JOURNAL = "plan-compact.json"  # the journal of `compact` (PLAN-STORY-1191)
@@ -335,7 +386,10 @@ def lock_budget() -> float:
 
 
 def one_line(error: BaseException | str) -> str:
-    return " ".join(scrub(str(error)).split())[:300]
+    text = " ".join(scrub(str(error)).split())
+    # The cut never removes the step of Plan (PLAN-STORY-1288).
+    step = LIMIT_STEP if text.endswith(LIMIT_STEP) else ""
+    return text.removesuffix(step)[:300] + step
 
 
 def lock_timeout() -> float:
@@ -867,6 +921,7 @@ class Workspace:
         # `github apply`, and the push limit of a manual backup.
         self.named_actor, self.part = named_actor, False
         self.push_limit: float | None = None
+        self._longest_push: float | None = None  # the longest of the last good server pushes, after its 1 read
         # The depth of the state lock in each thread: a nested save does not take it again (PLAN-STORY-853).
         self._state_depth = threading.local()
         self._locked = False
@@ -1178,9 +1233,28 @@ class Workspace:
         return count if isinstance(count, int) and not isinstance(count, bool) and count > 0 else 0
 
     def _limit_after(self, failures: int) -> float:
-        """The limit of an automatic server push after `failures` time-limit failures in a row: it doubles from
-        PLAN_BACKUP_TIMEOUT, up to PLAN_BACKUP_MAX_TIMEOUT. The base comes from this process (accepted, PLAN-STORY-960)."""
-        return min(backup_timeout() * 2 ** min(failures, MAX_DOUBLINGS), backup_max_timeout())
+        """The limit of an automatic server push after `failures` time-limit failures in a row: it doubles from the base,
+        up to PLAN_BACKUP_MAX_TIMEOUT. The 2 variables come from this process (accepted, PLAN-STORY-960)."""
+        return min(self._push_base() * 2 ** min(failures, MAX_DOUBLINGS), backup_max_timeout())
+
+    def _push_base(self) -> float:
+        """The limit of a push after no failure. In the server form, it is 2 times the longest of the last good pushes, from
+        PLAN_BACKUP_TIMEOUT to PLAN_BACKUP_MAX_TIMEOUT (PLAN-STORY-1288). 1 command reads the log 1 time. In the embedded
+        form, the push holds the store lock, so it is PLAN_BACKUP_TIMEOUT."""
+        if self.backend.form != "server":
+            return backup_timeout()
+        if self._longest_push is None:
+            took = [row["took"] for row in self._server_pushes() if row["outcome"] == "pushed"]
+            self._longest_push = max(took[-BASE_PUSHES:], default=0.0)
+        return min(max(backup_timeout(), 2 * self._longest_push), backup_max_timeout())
+
+    def _server_pushes(self) -> list[dict]:
+        """The lines of the push log of the server form, in time order. A failed read gives no line."""
+        try:
+            rows, _bad = _read_lines(self.beads_dir, (PUSHES_OLD, PUSHES_FILE), _good_push)
+        except Exception:  # noqa: BLE001 - the log is a report; it never fails a command
+            return []
+        return sorted((row for row in rows if row["form"] == "server"), key=lambda row: row["at"])
 
     def _auto_limit(self) -> float:
         return self._limit_after(self._limit_failures())
@@ -1225,13 +1299,32 @@ class Workspace:
             return None
         name = self.backend._read_metadata().get("dolt_database")
         valid = isinstance(name, str) and name not in ("", ".", "..") and not set(name) & {"/", "\0"}
-        rows, _bad = _read_lines(self.beads_dir, (PUSHES_OLD, PUSHES_FILE), _good_push)
-        rows = sorted((row for row in rows if row["form"] == "server"), key=lambda row: row["at"])
+        rows, limit = self._server_pushes(), backup_max_timeout()
         took = [row["took"] for row in rows if row["outcome"] == "pushed"][-CHECK_LINES:]
+        growth, days = push_growth(rows, _wall(), limit)
         return {"bytes": _folder_bytes(self.beads_dir / "dolt" / str(name) / ".dolt" / "noms") if valid else None,
                 "last_seconds": took[-1] if took else None, "median_seconds": round(median(took), 3) if took else None,
-                "limit_seconds": backup_max_timeout(),
-                "slow_checks": sum(row["outcome"] == "check-limit" for row in rows[-CHECK_LINES:])}
+                "limit_seconds": limit,
+                # D-12966: a stop at a smaller limit is a normal step, because the next push gets more time.
+                "slow_checks": sum(row["outcome"] == "check-limit" and row["limit"] >= limit
+                                   for row in rows[-CHECK_LINES:]),
+                "growth_seconds_per_day": growth, "days_left": days}
+
+    def round_warning(self) -> str | None:
+        """The warning of `integrity_warning` after a good push of the kind `round`, else None (D-12968). The data is
+        saved and pushed here, so an error gives no warning and does not fail the command."""
+        if not self._is_round():
+            return None
+        try:
+            return integrity_warning(self._integrity())
+        except (PlanError, BeadsError, OSError, ValueError):
+            return None
+
+    def _is_round(self) -> bool:
+        """The push of the apply that completes a publication is a round push in both forms (D-11769)."""
+        # `_in_round` is True only inside `_round_push`, so it serves only the push log: it is False again when `plan.py`
+        # calls `round_warning`.
+        return self._in_round or (self.operation in DEFERRED_COMMIT_OPERATIONS and self.apply_complete is True)
 
     def _save_state(self, **changes) -> None:
         with self.state_lock():
@@ -1317,10 +1410,7 @@ class Workspace:
         """Append 1 line for 1 push try to plan-lock/pushes.jsonl (PLAN-STORY-759, D-11271). The line has no path, no
         remote and no error text. A failed append or read never fails the push or the command."""
         try:
-            # The push of the apply that completes a publication is a round push in both forms (D-11769).
-            round_push = self._in_round or (self.operation in DEFERRED_COMMIT_OPERATIONS
-                                            and self.apply_complete is True)
-            kind = "part" if self.part_push else "round" if round_push else "manual" if confirm else "write"
+            kind = "part" if self.part_push else "round" if self._is_round() else "manual" if confirm else "write"
             outcome = ("pushed" if error is None else
                        "time-limit" if isinstance(error, CommandTimeout) else
                        "check-limit" if isinstance(error, CheckTimeout) else "failed")
@@ -1360,7 +1450,8 @@ class Workspace:
             return PlanError(f"the integrity check of Beads reached its limit of {exc.seconds} seconds, so nothing was "
                              f"pushed; this does not show damage in the store; the last good push: {last}; run backup "
                              f"--timeout SECONDS, with more than {whole_seconds(limit)} seconds (with SOFA_PLAN_TIMEOUT "
-                             "above it)")
+                             "above it)" + (LIMIT_STEP if self.backend.form == "server" and limit >= backup_max_timeout()
+                                            else ""))
         return PlanError(f"push reached its time limit of {whole_seconds(limit)} seconds; the last good push: {last}; "
                          "a push of all the pending data can need more time: run backup --timeout SECONDS")
 
@@ -1373,7 +1464,7 @@ class Workspace:
             raise PlanError("backup remote name is invalid")
         if self.compact_joined():
             raise PlanError(COMPACT_OPEN)
-        self.push_limit = backup_timeout() if timeout is None else timeout
+        self.push_limit = self._push_base() if timeout is None else timeout
         if self.backend.form == "server":
             done = self._server_backup(remote, self.push_limit)
         else:
@@ -1563,10 +1654,7 @@ class Workspace:
                     raise error from exc
                 first = False
                 took = time.monotonic() - started
-                # PLAN-STORY-1183: after a slow good push, the next automatic push keeps the larger limit.
                 good = {"last_error": None, "failed_at": None, "failures": None, **GOOD_PUSH}
-                if took > FSCK_SHARE * backup_timeout():
-                    del good["limit_failures"]
                 if not tracked:
                     self._log_push(started, limit, None, confirm, size)
                     break
