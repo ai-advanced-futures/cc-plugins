@@ -49,6 +49,8 @@ read-only command, so it runs with no permission prompt.
   of a term as `'\''`. Use a plain `|` for "or". A pattern has no "and" of terms.
 - Write each path in full. Use no loop and no shell variable, because Claude Code cannot check
   such a command before it runs: it asks the person, and `claude -p` refuses it.
+- Write no `{m,n}` in a pattern, because Claude Code also asks for a comma in braces, even in
+  quotes. Use `?`, `*` or `+`: for example `^##? ` for a heading of level 1 or 2.
 - `<path>` is the one file. For a directory, use `-r --include='*.md' <dir>`.
 - `-l` in place of `-n` only when the step says "file names".
 - `-i` only when the step says "ignore letter case". `-A <n>` only when the step gives it.

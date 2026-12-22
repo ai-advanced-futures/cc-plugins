@@ -10,9 +10,15 @@ is `knowledge:ask` (knowledge 2.0.0 or later). Keep the source and history check
 cannot establish a current decision. The inputs are `question`, and `mode`: `human` for `/architecture:ask`, or
 `subagent` for a delegated lookup.
 
-For source and edge searches in steps 4 to 8 or exact routing, use the search form in
-[resources/corpus-and-status.md](resources/corpus-and-status.md). The initial navigation flag check
-needs only a match for `^okf_version:`, not a term search.
+Read [resources/corpus-and-status.md](resources/corpus-and-status.md) before the first search, and use its search
+form for each search of the procedure. Open each file of `resources/` with the Read tool, not with `cat`, because
+these files are outside the project, and Claude Code asks the person before such a command.
+
+Run each search as one command, `grep -n -E '<pattern>' <path> | head -n 60`,
+with the path written in full. Use no `cd`, no `;`, no `&&`, no loop and no shell variable, because Claude Code
+cannot check a command with a variable before it runs, and then it asks the person. Write no `{m,n}` in a pattern,
+because Claude Code also asks for a comma in braces, even in quotes: use `?`, `*` or `+`. The initial navigation flag
+check needs only a match for `^okf_version:`, not a term search.
 
 ## Procedure
 
