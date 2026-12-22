@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.10.40
+
+- At a fresh start, `dispatch.sh` adds the 5 API stall watchdog values of the store key `pilot.watchdog` to the `--settings` of each session that the key names, and records a start mark of the job with `sofa-state pilot mark` (PLAN-STORY-1154). With no key, or the value `off`, each start works as before. A bad key or a failed mark gives 1 warning and does not stop the start.
+
 ## 22.10.39
 
 - The hook of a story station permits a builder or a judge a command that only names `dispatch.sh`, for example as an argument of an edit script or in the text of a page. It reads the command with a closed grammar, and each command outside the grammar that it refused before stays refused (PLAN-STORY-1240).
