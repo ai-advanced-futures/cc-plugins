@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.10.29
+
+- The status check finds a live timer role that did not run in its period plus 60 minutes, sends it 1 `TASK`, and tells the troubleshooter when the role still does not run. Each timer role checks its job list after a `timer run`, and makes its loop job again only when the job is not there (PLAN-STORY-1319).
+
 ## 22.10.28
 
 - Fix: the scripts read the state store with the `python3` of macOS (`/usr/bin/python3`), also after each writer closed the store. Before, a read failed with "unable to open database file", or it gave a wrong answer with no error. The new function `open_read` of `scripts/sofa_store.py` opens the store for each read of the scripts.
