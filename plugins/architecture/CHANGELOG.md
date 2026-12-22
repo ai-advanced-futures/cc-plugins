@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.11
+
+- `/architecture:ask` tells the model at the start of the skill to search with 1 plain `grep` command and no shell variable or loop, because Claude Code asks for permission for such a command. For the same reason, it tells the model to write no `{m,n}` in a pattern, and to open the files of the skill with the Read tool.
+
 ## 1.4.10
 
 - Fix the PostToolUse hook on a machine where `uv` is not on the `PATH` of the session. The hook now also finds `uv` in its usual install folders, and uses `python3` only when it is 3.11 or newer and has `pyyaml` and `jsonschema`. Before, a `python3` 3.9, or a `python3` with no `pyyaml`, gave a Python error after each edit of a page.
