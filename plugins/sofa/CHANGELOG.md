@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.10.35
+
+- A check of a spec criterion that only a person can do (a person check) no longer holds the review or the merge of a story. The spec names the check in `## Person checks`, the verifier writes it in its verdict and in the `product` line as `not verified yet`, and after the merge chores asks the person for the result. A failed check gives a Bug record and a fix story, and the merged story stays `done`. A check stays before the merge when a person made it a condition of the merge, when its failure does harm that a revert does not undo, or when this is not clear (PLAN-STORY-1305).
+
 ## 22.10.34
 
 - A failed or slow `ps` no longer frees the merge lease of a live merger, so 2 mergers cannot work at the same time. Sofa now takes the merge lease of another process only when that process is proven gone or the merge lease expired. New stops when `ps` gives no answer: `sofa-state lease take` and `sofa-state attempt open` exit 3, and `sofa-lifecycle` exits 5, each with a text that names the unknown process. To go on, repair `ps`, or wait for the end of the merge lease. The hook `merge-gate-guard` keeps its guard on the merger in this case, and shows a message in each session that it cannot link to the merge lease. After the update, start the merger and `sofa-board serve` again.
