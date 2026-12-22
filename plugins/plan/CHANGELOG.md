@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.18.5
+
+- The limit of a backup push in the server form comes from the measured push time (PLAN-STORY-1288).
+  It is 2 times the longest of the last 5 good pushes, and it doubles after each stop at the limit.
+  It is never less than `PLAN_BACKUP_TIMEOUT`.
+  A `backup` with no `--timeout` uses the same limit.
+- The default of `PLAN_BACKUP_MAX_TIMEOUT` is 180 seconds in place of 90, so a write can wait longer for its push.
+  A caller with a limit of 120 seconds can stop before a long push ends.
+  Give such a call 300 seconds, or set `PLAN_BACKUP_MAX_TIMEOUT=90` to get the old maximum.
+- `server stop` waits up to 180 seconds for a push that runs.
+  `compact` with no `--timeout` holds the store lock for at most 620 seconds in place of 440.
+- `backup.integrity` has the new keys `growth_seconds_per_day` and `days_left`.
+  `slow_checks` counts only the stops at the largest limit.
+- Plan warns when at most 7 days are left before a push takes 80 % of the largest limit.
+  The warning names 2 steps: first a larger `PLAN_BACKUP_MAX_TIMEOUT`, then `compact`.
+  `status ID`, `describe` and the push that completes a publication print it.
+
 ## 0.18.4
 
 - `compact` works on a store in the server form: the refusal of that form ends (PLAN-STORY-1259, D-12751). The number of Dolt commits is a whole number in both forms, so the restore check and each re-run work with a running server. When a `server move` ends while `compact` waits for the store lock, the command exits 2 with `compact refused: the form of the store changed before the store lock; nothing changed`. The part of the hold limit of the store lock for the copy and the join is now 240 seconds, not 120, from a rehearsal on a copy of a store with 1.7 GB of Dolt data.
