@@ -16,6 +16,7 @@ A bullet is the spec of one script or of one area of `sofa-state`.
 - `sofa-merge-recover`: the state on GitHub of each merge that the merger started and did not end. (notes: the NOTES block at the top of the file)
 - `dispatch.sh`: starts one background Claude Code session for one role. (notes: the NOTES block at the top of the file)
 - `sofa-leftovers`: the read-only report of the leftover branches, worktrees and stopped sessions. (notes: the NOTES block at the top of the file)
+- `sofa-sort-sessions`: the order of the sessions in the `claude agents` view. (notes: the NOTES block at the top of the file)
 - `sofa_resume.py`: (notes: the NOTES block at the top of the file)
 - `sofa-resume-probe`: (notes: the NOTES block at the top of the file)
 - `sofa-lifecycle` and `sofa_lifecycle.py`: (notes: the NOTES block at the top of the file)

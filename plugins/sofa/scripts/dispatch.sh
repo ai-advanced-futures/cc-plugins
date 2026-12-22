@@ -23,6 +23,7 @@
 #
 # `dispatch.sh` also runs `sofa-github settings` (exit 3: the output style alone; any other non-zero exit stops the start with exit 2).
 # On a resume it runs it too, only for its exit code (STORY-386).
+# After a fresh start it runs `sofa-sort-sessions --job <job id>`, so the new session gets its place in the `claude agents` view. A failure gives 1 warning line, and the start stays good.
 # A resume of `--role story-station` exits 2 and starts no session: a stopped station gets a fresh start with the same `--story` (issue 4506).
 # `readiness.py` has the item `github-app`.
 # END NOTES
@@ -791,5 +792,10 @@ if [ -n "$resume" ] && [ "${id:0:8}" != "$job" ] && [ "${id:0:8}" != "${resume:0
     echo "dispatch.sh: Claude Code started a copy $id in place of session $job, because the session still ran, and the stop of the copy failed (${stopped:-no output}). The copy still runs with no --settings: stop it now with \`claude stop ${id:0:8}\`." >&2
   fi
   exit 3
+fi
+if [ -z "$resume" ]; then
+  sort_rc=0
+  sorted="$("$(cd "$(dirname "$0")" && pwd)/sofa-sort-sessions" --job "${id:0:8}" 2>&1)" || sort_rc=$?
+  [ "$sort_rc" -eq 0 ] || echo "dispatch.sh: warning: sofa-sort-sessions exited $sort_rc (${sorted##*$'\n'}); $name started, but the order of the claude agents view can be old" >&2
 fi
 echo "$id $name"
