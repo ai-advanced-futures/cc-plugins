@@ -1,0 +1,216 @@
+#!/usr/bin/env python3
+"""sofa-brains: compare the graphs of a folder with their remote branches (station Rule 2, PLAN-STORY-1326).
+
+Usage: sofa-brains compare [--folder <folder>]
+
+The command compares the graphs that an ask skill reads with their remote branches. The default folder is the one that
+the reader of `knowledge:ask` uses: the current folder, or the first folder above it with `.claude/knowledge.json`.
+It compares each local graph with `origin/<branch>`, where <branch> is the `branch` key of the graph, else the default
+branch of `origin`. It fetches these branches first. It changes no file, no index and no local branch of the folder.
+
+The first line of stdout is the result:
+  brains: current
+  brains: <n> pages differ
+  brains: not compared: <cause>
+A cause that holds for 1 graph gives the line `not compared <graph>: <cause>`, and the result is then never `current`.
+Then, for each graph with a difference, comes the line `<graph>: git show '<ref>:<folder of the graph>/<path>'`, the
+command that prints the current text of a page, and 1 line `<state> <graph>:/<path> · <title>` for each page that differs.
+<state> is `changed`, `new` (only on the remote branch) or `local` (only in the folder).
+Exit 0: each graph was compared. Exit 2: bad input. Exit 3: 1 graph or more was not compared.
+"""
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+
+GENERATED = {"index.md", "log.md", "links.tsv"}
+SECONDS = 60
+
+
+class Stop(Exception):
+    pass
+
+
+def git(folder, *args, text=None):
+    """The stdout of a git command. A failure, or no end in SECONDS, is a Stop with the last line of git."""
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0"}
+    try:
+        done = subprocess.run(
+            ["git", "-C", folder, "-c", "core.quotePath=false", *args],
+            input=text,
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+            env=env,
+            timeout=SECONDS,
+        )
+    except subprocess.TimeoutExpired:
+        raise Stop(f"git {args[0]} did not end in {SECONDS} s") from None
+    if done.returncode:
+        lines = done.stderr.strip().splitlines() or [f"exit {done.returncode}"]
+        raise Stop(f"git {args[0]} failed: {lines[-1]}")
+    return done.stdout
+
+
+def local_graphs(folder):
+    """The graphs that knowledge:ask reads: an entry with a `path` and no `repo` key."""
+    try:
+        with open(os.path.join(folder, ".claude/knowledge.json"), encoding="utf-8") as f:
+            graphs = json.load(f)["graphs"]
+        return {g: s for g, s in graphs.items() if isinstance(s, dict) and "repo" not in s and s.get("path")}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+        raise Stop(f"cannot read .claude/knowledge.json: {type(e).__name__}") from None
+
+
+def default_branch(folder):
+    ref = git(folder, "symbolic-ref", "refs/remotes/origin/HEAD").strip()
+    return ref.removeprefix("refs/remotes/origin/")
+
+
+def fetch(folder, *branches):
+    """Bring each `origin/<branch>` to the remote head. FETCH_HEAD stays, because the sessions of a clone share it."""
+    specs = [f"+refs/heads/{b}:refs/remotes/origin/{b}" for b in branches]
+    git(folder, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "origin", *specs)
+
+
+def fetch_all(folder, branches):
+    """The cause for each branch that has no fresh ref. 1 fetch for all is the fast way. When it fails, each branch
+    gets its own try, because 1 missing branch, or 1 ref lock that another session holds, must not stop the others."""
+    try:
+        fetch(folder, *branches)
+        return {}
+    except Stop:
+        pass
+    failed = {}
+    for branch in branches:
+        try:
+            fetch(folder, branch)
+        except Stop as e:
+            failed[branch] = str(e)
+    return failed
+
+
+def find_folder(start):
+    """The same walk as `find_root` of `kq.py`."""
+    folder = os.path.abspath(start)
+    while not os.path.isfile(os.path.join(folder, ".claude/knowledge.json")):
+        above = os.path.dirname(folder)
+        if above == folder:
+            raise Stop("no folder here or above has .claude/knowledge.json")
+        folder = above
+    return folder
+
+
+def remote_files(folder, ref, path):
+    out = git(folder, "ls-tree", "-r", "-z", "--full-tree", ref, "--", path + "/")
+    rows = [row.split("\t", 1) for row in out.split("\0") if row]
+    return {name[len(path) + 1 :]: head.split()[2] for head, name in rows}
+
+
+def folder_files(folder, path):
+    top = os.path.join(folder, path)
+    names = [os.path.relpath(os.path.join(d, f), top) for d, _, files in os.walk(top) for f in files]
+    names = sorted(n for n in names if n.endswith((".md", ".tsv")))
+    ids = git(
+        folder,
+        "hash-object",
+        "--stdin-paths",
+        text="".join(f"{path}/{n}\n" for n in names),
+    )
+    return dict(zip(names, ids.split()))
+
+
+def remote_titles(folder, ref, path):
+    """The `title:` line of each page on the remote branch, because a name such as `TERM-143.md` does not say what the
+    page is about. `git grep` exits 1 when no page has a title; the rows then have no title."""
+    try:
+        out = git(folder, "grep", "-z", "-I", "-e", "^title:", ref, "--", f":(top){path}/")
+    except Stop:
+        return {}
+    titles = {}
+    for line in out.splitlines():
+        name, _, text = line.partition("\0")
+        titles.setdefault(name[len(f"{ref}:{path}/") :], text)
+    return titles
+
+
+def folder_title(folder, path, name):
+    with open(os.path.join(folder, path, name), encoding="utf-8", errors="replace") as f:
+        return next((line for line in f if line.startswith("title:")), "")
+
+
+def row(state, page, title):
+    """1 line for 1 page. The title is text of a page: only its printable characters go out."""
+    title = "".join(c for c in title.removeprefix("title:") if c.isprintable()).strip().strip("\"'")[:120]
+    return f"{state} {page}" + (f" · {title}" if title else "")
+
+
+def is_page(name):
+    """A file that a reader can cite. The files of `log/` and the generated files are not pages."""
+    return name.endswith(".md") and not name.startswith("log/") and os.path.basename(name) not in GENERATED
+
+
+def compare(folder):
+    graphs = local_graphs(folder)
+    if not graphs:
+        raise Stop("the folder has no local graph")
+    main = None
+    if not all(spec.get("branch") for spec in graphs.values()):
+        main = default_branch(folder)
+    branches = {g: spec.get("branch") or main for g, spec in graphs.items()}
+    failed = fetch_all(folder, sorted(set(branches.values())))
+    lines, count, missed = [], 0, []
+    for graph, spec in graphs.items():
+        path, ref = spec["path"].strip("/"), f"origin/{branches[graph]}"
+        try:
+            if branches[graph] in failed:
+                raise Stop(failed[branches[graph]])
+            there, here = remote_files(folder, ref, path), folder_files(folder, path)
+            if not there:
+                raise Stop(f"{ref} has no file in {path}")
+            if not here:
+                raise Stop(f"{folder} has no file in {path}, so the reader did not read this graph")
+        except Stop as e:
+            missed.append(f"not compared {graph}: {e}")
+            continue
+        names = [n for n in sorted(there.keys() | here.keys()) if is_page(n) and there.get(n) != here.get(n)]
+        if names:
+            titles = remote_titles(folder, ref, path)
+            lines.append(f"{graph}: git show '{ref}:{path}/<path>'")
+            for n in names:
+                title = titles.get(n, "") if n in there else folder_title(folder, path, n)
+                lines.append(row(state(n, there, here), f"{graph}:/{n}", title))
+            count += len(names)
+    return lines, count, missed
+
+
+def state(name, there, here):
+    if name not in here:
+        return "new"
+    return "changed" if name in there else "local"
+
+
+def main():
+    ap = argparse.ArgumentParser(prog="sofa-brains")
+    sub = ap.add_subparsers(dest="command", required=True)
+    sub.add_parser("compare").add_argument("--folder", default=".")
+    args = ap.parse_args()
+    try:
+        lines, count, missed = compare(find_folder(args.folder))
+    except Stop as e:
+        print(f"brains: not compared: {e}")
+        return 3
+    if missed:
+        print(f"brains: not compared: {len(missed)} of the graphs; {count} pages of the other graphs differ")
+    else:
+        print(f"brains: {count} pages differ" if count else "brains: current")
+    for line in missed + lines:
+        print(line)
+    return 3 if missed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

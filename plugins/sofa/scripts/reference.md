@@ -249,6 +249,12 @@ It prints no value of a variable.
 The merger runs the copy of the skill folder.
 Limit: code of the command runs as the same user, so it can still read key files and the token cache (ADR-0008).
 
+## sofa-brains
+
+`sofa-brains compare [--folder <folder>]` compares the local graphs of `.claude/knowledge.json` with their remote branches (PLAN-STORY-1326).
+The docstring of the script gives the output and the exit codes.
+Tests: `../tests/test_sofa_brains.py`.
+
 ## sofa-worktree
 
 `sofa-worktree add --repo <main folder> --branch <branch> [--path <path>]` makes the worktree of an item branch with the 7 steps of station Rule 3, in 1 call (PLAN-STORY-723).

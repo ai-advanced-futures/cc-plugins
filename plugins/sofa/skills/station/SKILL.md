@@ -26,10 +26,10 @@ Do only the work of your role file. Work of another role (for example, a gap in 
 
 ## Rule 2 — Ask the brains first
 
-The brains of the repository (`.claude/knowledge.json`) are your first source about the project. Before you read many files, decide, or ask anyone, run `knowledge:ask` in a fresh subagent (`Agent` tool, `subagent_type: general-purpose`) with the prompt below. Put the main folder and the question in the 2 slots, `<main folder>` and `<question>`, and change no other word. The token `<graph>:/<path>` in the return line is not a slot: keep it as it is. Do not use a fork, because a fork gets your whole conversation, so the read is not fresh and costs more.
+The brains of the repository (`.claude/knowledge.json`) are your first source about the project. Before you read many files, decide, or ask anyone, run `knowledge:ask` in a fresh subagent (`Agent` tool, `subagent_type: general-purpose`) with the prompt below. Put the question in the slot `<question>`, and change no other word. The token `<graph>:/<path>` in the return line is not a slot: keep it as it is. Do not use a fork, because a fork gets your whole conversation, so the read is not fresh and costs more.
 
 ```
-Run the knowledge:ask skill in <main folder> for this question: <question>
+Run the knowledge:ask skill in the current folder for this question: <question>
 - Your first tool call is the Skill tool with the skill knowledge:ask and the question.
 - Find and read pages only through the steps of that skill. Never use grep, cat, the Grep tool or the Glob tool to find or read a page.
 - You only read the repository, and you write no file. kq.py keeps its private page cache outside the project; that cache is not a write of yours.
@@ -39,6 +39,18 @@ Run the knowledge:ask skill in <main folder> for this question: <question>
 - When the skill stops, return its message. Do not search the files in its place.
 Return only the answer, the pages that you used (<graph>:/<path>), and what you did not find.
 ```
+
+For another ask skill (for example `architecture:ask`), make 2 changes in the prompt, because the steps of that skill need a search: write the name of that skill in place of `knowledge:ask`, and write this line in place of the second line of the list:
+
+```
+- Find and read pages only through the steps of that skill. When a step names a search or a read, do it as the step says, on the files that the step names. Do no other search or read.
+```
+
+The reader reads the graphs in the folder of your session, and that folder can be behind `origin`. So run `<skill folder>/scripts/sofa-brains compare` in the same message as the subagent, 1 time for all the ask skills of 1 question. Do not pull or change the main folder for this check, because all sessions share it. Before you use the answer, read the first line of the output:
+
+- `brains: current`: use the answer.
+- `brains: <n> pages differ`: read the current text of each listed page that the answer used, or whose title fits the question, with the `git show` command of its graph. That text wins over the answer. Write `possibly old: <pages>` with the answer for each such page that you did not read.
+- `brains: not compared: <cause>`: write this line with the answer, and do not call the answer current. Do the step above for the pages that the output lists.
 
 Use an answer whose pages are not stale, and name those pages in your PR, spec or `DONE`. For a selected Plan roadmap fact, also read the current Plan record through the wrapper of `references/planning.md`; a historical Product roadmap graph cannot supply current state. Attach the result to each `BLOCKED · decision`, because decision-judge decides from it.
 
