@@ -1,0 +1,242 @@
+#!/usr/bin/env python3
+# NOTES
+# `sofa-migration-check --repo <worktree> --map <file> [--base <ref>] [--migration <file>]` (PLAN-STORY-1133, D-13199): the check of a migration of `docs/adlc.md` before its commit.
+# It compares `docs/adlc.md` of the ref (default `origin/main`) with the file of the worktree, and splits the difference into changes: 1 removed line, 1 added line, or 1 changed part of the words of a line. An empty line is no change.
+# The map file is JSON: 1 entry for each change, with `n`, `kind`, `line`, `to`, `old` and `new`, which the script writes, and `step`, `quote` and `why`, which the session writes. Each run writes the map again: it keeps the answers of a change that is still there, and drops the entry of a change that is gone. Keep the map outside the repository.
+# A change is open when it has no step, when its step is not a step of this update, when its quote is not in 1 numbered item of that step, or when the quote does not show the change and `why` is empty.
+# A quote shows an added or removed line when 1 of its texts in backticks or double quotation marks is in the line, or when the line is in the quote. It shows a changed part when the text is in the part, or when the text holds the part and is in the full old or new line.
+# The script cannot decide that a step names a change: it checks that the session gave a real quote for each one, and it prints each `why` for the pull request.
+# Exit 0: no change is open. Exit 1: 1 or more are open, or the file is not at the version of the last step. Exit 2: usage, or a file that cannot be read. It writes only the map file.
+# END NOTES
+"""Check a migration of docs/adlc.md: each changed line has a migration step and a quote of that step.
+
+--repo DIR        the worktree with the migrated docs/adlc.md
+--map FILE        the JSON map, outside the repository; the first run makes it
+--base REF        the ref with the old file (default: origin/main)
+--migration FILE  the migration steps (default: templates/MIGRATION.md of this plugin)
+
+Exit 0: no change is open. Exit 1: open changes. Exit 2: usage, or a file that cannot be read.
+"""
+
+import argparse
+import difflib
+import json
+import re
+import subprocess
+import sys
+from collections import Counter
+from pathlib import Path
+
+ADLC = "docs/adlc.md"
+MIN_QUOTE = 15   # characters of a quote: a shorter text is in many items
+MIN_SPAN = 5     # characters of a text in backticks that can show a change
+SAME_LINE = 0.5  # share of equal words that makes an old and a new line 1 changed line
+SHOWN = 40       # open changes that 1 run prints; the map holds all
+GAP = 3          # equal words between 2 changed parts that join them into 1 part
+ANSWERS = ("step", "quote", "why")
+
+
+class Bad(Exception):
+    """A usage error or a file that cannot be read (exit 2)."""
+
+
+def plain(text):
+    """The text with 1 space for each white space, and with no backslash before a backtick."""
+    return " ".join(text.replace("\\`", "`").split())
+
+
+def version(text):
+    found = re.search(r"sofa-template-version:\s*(\d+)", text)
+    if not found:
+        raise Bad(f"{ADLC} has no sofa-template-version")
+    return int(found.group(1))
+
+
+def read_steps(text):
+    """{version after the step: [text of each numbered item]}. The text above the items explains a step and names no change."""
+    steps = {}
+    for block in re.split(r"(?m)^## ", text)[1:]:
+        head = re.match(r"(\d+) → (\d+)\s*$", block.split("\n", 1)[0])
+        if head:
+            items = re.split(r"(?m)^(?=\d+\. )", block)[1:]
+            steps[int(head.group(2))] = [plain(re.split(r"\n\n(?=\S)", item)[0]) for item in items]
+    return steps
+
+
+def word_parts(old, new):
+    """The changed parts of the words of 1 line: [(old words, new words)]."""
+    a, b, parts = old.split(), new.split(), []
+    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+        if tag == "equal":
+            continue
+        if parts and i1 - parts[-1][1] <= GAP and j1 - parts[-1][3] <= GAP:
+            parts[-1][1], parts[-1][3] = i2, j2
+        else:
+            parts.append([i1, i2, j1, j2])
+    return [(" ".join(a[i1:i2]), " ".join(b[j1:j2])) for i1, i2, j1, j2 in parts]
+
+
+def pairs(old, new):
+    """The old and the new lines of 1 replaced block that are 1 changed line: {index of old: index of new}."""
+    words = [[Counter(line.split()) for line in side] for side in (old, new)]
+    scores = []
+    for i, a in enumerate(words[0]):
+        for j, b in enumerate(words[1]):
+            total = sum(a.values()) + sum(b.values())
+            score = 2 * sum((a & b).values()) / total if total else 0
+            if score >= SAME_LINE:
+                scores.append((-score, abs(i - j), i, j))
+    found, used = {}, set()
+    for _, _, i, j in sorted(scores):
+        if i not in found and j not in used:
+            found[i] = j
+            used.add(j)
+    return found
+
+
+def changes(old_text, new_text):
+    """Each change, in the order of the file: a dict with `kind`, `line` (the full line), `old`, `new` and, for words, `to` (the full new line)."""
+    old, new, found = old_text.splitlines(), new_text.splitlines(), []
+    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, old, new, autojunk=False).get_opcodes():
+        if tag == "equal":
+            continue
+        a, b = old[i1:i2], new[j1:j2]
+        same = pairs(a, b)
+        for i, line in enumerate(a):
+            if i in same:
+                for before, after in word_parts(line, b[same[i]]):
+                    found.append({"kind": "words", "line": line, "to": b[same[i]], "old": before, "new": after})
+            elif line.strip():
+                found.append({"kind": "removed", "line": line, "old": line, "new": ""})
+        for j, line in enumerate(b):
+            if j not in same.values() and line.strip():
+                found.append({"kind": "added", "line": line, "old": "", "new": line})
+    return found
+
+
+def shows(quote, pairs):
+    """True when the quote shows the text of 1 pair (text, full line): a marked text of the quote is in it, or it is in the quote.
+
+    A marked text also shows a text that it holds, when it is in the full line. The full line is empty for a full-line change."""
+    marked = [a or b or c for a, b, c in re.findall(r"``\s?(.+?)\s?``(?!`)|`([^`]+)`|\"([^\"]+)\"", quote)]
+    marked = [span for span in map(plain, marked) if len(span) >= MIN_SPAN]
+    for text, line in ((plain(text), plain(line)) for text, line in pairs if text.strip()):
+        if len(text) >= MIN_SPAN and text in quote:
+            return True
+        if any(span in text or (text in span and span in line) for span in marked):
+            return True
+    return False
+
+
+def answer(entry, key):
+    """1 answer of the session as text; empty when it has none."""
+    return plain(str(entry[key] or ""))
+
+
+def step_of(entry):
+    """The version after the step of an entry: 17 for `16 → 17`, `16->17`, `17` and 17. None when it has none."""
+    found = re.match(r"\s*(?:\d+\s*(?:→|->)\s*)?(\d+)", answer(entry, "step"))
+    return int(found.group(1)) if found else None
+
+
+def fault(entry, steps, first, last):
+    """Why the change is open, or None."""
+    step = step_of(entry)
+    if step is None:
+        return "no step"
+    if step not in steps or step <= first:
+        return f"step {step} is not a step of this update ({first} → {last})"
+    quote = answer(entry, "quote")
+    if len(quote) < MIN_QUOTE:
+        return f"the quote has less than {MIN_QUOTE} characters"
+    if not any(quote in item for item in steps[step]):
+        return f"the quote is not in 1 numbered item of the step {step - 1} → {step}"
+    words = entry["kind"] == "words"
+    full = (entry["line"], entry["to"]) if words else ("", "")
+    if answer(entry, "why") or shows(quote, zip((entry["old"], entry["new"]), full)):
+        return None
+    if words and shows(quote, [(entry["line"], "")]):
+        return "the quote names the line but not these words"
+    return "the quote does not name this line"
+
+
+def merge_answers(found, saved):
+    """The changes with the answers of the saved map. Equal changes take the saved answers in their order."""
+    answers = {}
+    for entry in saved:
+        answers.setdefault((entry.get("line"), entry.get("old"), entry.get("new")), []).append(entry)
+    for number, entry in enumerate(found, 1):
+        entry["n"] = number
+        rest = answers.get((entry["line"], entry["old"], entry["new"]))
+        before = rest.pop(0) if rest else {}
+        entry.update({key: before.get(key, "") for key in ANSWERS})
+    return found
+
+
+def read_map(path):
+    if not path.exists():
+        return []
+    try:
+        saved = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        raise Bad(f"cannot read the map {path}: {error}") from error
+    if not isinstance(saved, list) or not all(isinstance(entry, dict) for entry in saved):
+        raise Bad(f"the map {path} is not a list of entries")
+    return saved
+
+
+def short(text, size=160):
+    return text if len(text) <= size else text[:size] + " …"
+
+
+def report(found, faults):
+    """Print the open changes, or the lines for the pull request. Return the number of open changes."""
+    opened = [(entry, cause) for entry, cause in zip(found, faults) if cause]
+    for entry, cause in opened[:SHOWN]:
+        print(f"OPEN {entry['n']} · {entry['kind']} · {cause}\n  line: {short(entry['line'], 80)}")
+        print("".join(f"  {side}: {short(entry[side])}\n" for side in ("old", "new") if entry[side]), end="")
+    if len(opened) > SHOWN:
+        print(f"… {len(opened) - SHOWN} more open changes: read the map")
+    if opened:
+        return len(opened)
+    print("Lines for the pull request:")
+    for entry in found:
+        step = step_of(entry)
+        why = f" · why: {answer(entry, 'why')}" if answer(entry, "why") else ""
+        if entry["old"] or why:
+            print(f"- {short(entry['line'].strip(), 60)} · {entry['kind']} · step {step - 1} → {step}{why}")
+    return 0
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--repo", type=Path, required=True)
+    parser.add_argument("--map", type=Path, required=True)
+    parser.add_argument("--base", default="origin/main")
+    parser.add_argument("--migration", type=Path, default=Path(__file__).resolve().parents[1] / "templates/MIGRATION.md")
+    args = parser.parse_args(argv)
+    try:
+        if args.map.resolve().is_relative_to(args.repo.resolve()):
+            raise Bad("--map is in the repository: give a path outside it")
+        show = subprocess.run(["git", "-C", str(args.repo), "show", f"{args.base}:{ADLC}"], check=False, capture_output=True)
+        if show.returncode:
+            raise Bad(f"cannot read {args.base}:{ADLC}: {show.stderr.decode(errors='replace').strip()}")
+        old, new = show.stdout.decode("utf-8"), (args.repo / ADLC).read_text(encoding="utf-8")
+        steps = read_steps(args.migration.read_text(encoding="utf-8"))
+        if not steps:
+            raise Bad(f"{args.migration} has no step")
+        first, last, now = version(old), max(steps), version(new)
+        found = merge_answers(changes(old, new), read_map(args.map))
+        args.map.write_text(json.dumps(found, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    except (Bad, OSError, UnicodeDecodeError) as error:
+        print(f"sofa-migration-check: {error}", file=sys.stderr)
+        return 2
+    opened = report(found, [fault(entry, steps, first, last) for entry in found])
+    if now != last:
+        print(f"OPEN · the file is at template version {now}, not {last}")
+    print(f"{len(found)} changes, {opened} open. Map: {args.map}")
+    return 1 if opened or now != last else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
