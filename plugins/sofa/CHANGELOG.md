@@ -1,5 +1,11 @@
 # Changelog
 
+## 22.10.44
+
+- A station now sees when the pages of an answer are old. The new command `sofa-brains compare` compares the graphs in the folder of the session with their remote branches, and it names each page that differs. Station Rule 2 runs it beside each ask, and the station then reads the current text of a changed page with `git show`. When the command cannot compare a graph, the station says so and does not call the answer current.
+  
+  Rule 2 also has a search line for an ask skill other than `knowledge:ask`. The reader of such a skill now does the searches that the steps of the skill name, so `architecture:ask` finds the ADR that replaced an old one. The rule for `knowledge:ask` does not change.
+
 ## 22.10.43
 
 - The hook of a story station stops fewer correct commands: it reads the name of a guarded program in a search pattern or a path, the text of a heredoc that only writes a file or a page of a graph, and `sofa-state --help` as harmless.
