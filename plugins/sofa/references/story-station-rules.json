@@ -66,7 +66,8 @@
       "^git config(?=\\s)(?=.*\\s(?:--get|--get-all|--get-regexp|--list|-l)(?=\\s|$))(?!.*\\s(?:--add|--unset\\S*|--replace-all|--edit|-e|--rename-section|--remove-section)(?=\\s|$))"
     ],
     "sofa_state_read": [
-      "^(?:sofa-state|sofa_state\\.py)(?:\\s+--(?:db|at)(?:=\\S+|\\s+\\S+))*\\s+(?:session (?:list|ids)|item list|decision (?:list|check|risky)|ask list|interaction list|story (?:show|stuck|cost)|kv (?:get|list)|open-work|metrics|report|gate get|lease (?:show|check)|floor document-fix)(?=\\s|$)"
+      "^(?:sofa-state|sofa_state\\.py)(?:\\s+--(?:db|at)(?:=\\S+|\\s+\\S+))*\\s+(?:session (?:list|ids)|item list|decision (?:list|check|risky)|ask list|interaction list|story (?:show|stuck|cost)|kv (?:get|list)|open-work|metrics|report|gate get|lease (?:show|check)|floor document-fix)(?=\\s|$)",
+      "^(?:sofa-state|sofa_state\\.py)(?:\\s+[a-z][a-z-]*){0,2}\\s+(?:--help|-h)$"
     ],
     "sofa_state_defect": [
       "^(?:sofa-state|sofa_state\\.py)(?:\\s+--(?:db|at)(?:=\\S+|\\s+\\S+))*\\s+interaction log(?=\\s)(?=.*\\s--kind(?:=|\\s+)defect(?=\\s|$))"

@@ -16,19 +16,24 @@ any exception gives a refusal.
 The Bash rules match the text of the command. A command that hides its text passes: this is not a full boundary
 (accepted risk, ADR-0008). The hook cuts the text at the shell operators, normalizes each part, and matches each part
 and the full text. A normalized part has no shell quote; after a wrapper, an interpreter or a shell keyword
-(`bash -c`, `timeout`, `then`) each later word can start the command, except a program of the closed text list below;
+(`bash -c`, `timeout`, `then`, `rtk`) each later word can start the command, except a program of the closed text list below;
 git has no option before its subcommand, and gh has no `-R`/`--repo`.
 
 PLAN-STORY-1238: before the cut, 1 scan (Scan) reads the command as a shell reads it: quotes, a backslash, `${NAME}`, a
 real comment, a redirection and a heredoc. Each operator character that is text (in quotes, after a backslash, or in a
 heredoc body) becomes a private-use mark (MARKS), so the cut and the rules do not see it. The marks hold only when each
 program of the pipeline (a compound command counts as 1 pipeline) is on the closed list TEXT_PROGRAMS, with no option
-that runs a command and no word with a brace or a `$`. A quoted `>` is text, except in a pipeline with a program
+that runs a command and no word with a brace or a `$`; a brace or a `$` is no problem for READ_PROGRAMS, which have no
+option that runs a command (PLAN-STORY-1289). A quoted `>` is text, except in a pipeline with a program
 outside the list and a word that expands or a glob that can name a shell (PLAN-BUG-25). A heredoc body of such a
 pipeline is text, and no program starts in it; after `cat <<'EOF' |`, the program after the body joins its pipeline.
 The scan gives up, and the old check holds for the full command, on a substitution, an open quote or heredoc, `((`,
 a function definition, a mark in the input, a word with a brace expansion, a zsh `=name` word, a glob qualifier
 `word(`, or a program name that it cannot read. Also:
+- a heredoc body that a lone `cat` writes to a file, or that a lone graph script reads (PAGE_SCRIPT), is text for the
+  full command (PLAN-STORY-1290, PLAN-BUG-62);
+- the hook keeps the refusals of each subagent, and a judge posts a verdict only when its file names each of them
+  (check_refusals, PLAN-STORY-1336);
 - a helper set with `"lists": true` can join allowed reads with `|`, `;`, `&&`, `||` or a newline, with no `$(`, no
   backtick and no output file;
 - a judge can name a relative path only after a first `cd <scratch folder> &&`, when each later part starts with a
@@ -99,7 +104,9 @@ WRAPPERS = {"env", "command", "exec", "nohup", "time", "sudo", "doas", "xargs", 
             # The gh write path of the team: `sofa-github gh ...` runs the gh command that follows it.
             "sofa-github",
             # `sofa-no-token '<command>'` runs the command with `sh -c`.
-            "sofa-no-token"}
+            "sofa-no-token",
+            # `rtk <command>` and `rtk bypass <command>` run the command that follows (PLAN-BUG-60).
+            "rtk"}
 INTERPRETER = re.compile(r"python[0-9.]*")
 # The git options before the subcommand that take the next word as their value.
 GIT_VALUE_OPTIONS = {"-c", "-C", "--git-dir", "--work-tree", "--namespace", "--config-env", "--super-prefix",
@@ -180,8 +187,16 @@ TEXT_PROGRAMS = LINTERS | {
     "grep", "egrep", "fgrep", "rg", "git", "gh", "jq", "sed", "find", "cat", "echo", "printf", "head", "tail", "wc",
     "ls", "sort", "uniq", "cut", "tr", "diff", "cmp", "comm", "nl", "tee", "stat", "file", "date", "pwd", "basename",
     "dirname", "realpath", "shasum", "cd", "mkdir", "rmdir", "rm", "cp", "mv", "touch", "chmod", "true", "false",
-    "sleep", "for", "in", "done", "fi", "sofa-state", "sofa_state.py", "sofa-plan", "sofa-pr-flow", "sofa-pr-body",
+    "sleep", "for", "in", "done", "fi", "ps", "sofa-state", "sofa_state.py", "sofa-plan", "sofa-pr-flow", "sofa-pr-body",
     "sofa-worktree"}
+# The scripts of the graph plugins that read their input as text and never run it (PLAN-BUG-62). The path is literal, so
+# the hook and the shell read the same path. macOS ignores case, and it has other names for `/tmp`, such as
+# `/System/Volumes/Data/tmp` and `/.nofollow/tmp` (PLAN-SECURITY-61).
+PAGE_SCRIPT = re.compile(r"(?:/(?!\.|(?i:(?:private/)?(?:tmp|var|system|proc|volumes)/))(?:[\w.@+-]+/)*|plugins/[a-z-]+/)scripts/"
+                         r"(?:system_design|knowledge_graph|ddd|kq)\.py")
+# The text programs with no option that runs a command or writes a file: a word that the shell expands cannot change that.
+READ_PROGRAMS = {"grep", "egrep", "fgrep", "cat", "echo", "head", "tail", "wc", "ls", "cut", "tr", "cmp", "comm", "nl",
+                 "stat", "basename", "dirname", "realpath", "shasum", "true", "false", "sleep", "ps"}
 TEXT_GIT = {"log", "diff", "show", "grep", "status", "commit", "rev-parse", "ls-files", "ls-tree", "blame", "add",
             "fetch", "merge-base", "merge-tree", "cat-file", "rev-list", "for-each-ref", "ls-remote", "branch",
             "worktree"}
@@ -198,6 +213,16 @@ RUNNERS = set(SHELL_WORDS) - {".", "source"}
 HEAD = re.compile(r"[A-Za-z0-9_./+:@%~\[-]+")
 HEREDOC = re.compile(r"<<(-?)[ \t]*(?:'([^'\n]+)'|\"([^\"\n$`\\]+)\"|([A-Za-z0-9_.]+))(?=[\s;|&)<>]|$)")
 NAME_EXPANSION = re.compile(r"\$\{[A-Za-z0-9_]+\}")
+# The 2 slots of a `gh api` path. bash and zsh keep them as they are: a brace expansion needs a `,` or a `..`.
+GH_SLOT = re.compile(r"\{(?:owner|repo)\}")
+# `"$(cat <<'EOF' ... EOF)"` is the text of its body. bash 3.2 looks for the `)` with no knowledge of the heredoc, so a
+# body with a `)`, a quote, a backslash or a backtick can end the word early there: such a body keeps the old check.
+CAT_BODY = re.compile(r"""\$\(cat <<'([A-Za-z0-9_]+)'\n((?:(?!\1\n)[^)'"\\`\n]*\n)*)\1\n\)""")
+
+
+def wraps(head):
+    """True for a wrapper or an interpreter. The file system of macOS ignores case, so `RTK` is `rtk` (PLAN-SECURITY-65)."""
+    return head.lower() in WRAPPERS or bool(INTERPRETER.fullmatch(head.lower()))
 
 
 def lint_only(words):
@@ -206,15 +231,25 @@ def lint_only(words):
             and not any(w[:1] in ("-", "+") for w in words[2:]))
 
 
+def skip_prefix(words, i):
+    """The index after `timeout <n>`, `rtk [bypass|proxy]` or `sofa-github` before gh or git, from the index i on."""
+    if i < len(words) and os.path.basename(words[i]) in ("timeout", "gtimeout") and re.fullmatch(
+            r"[0-9]+[smh]?", words[i + 1] if i + 1 < len(words) else ""):
+        i += 2
+    if i < len(words) and os.path.basename(words[i]) == "rtk":
+        i += 2 if words[i + 1:i + 2] in (["bypass"], ["proxy"]) else 1
+    elif i + 1 < len(words) and os.path.basename(words[i]) == "sofa-github" and words[i + 1] in ("gh", "git"):
+        i += 1
+    return i
+
+
 def program_at(words):
     """The index of the program that 1 simple command runs, after keywords, assignments, `timeout <n>` and the closed
     forms of uvx and `uv run` before a linter. None when the hook cannot tell."""
     i = 0
     while i < len(words) and (words[i] in KEYWORDS or ASSIGN.fullmatch(words[i])):
         i += 1
-    if i < len(words) and os.path.basename(words[i]) in ("timeout", "gtimeout") and re.fullmatch(
-            r"[0-9]+[smh]?", words[i + 1] if i + 1 < len(words) else ""):
-        i += 2
+    i = skip_prefix(words, i)
     if i >= len(words):
         return None
     head = os.path.basename(words[i])
@@ -233,11 +268,24 @@ def program_at(words):
             else:
                 return None
         return j if j < len(words) and re.split(r"[@=]", words[j])[0] in LINTERS else None
-    return None if head in WRAPPERS or INTERPRETER.fullmatch(head) else i
+    return None if wraps(head) else i
+
+
+def find_reads(words):
+    """True when each `-exec` of the words of a find command runs a program of READ_PROGRAMS, up to its `;` or `+`."""
+    for p, w in enumerate(words):
+        if not RUNS_WORD["find"].fullmatch(w):
+            continue
+        program, rest = os.path.basename("".join(words[p + 1:p + 2])), words[p + 2:]
+        if w not in FIND_RUNS or program not in READ_PROGRAMS or not {";", "+"} & set(rest):
+            return False
+    return True
 
 
 def runs_command(head, words):
     """True when an argument of a text program can make it run a command."""
+    if head == "find" and find_reads(words):
+        return False
     for w in words:
         if head in RUNS_WORD and RUNS_WORD[head].fullmatch(w):
             return True
@@ -245,6 +293,19 @@ def runs_command(head, words):
         if len(name) > 2 and name.startswith("--") and any(o.startswith(name) for o in RUNS_LONG.get(head, ())):
             return True
     return False
+
+
+PAGE_START = re.compile(r"python3|uv run(?: -q| --quiet| --with [\w.@=,-]+)*(?: python3?)?")
+
+
+def page_script(words):
+    """The path in `python3 <script>` or `uv run <script>` with a script of PAGE_SCRIPT, else None. A script below a
+    temporary folder does not count, because a role can write one there. Each word up to the script is literal."""
+    k = next((n for n, w in enumerate(words) if PAGE_SCRIPT.fullmatch(w)), 0)
+    if not PAGE_START.fullmatch(" ".join(words[:k])) or {".", ".."} & set(words[k].split("/")):
+        return None
+    temporary = os.path.isabs(words[k]) and under(words[k], (*SCRATCH, "/private/var"))
+    return None if temporary else words[k]
 
 
 def text_command(words):
@@ -271,29 +332,36 @@ class Scan:
     check holds for the full command (spec Part 1)."""
 
     def __init__(self, cmd):
-        self.cmd, self.ok, self.comment = cmd, True, False
-        self.cmds, self.text = [[0, [], False]], []
+        self.cmd, self.ok, self.comment, self.brace = cmd, True, False, False
+        self.cmds, self.text, self.heredocs = [[0, [], False]], [], []
         try:
-            self.ok = self.read() and self.known()
+            self.ok = self.read()
+            self.pages = self.find_pages()
+            self.ok = self.ok and self.known()
         except IndexError:
             self.ok = False
 
     def read(self):
         cmd, i, n = self.cmd, 0, len(self.cmd)
-        word, opened, expands, quote, target, docs = [], False, False, "", False, []
-        depth, after_pipe, brace, eq = 0, False, False, False
+        word, opened, curly, quote, target, docs = [], False, False, "", False, []
+        depth, after_pipe, brace, eq, dollar = 0, False, False, False, False
         if any(m in cmd for m in MARKS.values()):
             return False
 
         def end():
             """Close the current word. False when the scan cannot read the word."""
-            nonlocal word, opened, expands, target, depth, brace, eq
+            nonlocal word, opened, curly, target, depth, brace, eq, dollar
             if word or opened:
                 w = "".join(word)
                 # PLAN-SECURITY-30: a brace expansion or a zsh `=name` word can give a shell as the program, so the
                 # scan cannot tell which quoted text a shell runs.
-                if (brace and w not in ("{", "}", "{}")) or eq:
+                slots = GH_SLOT.sub("", w)
+                if brace and w not in ("{", "}", "{}") and "{" in slots:
+                    self.brace = self.brace or (not target and self.brace_hides(w))
                     return False
+                if eq:
+                    return False
+                expands = dollar or (curly and w != "{}" and re.search(r"[{}]", slots))
                 current = self.cmds[-1]
                 if not target:
                     first = not opened and all(x in KEYWORDS for x in current[1])
@@ -308,7 +376,7 @@ class Scan:
                     current[1].append(w)
                     current[2] = current[2] or (expands and not (first and w in ("{", "}")))
                 target = False
-            word, opened, expands, brace, eq = [], False, False, False, False
+            word, opened, curly, brace, eq, dollar = [], False, False, False, False, False
             return True
 
         def new_command(same):
@@ -322,7 +390,14 @@ class Scan:
             if c == "`" and quote != "'":
                 return False
             if c == "$" and quote != "'":
-                expands = True
+                body = CAT_BODY.match(cmd, i) if quote else None
+                if body:
+                    for at in range(i, body.end()):
+                        text(at)
+                    word.append(body.group(2))
+                    i = body.end()
+                    continue
+                dollar = True
                 if cmd[i + 1:i + 2] in ("(", "[", "{") or (not quote and cmd[i + 1:i + 2] in ("'", '"')):
                     m = NAME_EXPANSION.match(cmd, i)
                     if not m:
@@ -344,7 +419,7 @@ class Scan:
                     text(i)
                     word.append(c)
                     # Spec Part 2: a brace or a `$` outside single quotes makes the program no text program.
-                    expands = expands or (quote == '"' and c in "{}")
+                    curly = curly or (quote == '"' and c in "{}")
             elif c in "'\"":
                 quote, opened, after_pipe = c, True, False
             elif c == "#" and not word and not opened:
@@ -416,7 +491,7 @@ class Scan:
                 brace = brace or c == "{"
                 word.append(c)
                 after_pipe = False
-                expands = expands or (c in "{}")
+                curly = curly or (c in "{}")
             i += 1
         if not end():
             return False
@@ -429,7 +504,7 @@ class Scan:
         cmd, n = self.cmd, len(self.cmd)
         for *_, owner in docs:
             self.text.append((i, owner))
-        i += 1
+        start, i = i, i + 1
         for k, (tabs, stop, quoted, owner) in enumerate(docs):
             while True:
                 if i >= n:
@@ -447,11 +522,21 @@ class Scan:
                 if last:
                     break
         self.after_bodies = min(i, n)
+        self.heredocs.append((start, e, {owner for *_, owner in docs}))
         return True
+
+    def brace_hides(self, word):
+        """True when the brace word is the program of the current command, or a word of a gh command: the hook cannot see
+        the words that the shell makes from it (PLAN-SECURITY-63)."""
+        words = [w for w in self.cmds[-1][1] if w not in KEYWORDS and not ASSIGN.fullmatch(w)]
+        if not words:
+            return "=" not in word.split("{")[0]
+        names = [os.path.basename(w).lower() for w in words]
+        return "gh" in (names if wraps(names[0]) else names[:1])
 
     def known(self):
         """False when a shell can run a text of the command, or when the hook cannot see a program name."""
-        for _, words, _ in self.cmds:
+        for at, (_, words, _) in enumerate(self.cmds):
             while words and (words[0] in KEYWORDS or re.match(r"[A-Za-z_]\w*=", words[0])):
                 if words[0] not in KEYWORDS and any(c in words[0] for c in TEXT_OPS):
                     return False  # a program can run the value (PAGER, BASH_ENV, GIT_SSH_COMMAND): spec Part 2
@@ -463,9 +548,9 @@ class Scan:
                 return False
             if head in ("command", "builtin") and words[1:2] not in (["-v"], ["-V"]):
                 return False
-            if not self.text_program(words) and any(
+            if not self.text_program(words) and at not in self.pages and any(
                     os.path.basename(w).lower() in RUNNERS
-                    or (re.search(r"[*?\[$]", os.path.basename(w)) and head in WRAPPERS) for w in words[1:]):
+                    or (re.search(r"[*?\[$]", os.path.basename(w)) and head.lower() in WRAPPERS) for w in words[1:]):
                 return False
         return True
 
@@ -473,7 +558,10 @@ class Scan:
     def text_program(words, expands=False):
         """True when the simple command runs a program of the closed list of spec Part 2."""
         if expands:
-            return False  # the shell makes new words from a brace or a `$`: they can give an option that runs a command
+            # The shell makes new words from a brace or a `$`: they can give an option that runs a command.
+            k = program_at(words)
+            if k is None or os.path.basename(words[k]) not in READ_PROGRAMS:
+                return False
         while words and (words[0] in KEYWORDS or re.match(r"[A-Za-z_]\w*=", words[0])):
             if any(c in words[0] for c in TEXT_OPS):
                 return False  # the value of a variable can be a command (PAGER, GIT_SSH_COMMAND)
@@ -500,7 +588,33 @@ class Scan:
         for at, ok in keep.items():
             if ok:
                 out[at] = MARKS[out[at]]
+        # A heredoc body that `cat` only writes to a file, or that a graph script reads as text, is no part of the
+        # command after it on its first line.
+        for start, stop, owners in self.heredocs:
+            if all(self.writes_file(owner) for owner in owners):
+                out[start:stop] = [""] * (stop - start)
         return "".join(out)
+
+    def writes_file(self, owner):
+        """True for a `cat` or a graph script (PAGE_SCRIPT) with no other command in its pipeline."""
+        pipeline, words, _ = self.cmds[owner]
+        alone = sum(p == pipeline for p, w, _ in self.cmds if w) == 1
+        return alone and (words == ["cat"] or owner in self.pages)
+
+    def find_pages(self):
+        """The commands that are a graph script (PAGE_SCRIPT), up to the first command that can change the script or the
+        python that runs: only text programs and graph scripts come before, nothing that sets a variable (PATH,
+        PYTHONPATH), and no `cd` before a relative path."""
+        pages, moved = set(), False
+        for at, (_, words, _) in enumerate(self.cmds):
+            path = page_script(words)
+            if path and not (moved and path.startswith("plugins/")):
+                pages.add(at)
+            first = next((w for w in words if w not in KEYWORDS), "")
+            if re.match(r"\w+=|(?:for|printf)$", first) or not (path or self.text_program(words)):
+                break
+            moved = moved or "cd" in words
+        return pages
 
 
 CODE_IMPORTS = {"__future__", "ast", "collections", "csv", "datetime", "difflib", "functools", "glob", "hashlib", "io",
@@ -815,6 +929,15 @@ def base(words):
     return words
 
 
+def folded(words, before):
+    """base() with the program name in lower case, for a check that refuses: macOS runs `gh` for `GH` (PLAN-SECURITY-65).
+    An argument of Python keeps its case, because it is text there: `kq.py find "Claude Code -p"`."""
+    words = base(words)
+    if any(w.endswith(".py") or INTERPRETER.fullmatch(os.path.basename(w).lower()) for w in before):
+        return words
+    return [words[0].lower(), *words[1:]] if words else words
+
+
 def first_word(words):
     # A `NAME=value` word is not a command: `S=/x/sofa-pr-body` must not become `sofa-pr-body` (live run of
     # 2026-12-11: that refused a judge command with its VERDICT post). starts() still finds the command after it.
@@ -863,13 +986,13 @@ def starts(words):
     if j < len(words) and (lint_only(words[j:]) or (words[j] == "command" and words[j + 1:j + 2] in (["-v"], ["-V"]))):
         return [words[j:]]
     k = program_at(words[i:])
-    if k is not None and text_command(words[i:]):
-        return [words[i + k:]]
     head = os.path.basename(words[i])
-    if head in WRAPPERS or INTERPRETER.fullmatch(head):
+    if k is not None and text_command(words[i:]):
+        return ([words[i:]] if head == "sofa-github" else []) + [words[i + k:]]
+    if wraps(head):
         return [words[j:] for j in range(i, len(words))]
     out = [words[i:]]
-    if head == "find":
+    if head.lower() == "find":
         out += [words[p + 1:] for p in range(i, len(words) - 1) if words[p] in FIND_RUNS]
     return out
 
@@ -962,15 +1085,31 @@ def bash_forms(cmd, quiet=False):
     for p, i in zip(parts, at):
         for words in (p.split(" "), dequoted_words(p)):
             for cmd_words in starts(words):
-                cmd_words = base([cmd_words[0].strip("'\""), *cmd_words[1:]])
+                cmd_words = folded([cmd_words[0].strip("'\""), *cmd_words[1:]], words[:len(words) - len(cmd_words)])
                 norm.append(" ".join(cmd_words))
                 norm.append(" ".join(canonical(cmd_words)))
         marked_part = marked[i:i + len(p)]
         words = dequoted_words(marked_part)
         for cmd_words in starts(words):
             before = words[:len(words) - len(cmd_words)]
-            cands.append((before[-1] if before else None, base(cmd_words), marked_part, i))
+            cands.append((before[-1] if before else None, folded(cmd_words, before), marked_part, i))
     return text, marked, plain, norm, cands, seen
+
+
+# Quoted text of a part, also to its end when the cut left the quote open.
+QUOTED = re.compile(r"""\\.|'[^']*(?:'|$)|"(?:[^"\\]|\\.)*(?:"|$)""", re.DOTALL)
+
+
+BRACE = "a program name or a gh command with a brace that the shell expands is not allowed: write each word, or quote the brace"
+
+
+def hides_words(part):
+    """True when the shell can make more words from a brace word of the part (PLAN-SECURITY-63). The part has the marks of
+    the scan, because unmark() removes the newline before a heredoc body."""
+    plain = GH_SLOT.sub("", QUOTED.sub("_", part))
+    if "<<" in plain:
+        plain = re.sub(rf"(<<[^{MARKS[chr(10)]}]*).*", r"\1", plain, flags=re.DOTALL)  # the body of a heredoc is text
+    return bool(re.search(r"(?<!\$)\{\S*?(?:,|\.\.)", plain))
 
 
 def check_bash(rs, cmd, data):
@@ -995,6 +1134,8 @@ def check_bash(rs, cmd, data):
     if rs["mode"] == "allow_list":
         if not plain or not all(any(rx.search(p) for rx in rs["allow"]) for p in plain):
             return "the command matches no allow rule"
+    if scan.brace:
+        return BRACE
     ctx = Context(data, text, marked, seen, scan.ok, set(rs["scratch"]))
     if rs["scratch_writes"]:
         why = check_redirects(marked, ctx)
@@ -1004,10 +1145,16 @@ def check_bash(rs, cmd, data):
         prog = words[0]
         if prog == "install" and before in ("pip", "pip3"):
             continue  # `pip install` and `uv pip install`: the install of pip, not the file program install
+        if prog == "gh" and hides_words(seen[at:at + len(part)]):
+            return BRACE
         if prog.lower() in ("sed", "gsed"):  # a file system that ignores case runs `SED` as sed
             why = check_sed(rs, ctx, seen, at, part, words, before)
         elif prog.lower() == POST_VERDICT:  # for each caller, also one whose set has no rule for it (PLAN-SECURITY-41)
-            why = check_post_verdict(rs, words, ctx)
+            try:
+                why = check_post_verdict(rs, words, ctx)
+            except Refuse as e:
+                why = str(e)
+            why = why and PostRefusal(why)
         elif prog in rs["programs"]:
             why = check_program(rs, prog, words, ctx, part, at)
         elif prog in rs["scratch"]:
@@ -1148,6 +1295,9 @@ def redirect_word(src, i):
     return "".join(out)
 
 
+LITERAL = "write the same target as a literal absolute path below /tmp/, such as /tmp/<folder>/out.txt"
+
+
 def check_redirects(marked, ctx):
     """Refuse an output redirection whose target is not /dev/null, a file number, or a scratch path. When the scan
     did not give up, the hook reads the targets in the text with the marks, so a quoted `|` or `;` stays in the
@@ -1160,8 +1310,12 @@ def check_redirects(marked, ctx):
         raw, target = target, dequote(target)
         if target in ("/dev/null", "/dev/stdout", "/dev/stderr") or ctx.target(raw, ctx.place):
             continue
-        return (f"an output redirection to {target.replace(TEXT_GT, '>') or 'a process'} is not allowed: write only below /tmp/, "
-                "/private/tmp/ or the scratchpad folder")
+        shown = target.replace(TEXT_GT, ">") or "a process"
+        if "$" in target:
+            return (f"an output redirection to {shown} is not allowed, because the hook cannot see the value of a "
+                    f"variable: {LITERAL}")
+        return (f"an output redirection to {shown} is not allowed: write only below /tmp/, /private/tmp/ or the "
+                "scratchpad folder")
     return None
 
 
@@ -1311,6 +1465,10 @@ def no_redirects(words):
     return out
 
 
+class PostRefusal(str):
+    """The text of a refusal of the post itself. It is no refusal of a check, so note_refusal() does not count it."""
+
+
 def check_post_verdict(rs, words, ctx):
     """The VERDICT comment of a judge: only with the rule of its set, alone in the call, on a PR of the story, with a file
     in a scratch place.
@@ -1333,7 +1491,69 @@ def check_post_verdict(rs, words, ctx):
     given = dict(re.findall(r" --(pr|file)[= ](\S+)", text))
     if not ctx.scratch(given["file"]):
         return f"the --file of {POST_VERDICT} must be below /tmp/, /private/tmp/ or the scratchpad folder, with no .. part"
-    return check_story_pr(int(given["pr"]), ctx)
+    return check_story_pr(int(given["pr"]), ctx) or check_refusals(given["file"], ctx.data)
+
+
+REFUSALS = re.compile(r"^Refusals: (\d{1,4})$", re.MULTILINE)
+OUTCOME = re.compile(r"^- (?:not )?done: \S", re.MULTILINE)
+# A `not done` line in each form of a list item, also when the `Refusals:` line has another form.
+NOT_DONE = re.compile(r"^[ \t]*[-*+][ \t]+[*_`]*not done\b", re.MULTILINE | re.IGNORECASE)
+
+
+MAX_REFUSALS = 100_000  # the size of the file in bytes: more lines give no new answer
+
+
+def refusal_file(data):
+    """The file with 1 line for each refusal of 1 subagent, or None for a call that is not of a subagent."""
+    agent = data.get("agent_id") if isinstance(data, dict) else None
+    if not isinstance(agent, str) or not agent:
+        return None
+    name = re.sub(r"[^A-Za-z0-9_.-]", "_", f"{data.get('session_id') or 'none'}-{agent}")[:180]
+    return os.path.join(tempfile.gettempdir(), f"sofa-story-station-refusals-{name}")
+
+
+def note_refusal(data, tool, why):
+    """Keep the refusal for check_refusals(), but not a PostRefusal."""
+    try:
+        path = refusal_file(data)
+        if path is None or isinstance(why, PostRefusal):
+            return
+        if os.path.exists(path) and os.path.getsize(path) >= MAX_REFUSALS:
+            return
+        flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
+        with open(os.open(path, flags, 0o600), "a", encoding="utf-8") as f:
+            f.write(" ".join(f"{tool}: {why}".split())[:200] + "\n")
+    except (OSError, ValueError):
+        pass  # the refusal itself must reach the caller
+
+
+def check_refusals(verdict, data):
+    """The verdict file names each refusal of its judge, and an approval has no check that was not done.
+
+    This finds a judge that forgets a refusal. It is not a boundary against a judge with bad intent."""
+    path = refusal_file(data)
+    seen = []
+    if path and os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            seen = f.read().splitlines()
+    try:
+        with open(verdict, encoding="utf-8") as f:
+            text = f.read()
+    except (OSError, ValueError):
+        return None  # the script gives the exit code for a file that it cannot read
+    if text.startswith("VERDICT: APPROVE") and NOT_DONE.search(text):
+        return (f"{POST_VERDICT} posts no approval with a `not done` line: end with `BLOCKED \u00b7 team` and name the check "
+                "that was not done")
+    counts, named = list(REFUSALS.finditer(text)), 0
+    if counts:
+        part = text[counts[0].end():].lstrip("\n").split("\n\n")[0]
+        named = len(OUTCOME.findall(part))
+    if not seen and not counts:
+        return None
+    if len(counts) != 1 or int(counts[0].group(1)) != named or named < len(seen):
+        return (f"the file of {POST_VERDICT} must have the line `Refusals: <n>` 1 time, and below it 1 line `- done: <text>` "
+                f"or `- not done: <text>` for each refusal; the hook refused {len(seen)} calls: {' | '.join(seen[:5])}")
+    return None
 
 
 def check_pr_body(words, ctx):
@@ -1639,10 +1859,11 @@ def sed_after_wrapper(part_words, words):
     wrapper takes a value for that option (WRAPPER_VALUES), so `xargs -0 grep sed` has no sed call (PLAN-BUG-22)."""
     at = len(part_words) - len(words)
     for k in range(at):
-        name = os.path.basename(part_words[k])
+        name = os.path.basename(part_words[k]).lower()
         if name not in WRAPPERS and part_words[k] not in FIND_RUNS:
             continue
         values, j = WRAPPER_VALUES.get(name, set()), k + 1
+        j += name == "rtk" and part_words[j] in ("bypass", "proxy")
         while j < at:
             w = part_words[j]
             if w in values:
@@ -1854,6 +2075,10 @@ def heartbeat(data):
         pass
 
 
+AFTER = ("Do not do the refused action another way. When this text gives a permitted form, you can use that form 1 time. "
+         "Report the refusal.")
+
+
 def main():
     data, caller, tool, why = None, "unknown", "unknown", None
     try:
@@ -1872,7 +2097,8 @@ def main():
     heartbeat(data)
     if why is None:
         sys.exit(0)
-    print(f"story-station-hook: refused {tool} for {caller}: {why}. Do not try another way; report the refusal.",
+    note_refusal(data, tool, why)
+    print(f"story-station-hook: refused {tool} for {caller}: {why}. {AFTER}",
           file=sys.stderr)
     sys.exit(2)
 
