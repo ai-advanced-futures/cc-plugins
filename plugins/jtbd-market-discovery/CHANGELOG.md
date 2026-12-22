@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.12.35
+
+- A survey file with a rating below 1 or above 10 (for example `0`, `11` or `1e308`) now stops `run_phase_6.py --input` with exit 1 and 1 line. The line names the column, the need, the value and the range 1 to 10. Before, phase 6 gave a wrong or empty score with no message. A refused run writes no `--out` file, and a file that is already there keeps its bytes. This stop is for a survey file that you give to `--input` with no adapter. A survey that goes through `survey_adapter.py` stops there first. To use the survey, correct the named rating, or change the scale of the column, in the survey file, and answer refine. A rating that is not a whole number, such as 7.5, is in range.
+
 ## 1.12.34
 
 - A survey with a rating below 1 (for example a 0-to-5 or a 0-to-10 scale, or a blank that the export wrote as `0`) now stops `survey_adapter.py apply` with exit 1 and 1 line. The line names the source column, the need and the value, and gives the rescale: `x × 0.8 + 1` for 0 to 5 (it gives 1 to 5), `x × 0.9 + 1` for 0 to 10 (it gives 1 to 10). Before, the adapter wrote a value such as `-1.25` with no message, and phase 6 gave wrong scores. A rating above the top of its scale (for example `11` on a 1-to-10 scale) stops it the same way. A refused `apply` writes no file. `propose` shows the same line as a warning in the column map. `discover` writes the line to `execution-log.md`, gives estimated scores, and shows the line at the checkpoint. To use the survey, change the scale of the named column, or correct the named rating, in the survey file, and answer refine.
