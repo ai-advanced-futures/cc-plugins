@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.10.36
+
+- A check of a story that needs a live Claude Code session or a tool of an MCP server (a live run) now gets done before the merge. The hook of a story station refuses such a check to each judge, so the spec names it in `## Live runs`, and the orchestrator gives it to a verifier session outside the station while the judges work. The merge of that story now waits for the `APPROVE` of this verifier (`Role: live-verifier`). A story with no live run merges as before (PLAN-STORY-1306).
+
 ## 22.10.35
 
 - A check of a spec criterion that only a person can do (a person check) no longer holds the review or the merge of a story. The spec names the check in `## Person checks`, the verifier writes it in its verdict and in the `product` line as `not verified yet`, and after the merge chores asks the person for the result. A failed check gives a Bug record and a fix story, and the merged story stays `done`. A check stays before the merge when a person made it a condition of the merge, when its failure does harm that a revert does not undo, or when this is not clear (PLAN-STORY-1305).
