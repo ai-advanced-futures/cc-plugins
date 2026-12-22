@@ -54,11 +54,20 @@ The hook splits a command at each space and operator, also in quotes. So each wo
 the subcommand, and each word of its `git init`, must be a closed word (PLAN-STORY-1244, CLOSED_WORD): then the path
 and the subcommand that the hook checks are the path and the subcommand of git.
 
+The start rule (PLAN-STORY-1240, `script_start` of the rules file) stops a builder or a judge that starts
+`dispatch.sh`. Its regex also matches a command that only names the file. So after a match, data_only() reads the raw
+command with a closed grammar: assignments of a path to 1 capital letter, readers, and at most 1 command that runs a
+script file, `pytest` or Python code that only edits (edits_only()). A command of the grammar passes the start rule. A
+character or a word outside the grammar keeps the refusal. A form that lets the shell run or expand a text must never
+go into the grammar.
+
 Side effect (contract contracts-15): on each call of a subagent, when the last heartbeat of this hook for the session
 is older than 300 seconds, the hook starts `scripts/sofa-state session heartbeat --name <SOFA_SESSION_NAME>`
 detached. A heartbeat fault never changes the decision.
 """
+import ast
 import fnmatch
+import itertools
 import json
 import os
 import re
@@ -66,6 +75,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import warnings
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 RULES = os.path.join(HERE, "..", "references", "story-station-rules.json")
@@ -493,6 +503,190 @@ class Scan:
         return "".join(out)
 
 
+CODE_IMPORTS = {"__future__", "ast", "collections", "csv", "datetime", "difflib", "functools", "glob", "hashlib", "io",
+                "itertools", "json", "math", "os", "os.path", "pathlib", "re", "shutil", "sys", "tempfile", "textwrap",
+                "time", "tomllib"}
+CODE_NAMES = {"exec", "eval", "compile", "getattr", "setattr", "globals", "locals", "vars", "breakpoint", "help"}
+# Each attribute that the code can read. An attribute that is not here is a doubt, so the refusal stays.
+CODE_ATTRS = {
+    "annotations", "capitalize", "casefold", "center", "count", "decode", "encode", "endswith", "expandtabs",
+    "find", "format", "format_map", "index", "isalnum", "isalpha", "isdigit", "islower", "isnumeric", "isspace",
+    "isupper", "join", "ljust", "lower", "lstrip", "partition", "removeprefix", "removesuffix", "replace", "rfind",
+    "rindex", "rjust", "rpartition", "rsplit", "rstrip", "split", "splitlines", "startswith", "strip", "swapcase",
+    "title", "translate", "upper", "zfill", "add", "append", "clear", "copy", "difference", "discard", "extend",
+    "fromkeys", "get", "insert", "intersection", "isdisjoint", "issubset", "issuperset", "items", "keys", "pop",
+    "popitem", "remove", "reverse", "setdefault", "sort", "symmetric_difference", "union", "update", "values",
+    "Counter", "OrderedDict", "defaultdict", "deque", "namedtuple", "elements", "most_common", "appendleft",
+    "popleft", "IGNORECASE", "DOTALL", "MULTILINE", "VERBOSE", "I", "M", "S", "X", "compile", "end", "escape",
+    "finditer", "findall", "flags", "fullmatch", "group", "groupdict", "groups", "match", "search", "span",
+    "start", "sub", "subn", "JSONDecodeError", "dump", "dumps", "load", "loads", "literal_eval", "parse",
+    "unparse", "walk", "DictReader", "DictWriter", "reader", "writer", "writeheader", "writerow", "writerows",
+    "fieldnames", "context_diff", "ndiff", "unified_diff", "SequenceMatcher", "ratio", "cache", "cmp_to_key",
+    "lru_cache", "partial", "reduce", "md5", "sha1", "sha256", "digest", "hexdigest", "accumulate", "chain",
+    "combinations", "cycle", "from_iterable", "groupby", "islice", "permutations", "product", "repeat",
+    "takewhile", "zip_longest", "ceil", "floor", "inf", "isclose", "log", "sqrt", "date", "datetime", "timedelta",
+    "timezone", "fromisoformat", "fromtimestamp", "isoformat", "now", "strftime", "strptime", "today",
+    "total_seconds", "utc", "perf_counter", "sleep", "time", "BytesIO", "StringIO", "close", "flush", "getvalue",
+    "open", "read", "readline", "readlines", "seek", "tell", "truncate", "write", "writelines", "abspath",
+    "basename", "commonpath", "dirname", "exists", "expanduser", "getmtime", "getsize", "isabs", "isdir", "isfile",
+    "islink", "lexists", "normpath", "path", "realpath", "relpath", "splitext", "environ", "getcwd", "getenv",
+    "linesep", "listdir", "makedirs", "mkdir", "rename", "rmdir", "scandir", "sep", "stat", "st_mode", "st_mtime",
+    "st_size", "unlink", "Path", "PurePath", "absolute", "as_posix", "cwd", "glob", "is_dir", "is_file", "iterdir",
+    "joinpath", "name", "parent", "parents", "parts", "read_bytes", "read_text", "relative_to", "resolve", "rglob",
+    "stem", "suffix", "touch", "with_name", "with_suffix", "write_bytes", "write_text", "copy2", "copyfile",
+    "copytree", "move", "rmtree", "NamedTemporaryFile", "TemporaryDirectory", "gettempdir", "mkdtemp", "mkstemp",
+    "dedent", "fill", "indent", "wrap", "argv", "exit", "stderr", "stdin", "stdout", "version_info"}
+# The nodes and the fields of the syntax tree up to Python 3.15. Another node, or a set field that is not here, can have a
+# meaning that this check does not know. `MatchClass` reads an attribute, and `is_lazy` loads a module after a write.
+CODE_NODES = {
+    "Add", "And", "AnnAssign", "Assert", "Assign", "AsyncFor", "AsyncFunctionDef", "AsyncWith", "Attribute", "AugAssign",
+    "Await", "BinOp", "BitAnd", "BitOr", "BitXor", "BoolOp", "Break", "Call", "ClassDef", "Compare", "Constant",
+    "Continue", "Del", "Delete", "Dict", "DictComp", "Div", "Eq", "ExceptHandler", "Expr", "FloorDiv", "For",
+    "FormattedValue", "FunctionDef", "GeneratorExp", "Global", "Gt", "GtE", "If", "IfExp", "Import", "ImportFrom", "In",
+    "Interpolation", "Invert", "Is", "IsNot", "JoinedStr", "LShift", "Lambda", "List", "ListComp", "Load", "Lt", "LtE",
+    "MatMult", "Match", "MatchAs", "MatchMapping", "MatchOr", "MatchSequence", "MatchSingleton", "MatchStar",
+    "MatchValue", "Mod", "Module", "Mult", "Name", "NamedExpr", "Nonlocal", "Not", "NotEq", "NotIn", "Or", "ParamSpec",
+    "Pass", "Pow", "RShift", "Raise", "Return", "Set", "SetComp", "Slice", "Starred", "Store", "Sub", "Subscript",
+    "TemplateStr", "Try", "TryStar", "Tuple", "TypeAlias", "TypeVar", "TypeVarTuple", "UAdd", "USub", "UnaryOp", "While",
+    "With", "Yield", "YieldFrom", "alias", "arg", "arguments", "comprehension", "keyword", "match_case", "withitem"}
+CODE_FIELDS = {
+    "annotation", "arg", "args", "asname", "attr", "bases", "body", "bound", "cases", "cause", "comparators",
+    "context_expr", "conversion", "ctx", "decorator_list", "default_value", "defaults", "elt", "elts", "exc", "finalbody",
+    "format_spec", "func", "generators", "guard", "handlers", "id", "ifs", "is_async", "items", "iter", "key", "keys",
+    "keywords", "kind", "kw_defaults", "kwarg", "kwonlyargs", "left", "level", "lower", "module", "msg", "name", "names",
+    "op", "operand", "ops", "optional_vars", "orelse", "pattern", "patterns", "posonlyargs", "rest", "returns", "right",
+    "simple", "slice", "step", "str", "subject", "target", "targets", "test", "type", "type_params", "upper", "value",
+    "values", "vararg"}
+# Python and `ast.parse` can read these texts in 2 ways: a `# coding:` line in line 1 or 2, and a control character.
+CODE_DOUBT = re.compile(r"\A(?:.*\n)?[ \t]*#.*coding[:=]|[\x00-\x08\x0b-\x1f\x7f\ufeff]")
+
+
+def edits_only(code):
+    """True when Python code can start no program that this check can see."""
+    if CODE_DOUBT.search(code):
+        return False
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")  # a warning on stderr would come before the refusal
+            tree = ast.parse(code)
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return False
+    # An import after another statement can load a file that the code wrote before it.
+    imports = (ast.Import, ast.ImportFrom)
+    rest = itertools.dropwhile(lambda n: isinstance(n, imports) or (
+        isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant)), tree.body)
+    if any(isinstance(n, imports) for top in rest for n in ast.walk(top)):
+        return False
+    for n in ast.walk(tree):
+        if type(n).__name__ not in CODE_NODES or any(getattr(n, f, None) for f in set(n._fields) - CODE_FIELDS):
+            return False
+        # `import x as __lazy_modules__` makes the later imports lazy.
+        if isinstance(n, ast.alias) and (n.asname or "").startswith("__"):
+            return False
+        if isinstance(n, ast.Import) and not all(a.name in CODE_IMPORTS for a in n.names):
+            return False
+        if isinstance(n, ast.ImportFrom) and (
+                n.level or n.module not in CODE_IMPORTS or not all(a.name in CODE_ATTRS for a in n.names)):
+            return False
+        if isinstance(n, ast.Name) and (n.id in CODE_NAMES or n.id.startswith("__") and n.id != "__name__"):
+            return False
+        if isinstance(n, ast.Attribute) and n.attr not in CODE_ATTRS:
+            return False
+    return True
+
+
+# The closed grammar of a command that takes a script name as data (PLAN-STORY-1240). A text outside it is a doubt.
+DATA_BLANK = re.compile(r"[ \t]+(?:\\\n[ \t]*)*")
+DATA_SEPARATOR = re.compile(r"[ \t]*(;|&&|\||\n)[ \t\n]*")
+DATA_QUIET = re.compile(r"[12]?>[ ]?/dev/null|2>&1")
+DATA_HEREDOC = re.compile(r"<<'([A-Za-z_]+)'\n((?:.*\n)*?)\1(?:\n[ \t\n]*|\Z)")
+DATA_VARIABLE = re.compile(r'"\$(PWD|[A-Z])"|\$([A-Z])')
+DATA_WORD = re.compile(r"""(?:[A-Za-z0-9_./@%+:,-][A-Za-z0-9_./@%+:,=-]*|'[^']*'|"(?:[^"$`\\!]|\\[^$`\\!\n])*")+""")
+DATA_PIECE = re.compile(r"""'([^']*)'|"((?:[^"\\]|\\.)*)"|([^'"]+)""")
+DATA_SET = re.compile(r"([A-Z])=([A-Za-z0-9_./-]+)")
+DATA_READERS = {"cat", "cd", "cut", "echo", "grep", "head", "ls", "tail", "wc"}
+DATA_UV_OPTIONS = r"(?:(?:-q|--quiet|--no-project|--with [A-Za-z0-9_-]+) )*"
+DATA_RUN = re.compile(rf"(?:uv run {DATA_UV_OPTIONS})?(?:python3? (?:-[Bu] )*)?(?P<py>[\w./][\w./-]*\.py)"
+                      r"|bash (?P<sh>[\w./][\w./-]*\.sh)"
+                      rf"|(?:uvx {DATA_UV_OPTIONS}|python3 -m )pytest", re.ASCII)
+DATA_CODE = re.compile(r"python3 (?:-[Bu] )*(-c|-)")
+DATA_HEAD = 16  # the words that can hold the program part: each more word costs a join and 2 matches in a long command
+
+
+def data_only(cmd, names):
+    """True when the full command has a form of the closed grammar, so each script name in it is data.
+
+    The forms: assignments `P=<path>` first, then readers, and at most 1 command that runs a file or Python code."""
+    i, n, values, main, pipe = 0, len(cmd), {}, False, False
+    while assigned := DATA_SET.match(cmd, i):
+        values[assigned[1]] = assigned[2]
+        separator = DATA_SEPARATOR.match(cmd, assigned.end())
+        if not separator or separator[1] == "|":
+            return False
+        i = separator.end()
+    if i == n:
+        return False
+    while i < n:
+        words, body, after = [], None, "\n"
+        while i < n:
+            m = DATA_HEREDOC.match(cmd, i)
+            if m:
+                body, i = m[2], m.end()
+                break
+            m = DATA_QUIET.match(cmd, i)
+            if not m:
+                m = DATA_VARIABLE.match(cmd, i)
+                name = m and (m[1] or m[2])
+                if m and name != "PWD" and name not in values:
+                    return False
+                m = m or DATA_WORD.match(cmd, i)
+                if not m:
+                    return False
+                words.append(values.get(name, "$PWD") if name else "".join(
+                    a or b.replace('\\"', '"') or c for a, b, c in DATA_PIECE.findall(m[0])))
+            i = m.end()
+            m = DATA_SEPARATOR.match(cmd, i)
+            if m:
+                i, after = m.end(), m[1]
+                break
+            m = DATA_BLANK.match(cmd, i)
+            if m:
+                i = m.end()
+            elif i < n:
+                return False
+        kind = data_form(words, body, names)
+        if not kind or (kind == "main" and (main or pipe)):
+            return False
+        main, pipe = main or kind == "main", after == "|"
+    return True
+
+
+def script_name(path):
+    return os.path.basename(path).lower()  # a file system that ignores case runs `X.SH` as x.sh
+
+
+def data_form(words, body, names):
+    """`read` for a command that can write no file and run no file, `main` for 1 that can, else ""."""
+    if not words:
+        return ""
+    if words[0] in DATA_READERS:
+        return "read"
+    for k in range(1, min(len(words), DATA_HEAD) + 1):
+        head = " ".join(words[:k])
+        if re.search(r"\s", words[k - 1]):
+            return ""
+        m = DATA_CODE.fullmatch(head)
+        if m and m[1] == "-":
+            return "main" if body is not None and edits_only(body) else ""
+        if m:
+            return "main" if body is None and len(words) > k and edits_only(words[k]) else ""
+        m = DATA_RUN.fullmatch(head)
+        if m:
+            file = script_name(m["py"] or m["sh"] or "")
+            return "main" if body is None and file not in map(script_name, names) else ""
+    return ""
+
+
 def unmark(text, gt=">"):
     return text.translate({**UNMARK, ord(MARKS[">"]): gt})
 
@@ -554,7 +748,8 @@ def rule_set(rules, caller):
     lists = rules.get("lists", {})
     programs = bash.get("program_allow", {})
     if (not isinstance(programs, dict) or not all(isinstance(k, str) and k for k in programs)
-            or not isinstance(bash.get("scratch_writes", False), bool)):
+            or not isinstance(bash.get("scratch_writes", False), bool)
+            or not isinstance(bash.get("script_start", False), bool)):
         raise Refuse(f"the rule set {name} has a bad shape")
     if "comment_post" in bash:
         # PLAN-SECURITY-41: the hook reads no other unknown key, so an old rules file would load with no role check.
@@ -567,7 +762,12 @@ def rule_set(rules, caller):
                     for k in ("refuse", "value_options", "script_options"))
             and isinstance(v.get("refuse_short", ""), str) for v in scratch.values()):
         raise Refuse("the rules file has a bad scratch_programs object")
-    return {"tools": set(tools), "mcp": rs.get("mcp", False), "agent_types": set(types), "write_paths": write,
+    start = rules.get("script_start") if bash.get("script_start", False) else {"names": [], "deny": []}
+    if (not isinstance(start, dict) or not isinstance(start.get("names"), list)
+            or not all(isinstance(n, str) for n in start["names"])):
+        raise Refuse("the rules file has a bad script_start object")
+    return {"start_names": start["names"], "start_deny": regexes(start.get("deny"), lists),
+            "tools": set(tools), "mcp": rs.get("mcp", False), "agent_types": set(types), "write_paths": write,
             "mode": bash.get("mode", "allow_list"), "simple_only": bash.get("simple_only", True),
             "lists": bash.get("lists", False),
             "allow": regexes(bash.get("allow", []), lists), "deny": regexes(bash.get("deny", []), lists),
@@ -785,8 +985,12 @@ def check_bash(rs, cmd, data):
     if rs["simple_only"] and rs["lists"] and scan.ok and LIST_REFUSED.search(seen):
         return "only commands joined by | ; && || or a newline are allowed, with no output file, no $( and no backtick"
     full = first_word(text.split(" "))
+    texts = [full, text, *plain, *norm]
     for rx in rs["deny"]:
-        if any(rx.search(t) for t in [full, text, *plain, *norm]):
+        if any(rx.search(t) for t in texts):
+            return f"the command matches the deny rule {rx.pattern!r}"
+    for rx in rs["start_deny"]:
+        if any(rx.search(t) for t in texts) and not data_only(cmd, rs["start_names"]):
             return f"the command matches the deny rule {rx.pattern!r}"
     if rs["mode"] == "allow_list":
         if not plain or not all(any(rx.search(p) for rx in rs["allow"]) for p in plain):

@@ -21,8 +21,7 @@
       "^git-(?:send-pack|http-push)(?=\\s|$)",
       "^git(?:\\s+\\S+)*?\\s+-c\\s*(?:alias\\.|remote\\.\\S+\\.(?:push|mirror)(?=[=\\s]|$))",
       "^git\\s+config\\b.*\\s(?:alias\\.|remote\\.\\S+\\.(?:push|mirror)(?=[=\\s]|$))",
-      "^claude(?=\\s|$)(?=.*\\s(?:stop|rm|respawn|--bg|--resume|-r|-p|--print)(?=[\\s=]|$))",
-      "^(?:(?:ba|z|da)?sh\\s+(?:-(?!n\\s)\\S+\\s+)*)?['\"]?(?:\\S*/)?dispatch\\.sh(?=[\\s\"']|$)"
+      "^claude(?=\\s|$)(?=.*\\s(?:stop|rm|respawn|--bg|--resume|-r|-p|--print)(?=[\\s=]|$))"
     ],
     "sofa_state_merge_deny": [
       "^(?:sofa-state|sofa_state\\.py)(?:\\s+--(?:db|at)(?:=\\S+|\\s+\\S+))*\\s+(?:lease|gate|merge)(?=\\s|$)"
@@ -283,7 +282,8 @@
           "@sofa_state_merge_deny",
           "@verdict_post",
           "@builder_comment_deny"
-        ]
+        ],
+        "script_start": true
       }
     },
     "story-reviewer": {
@@ -356,12 +356,12 @@
           "sofa-chat": [],
           "sofa-people": [],
           "story-station": [],
-          "dispatch.sh": [],
           "claude": [
             "@claude_plugin_test"
           ]
         },
-        "scratch_writes": true
+        "scratch_writes": true,
+        "script_start": true
       }
     },
     "story-verifier": {
@@ -434,12 +434,12 @@
           "sofa-chat": [],
           "sofa-people": [],
           "story-station": [],
-          "dispatch.sh": [],
           "claude": [
             "@claude_plugin_test"
           ]
         },
-        "scratch_writes": true
+        "scratch_writes": true,
+        "script_start": true
       }
     },
     "story-security": {
@@ -511,12 +511,12 @@
           "sofa-chat": [],
           "sofa-people": [],
           "story-station": [],
-          "dispatch.sh": [],
           "claude": [
             "@claude_plugin_test"
           ]
         },
-        "scratch_writes": true
+        "scratch_writes": true,
+        "script_start": true
       }
     },
     "story-code-quality": {
@@ -588,12 +588,12 @@
           "sofa-chat": [],
           "sofa-people": [],
           "story-station": [],
-          "dispatch.sh": [],
           "claude": [
             "@claude_plugin_test"
           ]
         },
-        "scratch_writes": true
+        "scratch_writes": true,
+        "script_start": true
       }
     },
     "general-purpose": {
@@ -642,5 +642,13 @@
     "story-tester": "story-implementer",
     "Explore": "general-purpose",
     "knowledge:reader-s": "general-purpose"
+  },
+  "script_start": {
+    "names": [
+      "dispatch.sh"
+    ],
+    "deny": [
+      "^(?:(?:ba|z|da)?sh\\s+(?:-(?!n\\s)\\S+\\s+)*)?['\"]?(?:\\S*/)?dispatch\\.sh(?=[\\s\"']|$)"
+    ]
   }
 }
