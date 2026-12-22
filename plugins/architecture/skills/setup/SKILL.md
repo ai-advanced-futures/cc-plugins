@@ -1,5 +1,5 @@
 ---
-description: Scaffolds an architecture-decision-record corpus into the repository this is invoked in. Setup can adopt an existing corpus with config only; it vendors deterministic gate tooling only when explicitly requested. Detects a prior corpus and offers greenfield, adopt, or migrate. Use for "/architecture:setup", "set up ADRs in this repo", "scaffold an ADR corpus", "adopt an existing ADR folder", or "migrate legacy ADRs to frontmatter".
+description: Scaffolds an architecture-decision-record corpus into the repository this is invoked in. Setup can adopt an existing corpus with config only; it vendors deterministic gate tooling only when explicitly requested. Detects a prior corpus and offers import, greenfield, adopt, or migrate. Use for "/architecture:setup", "set up ADRs in this repo", "scaffold an ADR corpus", "adopt an existing ADR folder", or "migrate legacy ADRs to frontmatter".
 argument-hint: "[corpus path]"
 disable-model-invocation: true
 allowed-tools: Bash, Read, Grep, Glob, Write, Edit, AskUserQuestion, Skill
@@ -60,11 +60,19 @@ Finding nothing means greenfield.
 
 Ask with `AskUserQuestion`, once:
 
+- **Import** -- offer it first when step 2 found a corpus and no `.claude/adr.json`. Shows a report
+  of each finding and each change before it writes. When the person chooses it, call the Skill
+  tool with the skill `architecture:import` and the found corpus folder as the argument. Import
+  asks for the yes itself. When import ends, setup ends, also when a finding stops it or the person
+  says stop: skip steps 4 to 7 and "The brain standard". When the Skill tool refuses or does not
+  find `architecture:import`, show the error, tell the person to type
+  `/architecture:import <folder>`, and stop. Do not read the file of that skill in place of the
+  call.
 - **Greenfield** -- no existing corpus, or start fresh at a new path. Writes a new corpus at
   `docs/adr/` (or the given path) with an empty register.
 - **Adopt** -- a corpus was found. Writes `.claude/adr.json` matching what is already there and
-  only `.claude/adr.json` unless the optional deterministic gate is selected. **Modifies no
-  existing ADR.**
+  only `.claude/adr.json` unless the optional deterministic gate is selected. **Changes no text of
+  an ADR. It can add a generated LINKS block.**
 - **Migrate** -- adopts, then converts legacy bold-key metadata to frontmatter with
   `${CLAUDE_PLUGIN_ROOT}/templates/verbatim/scripts/adr_migrate.py`. Two levers: `--frontmatter`
   (the default) folds bold keys and
@@ -72,7 +80,8 @@ Ask with `AskUserQuestion`, once:
   changes every link that points at the file, so confirm it separately before running it.
 - **Abort** -- stop, no files written.
 
-Also ask the gate mode here, whichever path was chosen. Pass it as `--gate-mode <mode>`:
+Also ask the gate mode here, for each path but Import, because the import report proposes the
+mode. Pass it as `--gate-mode <mode>`:
 
 - `plugin` (the default): no vendored copy. The plugin regenerates and checks.
 - `plugin+repo`: vendor the scripts, schema, tests, and CI workflow for CI. Plugin regen and check

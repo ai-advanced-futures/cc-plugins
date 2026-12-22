@@ -26,13 +26,14 @@ This one test governs capture, recall, grooming, and review alike.
 
 ## Commands and skills
 
-Nine skills, four commands. Capture and recall can start during a session. Setup is user-invoked.
+Ten skills, four commands. Capture and recall can start during a session. Setup is user-invoked.
 Explorer guides discovery; its `saving-deferred` helper runs only after approval to save a group
 of open findings.
 
-- **`/architecture:setup`** — bootstrap. Detects any prior corpus, offers greenfield, adopt, or migrate,
-  confirms once, then writes the corpus, `.claude/adr.json`, and both CLAUDE.md rule blocks.
-  Adoption writes only `.claude/adr.json` unless `--gate-deterministic` is requested. Ends only
+- **`/architecture:setup`** — bootstrap. Detects any prior corpus, offers import, greenfield,
+  adopt, or migrate, confirms once, then writes the corpus, `.claude/adr.json`, and both CLAUDE.md rule blocks.
+  Adoption writes only `.claude/adr.json` and the generated files unless `--gate-deterministic` is
+  requested. Changes no text of an ADR. It can add a generated LINKS block. Ends only
   when the register indexes clean and the lint reports zero errors. Then it adds a short router
   block to the repo `CLAUDE.md` -- where the corpus is, which file to read first, and the two
   commands to use -- between `<!-- adr:router start/end -->` markers, on every path: fresh,
@@ -54,6 +55,14 @@ of open findings.
   markers.
 - `amending-adrs` — no command of its own. Fires on its own, or from `architecture:learn`, when a
   recorded decision changes: rewrites in place, deprecates, or supersedes with both back-links set.
+- **`/architecture:import`** — bring in an ADR corpus that another tool wrote. It prints a report and
+  writes nothing: the findings of today, each change, the tools of the repository that do the same
+  job, the proposed gate mode, and the work for a person. After 1 yes it writes the fixes as 1
+  change with no commit. The text of each ADR stays the same. It writes nothing while a finding
+  blocks it, when a file changed after the report, or when a file to write has a change that is not
+  committed. Backed by `adr.py import`. `/architecture:setup` starts it when the person chooses
+  Import. It needs the `knowledge` plugin, and it runs the steps on a temporary copy of the files
+  that git shows.
 - **`/architecture:migrate`** — convert a legacy bold-key corpus to frontmatter with `adr_migrate.py`.
   `--frontmatter` (the default) folds bold keys and touches no filename; `--rename` also
   normalises `ADR-002-slug.md` to `0002-slug.md` and carries the register's hand-authored summary
@@ -483,7 +492,7 @@ permissions change. Offline helper tests check the harness without starting Clau
 9. **Commands set `disable-model-invocation: true`. Skills never do, except `setup`.** Commands
    are user-typed; most skills are what a session reaches for on its own, but `setup` is
    user-typed only.
-10. Setup never rewrites an existing ADR unless migration was chosen explicitly. `/architecture:setup`
+10. Setup never rewrites an existing ADR unless import or migration was chosen explicitly. `/architecture:setup`
     writes nothing if any manifest target already exists, with four idempotent exceptions: the
     repo `CLAUDE.md` append, `<dir>/CLAUDE.md`, the vendored tree, and the register.
 

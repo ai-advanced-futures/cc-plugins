@@ -122,7 +122,7 @@ def gate_rows(gate: dict) -> list:
     return rows
 
 
-def manifest(dir_: str, register: str, gate: dict = None) -> list:
+def manifest(dir_: str, register: str, gate=None) -> list:
     """Every repo-relative path this script writes for a fresh (non-refresh,
     non-adopt) run. A greenfield corpus starts with navigation on, so the 2
     generated files are part of the manifest (section 13.2)."""
@@ -579,7 +579,7 @@ def main() -> int:
             print(f"seeded the register frontmatter: {register}")
         for candidate in exclusion_candidates(target, dir_, register):
             print(f"register.exclude candidate: {candidate}")
-        print("adopted: no existing ADR was modified")
+        print("adopted: changed no text of an ADR. It can add a generated LINKS block.")
         return 0
 
     # Fresh, greenfield run.

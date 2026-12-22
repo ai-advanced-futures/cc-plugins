@@ -12,22 +12,27 @@ check, or a stale file, 2 on wrong input.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import io
 import json
 import os
 import re
 import secrets
 import shlex
+import shutil
 import signal
 import subprocess
 import sys
 import tempfile
+from collections import Counter
 from contextlib import redirect_stderr, redirect_stdout
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 
 sys.dont_write_bytecode = True
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(PLUGIN_ROOT / "scripts"))
 sys.path.insert(0, str(PLUGIN_ROOT / "templates" / "verbatim" / "scripts"))
 import yaml  # noqa: E402
 
@@ -206,10 +211,14 @@ def run_vendored(root, name, *argv) -> subprocess.CompletedProcess:
     path = Path(root) / "scripts" / "adr" / name
     if not path.is_file():
         raise UsageError(f"gate mode plugin+repo needs scripts/adr/{name}: run /architecture:setup --refresh")
+    return run_bounded([sys.executable, str(path), *argv], root, f"scripts/adr/{name}")
+
+
+def run_bounded(args, cwd, name) -> subprocess.CompletedProcess:
+    """Run a command with a time limit. `name` is its name in the error text."""
     env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
-    args = [sys.executable, str(path), *argv]
     # Rule 16: the child starts in its own process group, and the time limit stops the full group.
-    with subprocess.Popen(args, cwd=str(root), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    with subprocess.Popen(args, cwd=str(cwd), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                           text=True, env=env, start_new_session=True) as child:
         try:
             out, err = child.communicate(timeout=VENDORED_TIMEOUT)
@@ -225,7 +234,7 @@ def run_vendored(root, name, *argv) -> subprocess.CompletedProcess:
                 child.communicate(timeout=10)
             except subprocess.TimeoutExpired:  # a process of another session still holds the pipe
                 pass
-            raise DataError(f"scripts/adr/{name} did not end in {VENDORED_TIMEOUT} s, so adr.py stopped it")
+            raise DataError(f"{name} did not end in {VENDORED_TIMEOUT} s, so adr.py stopped it")
     return subprocess.CompletedProcess(args, child.returncode, out, err)
 
 
@@ -783,7 +792,7 @@ def cmd_map(args) -> int:
     selected = c.config.get("required_areas")
     rows = {area: {"area": area, "required": selected is not None and area in selected,
                    "covered": False, "adrs": []} for area in adr_lib.MAP_AREAS}
-    unmapped = []
+    unmapped: list[dict] = []
     for path in adr_lib.discover_active(c):
         record = adr_lib.parse_adr(path, c.id_scheme, root=c.dir)
         name = rel(args.root, path)
@@ -989,6 +998,597 @@ def cmd_log(args) -> int:
     return 0
 
 
+# --- import: a report on a copy, then the same steps as 1 change (PLAN-STORY-807) ---
+
+SETUP_DIRS = ("docs/adr", "docs/architecture/adrs", "doc/adr", "adr")  # the setup skill, step 2
+CLAUDE_FILES = (".claude/adr.json", ".claude/knowledge.json")
+# In mode `repo`, the tool of the repository owns the parts that these rules check.
+REPO_RULES = {"orphan", "ordering-drift", "wrong-section", "duplicate-bullet", "register-placeholder",
+              "index-drift", "links-drift"}
+FINDING_RE = re.compile(r"^(ERROR|WARN): (.+?):(\d+) \[([^\]]+)\] (.*)$", re.MULTILINE)
+LINKS_BLOCK_RE = re.compile(rb"^" + re.escape(adr_index.LINKS_START.encode()) + rb"[ \t]*\r?\n.*?^"
+                            + re.escape(adr_index.LINKS_END.encode()) + rb"[ \t]*(?:\r?\n|\Z)", re.DOTALL | re.MULTILINE)
+FRONTMATTER_BYTES_RE = re.compile(adr_lib.FRONTMATTER_RE.pattern.encode(), re.DOTALL)
+REFRESH_MODE = "/architecture:setup --refresh --gate-mode <mode> changes the mode"
+REPLACE_LINK = "Replace the link by a file or a folder"
+STALE_DIGEST = "the corpus changed after the report: run import again"
+
+
+class ImportPlan:
+    # Not a dataclass: that needs this module in sys.modules, and some callers load the file without it.
+    def __init__(self, config, mode, command, reason, configured, tools):
+        self.config, self.mode, self.command, self.reason = config, mode, command, reason
+        self.configured, self.tools = configured, tools
+        self.today: dict[str, list[str]] = {}  # kind -> lines
+        self.changes: list[str] = []
+        self.blocking: list[tuple] = []        # (Issue, action)
+        self.after: list[str] = []
+        self.writes: dict[str, bytes] = {}
+        self.base: dict[str, str] = {}         # path -> SHA-256 of the file that the copy was made from
+        self.digest = ""
+
+    def block(self, name, rule, text, action):
+        self.blocking.append((adr_lint.Issue(adr_lint.ERROR, name, rule, text), action))
+
+
+def git_paths(root, *args) -> list[str]:
+    result = subprocess.run(["git", "-C", str(root), *args], capture_output=True)
+    if result.returncode:
+        raise UsageError(f"git {args[0]} failed: {os.fsdecode(result.stderr).strip()}")
+    return [os.fsdecode(name) for name in result.stdout.split(b"\0") if name]
+
+
+def sha256(data) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def link_above(root, name) -> str | None:
+    """The first part of the path `name` below `root` that is a symbolic link."""
+    parts = Path(name).parts
+    return next((part for part in ("/".join(parts[:n]) for n in range(1, len(parts) + 1))
+                 if (Path(root) / part).is_symlink()), None)
+
+
+def copy_repo(root, copy) -> tuple[dict, list]:
+    """Copy each file that git shows. Return {path: SHA-256} of the files, and the symbolic links."""
+    names = set(git_paths(root, "ls-files", "-z", "-co", "--exclude-standard")) | set(CLAUDE_FILES)
+    base, links = {}, []
+    for name in sorted(names):
+        source, target = root / name, copy / name
+        link = link_above(root, name)
+        if link not in (None, name) or not (link or source.is_file()):
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if link:
+            os.symlink(os.readlink(source), target)
+            links.append(name)
+        else:
+            shutil.copy2(source, target)
+            base[name] = sha256(target.read_bytes())
+    return base, links
+
+
+def copy_changes(root, copy, base) -> dict:
+    """{path: bytes} of each file of the copy that the repository does not hold in this form."""
+    out = {}
+    for folder, _dirs, files in os.walk(copy):
+        for file in files:
+            path = Path(folder) / file
+            name = path.relative_to(copy).as_posix()
+            if path.is_symlink():
+                continue
+            data = path.read_bytes()
+            if base.get(name) != sha256(data) and not (
+                    name not in base and (root / name).is_file() and (root / name).read_bytes() == data):
+                out[name] = data
+    return out
+
+
+def detect_dir(root) -> str:
+    for name in SETUP_DIRS:
+        if any(path.name not in ("README.md", "CLAUDE.md") for path in (root / name).glob("*.md")):
+            return name
+    raise UsageError(f"no ADR folder was found ({', '.join(SETUP_DIRS)}): give --dir")
+
+
+def import_settings(args) -> ImportPlan:
+    import adr_overlap  # here, because the hook starts this file at each edit and no other command needs them
+    import scaffold
+
+    root = args.root
+    tools = adr_overlap.find_tools(root, git_paths(root, "ls-files", "-z"))
+    index = adr_overlap.index_tools(tools)
+    if (root / CLAUDE_FILES[0]).is_file():
+        c = corpus(root)
+        mode, command = gate_mode(c), c.config["gate"].get("command")
+        if args.dir or args.gate_mode not in (None, mode) or args.gate_command not in (None, command):
+            raise UsageError(f"{CLAUDE_FILES[0]} already gives the folder and the gate mode {mode}: {REFRESH_MODE}")
+        if not c.dir.is_dir():
+            raise UsageError(f"the ADR folder {c.config['dir']} does not exist")
+        return ImportPlan(c.config, mode, command, f"{CLAUDE_FILES[0]} records it", True, tools)
+    try:
+        folder = scaffold.normalize_dir(args.dir) if args.dir is not None else detect_dir(root)
+    except scaffold.ScaffoldError as error:
+        raise UsageError(str(error)) from error
+    names = [path.name for path in (root / folder).glob("*.md")]
+    if not names:
+        raise UsageError(f"the folder {folder} holds no ADR")
+    mode, reason = adr_overlap.propose_mode(tools)
+    if args.gate_mode not in (None, mode):
+        reason = f"--gate-mode gives it. The proposal was {mode}: {reason}"
+    mode = args.gate_mode or mode
+    command = None
+    if mode == "repo":
+        command = args.gate_command or (index[0].command if len(index) == 1 else None)
+    dated = sum(adr_lib.prefix_of(name, "date") is not None for name in names)
+    numbered = sum(adr_lib.prefix_of(name) is not None for name in names) - dated
+    config = adr_lib._normalize_config({
+        "dir": folder, "register": f"{folder}/README.md", "id_scheme": "date" if dated > numbered else "sequential",
+        "gate": {"mode": mode, "deterministic": mode == "plugin+repo"}})
+    plan = ImportPlan(config, mode, command, reason, False, tools)
+    if mode == "repo" and command is None and len(index) > 1:
+        plan.block(folder, "gate-command", f"the repository has {len(index)} index tools: "
+                   + ", ".join(tool.command for tool in index),
+                   "Give the command of the tool that owns the generated text, with --gate-command")
+    return plan
+
+
+def without_root(text, root) -> str:
+    """The text with paths from the root, because the folder of the copy is gone when the person reads it."""
+    return text.replace(f"{root}/", "").replace(str(root), ".")
+
+
+def yaml_faults(root, names) -> list:
+    """Each page whose frontmatter YAML cannot read. The parser of adr_lib accepts some of these pages."""
+    out = []
+    for name in names:
+        front, _body = adr_lib.split_frontmatter((root / name).read_text(encoding="utf-8", errors="replace"))
+        try:
+            fault = None if front is None or isinstance(yaml.safe_load(front), dict) else "it holds no keys"
+        except (yaml.YAMLError, ValueError) as error:  # ValueError: a date such as 2026-13-01
+            fault = " ".join(str(error).split())
+        if fault:
+            out.append(adr_lint.Issue(adr_lint.ERROR, name, "yaml-valid", f"YAML cannot read the frontmatter: {fault}"))
+    return out
+
+
+def page_rules(root, config, mode) -> list:
+    """The findings of adr_lint, called directly, so they also come in mode `repo`."""
+    c = adr_lib.Corpus(root=root, config=config)
+    try:
+        found = adr_lint.lint(c)
+    except Exception as error:  # a page of another tool can hold any value: the report names the fault and goes on
+        return [adr_lint.Issue(adr_lint.ERROR, config["dir"], "page-rules", without_root(f"{type(error).__name__}: {error}", root))]
+    out = []
+    for issue in found:
+        if mode == "repo" and issue.rule in REPO_RULES:
+            continue
+        text = "the generated block is not the text that the ADRs give" if "\n" in issue.message else issue.message
+        out.append(replace(issue, file=config["dir"] if issue.file == "-" else f"{config['dir']}/{issue.file}",
+                           message=text))
+    return out
+
+
+def import_step(copy, name, command, check=False) -> list:
+    """Run 1 step on the copy. Return its findings, and a finding for a step that failed."""
+    try:
+        result = run_bounded(command, PLUGIN_ROOT, name)
+    except DataError as error:
+        return [adr_lint.Issue(adr_lint.ERROR, name, "step", str(error))]
+    output = without_root(result.stderr + "\n" + result.stdout, copy)
+    issues = []
+    if check:
+        issues = [adr_lint.Issue(level, file, rule, message, int(line))
+                  for level, file, line, rule, message in FINDING_RE.findall(output)]
+        issues += [adr_lint.Issue("SKIP", name, "skip", line) for line in output.splitlines()
+                   # The copy is not a project of Claude Code, so K-fresh can find no installed plugin. The steps
+                   # wrote the generated files a moment ago.
+                   if line.startswith("SKIP: ") and "K-fresh" not in line]
+    if result.returncode and not (check and result.returncode == 1
+                                  and any(issue.level == adr_lint.ERROR for issue in issues)):
+        lines = [line for line in output.splitlines() if line.strip()] or [f"exit {result.returncode}"]
+        issues.append(adr_lint.Issue(adr_lint.ERROR, name, "step",
+                                     next((line for line in lines if line.startswith("ERROR")), lines[-1])))
+    return issues
+
+
+def find_knowledge(root) -> Path:
+    """Find the knowledge plugin as hooks/brain-hook.sh does: the project, then the main folder of a worktree."""
+    projects = [str(root)]
+    common = git_paths(root, "rev-parse", "--path-format=absolute", "--git-common-dir")[0].strip()
+    if common.endswith("/.git") and common[:-5] != str(root):
+        projects.append(common[:-5])
+    command = ["bash", str(PLUGIN_ROOT / "scripts" / "probe-plugin.sh"), "knowledge", "scripts/knowledge.py"]
+    found = subprocess.run(command + [part for project in projects for part in ("--project", project)],
+                           capture_output=True, text=True).stdout.strip()
+    if not found:
+        raise UsageError("import needs the knowledge plugin for the general check: "
+                         "run claude plugin install knowledge@cc-plugins")
+    return Path(found) / "scripts" / "knowledge.py"
+
+
+def knowledge_command(script, copy) -> list[str]:
+    """knowledge.py needs jsonschema, which this process may not have, so it starts as in the hook."""
+    runner = [os.environ["ADR_PYTHON"]] if os.environ.get("ADR_PYTHON") else (
+        ["uv", "run", "--quiet"] if shutil.which("uv") else [sys.executable])
+    return [*runner, str(script), "--root", str(copy), "check", "--graph", GRAPH]
+
+
+def adr_names(c) -> list[str]:
+    """The ADR pages of the active folder and the archive, also a page that the parser cannot read."""
+    paths = list(c.dir.glob("*.md"))
+    if c.archive is not None and c.archive.is_dir():
+        paths += c.archive.rglob("*.md")
+    return sorted({path.relative_to(c.root).as_posix() for path in paths
+                   if path.name not in adr_lib.NON_ADR_BASENAMES and path.resolve() != c.register
+                   and not adr_lib.is_generated_index(path)})
+
+
+def adr_body(data) -> bytes:
+    match = FRONTMATTER_BYTES_RE.match(data)
+    return LINKS_BLOCK_RE.sub(b"", data[match.end():], count=1).rstrip(b"\r\n") if match else data
+
+
+def front_values(front) -> dict:
+    """The frontmatter with each scalar as its text."""
+    try:
+        values = yaml.load(front, Loader=yaml.BaseLoader)
+    except yaml.YAMLError:
+        try:
+            values = adr_lib.load_frontmatter(front)
+        except (adr_lib.FrontmatterError, ValueError):
+            values = None
+    return values if isinstance(values, dict) else {}
+
+
+def yaml_comments(front) -> list[str]:
+    """Each comment of the text: a `#` that is not in a token of YAML."""
+    inside: set[int] = set()
+    try:
+        for token in yaml.scan(front):
+            start = token.start_mark.index
+            if isinstance(token, yaml.ScalarToken) and token.style in ("|", ">"):
+                start = front.find("\n", start)  # the first line of a block scalar can hold a comment
+            inside.update(range(start, token.end_mark.index))
+    except yaml.YAMLError:
+        pass  # the tokens before the fault stay
+    out = []
+    for match in re.finditer(r"(?:^|(?<=[ \t]))#[^\n]*", front, re.MULTILINE):
+        if match.start() not in inside:
+            out.append(match.group().strip())
+    return out
+
+
+def shown_value(values, key) -> str:
+    return json.dumps(values[key], ensure_ascii=False) if key in values else "(none)"
+
+
+def adr_changes(name, old, new) -> tuple[list[str], list[str]]:
+    """What changes in 1 ADR: the lines of the report, and the link forms."""
+    old_front, old_body = adr_lib.split_frontmatter(old.decode("utf-8", errors="replace"))
+    new_front, new_body = adr_lib.split_frontmatter(new.decode("utf-8", errors="replace"))
+    before, now = front_values(old_front or ""), front_values(new_front or "")
+    lines = [f"{name}: {key}: {shown_value(before, key)} -> {shown_value(now, key)}"
+             for key in [*before, *(key for key in now if key not in before)]
+             if key not in before or key not in now or before[key] != now[key]]
+    lost = Counter(yaml_comments(old_front or "")) - Counter(yaml_comments(new_front or ""))
+    lines += [f"{name}: the YAML comment is lost: {text}" for text in lost.elements()]
+    if LINKS_BLOCK_RE.search(new) and not LINKS_BLOCK_RE.search(old):
+        lines.append(f"{name}: gets a LINKS block")
+    elif LINKS_BLOCK_RE.findall(new) != LINKS_BLOCK_RE.findall(old):
+        lines.append(f"{name}: the LINKS block changes")
+    if adr_body(old) != adr_body(new):
+        lines.append(f"{name}: the body changes")
+    forms = [f"{name}: link-form: {key}: {a} -> {b}" for key in adr_lib.RELATIONS
+             for a, b in zip(adr_lib.refs(before, key), adr_lib.refs(now, key)) if a != b]
+    return lines or [f"{name}: only the form of the text changes"], forms
+
+
+def register_findings(root, plan) -> list[str]:
+    name = plan.config["register"]["path"]
+    path = root / name
+    if not path.is_file():
+        return []
+    text = path.read_text(encoding="utf-8", errors="replace")
+    out = []
+    if not text.startswith("---"):
+        out.append(f"{name}: register-frontmatter: the register has no frontmatter")
+    if plan.mode != "repo" and adr_index.block_of(text) is None:
+        rows = [(number, line.strip()) for number, line in enumerate(text.splitlines(), 1)
+                if re.match(r"\s*(?:\||[-*+]\s|\d+[.)]\s)", line) and re.search(r"[^\s(/|]+\.md\b", line)]
+        if rows:
+            out.append(f"{name}:{rows[0][0]}: register-own-list: the register has its own list or table of "
+                       f"{len(rows)} rows, and the generated block repeats it: {rows[0][1]}")
+    return out
+
+
+def register_changes(name, old, new) -> list[str]:
+    before, now = (adr_index.block_of(data.decode("utf-8", errors="replace")) for data in (old, new))
+    lines = [f"{name}: gets frontmatter"] if new.startswith(b"---") and not old.startswith(b"---") else []
+    if before != now:
+        lines.append(f"{name}: " + ("gets the generated index block" if before is None else "the generated index block changes"))
+    return lines or [f"{name}: changes"]
+
+
+def migrate_command(root, plan) -> str:
+    script = shlex.quote(str(PLUGIN_ROOT / "templates/verbatim/scripts/adr_migrate.py"))
+    command = f"python3 {script} --repo-root {shlex.quote(str(root))} --frontmatter"
+    if plan.configured or plan.config["dir"] == adr_lib.DEFAULT_CONFIG["dir"] and plan.config["id_scheme"] == "sequential":
+        return command
+    # adr_migrate.py reads docs/adr when the repository has no .claude/adr.json.
+    config = json.dumps({"dir": plan.config["dir"], "register": plan.config["register"]["path"],
+                         "id_scheme": plan.config["id_scheme"]})
+    file = shlex.quote(str(Path(tempfile.gettempdir()) / "adr-import-config.json"))
+    return f"printf %s {shlex.quote(config)} > {file} && {command} --config {file}"
+
+
+def action_of(issue) -> str:
+    key = re.search(r"`([^`]+)`", issue.message)
+    named = f" `{key.group(1)}`" if key else ""
+    if issue.rule in ("required-frontmatter", "schema-required"):
+        return f"Add the value of{named}"
+    if issue.rule == "schema-unknown-key":
+        return f"Rename or remove the key{named}"
+    if issue.rule == "yaml-valid" or issue.rule == "K-okf" and "no type" not in issue.message:
+        return "Repair the frontmatter of the page"
+    if issue.rule == "K-okf":
+        return "Add the value of `type`"
+    return issue.message
+
+
+def write_refusals(root, plan, links, copy) -> None:
+    """Block each path to write that git cannot show or undo, or that a symbolic link leads to."""
+    tracked = set(git_paths(root, "ls-files", "-z"))
+    ignored = set(git_ignored(root, CLAUDE_FILES))
+    if subprocess.run(["git", "-C", str(root), "rev-parse", "-q", "--verify", "HEAD"], capture_output=True).returncode:
+        changed = tracked  # no commit yet
+    else:
+        changed = {name for flags in (["HEAD"], ["--cached"])
+                   for name in git_paths(root, "diff", "--no-ext-diff", "--name-only", "--relative", "-z", *flags)}
+    for name in sorted(plan.writes):
+        if name in changed:
+            plan.block(name, "not-committed", "the file has a change that is not committed", "Commit the change")
+        elif name not in tracked and name not in ignored and os.path.lexists(root / name):
+            plan.block(name, "not-tracked", "the file exists and git does not track it",
+                       "Commit the file, or move it")
+        link = link_above(root, name)
+        if link:
+            plan.block(name, "symbolic-link", f"{link} is a symbolic link", REPLACE_LINK)
+    for name in links:
+        real = os.path.relpath(os.path.realpath(copy / name), copy)
+        if any(path == real or path.startswith(f"{real}/") for path in plan.writes):
+            plan.block(name, "symbolic-link", f"the path is a symbolic link to {real}, which import writes",
+                       REPLACE_LINK)
+
+
+def stop_links(copy, links, config, pages) -> list:
+    """The links that stop the steps: an ADR page, and a link on a path of the steps that leaves the copy.
+    Through the second one, a step would write into the repository."""
+    import scaffold
+
+    paths = [config["dir"], config["register"]["path"], *CLAUDE_FILES, *scaffold.VENDOR_DEST.values(), scaffold.GATE_DEST]
+    return [name for name in links
+            if name in pages or any(f"{name}/".startswith(f"{path}/") or f"{path}/".startswith(f"{name}/") for path in paths)
+            and not Path(os.path.realpath(copy / name)).is_relative_to(copy)]
+
+
+def import_plan(args) -> ImportPlan:
+    root = args.root
+    git_paths(root, "rev-parse", "--show-toplevel")
+    plan = import_settings(args)
+    script = find_knowledge(root)
+    # realpath: macOS gives a temporary folder below a symbolic link.
+    copy = Path(os.path.realpath(tempfile.mkdtemp(prefix="adr-import-")))
+    try:
+        plan.base, links = copy_repo(root, copy)
+        fill_plan(root, copy, plan, links, script)
+    finally:
+        shutil.rmtree(copy, ignore_errors=True)
+    return plan
+
+
+def fill_plan(root, copy, plan, links, script) -> None:
+    config, mode, folder = plan.config, plan.mode, plan.config["dir"]
+    pages = adr_names(adr_lib.Corpus(root=copy, config=config))
+    stops = stop_links(copy, links, config, pages)
+    issues = [] if stops else yaml_faults(copy, pages)
+    before = page_rules(copy, config, mode) + issues
+    for name in stops:
+        plan.block(name, "symbolic-link", "the path is a symbolic link, so the steps did not run", REPLACE_LINK)
+    if not stops:
+        adr_py = [sys.executable, str(PLUGIN_ROOT / "scripts" / "adr.py"), "--root", str(copy)]
+        if not plan.configured:
+            adopt = [sys.executable, str(PLUGIN_ROOT / "scripts" / "scaffold.py"), "--target", str(copy), "--dir", folder,
+                     "--id-scheme", config["id_scheme"], "--adopt", "--gate-mode", mode, "--today", stamp()[:10]]
+            issues += import_step(copy, "adopt", adopt + (["--gate-command", plan.command] if plan.command else []))
+        for step in ("upgrade", "regen"):
+            issues += import_step(copy, step, [*adr_py, step])
+        issues += page_rules(copy, config, mode)
+        if mode != "repo":
+            issues += import_step(copy, "adr.py check", [*adr_py, "check"], check=True)
+        # With no registry or no manifest, a step failed, and the general check would name only that.
+        if (copy / CLAUDE_FILES[1]).is_file() and (copy / folder / "manifest.md").is_file():
+            issues += import_step(copy, "knowledge.py check", knowledge_command(script, copy), check=True)
+
+    plan.writes = copy_changes(root, copy, plan.base)
+    forms = []
+    ignored = set(git_ignored(root, [name for name in plan.writes if name not in plan.base]))
+    for name, new in sorted(plan.writes.items()):
+        if not (root / name).is_file():
+            plan.changes.append(f"{name}: new file" + (" (git ignores it, so the change for review does not show it)"
+                                                       if name in ignored else ""))
+            continue
+        old = (root / name).read_bytes()
+        if name in pages:
+            lines, found = adr_changes(name, old, new)
+            plan.changes += lines
+            forms += found
+            if adr_body(old) != adr_body(new):
+                plan.block(name, "body-changed", "a step changes the body of the ADR",
+                           "Do not apply. This is a fault of the plugin: report it")
+        elif name == config["register"]["path"]:
+            plan.changes += register_changes(name, old, new)
+        else:
+            plan.changes.append(f"{name}: changes")
+
+    line = "{0.file}: {0.rule}: {0.message}".format
+    plan.today = {"Bad stamps": [line(i) for i in before if i.rule == "generated-by"],
+                  "The register": register_findings(root, plan),
+                  "Link forms": forms,
+                  "Schema gaps": [line(i) for i in before if i.rule != "generated-by"]}
+
+    bare = [name for name in pages if (copy / name).is_file()
+            and not FRONTMATTER_BYTES_RE.match((copy / name).read_bytes())]
+    for name in bare:
+        plan.block(name, "no-frontmatter", "the page has no frontmatter",
+                   f"Run `{migrate_command(root, plan)}`, fill `area`, commit, then import again")
+    seen = set()
+    for issue in issues:
+        if issue.file in bare and issue.rule in ("K-okf", "legacy-metadata"):
+            continue
+        # 1 fault of a page stops more than 1 step with the same text.
+        key = (issue.level, "" if issue.rule == "step" else issue.file, action_of(issue))
+        if key in seen:
+            continue
+        seen.add(key)
+        if issue.level == adr_lint.ERROR:
+            plan.blocking.append((issue, action_of(issue)))
+        else:
+            plan.after.append(line(issue))
+    if mode == "repo":
+        plan.after.insert(0, f"run `{plan.command}`" if plan.command else "run the index tool of the repository")
+    write_refusals(root, plan, links, copy)
+    plan.digest = import_digest(root, plan)
+
+
+def git_ignored(root, names) -> list[str]:
+    result = subprocess.run(["git", "-C", str(root), "check-ignore", "-z", "--stdin"], capture_output=True,
+                            input=b"\0".join(os.fsencode(name) for name in names))
+    return [os.fsdecode(name) for name in result.stdout.split(b"\0") if name]
+
+
+def import_digest(root, plan) -> str:
+    """The digest of the inputs. The path of a new file is not in it: the name of the log entry holds the time."""
+    folder = plan.config["dir"]
+    names = {name for name in plan.base if name.startswith(f"{folder}/")} | set(CLAUDE_FILES) | set(plan.writes)
+    files = [[name, plan.base.get(name) or sha256((root / name).read_bytes())]
+             for name in sorted(names) if (root / name).is_file()]
+    return sha256(json.dumps([version(), folder, plan.mode, plan.command, files]).encode())
+
+
+def print_lines(lines) -> None:
+    print("\n".join(f"- {line}" for line in lines) or "none")
+
+
+def print_part(title, lines) -> None:
+    print(f"\n## {title}\n")
+    print_lines(lines)
+
+
+def print_blocking(plan) -> None:
+    print("\n## Work for a person before the apply\n")
+    actions: dict[str, list[str]] = {}
+    for issue, action in plan.blocking:
+        actions.setdefault(action, []).append(f"- {issue.file}: {issue.rule}: {issue.message}")
+    for action, lines in actions.items():
+        print("\n".join(lines) + f"\n  Action: {action}")
+    if not actions:
+        print("none")
+
+
+def print_report(plan) -> None:
+    import adr_overlap
+
+    print(f"# Import report of {plan.config['dir']} (architecture {version()}, id scheme {plan.config['id_scheme']})")
+    print("\n## Findings today")
+    for kind, lines in plan.today.items():
+        print(f"\n{kind}:")
+        print_lines(lines)
+    print_part("What will change", plan.changes)
+    found = re.search(r"\$\{(\w+):-1\}", (PLUGIN_ROOT / "hooks" / "hooks.json").read_text("utf-8"))
+    if found is None:
+        raise UsageError("hooks/hooks.json of the plugin names no hook switch")
+    switch = found[1]
+    lines, values = [], set()
+    for tool in plan.tools:
+        value, reason = adr_overlap.switch_value(tool)
+        values.add(value)
+        command = f" (`{tool.command}`)" if tool.command not in tool.name and tool.command != tool.path else ""
+        lines.append(f"{tool.path}:{tool.line}: {tool.kind}: {tool.name}{command}. "
+                     f"{switch}{'=' + value if value else ''}: {reason}")
+    if "0" in values:
+        lines.append(f'To turn the hook of this plugin off, put this in `env` of .claude/settings.json: "{switch}": "0"')
+    print_part("Tools that do the same job", lines)
+    print_part("The proposed gate mode", [f"`{plan.mode}`" + (f" with the command `{plan.command}`" if plan.command else "")
+                                          + f": {plan.reason}"])
+    print_blocking(plan)
+    print_part("Work for a person after the apply", plan.after)
+    if plan.blocking:
+        print(f"\napply: blocked by {len(plan.blocking)} findings")
+    elif plan.writes:
+        print(f"\ndigest: {plan.digest}")
+    else:
+        print("\nthe corpus is on the standard: nothing to change")
+
+
+def write_files(root, writes, base) -> None:
+    """Write each file, or none: after an error the old files are back."""
+    old, made = {}, []
+    for name in writes:
+        old[name] = (root / name).read_bytes() if (root / name).is_file() else None
+        if old[name] is not None and name in base and sha256(old[name]) != base[name]:
+            raise DataError(STALE_DIGEST)
+    done = []
+    try:
+        for name, data in writes.items():
+            path = root / name
+            made += [folder for folder in path.parents if not folder.exists()]
+            path.parent.mkdir(parents=True, exist_ok=True)
+            done.append(name)
+            path.write_bytes(data)
+    except BaseException:
+        for name in done:
+            if old[name] is None:
+                (root / name).unlink(missing_ok=True)
+            else:
+                (root / name).write_bytes(old[name])
+        for folder in sorted(set(made), key=lambda item: len(item.parts), reverse=True):
+            if folder.is_dir():
+                folder.rmdir()
+        raise
+
+
+def cmd_import(args) -> int:
+    if args.digest and not args.apply:
+        raise UsageError("--digest works only with --apply")
+    if args.apply and not args.digest:
+        print("ERROR: --digest is missing: run import, and give its digest. Nothing is written.", file=sys.stderr)
+        return 1
+    try:
+        plan = import_plan(args)
+        if not args.apply:
+            print_report(plan)
+            return 1 if plan.blocking else 0
+        if args.digest != plan.digest:
+            print(f"ERROR: {STALE_DIGEST}. Nothing is written.", file=sys.stderr)
+            return 1
+        if plan.blocking:
+            print_blocking(plan)
+            print("ERROR: a finding blocks the apply. Nothing is written.", file=sys.stderr)
+            return 1
+        try:
+            write_files(args.root, plan.writes, plan.base)
+        except DataError as error:
+            print(f"ERROR: {error}. Nothing is written.", file=sys.stderr)
+            return 1
+    except OSError as error:
+        raise UsageError(f"import stopped, and the files of the repository are as before: {error}") from error
+    print("\n".join(f"wrote {name}" for name in sorted(plan.writes)))
+    print_part("Work for a person after the apply", plan.after)
+    print("\nNext: git diff (git status shows the new files)")
+    return 0
+
+
 def _day(value):
     if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
         raise argparse.ArgumentTypeError(f"not a date YYYY-MM-DD: {value!r}")
@@ -1056,6 +1656,14 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("check")
     p.add_argument("--strict", action="store_true")
     p.set_defaults(run=cmd_check)
+    p = sub.add_parser("import", help="report what the plugin changes in an existing corpus, and write it "
+                                      "with --apply")
+    p.add_argument("--dir")
+    p.add_argument("--gate-mode", choices=GATE_MODES)
+    p.add_argument("--gate-command")
+    p.add_argument("--apply", action="store_true")
+    p.add_argument("--digest")
+    p.set_defaults(run=cmd_import)
     p = sub.add_parser("log", help="list the log entries, newest first; with OPERATION TEXT, "
                                    "write 1 entry file in log/")
     p.add_argument("operation", nargs="?")
