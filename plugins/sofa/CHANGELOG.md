@@ -1,5 +1,14 @@
 # Changelog
 
+## 22.10.42
+
+- `/sofa:floor live artifact` and hitl publish the live floor and write its data with the tools of the MCP server `claude-artifacts`, so the live floor works in a background session (PLAN-STORY-1283).
+  
+  - **New stop.** A session that has only the built-in tools `Artifact` and `ArtifactData`, and not the server, now stops at `/sofa:floor live artifact`. Connect the server `claude-artifacts`, or use `/sofa:floor live server`.
+  - The first refresh after the update publishes the page 1 time. The link stays the same.
+  - The live page is now a full HTML document with a search text, and the list of your requests on it has its layout again.
+  - `/sofa:floor artifact` always gives the path of the file. It publishes the page only when the session has the built-in `Artifact` tool, and says in 1 line when it does not.
+
 ## 22.10.41
 
 - A new migration step adds the sentence `The roadmap report of hitl mentions nobody.` to the rule `Mention the human team` of an installed `docs/adlc.md`. A rule that already says it stays as it is. The migration of `/sofa:start` now changes only the text that a step names: it keeps each other line that differs from the template, and tells the user. Before the commit, the session gives the migration step and its words for each changed line, and the new script `sofa-migration-check` checks them. The session puts back each change that no step names, and commits only when the script finds no open change.
