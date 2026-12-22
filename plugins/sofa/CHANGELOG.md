@@ -1,5 +1,11 @@
 # Changelog
 
+## 22.10.41
+
+- A new migration step adds the sentence `The roadmap report of hitl mentions nobody.` to the rule `Mention the human team` of an installed `docs/adlc.md`. A rule that already says it stays as it is. The migration of `/sofa:start` now changes only the text that a step names: it keeps each other line that differs from the template, and tells the user. Before the commit, the session gives the migration step and its words for each changed line, and the new script `sofa-migration-check` checks them. The session puts back each change that no step names, and commits only when the script finds no open change.
+  
+  The step 16 → 17 now says where the sentence about the chat-connector goes in the `Tiers:` paragraph: directly after the sentence about hitl, and at the other place only when that sentence is absent.
+
 ## 22.10.40
 
 - At a fresh start, `dispatch.sh` adds the 5 API stall watchdog values of the store key `pilot.watchdog` to the `--settings` of each session that the key names, and records a start mark of the job with `sofa-state pilot mark` (PLAN-STORY-1154). With no key, or the value `off`, each start works as before. A bad key or a failed mark gives 1 warning and does not stop the start.

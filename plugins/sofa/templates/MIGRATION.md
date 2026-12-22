@@ -6,6 +6,15 @@ When a step adds a row to section 9, write the date of today in the column `Date
 
 The floor configuration `.claude/sofa-floor.json` has its own revision, not a step of this file. To move it from revision 1 to revision 2 (sofa 22.6.131, PLAN-STORY-667): first update the sofa plugin on each station of the factory, because an older plugin stops on a revision 2 file. Then run `sofa-state floor migrate --write` in a worktree, and merge the file in a PR.
 
+## 48 → 49
+<!-- step: roadmap-report-mention -->
+
+hitl posts the roadmap report with no mention, and this step makes the mention rule say it. This step changes only section 2 and section 9, and starts no session.
+
+1. Section 2, the rule `Mention the human team`: when the rule already says, in any words, that the roadmap report of hitl mentions nobody, skip this item. Else add the sentence `The roadmap report of hitl mentions nobody.` at the end of the rule. Change no other word of the rule, because it can hold the text of the repository. When section 2 has no rule `Mention the human team`, tell the user and add nothing.
+2. Section 9: add the row `Migrated to sofa template version 49; the roadmap report of hitl mentions nobody`.
+3. Set `<!-- sofa-template-version: 49 -->`.
+
 ## 47 → 48
 <!-- step: story-station-stops-at-review -->
 
