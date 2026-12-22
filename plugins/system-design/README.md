@@ -20,6 +20,10 @@ retain regeneration and both checks. Compound commands retain the write-check pa
   ADRs. An explicit migration request saves `docs/product/system-design.md`.
 - `/system-design:ask <question>`: answer from the design and follow links
   into the PRD, ADR, and domain graphs.
+- `/system-design:derive <specs folder> [work folder] [--yes]`: read a folder
+  of old specs, newest first, and move the design facts that an adversarial
+  judge cannot refute into the graph through `system-design:learn`. It writes
+  a ledger that gives each spec its place, and a loss check of that ledger.
 
 ## The save code
 
