@@ -41,21 +41,24 @@ from scripts.opportunity_scorer import (  # noqa: E402
 TOP_N = 20
 RATINGS = ("importance", "satisfaction")
 NEED_COLUMNS = ("need_id", "need", "need_statement")
+LOW, HIGH = 1, 10  # the ODI scale; a mean such as 7.5 is in range
 
 
 def _refusal(raw, number):
-    """Why a rating cell is refused, or None for a finite number."""
+    """Why a rating cell is refused, or None for a finite number from 1 to 10."""
     if isinstance(raw, str) and not raw.strip() or pd.isna(raw):
         return "is blank"
     if pd.isna(number):
         return "is not a number (%r)" % raw
     if not math.isfinite(number):
         return "is not finite (%s)" % raw
+    if not LOW <= number <= HIGH:
+        return "is outside %d to %d (%s)" % (LOW, HIGH, raw)
     return None
 
 
 def check_ratings(df):
-    """Raise ValueError (1 line) when a rating is blank, not a number or not finite. Names the first, in file order."""
+    """Raise ValueError (1 line) when a rating is blank, not a number, not finite or outside 1 to 10. Names the first, in file order."""
     columns = [col for col in RATINGS if col in df.columns]  # score_needs_dataframe names a missing column
     numbers = {col: pd.to_numeric(df[col], errors="coerce") for col in columns}
     names = [col for col in NEED_COLUMNS if col in df.columns]
@@ -70,7 +73,7 @@ def check_ratings(df):
                 refused.append("%s %s for %s" % (col, why, where))
     if refused:
         more = "; %d ratings are refused" % len(refused) if len(refused) > 1 else ""
-        raise ValueError("%s%s; the survey file needs a finite rating in each cell" % (refused[0], more))
+        raise ValueError("%s%s; the survey file needs a rating from 1 to 10 in each cell" % (refused[0], more))
 
 
 def _records(frame):
