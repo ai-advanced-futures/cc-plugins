@@ -4,7 +4,7 @@
 # The classes: `remove` (each of the 6 conditions is true), `pick up` (work can be lost or is not complete, and no live session holds it), `keep`.
 # The 6 conditions: no open PR, each commit is safe on GitHub, each file is committed, no open work order, no Plan claim, no live use.
 # It removes nothing, prints no command that removes something, and gives no right to remove (D-12622).
-# It writes nothing: no `git fetch`, GitHub with `GET` only, `git --no-optional-locks`, the store with `mode=ro`, and Plan with `list --no-lock` (never the store lock).
+# It writes nothing: no `git fetch`, GitHub with `GET` only, `git --no-optional-locks`, the store with `open_read` of `sofa_store.py`, and Plan with `list --no-lock` (never the store lock).
 # It reads the store `<main folder>/.sofa/state.db`, not the store that SOFA_STATE_DB names, because --repo selects the factory.
 # An item that needs a failed read is `keep` with `cannot check: <read>`. An item that is not of the team is only counted.
 # GitHub goes through `sofa-github gh` when the store has an App, else through the `gh` of the PATH. A store that cannot be read stops the GitHub reads, because the account is then not known.
@@ -46,6 +46,7 @@ sys.dont_write_bytecode = True  # an import of a module of this folder writes no
 import sofa_plan  # noqa: E402
 import sofa_resume  # noqa: E402
 import sofa_state  # noqa: E402
+import sofa_store  # noqa: E402
 
 
 def load_script(name):
@@ -970,7 +971,7 @@ def iso(text):
 
 
 class Store:
-    """The state store, open with `mode=ro`. A missing file or table is a failed read, not an empty store."""
+    """The state store, open with `sofa_store.open_read`. A missing file or table is a failed read, not an empty store."""
 
     def __init__(self, read, path):
         self.read, self.path = read, path
@@ -979,7 +980,7 @@ class Store:
         if not os.path.isfile(self.path):
             raise Unread(self.read, "the store .sofa/state.db is missing")
         try:
-            self.con = sqlite3.connect(f"file:{urllib.parse.quote(self.path)}?mode=ro", uri=True, timeout=5)
+            self.con = sofa_store.open_read(self.path)
         except sqlite3.Error as error:
             raise Unread(self.read, f"the store cannot be opened: {error}") from None
         self.con.row_factory = sqlite3.Row

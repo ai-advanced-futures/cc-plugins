@@ -45,6 +45,7 @@ STATE = os.path.join(HERE, "sofa-state")
 _loader = importlib.machinery.SourceFileLoader("sofa_state", STATE)
 sofa_state = importlib.util.module_from_spec(importlib.util.spec_from_loader("sofa_state", _loader))
 _loader.exec_module(sofa_state)
+import sofa_store  # noqa: E402  (the load of sofa_state puts this folder on sys.path)
 _loader = importlib.machinery.SourceFileLoader("sofa_live", os.path.join(HERE, "sofa_live.py"))
 sofa_live = importlib.util.module_from_spec(importlib.util.spec_from_loader("sofa_live", _loader))
 _loader.exec_module(sofa_live)
@@ -3199,7 +3200,7 @@ class Live:
     def latest(self, n):
         """The newest N hand-offs, the newest first, each with its row id (the shape of handoffs())."""
         try:
-            con = sqlite3.connect(f"file:{self.db}?mode=ro", uri=True, timeout=2)
+            con = sofa_store.open_read(self.db, timeout=2)
         except sqlite3.Error:
             return []
         try:
@@ -3249,7 +3250,7 @@ class Live:
     def handoffs(self, after):
         """The rows of `messages` after the row id AFTER, as (id, event dict), with the station of each name."""
         try:
-            con = sqlite3.connect(f"file:{self.db}?mode=ro", uri=True, timeout=2)
+            con = sofa_store.open_read(self.db, timeout=2)
         except sqlite3.Error:
             return []
         try:

@@ -12,7 +12,6 @@ import argparse
 import glob
 import json
 import os
-import pathlib
 import re
 import signal
 import sqlite3
@@ -21,6 +20,9 @@ import sys
 from datetime import datetime, timezone
 
 HERE = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, HERE)
+from sofa_store import open_read
+
 STUCK_WAIT = 60          # S1(d): seconds with no transcript write
 RETRY_LIMIT = 600        # S2: an open retry run is a stall only when it is older (deployment-6)
 AGE_LIMIT = 3600         # D14: the first entry of the episode is not older
@@ -315,7 +317,7 @@ def write(db, key, station, session, generation, cause, source):
 def scan(a, now):
     if not os.path.isfile(a.db):
         raise Stop(5, "the store cannot be read; nothing written")
-    con = sqlite3.connect(pathlib.Path(a.db).resolve().as_uri() + "?mode=ro", uri=True, timeout=5)
+    con = open_read(a.db)
     try:
         con.execute("SELECT 1 FROM sessions LIMIT 1").fetchone()
         live = live_sessions()

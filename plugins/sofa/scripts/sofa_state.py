@@ -372,13 +372,13 @@ import subprocess
 import sys
 import tempfile
 import time
-import urllib.parse
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 from sofa_plan import Plan, PlanFailure, main_repo, selection
 import sofa_merge_events as mev
+from sofa_store import open_read
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS sessions (
@@ -980,7 +980,7 @@ def run_read_only(a):
     if not os.path.isfile(path):
         a.func(None, a)
         return
-    con = sqlite3.connect(f"file:{urllib.parse.quote(os.path.abspath(path))}?mode=ro", uri=True, timeout=5)
+    con = open_read(path)
     con.row_factory = sqlite3.Row
     try:
         con.execute("PRAGMA busy_timeout=5000")

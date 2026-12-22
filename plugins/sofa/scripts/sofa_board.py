@@ -3,8 +3,9 @@
 ADR-0024). It is the generic form of `build_board_data.py`, `slack_forms.py` and `check_page.py` of the Close Conductor
 status board. The standard library only. `sofa-board` is the command line of this module.
 
-It reads: the Plan roadmap (through `sofa_plan`), GitHub (`gh`), git and the state store (read only). It writes the data
-file that the caller names, and nothing else: no Plan write, no GitHub write, no change of the repository.
+It reads: the Plan roadmap (through `sofa_plan`), GitHub (`gh`), git and the state store (with `open_read` of
+`sofa_store.py`). It writes the data file that the caller names, and
+nothing else: no Plan write, no GitHub write, no change of the repository.
 
 The pure part (`build_data`) takes the inputs as values, so a test runs it with made-up Plan and GitHub answers.
 """
@@ -19,6 +20,7 @@ import importlib.util
 import json
 import os
 import re
+import sqlite3
 import statistics
 
 HERE = os.path.dirname(os.path.realpath(__file__))
@@ -32,6 +34,7 @@ def _load(name, file):
 
 
 sofa_board_forecast = _load("sofa_board_forecast", "sofa_board_forecast.py")
+sofa_store = _load("sofa_store", "sofa_store.py")
 
 CONFIG_PATH = ".claude/sofa-board.json"
 SCHEMA_VERSION = 1
@@ -725,15 +728,27 @@ def build_data(cfg, items, prs, desc, reqs, *, now, head, head_time, repo_url, g
     return data
 
 
-# ---------------------------------------------------------------- the running merge gates (state store, read only)
+# ---------------------------------------------------------------- the running merge gates (state store, `open_read`)
 
 GATES_MAX = 40
 GATE_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
 GATE_TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
 
 
-def load_gate(root):
-    """The running merge gates, from the tables `gate_results` and `merge_lease` of the state store (opened read only).
+def load_gate(root, status=False):
+    """The value of `running_gate`, or None when the store cannot be read. It does not raise an error of SQLite, because the
+    live server reads all parts of a tick in 1 statement. With `status`, it returns `(gate, error)`: `error` is None or the
+    text of the SQLite error."""
+    gate = error = None
+    try:
+        gate = running_gate(root)
+    except sqlite3.Error as e:
+        error = str(e)
+    return (gate, error) if status else gate
+
+
+def running_gate(root):
+    """The running merge gates, from the tables `gate_results` and `merge_lease` of the state store (with `open_read`).
 
     A `started` row is a running merge gate only with the 4 conditions of `gate_state` in `sofa_state.py`: the merge lease
     did not expire, the row has the holder of the merge lease, the row has its generation, and the holder process runs.
@@ -744,29 +759,25 @@ def load_gate(root):
     never leave it. At most GATES_MAX gates leave it, the ones with the latest starts.
 
     The value is `{"gates": [{"pr", "gate", "since"}]}`. It holds no age, because the local server builds the page again when
-    the value changes. It is None with no state store, a store without the 2 tables, a store that cannot be read, or no
-    running merge gate.
+    the value changes. It is None with no state store, a store without the 2 tables, or no running merge gate. Each
+    `sqlite3.Error` goes to `load_gate`.
     """
-    import sqlite3
     db = os.path.join(root, ".sofa", "state.db")
     if not os.path.exists(db):
         return None
+    con = sofa_store.open_read(db)
     try:
-        con = sqlite3.connect("file:%s?mode=ro" % db, uri=True, timeout=5)
-        try:
-            con.row_factory = sqlite3.Row
-            tables = con.execute("SELECT name FROM sqlite_master WHERE type = 'table' "
-                                 "AND name IN ('gate_results', 'merge_lease')").fetchall()
-            if len(tables) < 2:
-                return None  # an older store: not an error
-            lease = con.execute("SELECT holder_pid, holder_start, generation, expires_at FROM merge_lease "
-                                "WHERE id = 1").fetchone()
-            rows = con.execute("SELECT pr, gate, started_at, holder, lease_generation FROM gate_results "
-                               "WHERE result = 'started'").fetchall()
-        finally:
-            con.close()
-    except sqlite3.Error:
-        return None  # a store that cannot be read
+        con.row_factory = sqlite3.Row
+        tables = con.execute("SELECT name FROM sqlite_master WHERE type = 'table' "
+                             "AND name IN ('gate_results', 'merge_lease')").fetchall()
+        if len(tables) < 2:
+            return None  # an older store: not an error
+        lease = con.execute("SELECT holder_pid, holder_start, generation, expires_at FROM merge_lease "
+                            "WHERE id = 1").fetchone()
+        rows = con.execute("SELECT pr, gate, started_at, holder, lease_generation FROM gate_results "
+                           "WHERE result = 'started'").fetchall()
+    finally:
+        con.close()
     if lease is None or not rows:
         return None
     state = _load("sofa_state", "sofa-state")
@@ -797,20 +808,19 @@ TITLE_MAX = 300
 
 
 def load_store_rows(root, status=False):
-    """The open asks and the open chores of the state store (opened read only), for the Waiting tab.
+    """The open asks and the open chores of the state store (with `open_read`), for the Waiting tab.
 
     A row is `{"kind": "ask"|"chore", "id", "target", "text", "priority"}`. The text is the question of an ask or the
     words of a chore; it is None when the store has no `question` column. Never the person, the channel or a login.
     With no state store, or one that cannot be read, it returns no rows. With `status`, it returns `(rows, ok)`:
     `ok` is false only when the store file exists and cannot be read (the roadmap report says "not known").
     """
-    import sqlite3
     db = os.path.join(root, ".sofa", "state.db")
     if not os.path.exists(db):
         return ([], True) if status else []
     out = []
     try:
-        con = sqlite3.connect("file:%s?mode=ro" % db, uri=True, timeout=5)
+        con = sofa_store.open_read(db)
         try:
             cols = {r[1] for r in con.execute("pragma table_info(asks)")}
             q = "question" if "question" in cols else "null"

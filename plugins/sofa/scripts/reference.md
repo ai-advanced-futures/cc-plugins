@@ -27,6 +27,7 @@ A bullet is the spec of one script or of one area of `sofa-state`.
 - `sofa-publish`: (notes: the NOTES block at the top of the file)
 - For selected Plan, snapshot roadmap data comes from Plan through `sofa_plan.py`, with `source: plan`, `read_at`, and null `commit`/`committed_at`.
   Product-specific roadmap file reads in the snapshot details below apply only to the legacy backend.
+- `sofa_store.py`: `open_read` opens the state store for each read of the scripts, also with the `python3` of macOS. (notes: the comment at the function)
 - `sofa-state` and `sofa_state.py`: `sofa-state` is the program that each caller starts, by its path or through a symbolic link. (notes: the NOTES block at the top of the file)
 - The liveness of a session (PLAN-STORY-1041): `snapshot take` and `report` read `claude agents --json --all` 1 time, with a limit of 10 s.
   Each session row gets `liveness`: `live` (a list row with a pid), `stopped` (no such row in a good read) or `unknown` (no read, or no id to read).

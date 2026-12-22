@@ -13,7 +13,7 @@
 # END NOTES
 """Optional factory publication. Approval is local; Plan owns targets and bindings."""
 import argparse
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 import fcntl
 import hashlib
@@ -25,6 +25,7 @@ import stat
 import tempfile
 
 from sofa_plan import PlanFailure, run, validation_environment
+from sofa_store import open_read
 
 
 SCRIPTS = Path(__file__).resolve().parent
@@ -124,12 +125,16 @@ def publication_lock(root, name="github-publication.lock"):
 def app_identity(root):
     """Read only public App identifiers, never the private-key location."""
     path = root / ".sofa/state.db"
+    not_configured = "factory GitHub App is not configured; run /sofa:setup"
+    if not path.exists():
+        raise PlanFailure(not_configured)
     try:
-        with sqlite3.connect(path.as_uri() + "?mode=ro", uri=True) as db:
+        with closing(open_read(path)) as db:
             rows = dict(db.execute("SELECT key, value FROM kv WHERE key IN (?, ?, ?)",
                                   tuple("machine.github-app." + key for key in ("app-id", "installation-id", "slug"))))
-    except sqlite3.Error:
-        raise PlanFailure("factory GitHub App is not configured; run /sofa:setup") from None
+    except sqlite3.Error as e:
+        raise PlanFailure(not_configured if "no such table" in str(e)
+                          else f"the state store cannot be read: {e}") from None
     identity = {key: rows.get("machine.github-app." + key) for key in ("app-id", "installation-id", "slug")}
     if any(not isinstance(value, str) or not value for value in identity.values()):
         raise PlanFailure("factory GitHub App is incomplete; run /sofa:setup")

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # NOTES (moved from reference.md; a new note goes as a comment at its test case or function, not here)
 # `sofa-board`, `sofa_board.py` and `sofa_board_forecast.py` (slice C of the sofa Board, spec `docs/superpowers/specs/2026-12-02-sofa-board-is-a-product-dashboard-with-its-own-server-and-live-artifact-design.md`, ADR-0024): the engine of the Board.
-# It reads the Plan roadmap (through `sofa_plan.py`), GitHub (`gh`), git and the state store (read only), and writes only the file that the caller names.
+# It reads the Plan roadmap (through `sofa_plan.py`), GitHub (`gh`), git and the state store (with `open_read` of `sofa_store.py`), and writes only the file that the caller names.
 # It reads each pull request through GraphQL pages of 100 (`gh api graphql --paginate --slurp`); `serve` reads each PR at its start, and then only the PRs changed since the last update time that it keeps, less 10 minutes (PLAN-STORY-835).
 # The standard library only.
 # `sofa-board init [--write [--force]]` prints or writes the proposal for `.claude/sofa-board.json`.
@@ -19,7 +19,7 @@
 # The file also takes `stages` (an object of the stage keys `backlog`, `ready`, `implementing`, `review`, `done`, `released`, each with `what` and `checks`, a list of `{kind: tool|rule|planned|open, text}`), `panels` (a list of `{title, lead, collapsed, rows: [{name, tag, today}]}`), and a `target` date (`YYYY-MM-DD`) on a gate with the status `exempt`; each error names the part and never the value.
 # `forecast.gate_opens_after_h` (1 to 8760, default 72) sets the hours before a gated milestone opens.
 # `source.e2e_pattern` (a text with `{n}`, default none) names the e2e test files of a story: the story number in the file name, with leading zeros and never a longer number; the paths come from `git ls-tree` of the main branch, and `data.e2e` is the list of the story ids that have a file (the key is absent with no pattern).
-# The Waiting tab also reads the open asks and the open chores of the state store (`load_store_rows`, read only; the title is the first line of the question, at most 300 characters; the team is a role, `A person, via hitl` or `A person, via the chores station`, never a login; a private value of the state store becomes `[hidden]`); a row ties to the Plan item that its target names, or to the story whose id starts the work order.
+# The Waiting tab also reads the open asks and the open chores of the state store (`load_store_rows`, with `open_read`; the title is the first line of the question, at most 300 characters; the team is a role, `A person, via hitl` or `A person, via the chores station`, never a login; a private value of the state store becomes `[hidden]`); a row ties to the Plan item that its target names, or to the story whose id starts the work order.
 # A row of the waiting file has `origin` `file`, a row of the store `factory`.
 # `data.release` is what the ADLC says about a release (`release_of`: the rows `Healthy window` and `Environments`).
 # `check` prints where the checklist file came from.
@@ -77,7 +77,7 @@ docs/superpowers/specs/2026-12-02-sofa-board-is-a-product-dashboard-with-its-own
 
   init [--write [--force]]   print the proposed .claude/sofa-board.json from the roadmap, or write it
   check                      read the file with the strict reader and check its ids against the roadmap
-  data --out FILE            build the data file (Plan, GitHub, git and the state store; read only)
+  data --out FILE            build the data file (from Plan, GitHub, git and the state store)
   page --data FILE --out P   make the page P (board.html) and its data.json from a data file
   serve [--port N]           the local live page on 127.0.0.1 (server-sent events); first line `board page: <address>`
   check-page PAGE            check a built page and the data.json beside it
@@ -111,6 +111,7 @@ sofa_board = _load("sofa_board", "sofa_board.py")
 sofa_board_serve = _load("sofa_board_serve", "sofa_board_serve.py")
 sofa_board_live = _load("sofa_board_live", "sofa_board_live.py")
 sofa_board_report = _load("sofa_board_report", "sofa_board_report.py")
+sofa_store = _load("sofa_store", "sofa_store.py")
 BoardError = sofa_board.BoardError
 
 
@@ -304,7 +305,7 @@ def guard_values(root):
     if os.path.exists(db):
         state = _load("sofa_state", "sofa-state")
         try:
-            con = sqlite3.connect("file:%s?mode=ro" % db, uri=True, timeout=5)
+            con = sofa_store.open_read(db)
             try:
                 values += list(state.private_values(con, db, 30))
             finally:
@@ -386,6 +387,10 @@ def cmd_check(a):
     return 1 if problems else 0
 
 
+def say_gate_error(error):
+    print("sofa-board: the merge gate cannot be read: %s" % error, file=sys.stderr, flush=True)
+
+
 def cmd_data(a):
     root, profile = find_root(a)
     cfg = sofa_board.read_config(root)
@@ -399,9 +404,12 @@ def cmd_data(a):
     head = run(["git", "rev-parse", "--short", "HEAD"], root).strip()
     head_time = run(["git", "log", "-1", "--format=%cI", "HEAD"], root).strip()
     name = os.path.basename(os.path.realpath(root)) or "Repository"
+    gate, gate_error = sofa_board.load_gate(root, status=True)
+    if gate_error:
+        say_gate_error(gate_error)
     data = sofa_board.build_data(
         cfg, items, prs, desc, reqs, now=now, head=head, head_time=head_time, repo_url=repo.get("url") or "",
-        gate=sofa_board.load_gate(root),
+        gate=gate,
         gates_doc=sofa_board.load_gates_doc(root, cfg),
         waiting_rows=sofa_board.waiting_rows_of(sofa_board.optional_json(root, cfg["waiting"]["file"], "waiting")),
         title_default="%s Board" % name,
@@ -435,6 +443,7 @@ class Src:
     def __init__(self, a, root, profile, cfg):
         self.a, self.root, self.profile, self.cfg = a, root, profile, cfg
         self.pulls = Pulls()
+        self.gate_error = None
 
     def plan(self):
         items, desc = plan_records(self.a, self.root, self.profile)
@@ -452,7 +461,12 @@ class Src:
                 run(["git", "log", "-1", "--format=%cI", "origin/main"], self.root).strip())
 
     def gate(self):
-        return sofa_board.load_gate(self.root)
+        """The running merge gates. It writes an error of the store only when the text changes, because each tick calls it."""
+        gate, error = sofa_board.load_gate(self.root, status=True)
+        if error and error != self.gate_error:
+            say_gate_error(error)
+        self.gate_error = error
+        return gate
 
     def files(self):
         return (sofa_board.load_gates_doc(self.root, self.cfg),

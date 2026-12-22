@@ -4,10 +4,11 @@
 # The item `teams` (area human, `check_teams`) runs `sofa-chat show` and `sofa-chat check` (timeout 60 s) only when the state store of the main folder exists; exit 3 of `check` is `missing`, exit 1 is `wrong`, and it blocks the start only when the target is `teams`.
 # The item `chat-adapter` (area human, `check_chat_adapter`) runs only `sofa-chat show` and `sofa-chat adapter status`, never `adapter check`; it blocks the start only when the target is `generic`.
 # A repository has 1 factory on 1 machine.
-# The item `factory-machine` (area team, `check_factory_machine`) reads the row `Factory` of `docs/adlc.md` section 1 and the key `machine.github-app.slug` of the state store of the main folder (a read with no write, no git call and no network call; the letter case does not count).
+# The item `factory-machine` (area team, `check_factory_machine`) reads the row `Factory` of `docs/adlc.md` section 1 and the key `machine.github-app.slug` of the state store of the main folder (a read with `open_read` of `sofa_store.py`, no git call and no network call; the letter case does not count).
 # It is `ok` with no row (`docs/adlc.md has no Factory row`), with `none` (`the Factory row is none (a team with no App)`), and with the slug of this machine (`this machine is the factory <slug>`).
 # It is `unknown`, and does not block, for a placeholder (`the Factory row is a placeholder`).
 # It is `wrong`, and blocks the start, when the row names a slug and this machine has another slug or none: the detail is `this repository's factory is <slug>; this machine is <other slug|not set up>`, and the fix is `start the factory only on its machine (/sofa:setup, step 2.4)`.
+# It is also `wrong`, and blocks the start, when the state store cannot be read: the detail is `the state store cannot be read: <error>`, and the fix is to make the store file readable.
 # It is a check and no lock.
 # For a selected Plan whose profile has a `sharing` block, `roadmap-backend` is `wrong` with the detail `the Plan profile is still shared` and the fix `sofa-plan unshare (see references/planning.md)`; the item reads the profile JSON and makes no Plan call.
 # The item `operator-page` takes the login only from the active account of `gh auth status`; it does not read the key `machine.instance` of an older store, so it is `unknown` (not blocking) in a team session.
@@ -64,6 +65,7 @@ from pathlib import Path, PurePosixPath
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from sofa_plan import STILL_SHARED, Plan, PlanFailure, legacy_roadmap, selection, still_shared, validation_environment
+from sofa_store import open_read
 
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 CODE_SUFFIXES = {".py", ".ts", ".tsx", ".js", ".go", ".rs", ".java", ".rb", ".sh"}
@@ -540,7 +542,7 @@ def check_team(repo):
         items.append(item("state-store", "team", "missing", "no .sofa/state.db", "sofa-state init"))
     else:
         try:
-            con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+            con = open_read(db)
             con.execute("select name from sqlite_master limit 1")
             con.close()
             items.append(item("state-store", "team", "ok", ".sofa/state.db opens"))
@@ -553,18 +555,20 @@ APP_SLUG = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,98}[A-Za-z0-9])?")
 
 
 def store_app_slug(repo):
-    """The key machine.github-app.slug of the state store of this machine, or None. A read with no write."""
+    """The key machine.github-app.slug of the state store of this machine, read with open_read. None with no store file,
+    no kv table or no value. Each other sqlite3.Error goes to the caller."""
     db = Path(main_folder(repo.root) or repo.root) / ".sofa" / "state.db"
     if not db.exists():
         return None
+    con = open_read(db)
     try:
-        con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
-        try:
-            row = con.execute("SELECT value FROM kv WHERE key = 'machine.github-app.slug'").fetchone()
-        finally:
-            con.close()
-    except sqlite3.Error:
-        return None
+        row = con.execute("SELECT value FROM kv WHERE key = 'machine.github-app.slug'").fetchone()
+    except sqlite3.OperationalError as e:
+        if "no such table" in str(e):
+            return None
+        raise
+    finally:
+        con.close()
     value = (row[0] or "") if row else ""
     return value if isinstance(value, str) and APP_SLUG.fullmatch(value) else None
 
@@ -572,8 +576,8 @@ def store_app_slug(repo):
 def check_factory_machine(repo):
     """A repository has 1 factory on 1 machine: the row Factory of docs/adlc.md section 1 names the slug of its
     GitHub App. ok when the row is absent or `none` (a team with no App), or names the slug of this machine. wrong,
-    and it blocks the start, when the row names a slug and this machine has another slug or none. It is a check
-    and no lock: it makes no network call and writes nothing."""
+    and it blocks the start, when the row names a slug and this machine has another slug or none, or when the state
+    store cannot be read. It is a check and no lock: it makes no network call and changes no row of the store."""
     values = repo.setup_values()
     if "Factory" not in values:
         return item("factory-machine", "team", "ok", "docs/adlc.md has no Factory row")
@@ -582,7 +586,12 @@ def check_factory_machine(repo):
         return item("factory-machine", "team", "unknown", "the Factory row is a placeholder", "/sofa:setup")
     if factory.casefold() == "none":
         return item("factory-machine", "team", "ok", "the Factory row is none (a team with no App)")
-    mine = store_app_slug(repo)
+    try:
+        mine = store_app_slug(repo)
+    except sqlite3.Error as e:
+        return item("factory-machine", "team", "wrong", f"the state store cannot be read: {e}",
+                    "make .sofa/state.db of the main folder readable (check its permissions and that it is a sofa store), "
+                    "then run the check again", True)
     if mine is not None and mine.casefold() == factory.casefold():
         return item("factory-machine", "team", "ok", f"this machine is the factory {factory}")
     return item("factory-machine", "team", "wrong",
@@ -966,7 +975,7 @@ def store_path(root):
 
 def teams_ids(con):
     """The Teams ID (Entra object ID) of each person that has one, by slug: the column people.teams_id, else the kv key
-    chat.entra.<slug> of an earlier version. CON can be read-only, on a store that does not have the column yet."""
+    chat.entra.<slug> of an earlier version. CON can be a connection of open_read, on a store that does not have the column yet."""
     old = "chat.entra."
     ids = {key[len(old):]: value for key, value in con.execute(
         "SELECT key, value FROM kv WHERE substr(key, 1, ?) = ?", (len(old), old)) if value}
@@ -976,10 +985,10 @@ def teams_ids(con):
 
 
 def store_teams_ids(db):
-    """teams_ids of the state store DB, from a read-only connection. Empty with no store file or no kv table."""
+    """teams_ids of the state store DB, read with open_read. Empty with no store file or no kv table."""
     if db is None or not Path(db).is_file():
         return {}
-    con = sqlite3.connect(f"{Path(db).resolve().as_uri()}?mode=ro", uri=True, timeout=5)
+    con = open_read(db)
     try:
         return teams_ids(con)
     except sqlite3.OperationalError as e:
@@ -991,13 +1000,13 @@ def store_teams_ids(db):
 
 
 def store_people(db):
-    """The human team of the state store DB, in the form and the order of person_pages, from 1 read-only query: no
+    """The human team of the state store DB, in the form and the order of person_pages, from 1 query with open_read: no
     git call and no page read. None when the store does not hold the team: no file, or a store that has no key
     PEOPLE_SYNCED (a new store, or a store of an earlier version). The caller then reads the person pages. An empty
     list is a team with no person. Each other sqlite3.Error goes to the caller."""
     if db is None or not Path(db).is_file():
         return None
-    con = sqlite3.connect(f"{Path(db).resolve().as_uri()}?mode=ro", uri=True, timeout=5)
+    con = open_read(db)
     try:
         if con.execute("SELECT 1 FROM kv WHERE key = ?", (PEOPLE_SYNCED,)).fetchone() is None:
             return None
@@ -1298,12 +1307,12 @@ def check_token_usage(repo):
     each turn end; with no scan the cost card of the floor is empty (a second factory: heartbeats and 0 calls). ok with
     no heartbeat (no team session ran), or with an API call in the 24 h before the last heartbeat. wrong otherwise,
     with the count of the session logs of the scan. It compares 2 times of the store and no wall clock, reads the store
-    read-only, and never blocks the start, because the team works with no usage data."""
+    with open_read, and never blocks the start, because the team works with no usage data."""
     db = Path(main_folder(repo.root) or repo.root) / ".sofa" / "state.db"
     if not db.exists():
         return item("token-usage", "team", "unknown", "no state store, so no team session ran here", "sofa-state init")
     try:
-        con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+        con = open_read(db)
         try:
             beat = con.execute("SELECT MAX(at) FROM heartbeats").fetchone()[0]
             logs = con.execute("SELECT COUNT(*) FROM usage_logs").fetchone()[0]
