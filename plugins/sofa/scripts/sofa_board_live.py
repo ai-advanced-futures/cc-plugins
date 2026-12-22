@@ -3,9 +3,9 @@
 section 4.6, as changed on 2026-12-06). The standard library only. `sofa-board live-shell`, `live-data` and `live-stop` are
 its command line.
 
-The artifact is published from files. A team session and a person's session have no `ArtifactData` tool (D-9895), and the
-`db` tool of the claude-artifacts server takes the data inline: a Board of 500 KB costs about 150k output tokens. The
-`publish_files` tool sends files from disk, and an artifact page may fetch the files beside it, so a refresh replaces
+The artifact is published from files, and its page reads no database (ADR-0024, decision 4). The `db_write` tool of the
+claude-artifacts server takes the data inline: a Board of 500 KB costs about 150k output tokens. The `publish_files` tool
+sends files from disk, and an artifact page may fetch the files beside it, so a refresh replaces
 `data.json`. The spike of 2026-12-06 showed that an open page, with no reload, reads the
 `data.json` of a later publish.
 

@@ -55,7 +55,7 @@
 # An error is shown with its text when its class is named `BoardError` or `PlanFailure`, found by name, because `sofa-board` loads its own copy of each module.
 #
 # `sofa-board live-shell`, `live-data` and `live-stop`, `sofa_board_live.py` (slice F of the sofa Board, same spec, section 4.6, as changed on 2026-12-06): the live artifact, published from files.
-# A session has no `ArtifactData` tool (D-9895) and the `db_write` tool takes the data inline (about 150k output tokens for 500 KB), so a refresh sends `data.json`, and `index.html` when the page changed, from disk with `publish_files`.
+# The page reads its data from a file beside it, not from a database (ADR-0024, decision 4), and the `db_write` tool takes the data inline (about 150k output tokens for 500 KB), so a refresh sends `data.json`, and `index.html` when the page changed, from disk with `publish_files`.
 # `live-shell --out FILE` writes the template with the adapter `artifact` (no data and no stamp): the page fetches `data.json` and `live.json` beside it each 30 seconds and draws only when the text of `data.json` changed.
 # `live-data --out DIR [--since CHANGE] [--since-at TIME] [--quiet-min N]` takes 1 build of the data (`Live`, so the same detectors, scrub and private-value guard as `serve`), prints the `change` digest (the data with its stamps left out) and writes `data.json` (the data lines of the small form) and `state.json` (`taken_at`, `as_of`, `main_head`, `digest`, `change`, `bytes`, `page`).
 # Exit 3 and no file when `change` is `--since` and the last write (`--since-at`) is younger than 30 minutes (`QUIET_MINUTES`); after that it writes again with a new stamp, so the page does not show a quiet Board as stale.

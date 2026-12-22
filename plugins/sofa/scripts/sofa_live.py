@@ -34,11 +34,13 @@ import time
 # The bytes of 1 part document as written (`{"n", "html"}` as JSON), not of its text: under 200,000 (criterion 87 of the
 # floor) and under 262,144, the limit of 1 document of the database of a page (PLAN-STORY-783).
 LIVE_PART_BYTES = 180 * 1024
-# 1 batch of the database of a page holds at most 50 writes and 1 MiB. A batch of parts holds at most 900 KiB of part
-# documents (5 parts of LIVE_PART_BYTES) and at most 49 parts, so the state document of a floor of 1 batch fits in the
-# same batch under both limits (PLAN-STORY-784).
-LIVE_BATCH_BYTES = 900 * 1024
-LIVE_BATCH_WRITES = 49
+# The limits of 1 `db_write_files` call of the claude-artifacts server: 960 KiB of documents and 50 files
+# (PLAN-STORY-1283). A batch of parts holds at most 900 KiB of part documents (5 parts of LIVE_PART_BYTES) and at most
+# 49 parts, so the state document of a floor of 1 batch fits in the same call under both limits (PLAN-STORY-784).
+LIVE_CALL_BYTES = 960 * 1024
+LIVE_CALL_FILES = 50
+LIVE_BATCH_BYTES = LIVE_CALL_BYTES - 60 * 1024  # 900 KiB
+LIVE_BATCH_WRITES = LIVE_CALL_FILES - 1
 
 # A comment line that keeps a server-sent-events connection open when no event is due, and how often it is sent.
 SSE_BEAT = b": beat\n\n"

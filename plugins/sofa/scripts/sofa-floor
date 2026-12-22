@@ -12,7 +12,7 @@
 """sofa-floor: the 3 views of the factory floor (STORY-452). Each view reads 1 snapshot of `sofa-state snapshot take`.
 
   terminal   the terminal view (the /sofa-dashboard pane shows it with --no-color)
-  artifact   1 self-contained HTML page for the Artifact tool; it holds only the scrubbed snapshot
+  artifact   1 self-contained HTML page to open or to publish; it holds only the scrubbed snapshot
   serve      the local live page on 127.0.0.1: a new snapshot and each new hand-off reach it by server-sent events
 
 Each view shows the levels and the words that the snapshot gives, and computes none of them (CONVENTION-04). The 1
@@ -878,7 +878,8 @@ LIVE_ITEMS_MAX = 50
 # when `floor.live.shell` is not this form.
 # 3: the page shows the row of an old snapshot by itself (PLAN-STORY-785).
 # 4: the page script prices a person row with its own `data-hours` (floor config PR 1, G5).
-LIVE_SHELL_FORM = 4
+# 5: the page is a full document with a head and `claude:search`, and its 2 own CSS rules are valid (PLAN-STORY-1283).
+LIVE_SHELL_FORM = 5
 
 
 def item_form(kind, item):
@@ -2926,7 +2927,7 @@ def live_digest(m):
 def cmd_live_data(a):
     """`sofa-floor live-data --out DIR [--since DIGEST]` (spec 3.2): the floor of the live artifact, the fragment of
     render_floor in the mode live-artifact, as part-<n>.json, batches.json (the part numbers of each
-    ArtifactData batch, plan_batches) and state.json (its
+    db_write_files call, plan_batches) and state.json (its
     text_digest names the parts, PLAN-STORY-784). It
     prints the digest; with --since equal to it, it writes nothing and exits 3. The digest is live_digest of the view
     model (PLAN-STORY-782): no clock value and no alert text changes it, so a floor whose work did not change gives the
@@ -3023,17 +3024,22 @@ __JOIN_PARTS__
 def live_shell():
     """The page of the live artifact (spec 3.1): the CSS, the shapes and the scripts of the floor, an empty #floor, the
     subscription to floor/state and the writer of the requests of the viewer."""
-    return ("<title>Factory Floor Live</title>\n"
+    return ('<!DOCTYPE html>\n<html lang="en"><head><meta charset="utf-8">'
+            '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
+            "<title>Factory Floor Live</title>\n"
+            '<meta name="claude:search" content="Live view of a software factory floor. It shows the stations, the work '
+            'orders, the alerts and the costs of a team of agents, and it redraws when the factory writes a new floor. A '
+            'viewer can send a request to the team from a button.">\n'
             '<meta name="claude:viewport-fit-sides" content="cover">\n'
             f"<style>{CSS}\n.liveline {{ font-size: .85rem; color: var(--muted); display: flex; gap: 12px; flex-wrap: wrap; "
-            "margin-bottom: 12px; }}\n#my-requests {{ list-style: none; margin: 0; padding: 0; display: flex; gap: 12px; "
-            "flex-wrap: wrap; }}</style>\n"
+            "margin-bottom: 12px; }\n#my-requests { list-style: none; margin: 0; padding: 0; display: flex; gap: 12px; "
+            "flex-wrap: wrap; }</style></head><body>\n"
             f"{SHAPE_DEFS}\n"
             '<main data-mode="live-artifact"><div class="liveline"><span id="live-line">Connecting to the live floor'
             '…</span><ul id="my-requests" aria-label="Your requests"></ul></div>'
             '<div id="floor"><p class="muted">Waiting for the first floor from the factory.</p></div></main>\n'
             '<script type="application/json" id="snapshot">{}</script>\n'
-            f'<script>window.floorPeriod = "week";{AGE_JS}{NAV_JS}{LIVE_ARTIFACT_JS}</script>\n')
+            f'<script>window.floorPeriod = "week";{AGE_JS}{NAV_JS}{LIVE_ARTIFACT_JS}</script></body></html>\n')
 
 
 def declaration_gaps(got):
