@@ -4961,13 +4961,38 @@ GATE_KEEP_DAYS = 14
 LEASE_PROCESS = "claude"
 
 
-def ps_line(pid, fields, env=None):
-    """The `ps` output of 1 process, stripped, or None when the process is gone."""
+# All `ps` calls of this process share PS_LIMIT seconds in each period of PS_PERIOD seconds, so a slow `ps` cannot add up to
+# minutes (PLAN-STORY-1318). The period is for `sofa-board serve`, which runs for days.
+PS_LIMIT = 10
+PS_PERIOD = 60
+_PS_USE = {"since": float("-inf"), "used": 0.0}
+
+
+def ps_limit():
+    """The seconds that `ps` can use in 1 period. SOFA_PS_LIMIT can only make the limit lower."""
     try:
-        run = subprocess.run(["ps", "-ww", "-o", fields, "-p", str(pid)], capture_output=True, text=True, timeout=10,
+        limit = float(os.environ.get("SOFA_PS_LIMIT", ""))
+    except ValueError:
+        return PS_LIMIT
+    return limit if 0 <= limit <= PS_LIMIT else PS_LIMIT
+
+
+def ps_line(pid, fields, env=None):
+    """The `ps` output of 1 process, stripped, or None when the process is gone, when `ps` fails, or when no time of the
+    limit is left."""
+    begin = time.monotonic()
+    if begin - _PS_USE["since"] >= PS_PERIOD:
+        _PS_USE.update(since=begin, used=0.0)
+    left = ps_limit() - _PS_USE["used"]
+    if left <= 0:
+        return None
+    try:
+        run = subprocess.run(["ps", "-ww", "-o", fields, "-p", str(pid)], capture_output=True, text=True, timeout=left,
                              env=env)
     except (OSError, subprocess.TimeoutExpired):
         return None
+    finally:
+        _PS_USE["used"] += time.monotonic() - begin
     out = run.stdout.strip()
     return out if run.returncode == 0 and out else None
 
@@ -4975,15 +5000,31 @@ def ps_line(pid, fields, env=None):
 # The start time of a process in 1 form (PLAN-STORY-1316). The text of `ps -o lstart=` changes with the locale and the
 # time zone of the caller, so `ps` runs in the C locale and in UTC, and the stored value is `2026-12-21T17:16:37Z`. The
 # month names are a table, because `strptime` reads them in the locale of this process. `../hooks/merge-gate-guard.py`
-# has its own copy of `process_start` and `same_start`; a test compares the 2 copies.
+# has its own copy of `ps_line`, `pid_exists`, `process_start` and `same_start`; a test compares the 2 copies.
 MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 _LSTART = re.compile(rf"[A-Z][a-z]{{2}} +({'|'.join(MONTHS)}) +([0-9]{{1,2}}) ([0-9]{{2}}:[0-9]{{2}}:[0-9]{{2}}) ([0-9]{{4}})")
 _START = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
 
 
+def pid_exists(pid):
+    """True when a process has the process ID PID now. Signal 0 sends nothing, and it needs no `ps`. A PID of 0 or less
+    names a process group, so it is no process."""
+    if pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+    except (ProcessLookupError, OverflowError):
+        return False
+    except PermissionError:  # a process of another user
+        pass
+    return True
+
+
 def process_start(pid):
-    """The start time of a process as `2026-12-21T17:16:37Z`, or None when the process is gone or `ps` gives another
-    text."""
+    """The start time of a process as `2026-12-21T17:16:37Z`, or None when the process is gone, or when `ps` fails or
+    gives another text. For a gone process, no `ps` runs."""
+    if not pid_exists(pid):
+        return None
     found = _LSTART.fullmatch(ps_line(pid, "lstart=", dict(os.environ, LC_ALL="C", TZ="UTC0")) or "")
     if found is None:
         return None
@@ -4998,7 +5039,8 @@ def new_form(stored):
 
 def same_start(stored, start, written_at):
     """True when the stored start time STORED is of the process that has its process ID now. START is `process_start` of
-    that process, and WRITTEN_AT is the time of the row, or None. The only compare of a stored start time.
+    that process, and WRITTEN_AT is the time of the row, or None. The only compare of a stored start time. A START of
+    None is a gone process or a bad `ps`: `process_state` tells which.
 
     No code reads a text of the old form. The holder had the process ID when it wrote the row, so a process that has
     the ID now and started before that time is the same process. The 2 seconds are for a small step of the clock."""
@@ -5009,32 +5051,65 @@ def same_start(stored, start, written_at):
     return written_at is None or start <= iso_after(written_at, timedelta(seconds=2))
 
 
+class CallerUnknown(UsageError):
+    """`ps` gives no answer for a live process above this call, so the process of the caller is unknown."""
+
+    def __init__(self):
+        super().__init__("ps gives no answer for a process above this call, so the process of the caller is unknown; "
+                         "no change")
+
+
 def lease_caller():
-    """The holder value of this call: (process ID, start time) of the first `claude` process above it."""
+    """The holder value of this call: (process ID, start time) of the first `claude` process above it. CallerUnknown
+    when `ps` gives no answer for a process of the walk that still exists."""
     pid = os.getppid()
     for _ in range(64):
         if pid <= 1:
             break
-        line = ps_line(pid, "ppid=,command=")
-        if line is None:
-            break
-        ppid, _, command = line.partition(" ")
+        ppid, _, command = (ps_line(pid, "ppid=,command=") or "").partition(" ")
         words = command.split()
         if words and os.path.basename(words[0]) == LEASE_PROCESS:
             start = process_start(pid)
-            if start is None:
-                break
-            return pid, start
-        try:
+            if start is not None:
+                return pid, start
+        elif ppid.isdigit():
             pid = int(ppid)
-        except ValueError:
-            break
+            continue
+        if pid_exists(pid):  # `ps` is bad for this process; else the process ended
+            raise CallerUnknown()
+        break
     raise UsageError(f"no {LEASE_PROCESS} process above this call, so it cannot hold the merge lease; no change")
 
 
-def process_alive(pid, stored, written_at):
-    """True when the process of a row runs: its process ID, its stored start time and the time of the row."""
-    return same_start(stored, process_start(pid), written_at)
+# A process check has 3 answers (PLAN-STORY-1318). `ps` exits 1 for a gone process and also when it fails, so a `ps` with
+# no answer proves nothing.
+# - RUNS: `ps` gives the start time of the row.
+# - GONE: a proof. No process has the process ID, or `ps` gives another start time.
+# - UNKNOWN: a process has the process ID, and `ps` gives no start time. It can be the process of the row or a later one.
+# Only GONE lets another process take what the row holds, or deletes the row. Each reader shows UNKNOWN as still in work.
+# The checks run before the write lock, because a slow `ps` in a transaction stops each other write of the store. A row
+# that changed between the check and the lock is UNKNOWN.
+RUNS, GONE, UNKNOWN = "runs", "gone", "unknown"
+
+
+def process_state(pid, stored, written_at):
+    """RUNS, GONE or UNKNOWN for the process of a row: its process ID, its stored start time and the time of the row."""
+    start = process_start(pid)
+    if start is not None:
+        return RUNS if same_start(stored, start, written_at) else GONE
+    return UNKNOWN if pid_exists(pid) else GONE  # a second signal: the process can end while `ps` runs
+
+
+def holder_of(row):
+    """The 3 values of a row that `process_state` and `is_caller` take."""
+    return row["holder_pid"], row["holder_start"], row["taken_at"]
+
+
+def lease_holders(con):
+    """The holder of the merge lease (first, when there is one) and each holder of `merge_lease_holders`."""
+    row = lease_row(con)
+    rows = con.execute("SELECT holder_pid, holder_start, taken_at FROM merge_lease_holders").fetchall()
+    return list(dict.fromkeys(holder_of(r) for r in ([row] if row is not None else []) + rows))
 
 
 def is_caller(pid, stored, written_at, caller):
@@ -5078,7 +5153,9 @@ def lease_report(row, at, caller=None):
                 "live": False}
     out = {k: row[k] for k in ("holder_pid", "holder_start", "station", "generation", "expires_at")}
     out["live"] = lease_live(row, at)
-    if caller is not None:
+    if caller is UNKNOWN:
+        out["caller_is_holder"] = None
+    elif caller is not None:
         out["caller_is_holder"] = is_holder(row, caller)
     return out
 
@@ -5787,15 +5864,20 @@ def cmd_lease_take(con, a):
     ttl = parse_ttl(a.ttl)
     if not a.station.strip():
         raise UsageError("--station is empty; no change", code=2)
-    caller = lease_caller()
+    caller = lease_caller()  # the ps calls run before the write lock
+    states = {h: process_state(*h) for h in lease_holders(con) if not is_caller(*h, caller)}
     con.execute("BEGIN IMMEDIATE")  # the compare-and-set: the read and the write under 1 write lock
     try:
         row = lease_row(con)
         mine = is_holder(row, caller)
-        free = (row is None or not lease_live(row, a.at)
-                or not process_alive(row["holder_pid"], row["holder_start"], row["taken_at"]))
+        state = GONE if row is None else states.get(holder_of(row), UNKNOWN)
+        free = not lease_live(row, a.at) or state == GONE
         if not (mine or free):
             con.rollback()
+            if state == UNKNOWN:
+                raise UsageError("lease take: the state of the holder of the merge lease is unknown (station "
+                                 f"{row['station']}, generation {row['generation']}, until {row['expires_at']}); "
+                                 "no change", code=3)
             raise UsageError(f"lease take: the merge lease is held by station {row['station']} (generation "
                              f"{row['generation']}) until {row['expires_at']}; no change", code=3)
         generation = row["generation"] if (mine and row is not None) else (row["generation"] + 1 if row else 1)
@@ -5807,10 +5889,11 @@ def cmd_lease_take(con, a):
                     "holder_start = excluded.holder_start, station = excluded.station, "
                     "generation = excluded.generation, expires_at = excluded.expires_at",
                     (caller[0], caller[1], a.station, generation, expires))
-        # Only rows of gone processes go away (D-10393); the row of a live process stays, also of an old holder.
-        for old in con.execute("SELECT holder_pid, holder_start, taken_at FROM merge_lease_holders").fetchall():
-            if not is_caller(*old, caller) and not process_alive(*old):
-                con.execute("DELETE FROM merge_lease_holders WHERE holder_pid = ? AND holder_start = ?", tuple(old)[:2])
+        # Only rows of gone processes go away (D-10393); the row of a live or unknown process stays, also of an old holder.
+        for (pid, start, taken_at), answer in states.items():
+            if answer == GONE:
+                con.execute("DELETE FROM merge_lease_holders WHERE holder_pid = ? AND holder_start = ? AND taken_at = ?",
+                            (pid, start, taken_at))
         con.execute("INSERT INTO merge_lease_holders (holder_pid, holder_start, station, generation, taken_at) "
                     "VALUES (?, ?, ?, ?, ?) ON CONFLICT(holder_pid, holder_start) DO UPDATE SET "
                     "station = excluded.station, generation = excluded.generation, taken_at = excluded.taken_at",
@@ -5899,13 +5982,15 @@ def cmd_lease_show(con, a):
     caller = None
     try:
         caller = lease_caller()
+    except CallerUnknown:
+        caller = UNKNOWN
     except UsageError:
         pass
     out = lease_report(lease_row(con), a.at, caller)
     holders = [dict(r) for r in con.execute("SELECT holder_pid, holder_start, station, generation, taken_at "
                                             "FROM merge_lease_holders ORDER BY taken_at")]
     for h in holders:
-        h["alive"] = process_alive(h["holder_pid"], h["holder_start"], h["taken_at"])
+        h["alive"] = {RUNS: True, GONE: False, UNKNOWN: None}[process_state(*holder_of(h))]
     out["holders"] = holders
     print(json.dumps(out, indent=2 if not a.json else None, sort_keys=True))
 
@@ -6009,13 +6094,13 @@ def prep_stored(con):
 
 def prep_valid(con, at):
     """The record when it is valid, else None. Valid: the merge lease is live at AT, its generation is the generation
-    of the record, and the holder process of the merge lease runs. A reader does not need a claude process above
+    of the record, and the holder process of the merge lease runs or is unknown. A reader does not need a claude process above
     it, so each session and each script can read."""
     rec = prep_stored(con)
     row = lease_row(con)
     if rec is None or row is None or not lease_live(row, at) or row["generation"] != rec["generation"]:
         return None
-    return rec if process_alive(row["holder_pid"], row["holder_start"], row["taken_at"]) else None
+    return rec if process_state(*holder_of(row)) != GONE else None
 
 
 def prep_text(rec):
@@ -6204,9 +6289,13 @@ def started_by(row, pid, start):
 
 
 def gate_runs(row, lease, start):
-    """True when the holder of LEASE runs, and it wrote the started gate row ROW in the generation of LEASE. START is
-    `process_start` of the holder, from the caller, so a reader of many rows runs `ps` 1 time (the Board)."""
-    return (row["lease_generation"] == lease["generation"] and started_by(row, lease["holder_pid"], start)
+    """True when the holder of LEASE runs or is unknown, and it wrote the started gate row ROW in the generation of LEASE.
+    START is `process_start` of the holder, from the caller, so a reader of many rows runs `ps` 1 time (the Board)."""
+    if row["lease_generation"] != lease["generation"]:
+        return False
+    if start is None:  # gone or unknown, as in `process_state`: with no start time, the process ID and the generation tell
+        return str(row["holder"]).startswith(f"{lease['holder_pid']}@") and pid_exists(lease["holder_pid"])
+    return (started_by(row, lease["holder_pid"], start)
             and same_start(lease["holder_start"], start, lease["taken_at"]))
 
 
@@ -6241,8 +6330,8 @@ def cmd_gate_end(con, a):
 
 
 def gate_state(con, row, at):
-    """The word of a row: pass, fail, uncertain (ended rows), running (a started row of the live holder and its
-    generation), unfinished (any other started row: never a pass), or none."""
+    """The word of a row: pass, fail, uncertain (ended rows), running (a started row of the live or unknown
+    holder and its generation), unfinished (any other started row: never a pass), or none."""
     if row is None:
         return "none"
     if row["result"] in GATE_RESULTS and row["ended_at"]:
@@ -9490,13 +9579,17 @@ def cmd_attempt_open(con, a):
     """Open the attempt of a station for this process. The holder of the open attempt keeps its generation, and it
     writes only its start time, when the row has the old form (PLAN-STORY-1316). A gone holder or a holder that started
     before the caller: the next generation, and the older row closes as superseded. A live holder that started after the
-    caller: exit 3, nothing written."""
+    caller, an unknown holder, or an unknown process of the caller: exit 3, nothing written (PLAN-STORY-1318)."""
     if not _NAME.fullmatch(a.station):
         raise UsageError(f"--station {plain(a.station)} is not a session name; nothing written", 2)
     try:
         caller = lease_caller()  # the ps calls run before the write lock
+    except CallerUnknown:
+        raise UsageError("attempt open: ps gives no answer for a process above this call; nothing written", 3) from None
     except UsageError:
         raise UsageError("attempt open: no claude process above this call; nothing written", 3) from None
+    seen = open_attempt(con, a.station)
+    live = process_start(seen["holder_pid"]) if seen is not None and not holds_attempt(seen, caller) else None
     sid = os.environ.get("CLAUDE_CODE_SESSION_ID") or ""
     con.execute("BEGIN IMMEDIATE")
     try:
@@ -9507,7 +9600,10 @@ def cmd_attempt_open(con, a):
             con.commit()
             print(f"generation {row['generation']}")
             return
-        live = process_start(row["holder_pid"]) if row is not None else None
+        if row is not None and (seen is None or tuple(row) != tuple(seen)
+                                or live is None and pid_exists(row["holder_pid"])):
+            raise UsageError(f"attempt open: the state of the holder of {a.station} generation {row['generation']} is "
+                             "unknown; nothing written", 3)
         if (row is not None and same_start(row["holder_start"], live, row["opened_at"])
                 and not started_after(caller[0], caller[1], row["holder_pid"], live)):
             raise UsageError(f"attempt open: {a.station} generation {row['generation']} is held by a newer live "
@@ -9533,10 +9629,14 @@ def cmd_attempt_show(con, a):
     row = open_attempt(con, a.station)
     try:
         caller = lease_caller()
+    except CallerUnknown:
+        caller = UNKNOWN
     except UsageError:
         caller = None
     if caller is None:
         me = "none"
+    elif caller is UNKNOWN:
+        me = "unknown"
     elif holds_attempt(row, caller):
         me = "holder"
     else:

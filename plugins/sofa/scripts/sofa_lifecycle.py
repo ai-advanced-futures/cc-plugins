@@ -20,6 +20,7 @@ after which a launched row is held, 300), SOFA_LIFECYCLE_LOCK_WAIT (seconds to w
 SOFA_LIFECYCLE_POLL (seconds between 2 reads, 2).
 """
 import argparse
+import functools
 import importlib.util
 import json
 import os
@@ -198,6 +199,8 @@ def find_caller():
     """('controller', None) with no claude process above the call, or ('claude', session ID) (E5)."""
     try:
         ss.lease_caller()
+    except ss.CallerUnknown as e:
+        raise Stop(5, f"unavailable: {e}") from None
     except ss.UsageError:
         return "controller", None
     return "claude", os.environ.get("CLAUDE_CODE_SESSION_ID") or ""
@@ -261,33 +264,54 @@ def watchdog_values(con, rows, station, session):
 
 # --- the lock (E3) ---
 
+@functools.lru_cache(maxsize=1)
 def me():
+    """The holder value of this run. It is read 1 time, so `drop_lock` compares the value that `take_lock` wrote, also
+    when `ps` is bad at the end of the run."""
     return os.getpid(), ss.process_start(os.getpid())
 
 
-def lock_held(row):
-    """True when the run of the lock row runs. The row has no time, so for a start time of the old form (an older sofa,
-    PLAN-STORY-1316) the command of the process tells: only `sofa-lifecycle` takes this lock."""
-    pid, stored = row["holder_pid"], row["holder_start"]
-    return (pid is not None and ss.process_alive(pid, stored, None)
-            and (ss.new_form(stored) or "sofa-lifecycle" in (ss.ps_line(pid, "command=") or "")))
+def lock_holder(con):
+    """(process ID, start time) of the lock row, or None when no run holds the lock."""
+    row = con.execute("SELECT holder_pid, holder_start FROM lifecycle_lock WHERE id = 1").fetchone()
+    return None if row is None or row["holder_pid"] is None else tuple(row)
+
+
+def lock_state(holder):
+    """The answer of `ss.process_state` for HOLDER, a value of `lock_holder`. The row has no time, so for a start time of
+    the old form (an older sofa, PLAN-STORY-1316) and for no start time, the command of the process tells: only
+    `sofa-lifecycle` takes this lock."""
+    if holder is None:
+        return ss.GONE
+    pid, stored = holder
+    state = ss.process_state(pid, stored, None)
+    if state != ss.RUNS or ss.new_form(stored):
+        return state
+    command = ss.ps_line(pid, "command=")
+    if command is None:
+        return ss.UNKNOWN if ss.pid_exists(pid) else ss.GONE
+    return ss.RUNS if "sofa-lifecycle" in command else ss.GONE
 
 
 def take_lock(con):
     pid, start = me()
     if start is None:
-        raise Stop(5, "unavailable: ps gives no start time of this run, so it takes no lock")
+        raise Stop(5, "unavailable: ps gives no start time for this run; nothing written")
     deadline = time.monotonic() + env_seconds("SOFA_LIFECYCLE_LOCK_WAIT", 30)
     while True:
+        seen = lock_holder(con)
+        state = lock_state(seen)  # the ps calls run before the write lock
         con.execute("BEGIN IMMEDIATE")
-        row = con.execute("SELECT * FROM lifecycle_lock WHERE id = 1").fetchone()
-        if row is None or not lock_held(row):
+        holder = lock_holder(con)
+        if holder is None or (holder == seen and state == ss.GONE):
             con.execute("INSERT OR REPLACE INTO lifecycle_lock (id, holder_pid, holder_start) VALUES (1, ?, ?)",
                         (pid, start))
             con.commit()
             return
         con.rollback()
         if time.monotonic() >= deadline:
+            if holder != seen or state == ss.UNKNOWN:
+                raise Stop(5, "unavailable: the state of the run that holds the lock is unknown")
             raise Stop(5, "unavailable: another executor run holds the lock")
         time.sleep(0.5)
 
@@ -764,9 +788,8 @@ def cmd_request(con, a):
         return old
     if not executor_on(con):                                                                    # K1
         raise Stop(3, "off: the executor is off")
-    caller = find_caller()
     try:
-        return request_steps(con, a, caller)
+        return request_steps(con, a, find_caller())
     except Stop as e:
         if e.code == 5:
             unavailable_record(con, a)

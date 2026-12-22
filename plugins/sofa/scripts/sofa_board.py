@@ -14,6 +14,7 @@ from __future__ import annotations
 import collections
 import copy
 import datetime as dt
+import functools
 import hashlib
 import importlib.machinery
 import importlib.util
@@ -31,6 +32,12 @@ def _load(name, file):
     module = importlib.util.module_from_spec(importlib.util.spec_from_loader(name, loader))
     loader.exec_module(module)
     return module
+
+
+@functools.lru_cache(maxsize=1)
+def store_code():
+    """The module of `sofa-state`, loaded 1 time, so its limit of the `ps` time holds for the process of `sofa-board serve`."""
+    return _load("sofa_state", "sofa-state")
 
 
 sofa_board_forecast = _load("sofa_board_forecast", "sofa_board_forecast.py")
@@ -751,7 +758,8 @@ def running_gate(root):
     """The running merge gates, from the tables `gate_results` and `merge_lease` of the state store (with `open_read`).
 
     A `started` row is a running merge gate only with the 4 conditions of `gate_state` in `sofa_state.py`: the merge lease
-    did not expire, the row has the holder of the merge lease, the row has its generation, and the holder process runs.
+    did not expire, the row has the holder of the merge lease, the row has its generation, and the holder process runs or
+    is unknown (`ps` gives no answer, PLAN-STORY-1318).
     `gate_state` runs `ps` for each row, so this function calls `gate_runs` of that file and runs `ps` 1 time.
 
     Only values with a strict form leave this function: `pr` is an integer from 1 to 999999999, `gate` matches GATE_NAME and
@@ -776,7 +784,7 @@ def running_gate(root):
                            "WHERE result = 'started'").fetchall()
         if not rows:
             return None
-        state = _load("sofa_state", "sofa-state")
+        state = store_code()
         lease = state.lease_row(con)
     finally:
         con.close()
