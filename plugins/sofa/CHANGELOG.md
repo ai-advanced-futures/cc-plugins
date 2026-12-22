@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.10.31
+
+- Each role makes its loop job with a prompt that names its own run, so a loop tick does no work outside the role. A role that finds an old loop job with no such prompt makes the right job and deletes the old one. The prompt of support keeps its limit on public issue text (PLAN-STORY-1328).
+
 ## 22.10.30
 
 - Fix: a session with another locale or another time zone no longer takes the merge lease from a merger that still runs. Before, the start time of a process was the text of `ps`, which changes with the locale and the time zone of the caller, so a caller could read a live process as gone. The start time has 1 form now, for example `2026-12-21T17:16:37Z`. The same fix applies to the gates, the attempts, the lock of `sofa-lifecycle`, the hook `merge-gate-guard`, and the running gate of the Board. A lease, an attempt or a gate that an older version wrote stays with its live process.
