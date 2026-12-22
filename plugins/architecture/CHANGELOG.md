@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.12
+
+- New skill `/architecture:import`: it brings an ADR corpus that another tool wrote into the checks. It prints a report first and writes nothing in the repository. The report gives the findings of today, each change, the tools of the repository that do the same job, the proposed gate mode, and the value of the hook switch.
+- After 1 yes, import writes the fixes as 1 change with no commit. The text of each ADR stays the same. It writes nothing while a finding blocks it or when a file changed after the report.
+- `/architecture:setup` offers Import first when it finds a corpus and no `.claude/adr.json`, and starts the import skill for that choice. Its text for Adopt now says that Adopt can add a generated LINKS block to an ADR.
+
 ## 1.4.11
 
 - `/architecture:ask` tells the model at the start of the skill to search with 1 plain `grep` command and no shell variable or loop, because Claude Code asks for permission for such a command. For the same reason, it tells the model to write no `{m,n}` in a pattern, and to open the files of the skill with the Read tool.
