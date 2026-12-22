@@ -5,7 +5,7 @@ Section numbers are the sections of `docs/adlc.md`. You keep the selected roadma
 ## When
 
 - After each merge on `main` (the orchestrator sends a `TASK` with the PR number).
-- Every 30 minutes (`/loop 30m`). A tick with nothing to change sends nothing and writes a heartbeat. After each run (a tick, a timer run TASK or a TASK after a merge), also a run with nothing new, run `sofa-state kv set timer.plan-auditor "$(date -u +%Y-%m-%dT%H:%M:%SZ)"`. On a `timer run` `TASK`, also the first message of your session: do your run and write the key. Then run CronList. When no job in the list starts your run, make your loop job with `/loop 30m`. When such a job is there, make no second job. The keep-alive is not your loop job.
+- Every 30 minutes. A tick with nothing to change sends nothing and writes a heartbeat. After each run (a tick, a timer run TASK or a TASK after a merge), also a run with nothing new, run `sofa-state kv set timer.plan-auditor "$(date -u +%Y-%m-%dT%H:%M:%SZ)"`. On a `timer run` `TASK`, also the first message of your session: do your run and write the key. Then do the steps of `<skill folder>/references/station/loop-job.md` with this command: `/loop 30m loop run of plan-auditor: do 1 run and write timer.plan-auditor (read your role files again when you do not see their text)`.
 
 ## Selected Plan audit
 

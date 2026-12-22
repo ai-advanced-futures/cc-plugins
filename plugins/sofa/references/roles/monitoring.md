@@ -4,7 +4,7 @@ Read `<skill folder>/references/planning.md` first. Section numbers are the sect
 
 ## When
 
-- `/loop 15m`. A tick with nothing new sends nothing and writes a heartbeat.
+- Every 15 minutes. A tick with nothing new sends nothing and writes a heartbeat. At your start, also after a resume, do the steps of `<skill folder>/references/station/loop-job.md` with this command: `/loop 15m loop run of monitoring: do 1 tick (read your role files again when you do not see their text)`.
 - A `TASK` from the orchestrator: a feature is `done` and deployed. Watch it for the healthy window of section 1. Before the first tick of the watch, make the work order `FEATURE-<n>-release` and write the key `monitoring.watch.FEATURE-<n>` ("Open work in the store").
 
 ## Each tick

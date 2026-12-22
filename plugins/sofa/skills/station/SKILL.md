@@ -95,6 +95,8 @@ Before the last message of a work order, of any type (`DONE`, a `REVIEW` with yo
 
 A loop tick (a `/loop` role) that finds nothing new sends nothing. It runs `sofa-state session heartbeat --name <your name>` instead.
 
+A role whose role file gives a `/loop` command has 1 loop job, except when the role files now give another watch in its place. Before you make, check or delete this job, read `<skill folder>/references/station/loop-job.md` in full, because a `/loop` with no prompt starts work outside your role. After a `RELOAD`, do its steps 1 time, because an old job can have no such prompt.
+
 ## Rule 5 — Decisions and blockers
 
 When you cannot continue, set your work order `blocked` with `--waits-for <the cause>`, and send `BLOCKED` to the orchestrator at once, because a workaround hides the cause from the role that can remove it. Give the cause, the work that is done, where the work is (branch, commit, worktree), and 1 tag:

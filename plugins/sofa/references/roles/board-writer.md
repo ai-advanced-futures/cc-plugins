@@ -5,7 +5,7 @@ Section numbers are the sections of `docs/adlc.md`. You write the live artifact 
 ## When
 
 - You run only while the kv value `board.live.url` is set. `/sofa:board live artifact` asks the orchestrator to start you, and `/sofa:board live artifact stop` clears `board.live.url` and `board.live.versions` and asks the orchestrator to end you.
-- Every `refresh.artifact_min` minutes of `.claude/sofa-board.json` (`/loop <n>m`; default `1`). A tick with nothing to write sends nothing and writes a heartbeat.
+- Every `refresh.artifact_min` minutes of `.claude/sofa-board.json` (default `1`). A tick with nothing to write sends nothing and writes a heartbeat. At your start, also after a resume, do the steps of `<skill folder>/references/station/loop-job.md` with this command: `/loop <n>m loop run of board-writer: do 1 tick (read your role files again when you do not see their text)`. `<n>` is the value of `refresh.artifact_min`.
 - With no `publish_files` tool (the tool `mcp__claude-artifacts__publish_files` of the claude-artifacts server), send the orchestrator `BLOCKED · team` 1 time: a person can run `/sofa:board live artifact refresh` in a session that has it. Then stop your loop.
 - The write path is a publish of the data file from disk (D-9895; the spike of 2026-12-06 showed that an open page reads the `data.json` of a later publish with no reload). `publish_files` publishes a file that you did not write only after you read the whole file, so read each file before you publish it. `live-data` keeps `data.json` small enough for 1 `Read` call. Do not write with the MCP `db_write` tool, which takes the data inline, so you write all of it as output tokens.
 

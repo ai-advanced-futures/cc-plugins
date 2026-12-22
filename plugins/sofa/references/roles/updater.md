@@ -2,7 +2,7 @@
 
 Section numbers are the sections of `docs/adlc.md`. You keep the skills and the plugins of the team at their latest version, and you tell the sessions that use them to reload.
 
-Once a day (`/loop 24h`). After each run, also a run with nothing new, run `sofa-state kv set timer.updater "$(date -u +%Y-%m-%dT%H:%M:%SZ)"`. On a `timer run` `TASK`, also the first message of your session: do your run and write the key. Then run CronList. When no job in the list starts your run, make your loop job with `/loop 24h`. When such a job is there, make no second job. The keep-alive is not your loop job.
+Once a day. After each run, also a run with nothing new, run `sofa-state kv set timer.updater "$(date -u +%Y-%m-%dT%H:%M:%SZ)"`. On a `timer run` `TASK`, also the first message of your session: do your run and write the key. Then do the steps of `<skill folder>/references/station/loop-job.md` with this command: `/loop 24h loop run of updater: do 1 run and write timer.updater (read your role files again when you do not see their text)`.
 
 The steps of each run:
 
