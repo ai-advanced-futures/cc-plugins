@@ -1,5 +1,10 @@
 # Changelog
 
+## 22.10.28
+
+- Fix: the scripts read the state store with the `python3` of macOS (`/usr/bin/python3`), also after each writer closed the store. Before, a read failed with "unable to open database file", or it gave a wrong answer with no error. The new function `open_read` of `scripts/sofa_store.py` opens the store for each read of the scripts.
+- Fix: 3 reads no longer hide the error of a store that cannot be read. The item `factory-machine` of `/sofa:readiness` says "the state store cannot be read", and not "not set up"; it blocks the start as before. The GitHub publication says the same, and not "not configured". `sofa-board data` and `sofa-board serve` write "the merge gate cannot be read" to stderr and go on.
+
 ## 22.10.27
 
 - A judge of a story station posts its `VERDICT` comment with the new script `sofa-post-verdict`. The script checks the first 3 lines and the size of the text, and it reads the repository from the remote `origin`. So a wrong repository name or a wrong form no longer loses a verdict.
