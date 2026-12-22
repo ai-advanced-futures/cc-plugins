@@ -9,7 +9,7 @@
       "writer": "agents/roi-calculator.md"
     },
     "product-finance:unit-economics": {
-      "writer": "agents/financial-analyst.md"
+      "writer": "references/unit-economics-result-file.md"
     },
     "product-finance:ai-economics": {
       "writer": "agents/ai-economist.md"
@@ -400,6 +400,10 @@
     {
       "file": "templates/auto-config.template.json",
       "why": "setup's auto mode answers, which reach a person's run of each adopting command through assumptions.json"
+    },
+    {
+      "file": "references/unit-economics-result-file.md",
+      "why": "the rules for the result file of unit-economics, which the command and its runner read: its lines about defaults stay in the hit list"
     }
   ]
 }

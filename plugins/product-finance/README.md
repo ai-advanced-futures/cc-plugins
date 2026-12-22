@@ -12,7 +12,7 @@ Who gets what:
 - **Engineering leaders** see the cost of a feature while they build it.
 - **CFOs** get the financial health of a product on request.
 
-The plugin has three tiers: commands ask the questions, agents do the analysis, and skills hold the method for one metric.
+The plugin has three tiers: commands ask the questions, agents and forked helper skills (`financial-analyst`, `instrumentation-planner`) do the analysis, and the other skills hold the method for one metric.
 
 ## Quick Start
 
@@ -148,7 +148,7 @@ The file `.charter-conforms` states this. ADR-002 gives the decision to compute 
 
 ## Result File
 
-Five commands write a result file for other plugins: `discover`, `feature-roi`, `unit-economics`, `ai-economics` and `cost-coverage`. Each run writes one file to `.product-finance/results/`, also a run that halts or is partial. The plugin has one runner for each command, `agents/<command>-runner.md`. A runner asks the person nothing. It takes the answers from the `plugin-run` block of its dispatch. The session that dispatches a runner must give the grants in [Grants that a caller must give](#grants-that-a-caller-must-give). ADR-006 gives the decisions.
+Five commands write a result file for other plugins: `discover`, `feature-roi`, `unit-economics`, `ai-economics` and `cost-coverage`. Each run writes one file to `.product-finance/results/`, also a run that halts or is partial. The plugin has one runner for each command, `agents/<command>-runner.md`. The rules of the file are in the agent of the command, and for `unit-economics` in `references/unit-economics-result-file.md`. A runner asks the person nothing. It takes the answers from the `plugin-run` block of its dispatch. The session that dispatches a runner must give the grants in [Grants that a caller must give](#grants-that-a-caller-must-give). ADR-006 gives the decisions.
 
 ## Grants that a caller must give
 
@@ -174,7 +174,7 @@ Read(/<answers path>)
 
 ### Grants for a script that an agent or a skill runs
 
-A caller that starts an agent or a skill of this plugin outside the `build` command of business-case gives these rules too. They are for the scripts that the agents and the skills run and that no route of `build` calls. `caller-grants.json` holds the same list as `script_routes`.
+A caller that starts an agent or a skill of this plugin outside the `build` command of business-case gives these rules too. They are for the scripts that the agents and the skills run and that no route of `build` calls. The helper `financial-analyst` runs no script. `caller-grants.json` holds the same list as `script_routes`.
 
 <!-- script-routes:start -->
 ```

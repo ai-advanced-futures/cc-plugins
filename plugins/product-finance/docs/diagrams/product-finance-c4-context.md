@@ -34,9 +34,9 @@ C4Container
     Person(engineer, "Engineer / CFO", "")
 
     Container_Boundary(plugin, "product-finance plugin") {
-        Container(agents, "Agents Layer", "10 markdown agents", "ai-economist, financial-analyst, market-analyzer, roi-calculator, cost-coverage-agent; five runners for the adopting commands: discover-runner, feature-roi-runner, unit-economics-runner, ai-economics-runner, cost-coverage-runner")
+        Container(agents, "Agents Layer", "9 markdown agents", "ai-economist, market-analyzer, roi-calculator, cost-coverage-agent; five runners for the adopting commands: discover-runner, feature-roi-runner, unit-economics-runner, ai-economics-runner, cost-coverage-runner")
         Container(commands, "Commands Layer", "9 commands", "ai-economics, discover, feature-roi, health-check, instrumentation, services-model, setup, unit-economics, cost-coverage")
-        Container(skills, "Skills Layer", "15 skills", "skills/<group>-<folder>/SKILL.md; the forked helper instrumentation-planner")
+        Container(skills, "Skills Layer", "16 skills", "skills/<group>-<folder>/SKILL.md; the forked helpers financial-analyst and instrumentation-planner")
         Container(scripts, "Scripts Layer", "Python scripts", "ai_roi_calculator, market_sizing_calculator, input_check, rule_of_40, simulator, unit_economics, cost_coverage_readout, cost_coverage_core, result_name, bootstrap_cost_coverage_schema_hash")
         Container(schemas, "Schemas", "JSON Schema", "schemas/agentic-pricing/: the three Charter schemas")
     }
@@ -46,6 +46,7 @@ C4Container
 
     Rel(engineer, commands, "Runs")
     Rel(commands, agents, "Dispatches")
+    Rel(commands, skills, "Starts a forked helper", "health-check, unit-economics, instrumentation")
     Rel(agents, skills, "Loads")
     Rel(agents, scripts, "Runs", "uv run <plugin root>/scripts/X.py")
     Rel(scripts, schemas, "Checks output against")

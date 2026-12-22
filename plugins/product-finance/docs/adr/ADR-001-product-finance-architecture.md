@@ -32,8 +32,8 @@ C4Context
 
     System_Boundary(plugin, "product-finance plugin") {
         System(commands, "Command Layer", "Slash commands: setup, discover, health-check, unit-economics, feature-roi, ai-economics, instrumentation, services-model, cost-coverage")
-        System(agents, "Agent Layer", "financial-analyst, ai-economist, market-analyzer, roi-calculator, instrumentation-planner, cost-coverage-agent, and the runners")
-        System(skills, "Skill Layer", "14 skills of calculation and analysis")
+        System(agents, "Agent Layer", "ai-economist, market-analyzer, roi-calculator, cost-coverage-agent, and the runners")
+        System(skills, "Skill Layer", "14 skills of calculation and analysis, and the forked helpers financial-analyst and instrumentation-planner")
         System(scripts, "Python Calculation Layer", "scripts/: calculators, constants, enums, validators")
         System(simulator, "Pre-flight Simulator", "scripts/simulator.py: checks that a command can run")
         System(state, "File-based State", ".product-finance/*.json: assumptions, metrics, reports")
@@ -105,8 +105,8 @@ Agents pass state through `.product-finance/*.json` files under the git root:
 | `metrics.json` | The person, or an outside import | `health-check`, `unit-economics` |
 | `auto-config.json` | The person (from the template) | All commands (auto mode) |
 | `discovery-report.json` | `discover` / market-analyzer | `feature-roi` |
-| `reports/health-check-{date}.json` | financial-analyst | Other agents |
-| `reports/unit-economics-{date}.json` | financial-analyst | Other agents |
+| `health-check.json` | `health-check` / the forked helper financial-analyst | The next health check |
+| `unit-economics.json` | `unit-economics` / the forked helper financial-analyst | The result file of the run |
 | `reports/feature-roi-{feature}-{date}.json` | roi-calculator | Other agents |
 | `reports/ai-economics-{date}.json` | ai-economist | Other agents |
 | `instrumentation-plan.json` | instrumentation-planner | Implementation agents |

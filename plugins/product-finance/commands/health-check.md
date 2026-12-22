@@ -1,15 +1,15 @@
 ---
 description: Comprehensive financial health assessment with board-level KPIs, Rule of 40 analysis, unit economics evaluation, retention metrics, efficiency ratios, benchmark comparison, and strategic recommendations
-argument-hint: "[--target 40|50|60]"
-allowed-tools: Edit(/.product-finance/**), Read(/${CLAUDE_PLUGIN_ROOT}/templates/assumptions.json), Read(/${CLAUDE_PLUGIN_ROOT}/commands/health-check.md), Read(/${CLAUDE_PLUGIN_ROOT}/skills/calculations-unit-economics/SKILL.md), Read(/${CLAUDE_PLUGIN_ROOT}/skills/analysis-benchmark-comparison/SKILL.md), Read(/${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/rule_of_40.py *)
+argument-hint: "[--target 40|50|60] [continue]"
+allowed-tools: Edit(/.product-finance/**), Skill(product-finance:financial-analyst), Read(/${CLAUDE_PLUGIN_ROOT}/templates/assumptions.json), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/rule_of_40.py *)
 ---
 
 # Health Check Command
 
 Run only this plugin's own scripts, as `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/<file>.py ...`, one command per Bash call. Never run inline code in any language (`python3 -c`, `python3 -`, `uv run python`, `ruby -e`, `node -e`, a heredoc), never write a script of your own and run it, and write every file with the Write tool, never with a shell command, because only the plugin's own scripts are tested.
-Run every agent you dispatch in the foreground and wait for it to finish; never run one in the background (`run_in_background: true`) before the result file is written.
+Start the helper in the foreground and wait for its reply; never run it in the background, because the files of the run come after its reply.
 
-A background agent can leave the result file unwritten when this command reads it, because the command does not wait for that agent.
+A helper in the background can leave its files unwritten when this command reads them, because the command does not wait for that helper.
 
 ## Purpose
 
@@ -510,7 +510,7 @@ Interpretation:
 
 ### Phase 7: Calculate and Report
 
-**Processing:**
+**Processing** (you do the Rule of 40 Run, and the helper does the other steps):
 1. Calculate all board-level KPIs
 2. Run the Rule of 40 Run section and work out the health score
 3. Evaluate unit economics (LTV:CAC, payback, Magic Number)
@@ -1625,9 +1625,9 @@ Overall Trajectory: Strong Growth, Path to Profitability
 
 ## Rule of 40 Run
 
-The command runs steps 1 to 5 and 7 below in this session, after the Data Collection Flow and before the dispatch. The dispatched `financial-analyst` agent does steps 6 and 8 with the run files and the lines that the dispatch gives, and runs no script.
+The command runs steps 1 to 5 and 7 below in this session, after the Data Collection Flow and before the start of the helper. The helper `financial-analyst` does steps 6 and 8 with the run files and the lines that the args give, and runs no script.
 
-Before any question and before dispatch, check `--target`. `--target 50` and `--target=50` are the same. A bare `40`, `50` or `60` (`/product-finance:health-check 50`) is `--target` with that value, so with `--target` too it is `--target` given twice. Any other bare argument is not a target. The value must be written exactly `40`, `50` or `60` (`50.0` is refused). Any other value, a `--target` with no value, or `--target` given twice stops the command with one line: `--target must be 40, 50 or 60.` Nothing is run. A valid `--target` goes to the agent in the dispatch as `Rule of 40 target: <n> (from --target)`. Without it, the run passes `--assumptions .product-finance/assumptions.json` when that file exists, so setup's target applies. Without either, 40 applies. The agent asks nothing.
+Before any question and before the start of the helper, check `--target`. `--target 50` and `--target=50` are the same. A bare `40`, `50` or `60` (`/product-finance:health-check 50`) is `--target` with that value, so with `--target` too it is `--target` given twice. Any other bare argument is not a target. The value must be written exactly `40`, `50` or `60` (`50.0` is refused). Any other value, a `--target` with no value, or `--target` given twice stops the command with one line: `--target must be 40, 50 or 60.` Nothing is run. A valid `--target` goes to the helper in the args as `Rule of 40 target: <n> (from --target)`. Without it, the run passes `--assumptions .product-finance/assumptions.json` when that file exists, so setup's target applies. Without either, 40 applies. The helper asks nothing.
 
 1. Write the input with the Write tool to `.product-finance/rule-of-40-input.json`. The health check has no plugin run, so the folder is always `.product-finance/`. The keys are the `RuleOf40Input` names: `revenue_growth_rate`, `ebitda_margin`, and when known `company_stage`, `fcf_margin`, `arr`, `months_of_revenue`, `nrr`, `gross_margin`, `previous_period_growth` with `previous_period_margin`, and `target`, only from `--target`. Leave out the Magic Number spend pair: this command reports the Magic Number in its own section. Every number is a JSON number.
    - The stage answer maps to `company_stage` as: `early_stage` → `early`, `growth_stage` → `growth`, `scale_stage` → `scale`, `mature` → `mature`; `pre_revenue` leaves `company_stage` out.
@@ -1644,15 +1644,15 @@ Before any question and before dispatch, check `--target`. `--target 50` and `--
 7. **When no JSON run succeeds:** compute no Rule of 40. The report's Rule of 40 section body is the single line `Rule of 40 not computed: rule_of_40.py did not run successfully (<the last run's reason>).` A run's reason is its first stderr line that starts with `- `, without the `- `; when there is none, its last non-empty stderr line, without `Error: `; when stderr is empty, `no error output`. The health check JSON's `rule_of_40` is `null`, and `"rule_of_40_error"` beside it holds the same reason. When step 3 fired, its note follows as well.
 8. The section's end order: the body, then step 3's note when it fired, then the section's closing `---`.
 
-**The run files.** When a JSON run exited 0, write its standard output, unchanged, with the Write tool to `.product-finance/rule-of-40-run.json`. When the markdown run of step 5 exited 0, write its standard output, unchanged, to `.product-finance/rule-of-40-run.md`. The Write tool drops the blank line at the start and at the end of that output; step 6 copies from the `## Key Metrics` line to the footer line, so the loss changes no copy. Write no run file for a run that did not exit 0. Then dispatch the agent. The dispatch has 1 line for each item that applies:
+**The run files.** When a JSON run exited 0, write its standard output, unchanged, with the Write tool to `.product-finance/rule-of-40-run.json`. When the markdown run of step 5 exited 0, write its standard output, unchanged, to `.product-finance/rule-of-40-run.md`. The Write tool drops the blank line at the start and at the end of that output; step 6 copies from the `## Key Metrics` line to the footer line, so the loss changes no copy. Write no run file for a run that did not exit 0. Then start the helper (`## The helper`). The args have 1 line for each item that applies:
 - `Rule of 40 run: .product-finance/rule-of-40-run.json`
 - `Rule of 40 report: .product-finance/rule-of-40-run.md`
 - `Rule of 40 target: <n> (from --target)`
 - The step 5 line `Rule of 40 report not printed: ...`, when the markdown run failed.
-- The step 7 line `Rule of 40 not computed: ...`, when no JSON run succeeded. The agent then writes `rule_of_40: null` and `rule_of_40_error` with the reason of this line.
+- The step 7 line `Rule of 40 not computed: ...`, when no JSON run succeeded. The helper then writes `rule_of_40: null` and `rule_of_40_error` with the reason of this line.
 - The step 3 note `Setup's target was not used: ...`, when step 3 fired.
 
-The agent reads only a run file that the dispatch names, because a run file of an earlier health check can stay in `.product-finance/`.
+The helper reads only a run file that the args name, because a run file of an earlier health check can stay in `.product-finance/`.
 
 ## Implementation Notes
 
@@ -1761,22 +1761,37 @@ Stage-based benchmarks:
 8. **CFO-ready output:** Professional report suitable for board presentation
 9. **Trend awareness:** Show metric progression if historical data available
 
-## Agent Dispatch
+## The helper
 
-Before dispatch, apply the `--target` check at the top of the `## Rule of 40 Run` section (including the bare 40, 50 or 60 rule).
+Before the start, apply the `--target` check at the top of the `## Rule of 40 Run` section (including the bare 40, 50 or 60 rule).
 
-Dispatch the `product-finance:financial-analyst` agent (Sonnet) with the `Agent` tool.
+**Before the start, mark the files of an earlier run.** The output files are `.product-finance/health-check.json` and `.product-finance/health-report.md`. Read each one first, which also tests whether it is there. Change each file that is there with the Edit tool, because a file of an earlier run has the same path as a file of this run:
 
-When `--target` was given, the dispatch carries the line `Rule of 40 target: <n> (from --target)`.
+1. In the JSON file, add `"earlier_run": true` as the first key of `metadata`. When the file has no `metadata`, add `"metadata": {"earlier_run": true}` as its first key.
+2. In the report, add the line `<!-- earlier run -->` above the first line.
+3. Change nothing else. A file that has the mark stays as it is.
 
-The dispatch gives the answers of phases 1 to 6, and the lines of "The run files" in the `## Rule of 40 Run` section.
+Start `product-finance:financial-analyst` with the `Skill` tool, with the lines below as args. Wait for its reply.
+
+- `Command: health-check`
+- 1 line for each answer of phases 1 to 6: `<the figure>: <the answer>`. For a question with no answer: `<the figure>: not given`.
+- The lines of "The run files" in the `## Rule of 40 Run` section.
+- `Input file: .product-finance/assumptions.json`, when that file is there.
+
+When `--target` was given, the args have the line `Rule of 40 target: <n> (from --target)`.
+
+The helper sees only the args and not this conversation, so an answer that is not in the args is lost.
+
+**After the reply, check the 2 files.** Read `.product-finance/health-check.json` and `.product-finance/health-report.md`. A file that is not there, or that has the mark, is not from this run. For such a file, tell the person that the helper did not write it, name the file, and take no figure from it. Do not write the file yourself, because a file from you hides that the helper failed.
+
+Show the person the console summary and each missing figure of the reply.
 
 **Process:**
-1. Agent loads assumptions and historical data from `.product-finance/`
-2. Agent takes the current metrics from the dispatch: the command asked the Data Collection questions, and the agent asks nothing
-3. Agent copies the Rule of 40 from the run files (steps 6 and 8 of the Rule of 40 Run) and uses skills: unit-economics, retention-analysis, benchmark-comparison
-4. Agent calculates health score and identifies strengths/weaknesses
-5. Agent generates prioritized recommendations and board-ready report
+1. The helper loads assumptions and historical data from `.product-finance/`
+2. The helper takes the current metrics from the args: the command asked the Data Collection questions, and the helper asks nothing
+3. The helper copies the Rule of 40 from the run files (steps 6 and 8 of the Rule of 40 Run) and uses skills: unit-economics, retention-analysis, benchmark-comparison
+4. The helper calculates health score and identifies strengths/weaknesses
+5. The helper generates prioritized recommendations and board-ready report
 
 **Skills Used:**
 - `rule-of-40` - the Rule of 40 terms; the score comes from the Rule of 40 Run
@@ -1794,6 +1809,19 @@ The dispatch gives the answers of phases 1 to 6, and the lines of "The run files
 **User Interaction:** Medium (provides current metrics, confirms data, reviews recommendations)
 
 ---
+
+## A reply in a later turn
+
+This section applies until this run has written its files. The grants of this command end with the turn that started it. So a message of the person in a later turn that is not this command gets a reply with no tool call: no script, no file and no helper. When the answers are not complete, ask the next question. When they are complete, say: "Type `/product-finance:health-check continue` to go on."
+
+End the last question with the line "Type `/product-finance:health-check continue` to go on.", because the answer to a chat question always comes in a later turn.
+
+`continue` as an argument means:
+
+1. Take the answers from the arguments and from this conversation. Ask only for what is still open.
+2. Keep the `--target` value that the person gave first. A new `--target` in the same line replaces it. The rules for a wrong value stay.
+3. When no run is in the conversation, start at the first question.
+4. Do the rest of the command in this turn.
 
 ## References
 

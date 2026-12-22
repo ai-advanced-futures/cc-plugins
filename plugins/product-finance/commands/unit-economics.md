@@ -1,13 +1,14 @@
 ---
 description: Comprehensive unit economics analysis including CAC, LTV, LTV:CAC ratio, CAC payback period, Magic Number, and cohort analysis for customer profitability assessment
-allowed-tools: AskUserQuestion, Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/result_name.py *), Edit(/.product-finance/**), Read(/${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json), Read(/${CLAUDE_PLUGIN_ROOT}/agents/financial-analyst.md), Read(/${CLAUDE_PLUGIN_ROOT}/references/unit-economics-examples.md), Read(/${CLAUDE_PLUGIN_ROOT}/templates/assumptions.json), Read(/${CLAUDE_PLUGIN_ROOT}/skills/calculations-unit-economics/SKILL.md), Read(/${CLAUDE_PLUGIN_ROOT}/commands/health-check.md), Read(/${CLAUDE_PLUGIN_ROOT}/skills/analysis-benchmark-comparison/SKILL.md)
+argument-hint: "[continue]"
+allowed-tools: AskUserQuestion, Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/result_name.py *), Edit(/.product-finance/**), Skill(product-finance:financial-analyst), Read(/${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json), Read(/${CLAUDE_PLUGIN_ROOT}/references/unit-economics-result-file.md), Read(/${CLAUDE_PLUGIN_ROOT}/references/unit-economics-examples.md), Read(/${CLAUDE_PLUGIN_ROOT}/templates/assumptions.json)
 ---
 
 # Unit Economics Command
 
 Run only this plugin's own scripts, as `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/<file>.py ...`, one command per Bash call. Never run inline code in any language (`python3 -c`, `python3 -`, `uv run python`, `ruby -e`, `node -e`, a heredoc), never write a script of your own and run it, and write every file with the Write tool, never with a shell command, because only the plugin's own scripts are tested.
-Run every agent you dispatch in the foreground and wait for it to finish; never run one in the background (`run_in_background: true`) before the result file is written.
-A skill page that you read in this run can have a section "Run the Script". Do not do the steps of that section and do not run the script of that page, because this command has its own steps for the figures and grants no call of that script. Do not list the plugin `scripts` folder, because this file and `financial-analyst.md` name each script that you need.
+Start the helper in the foreground and wait for its reply; never run it in the background, because the files of the run come after its reply.
+The helper reads a skill page that has a section "Run the Script". Do not do the steps of that section and do not run the script of that page, because this command has its own steps for the figures and grants no call of that script. Do not list the plugin `scripts` folder, because this file and `${CLAUDE_PLUGIN_ROOT}/references/unit-economics-result-file.md` name each script that you need.
 This plugin's root is `${CLAUDE_PLUGIN_ROOT}`; wherever a file you read writes `${CLAUDE_PLUGIN_ROOT}`, use that path.
 Use `AskUserQuestion` [q: none] for every question or confirmation to the user, including numbers and free text. Offer real values or actions as options and use the tool's Other field for exact inputs.
 
@@ -15,7 +16,17 @@ Use `AskUserQuestion` [q: none] for every question or confirmation to the user, 
 
 0. **Read the start time and the version** — run `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/result_name.py now` on its own and keep its output as `started_at`, and keep the `version` of `${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json`. Never type a time yourself, because a typed time is a guess and not the time of the run. The result file needs both.
 1. Do the work the rest of this file describes.
-2. **Write the result file** — Read `${CLAUDE_PLUGIN_ROOT}/agents/financial-analyst.md` with the Read tool and follow its `## Result file` section, in every run.
+2. **Write the result file** — After the reply of the helper, or after a halt before the helper starts, Read `${CLAUDE_PLUGIN_ROOT}/references/unit-economics-result-file.md` with the Read tool and follow its `## Result file` section, in every run. When `unit-economics.json` is not from this run (`## The helper`), still write the result file: each figure that is not there is a gap whose `why` names the helper.
+
+## A reply in a later turn
+
+This section applies until this run has written its files. The grants of this command end with the turn that started it. So a message of the person in a later turn that is not this command gets a reply with no tool call: no script, no file and no helper. When the answers are not complete, ask the next question. When they are complete, say: "Type `/product-finance:unit-economics continue` to go on."
+
+`continue` as an argument means:
+
+1. Take the answers from the arguments and from this conversation. Ask only for what is still open.
+2. When no run is in the conversation, start at the first question.
+3. Do the rest of the command in this turn.
 
 ## Purpose
 
@@ -491,7 +502,7 @@ Target: >80% at M6, >70% at M12
 
 ### Phase 8: Summary and Recommendations
 
-**Processing:**
+**Processing** (the helper does these steps, after the last question of this phase):
 1. Calculate all unit economics metrics
 2. Compare to benchmarks and targets
 3. Assess overall health of unit economics
@@ -1512,16 +1523,37 @@ Worked examples are in `${CLAUDE_PLUGIN_ROOT}/references/unit-economics-examples
 7. **Executive-ready output:** Dashboard suitable for board presentations
 8. **Historical tracking:** Enable trend analysis over time
 
-## Agent Dispatch
+## The helper
 
-Read `${CLAUDE_PLUGIN_ROOT}/agents/financial-analyst.md` and follow it in this session.
+The helper works out the figures and writes the data file and the dashboard. Start it 1 time, after the last question of Phase 8.
+
+**Before the start, mark the files of an earlier run.** The output files are `.product-finance/unit-economics.json` and `.product-finance/unit-economics-dashboard.md`. Read each one first, which also tests whether it is there. Change each file that is there with the Edit tool, because a file of an earlier run has the same path as a file of this run:
+
+1. In the JSON file, add `"earlier_run": true` as the first key of `metadata`. When the file has no `metadata`, add `"metadata": {"earlier_run": true}` as its first key.
+2. In the report, add the line `<!-- earlier run -->` above the first line.
+3. Change nothing else. A file that has the mark stays as it is.
+
+Start `product-finance:financial-analyst` with the `Skill` tool, with the lines below as args. Wait for its reply.
+
+- `Command: unit-economics`
+- `plugin_version: <the version of step 0>`
+- 1 line for each answer, with its input name: `<input>: <the answer>`. The input name is the name after `q:` in the question.
+- For a value that is a default, end the line with `(default)`.
+- For a question with no answer and no default: `<input>: not given`.
+- `Input file: .product-finance/assumptions.json`, when that file is there.
+
+The helper sees only the args and not this conversation, so an answer that is not in the args is lost.
+
+**After the reply, check the 2 files.** Read `.product-finance/unit-economics.json` and `.product-finance/unit-economics-dashboard.md`. A file that is not there, or that has the mark, is not from this run. For such a file, tell the person that the helper did not write it, name the file, and take no figure from it. Do not write the file yourself, because a file from you hides that the helper failed.
+
+Show the person the console summary and each missing figure of the reply. Then do step 2 of `## Every run`.
 
 **Process:**
-1. Agent loads assumptions from `.product-finance/assumptions.json`
-2. Agent collects S&M spend, customer acquisition, revenue, and churn data
-3. Agent uses skills: cac-calculation, ltv-calculation, magic-number, cohort-analysis
-4. Agent models improvement scenarios and calculates impact
-5. Agent generates unit economics dashboard with recommendations
+1. The helper loads assumptions from `.product-finance/assumptions.json`
+2. The helper takes the S&M spend, customer acquisition, revenue, and churn data from the args
+3. The helper uses skills: cac-calculation, ltv-calculation, magic-number, cohort-analysis
+4. The helper models improvement scenarios and calculates impact
+5. The helper generates unit economics dashboard with recommendations
 
 **Skills Used:**
 - `cac-calculation` - Calculate CAC blended and by channel (inbound, outbound, PLG, partner)

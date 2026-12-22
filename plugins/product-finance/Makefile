@@ -9,8 +9,8 @@ TIER ?=
 # person (3 person runs of /product-finance:discover), partial (discover-runner with no SAM and no market share),
 # aieconomics (/product-finance:ai-economics: a person run and a runner run whose figures come from the script)
 # rule40 (the Rule of 40 skill: the target 40, 50 or 60, the split, the not-graded case and the sourced lines)
-# and skillcalls (the unit economics skill and the AI ROI skill run their script by the slash form, and the agent
-# financial-analyst, which reads the unit economics skill page, runs no script of it).
+# and skillcalls (the unit economics skill and the AI ROI skill run their script by the slash form, and the helper
+# financial-analyst of /product-finance:unit-economics, which reads the unit economics skill page, runs no script of it).
 # -p no:cacheprovider: the text scans of tests/unit read each file of the plugin, and a .pytest_cache makes them fail.
 PYTEST := PRODUCT_FINANCE_ITEST=1 uv run --quiet --no-project --with-requirements requirements-dev.txt python -m pytest tests/integration -m integration -rs -p no:cacheprovider
 
