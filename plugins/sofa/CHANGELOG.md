@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.10.37
+
+- The new skill `/sofa:sort-sessions` puts the sessions of the `claude agents` view in a fixed order: by colour, then by role, then by name. The script `sofa-sort-sessions` does the sort with no model, and `--dry-run` shows the order and writes nothing. `dispatch.sh` also runs the script after each fresh start of a station, so a new station gets its place at once. A failed sort gives 1 warning and does not stop the start. The script sorts each background session of the machine, and it replaces an order that you made with `Shift+↑` and `Shift+↓`.
+
 ## 22.10.36
 
 - A check of a story that needs a live Claude Code session or a tool of an MCP server (a live run) now gets done before the merge. The hook of a story station refuses such a check to each judge, so the spec names it in `## Live runs`, and the orchestrator gives it to a verifier session outside the station while the judges work. The merge of that story now waits for the `APPROVE` of this verifier (`Role: live-verifier`). A story with no live run merges as before (PLAN-STORY-1306).
