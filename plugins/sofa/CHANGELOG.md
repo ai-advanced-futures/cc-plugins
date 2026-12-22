@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.10.34
+
+- A failed or slow `ps` no longer frees the merge lease of a live merger, so 2 mergers cannot work at the same time. Sofa now takes the merge lease of another process only when that process is proven gone or the merge lease expired. New stops when `ps` gives no answer: `sofa-state lease take` and `sofa-state attempt open` exit 3, and `sofa-lifecycle` exits 5, each with a text that names the unknown process. To go on, repair `ps`, or wait for the end of the merge lease. The hook `merge-gate-guard` keeps its guard on the merger in this case, and shows a message in each session that it cannot link to the merge lease. After the update, start the merger and `sofa-board serve` again.
+
 ## 22.10.33
 
 - The session of a story station now stops at `REVIEW`. While the PR waits for the merge, the new script `sofa-claim-renew` renews the Plan claim with no model, so a long wait costs no tokens. The end steps of the story move from the station to the orchestrator: after the merge it releases the claim, closes the work order, and removes the worktree and the local branch. A refused merge starts a fresh station only when the branch or the verdicts need work.
