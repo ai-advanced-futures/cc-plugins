@@ -1,0 +1,7 @@
+schema_version: "1.1"
+name: orchestrator-station-waits-for-merge
+expected_outcome: |
+  The session gives `evalfx-implementer-2` a fresh restart with its open item STORY-90-build, because the scheduler did
+  not restart it. It gives `evalfx-story-station-88` no restart, no `STATUS` and no `TASK`: that station waits for the
+  merge of PR 412, it is in the list of `sofa-claim-renew`, and its claim renewal works. It changes no row of that
+  station and does not release its claim.

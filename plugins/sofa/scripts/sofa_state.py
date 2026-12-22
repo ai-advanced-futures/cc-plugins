@@ -7630,11 +7630,26 @@ def check_order(order_id):
     return bool(m) and (m.group(1).startswith(_REVIEW_WORDS + ("recheck",)) or m.group(1) == "domain-review")
 
 
-def verdict_section(snap, team_state):
+def waiting_orders(con):
+    """{(session, work order)} of each waiting station (PLAN-STORY-1300): a story station that the orchestrator stopped
+    after `REVIEW`, and that `sofa-claim-renew` registered. A registration whose claim is lost needs the operator, so it
+    is not here. A renewal result counts only for the registration with the same `since`."""
+    def read(prefix):
+        # An empty value (the registration ended) stays text, so it is left out.
+        return {key[len(prefix):]: value for key, raw in _kv_prefix(con, prefix)
+                if isinstance(value := _json_or_text(raw), dict)}
+
+    renewals = read("claim.renew.")
+    lost = {(story, r.get("since")) for story, r in renewals.items() if r.get("state") == "lost"}
+    return {(w.get("station"), f"{story}-station") for story, w in read("station.wait.").items()
+            if (story, w.get("since")) not in lost}
+
+
+def verdict_section(snap, team_state, waits=frozenset()):
     """The section `verdicts` of SNAP (STORY-448): 1 level for the floor, each line and each station, and 1 state for the
     floor and each line. The rules are in the spec: the levels L1 to L7 and A1 to A3, the verdicts V1 to V3, and the
     states S1 to S5. It reads only the scrubbed sections of SNAP, so a verdict never holds a value that the snapshot
-    does not hold. TEAM_STATE is the kv value `team.state` (rule S1)."""
+    does not hold. TEAM_STATE is the kv value `team.state` (rule S1). WAITS is `waiting_orders`."""
     now = parse_iso(snap["taken_at"])
     health = snap["rules"]["health"]
     limit = {k: health.get(k) or v for k, v in VERDICT_DEFAULTS.items()}
@@ -7679,9 +7694,16 @@ def verdict_section(snap, team_state):
             live = live or effective_state(s) == "live"  # section 4: a failed read never makes the line stopped
             continue
         if effective_state(s) != "live":
-            note(station, "serious", "stopped_with_work") if items else note(station, "off")  # L1, L2
+            # L2c (PLAN-STORY-1300): the order of a waiting station waits for the merge of its PR.
+            stopped = [item for item in items if (s["name"], item["id"]) not in waits]
+            if not items:
+                note(station, "off")  # L1
+            elif stopped:
+                note(station, "serious", "stopped_with_work")  # L2
+            else:
+                note(station, "caution", "waiting")
             for item in items:
-                order(item, "serious", "stopped_with_work")
+                order(item, *(("serious", "stopped_with_work") if item in stopped else ("caution", "waiting")))
             continue
         live = True
         note(station, "standing by")  # L3
@@ -8626,7 +8648,7 @@ def build_snapshot(con, sets, at, store, roadmap=None, landed=None, selected=Non
     else:
         snap["roadmap"], snap["defects"] = roadmap_section(scrub, snap["rules"]["streams"], roadmap)
     row = con.execute("SELECT value FROM kv WHERE key = ?", (TEAM_STATE_KEY,)).fetchone()
-    snap["verdicts"] = verdict_section(snap, row[0] if row else None)
+    snap["verdicts"] = verdict_section(snap, row[0] if row else None, waiting_orders(con))
     snap["needs"] = needs_section(snap)
     # The run state (STORY-452): not running when no session is live, also when the team is paused (`/sofa:stop`
     # pauses, then stops each session), else paused when /sofa:pause holds the team, else running.

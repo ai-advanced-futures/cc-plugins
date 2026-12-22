@@ -1,0 +1,577 @@
+#!/usr/bin/env python3
+# NOTES (a new note goes as a comment at its function, not here)
+# `sofa-claim-renew --repo <main folder> add|drop|list|renew|start|stop|status|serve` (PLAN-STORY-1300): the detached
+# process, with no model, that renews the Plan claims of the waiting stations (the form of `sofa-publish`, ADR-0045).
+# A waiting station is a story station whose session the orchestrator stopped after `REVIEW`, while its PR waits for the
+# merge. `add` registers it and `drop` ends the registration. Only the orchestrator runs these 2 commands.
+# The process runs only Plan `heartbeat`, and `show` to read who holds the claim. It never claims, expires or releases,
+# and it renews no claim of a station that builds: the end of a lease is the sign that a building station died.
+# It acts for the holder of the claim with the actor `agent:<station>` and the token file of the claim. It gives Plan
+# only the path of the file. It never opens the file, and it prints, logs and stores only its own fixed words.
+# Store keys (JSON): `station.wait.<ID>` (writer: `add` and `drop`; `station`, `since`; an empty value is no
+# registration), `claim.renew.<ID>` (writer: the renewal; `since`, `renewed_at`, `expires_at`, `state`, `cause`), and
+# `claim.renew.heartbeat` (the process: `at`, `pid`). No key holds a token or a path.
+# Files: `.sofa/claim-renew/`: `renew.lock` (the pid and the script path of the process) and `renew.log` (1 JSON line
+# for each renewal; above 1 MiB it becomes `renew.log.1`). The folder has mode 0700 and each file mode 0600.
+# With no registration the process stays and does nothing, so an `add` never meets a process that is about to end. Only
+# `stop`, a `start` of another version, or a stop of the machine ends it.
+# Exit 0: done. Exit 1: not done. Exit 2: wrong use.
+# Only for tests: `SOFA_CLAIM_RENEW_INTERVAL` (the seconds between 2 renewals) and `SOFA_CLAIM_RENEW_PLAN` (a program in
+# place of `sofa-plan`).
+# END NOTES
+"""Renew the Plan claim of each story station that waits for the merge of its PR.
+
+  add --story ID --station NAME   renew the claim 1 time, register the station, and start the process
+  drop --story ID                 end the registration
+  list [--json]                   1 line for each registration, with its age, the lease end, and `on` or `lost`
+  renew                           1 pass over the registrations
+  start | stop | status           the process. status exits 1 when no process runs or its heartbeat is old
+  serve                           the process itself (start calls it)
+"""
+import argparse
+from datetime import datetime, timezone
+import errno
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import signal
+import stat
+import subprocess
+import sys
+import threading
+import time
+
+from sofa_plan import PlanFailure, main_repo, selection
+
+SCRIPT = str(Path(__file__).resolve())
+LEASE = "2h"
+INTERVAL = 900
+CALL_LIMIT = 300  # seconds: SOFA_PLAN_TIMEOUT of the child, so sofa-plan stops the group of Plan itself
+BACKSTOP = 30  # seconds more, then this script stops sofa-plan and each process below it
+HEARTBEAT_SECONDS = 60
+TICK_SECONDS = 60  # between 2 passes of the process
+LOG_BYTES = 1024 * 1024  # then the log becomes `renew.log.1`
+STALE_SECONDS = 180
+START_WAIT_SECONDS = 20
+STOP_WAIT_SECONDS = CALL_LIMIT + BACKSTOP + 15
+OLD_HOURS = 72  # `list` marks an older registration as `old`: nothing else ends the renewal of a forgotten one
+WAIT_KEY = "station.wait."
+RENEW_KEY = "claim.renew."
+HEARTBEAT_KEY = RENEW_KEY + "heartbeat"
+# A story id has a number at its end, so no story has the id `heartbeat`. Neither name can hold a path or an option.
+STORY = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,79}-[0-9]{1,10}")
+STATION = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,59}-story-station(-[0-9]{1,10})?")
+TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]{5,15}Z")
+# The 2 refusals of Plan `heartbeat` that end a renewal. Only the exact text counts, because `lost` is final.
+NOT_THE_HOLDER = "current holder and claim token are required"
+STALE_TOKEN = "current claim token is required; this work attempt is stale"
+LOST = ("no claim", "other holder", "stale token")
+CAUSES = LOST + ("", "time limit", "store busy", "plan error", "script error")
+# A short PATH (cron, launchd) has none of the folders of uv, bd and dolt.
+EXTRA_PATH = ("/opt/homebrew/bin", "/usr/local/bin", "~/.local/bin", "~/.cargo/bin")
+STOP = threading.Event()
+
+
+class Usage(Exception):
+    """Wrong use: exit 2."""
+
+
+class NotDone(Exception):
+    """The command is not done: exit 1. The text is a fixed text of this script."""
+
+
+def now():
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def seconds_of(text):
+    """The Unix seconds of a stored time, or None."""
+    if not isinstance(text, str) or not TIME.fullmatch(text):
+        return None
+    try:
+        return datetime.fromisoformat(text[:-1].split(".")[0] + "+00:00").timestamp()
+    except ValueError:
+        return None
+
+
+def child_env():
+    env = dict(os.environ)
+    parts = [p for p in env.get("PATH", "").split(os.pathsep) if p]
+    env["PATH"] = os.pathsep.join(parts + [p for p in map(os.path.expanduser, EXTRA_PATH) if p not in parts])
+    env["SOFA_PLAN_TIMEOUT"] = str(CALL_LIMIT)
+    env.pop("PLAN_ACTOR", None)  # `show` runs with no actor, so Plan puts no token in its answer
+    return env
+
+
+def below(pid):
+    """The pids of each process below PID. sofa-plan starts Plan in its own session, so a group kill misses it."""
+    try:
+        listed = subprocess.run(["ps", "-axo", "pid=,ppid="], stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                                timeout=10, start_new_session=True).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    parents = [tuple(map(int, line.split())) for line in listed.splitlines() if len(line.split()) == 2]
+    found, level = [], {pid}
+    while level:
+        level = {child for child, parent in parents if parent in level and child not in found}
+        found.extend(level)
+    return found
+
+
+def call(command, root, limit):
+    """Run COMMAND with no shell. Give (exit code, stdout, stderr), or None at the time limit. The caller shows none of
+    the text."""
+    try:
+        child = subprocess.Popen(command, cwd=str(root), env=child_env(), text=True, errors="replace",
+                                 start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                 stderr=subprocess.PIPE)
+    except OSError:
+        return 1, "", ""
+    try:
+        out, err = child.communicate(timeout=limit)
+        return child.returncode, out, err
+    except subprocess.TimeoutExpired:
+        pass
+    for pid in below(child.pid):
+        if pid > 1:
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                pass
+    try:
+        os.killpg(child.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass
+    try:
+        child.communicate(timeout=5)
+    except subprocess.TimeoutExpired:
+        for pipe in (child.stdout, child.stderr):
+            if pipe:
+                pipe.close()
+    return None
+
+
+def plan(root, *arguments):
+    program = os.environ.get("SOFA_CLAIM_RENEW_PLAN")
+    command = [program] if program else [sys.executable, str(Path(SCRIPT).parent / "sofa-plan")]
+    return call([*command, "--repo", str(root), *arguments, "--json"], root, CALL_LIMIT + BACKSTOP)
+
+
+# ---- the store ----
+
+def store(root, *arguments):
+    done = call([sys.executable, str(Path(SCRIPT).parent / "sofa-state"), "--db", str(root / ".sofa" / "state.db"),
+                 *arguments], root, 60)
+    return done or (1, "", "")
+
+
+def save(root, key, value):
+    if store(root, "kv", "set", key, value)[0]:
+        raise NotDone("the state store did not take the value")
+
+
+def rows(root, prefix):
+    """{the part of the key after PREFIX: the JSON object} of the store. A value that is not an object is left out."""
+    code, out, _ = store(root, "kv", "list", "--prefix", prefix)
+    if code:
+        raise NotDone("the state store cannot be read")
+    found = {}
+    for line in out.splitlines():
+        key, _, text = line.partition("\t")
+        try:
+            value = json.loads(text)
+        except ValueError:
+            continue
+        if isinstance(value, dict):
+            found[key[len(prefix):]] = value
+    return found
+
+
+def registrations(root):
+    """{story: registration}. Another session can write a store key, so each read checks the 2 names again, before a name
+    goes into a path or a command."""
+    return {story: {"station": value["station"], "since": value["since"]} for story, value in rows(root, WAIT_KEY).items()
+            if STORY.fullmatch(story) and STATION.fullmatch(str(value.get("station"))) and seconds_of(value.get("since"))}
+
+
+def result_of(results, story, since):
+    """The last renewal of this registration, with checked values. A result of an earlier registration does not count."""
+    value = results.get(story, {})
+    if value.get("since") != since:
+        value = {}
+    cause = value.get("cause", "")
+    return {"renewed_at": value.get("renewed_at") if seconds_of(value.get("renewed_at")) else "",
+            "expires_at": value.get("expires_at") if seconds_of(value.get("expires_at")) else "",
+            "state": "lost" if value.get("state") == "lost" else "on",
+            "cause": cause if cause in CAUSES else "script error"}
+
+
+# ---- the renewal of 1 claim ----
+
+def token_file(root, story):
+    return root / ".sofa" / "claims" / f"{story}.token"
+
+
+def json_of(text):
+    for part in [text, *reversed(text.splitlines())]:
+        try:
+            value = json.loads(part)
+        except ValueError:
+            continue
+        if isinstance(value, dict):
+            return value
+    return {}
+
+
+def claim_of(text):
+    """The claim fields of a Plan result, or None when the result has no record."""
+    value = json_of(text)
+    record = value.get("record", value)
+    fields = record.get("fields") if isinstance(record, dict) else None
+    if not isinstance(fields, dict):
+        return None
+    claim = fields.get("claim")
+    return claim if isinstance(claim, dict) else {}
+
+
+def heartbeat(root, story, station):
+    """Renew 1 claim. Give (state, cause, lease end)."""
+    actor = f"agent:{station}"
+    # The full ID and not the type and the number, because an imported story and a Plan story can have 1 number.
+    done = plan(root, "heartbeat", story, "--actor", actor, "--claim-token-file", str(token_file(root, story)), "--lease",
+                LEASE)
+    if done is None:
+        return "on", "time limit", ""
+    code, out, err = done
+    if code == 0:
+        return "on", "", str((claim_of(out) or {}).get("lease_expires_at") or "")
+    error = json_of(err).get("error") or json_of(out).get("error")
+    if error == STALE_TOKEN:
+        return "lost", "stale token", ""
+    if error == NOT_THE_HOLDER:
+        # Plan gives 1 text for 2 causes, so read who holds the claim. A failed read decides nothing: try again later.
+        shown = plan(root, "show", story)
+        claim = claim_of(shown[1]) if shown and shown[0] == 0 else None
+        if claim is not None and claim.get("by") != actor:
+            return "lost", "other holder" if claim.get("by") else "no claim", ""
+        return "on", "plan error", ""
+    if "did not end before the time limit" in err:
+        return "on", "time limit", ""
+    if isinstance(error, str) and "is busy" in error:
+        return "on", "store busy", ""
+    return "on", "plan error", ""
+
+
+def renew_one(root, files, story, registration, before):
+    """Renew 1 registered claim, and write its result. Give the result."""
+    state, cause, end = heartbeat(root, story, registration["station"])
+    result = {"since": registration["since"], "state": state, "cause": cause,
+              "renewed_at": before["renewed_at"] if cause else now(),
+              "expires_at": before["expires_at"] if cause else (end if seconds_of(end) else "")}
+    save(root, RENEW_KEY + story, json.dumps(result, sort_keys=True))
+    files.line({"story": story, "state": state, "cause": cause})
+    return result
+
+
+class Renewer:
+    """The passes of `serve`. It keeps only the time of the last failed try of each registration in memory."""
+
+    def __init__(self, root, files, interval, clock=time.time):
+        # The wall clock, because the monotonic clock stops while a Mac sleeps, and can start near 0 on Python 3.9.
+        self.root, self.files, self.interval, self.clock, self.failed = root, files, interval, clock, {}
+
+    def due(self, story, since, result):
+        if result["state"] == "lost":
+            return False
+        if result["cause"]:
+            last, wait = self.failed.get((story, since)), self.interval / 3
+        else:
+            last, wait = seconds_of(result["renewed_at"]), self.interval
+        return last is None or not 0 <= self.clock() - last < wait
+
+    def one_pass(self, each=False):
+        """Renew each claim that is due, 1 after the other, because each write takes the lock of the Plan store. With
+        EACH, renew each claim that is not lost. Give True when each claim is renewed or was not due."""
+        good = True
+        found = registrations(self.root)
+        results = rows(self.root, RENEW_KEY) if found else {}
+        for story, registration in sorted(found.items()):
+            if STOP.is_set():
+                break
+            before = result_of(results, story, registration["since"])
+            if before["state"] == "lost" or not (each or self.due(story, registration["since"], before)):
+                good = good and before["state"] != "lost"
+                continue
+            # A `drop` or a new `add` since the read of the list: the next pass reads the new registration.
+            if registrations(self.root).get(story) != registration:
+                continue
+            result = renew_one(self.root, self.files, story, registration, before)
+            if result["cause"]:
+                good = False
+                self.failed[(story, registration["since"])] = self.clock()
+        return good
+
+
+# ---- the files of the process ----
+
+class Files:
+    def __init__(self, root):
+        self.folder = root / ".sofa" / "claim-renew"
+        self.lock = self.folder / "renew.lock"
+        self.log = self.folder / "renew.log"
+
+    def open(self, path, flags):
+        """Open 1 private file: mode 0600, also when it is there with another mode, and never through a link."""
+        self.folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        os.chmod(self.folder, 0o700)
+        handle = os.open(path, flags | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        os.fchmod(handle, 0o600)
+        return handle
+
+    def line(self, value):
+        if self.log.is_file() and self.log.stat().st_size > LOG_BYTES:
+            os.replace(self.log, self.folder / "renew.log.1")
+        with os.fdopen(self.open(self.log, os.O_WRONLY | os.O_APPEND), "a", encoding="utf-8") as log:
+            log.write(json.dumps({"at": now(), **value}, sort_keys=True) + "\n")
+
+    def holder(self):
+        """(pid, script path) of the process that holds the lock, or None. (0, "") when the file is not written yet."""
+        try:
+            handle = os.open(self.lock, os.O_RDWR | os.O_NOFOLLOW)
+        except FileNotFoundError:
+            return None
+        try:
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                pid, _, script = os.pread(handle, 4096, 0).decode(errors="replace").partition("\n")
+                return (int(pid), script.strip()) if pid.isascii() and pid.isdigit() else (0, "")
+            return None
+        finally:
+            os.close(handle)
+
+
+# ---- the commands ----
+
+def interval():
+    try:
+        value = float(os.environ.get("SOFA_CLAIM_RENEW_INTERVAL", INTERVAL))
+    except ValueError:
+        value = 0
+    if not 0 < value <= INTERVAL:
+        raise Usage("SOFA_CLAIM_RENEW_INTERVAL is a number of seconds from 0 to 900")
+    return value
+
+
+def names(story, station=None):
+    if not STORY.fullmatch(story):
+        raise Usage("--story is not a story id")
+    if station is not None and not STATION.fullmatch(station):
+        raise Usage("--station is not the store name of a story station")
+
+
+def check_token_file(path):
+    try:
+        found = path.lstat()
+    except OSError:
+        raise NotDone("the token file is not there") from None
+    if not stat.S_ISREG(found.st_mode) or found.st_uid != os.getuid() or stat.S_IMODE(found.st_mode) != 0o600:
+        raise NotDone("the token file must be a regular file of this user with mode 0600") from None
+
+
+def command_add(root, files, args):
+    names(args.story, args.station)
+    old = registrations(root).get(args.story)
+    # A repeat keeps `since`, so the age of the registration stays correct.
+    new = old if old and old["station"] == args.station else {"station": args.station, "since": now()}
+    text = json.dumps(new, sort_keys=True)
+    if selection(root, known_main=True)[1] != "plan":
+        save(root, WAIT_KEY + args.story, text)
+        print("registered; no Plan claim to renew")
+        return 0
+    check_token_file(token_file(root, args.story))
+    before = result_of(rows(root, RENEW_KEY), args.story, new["since"])
+    result = renew_one(root, files, args.story, new, before)
+    if result["cause"]:
+        raise NotDone(f"the claim is not renewed: {result['cause']}")
+    save(root, WAIT_KEY + args.story, text)
+    try:
+        started = command_start(root, files) == 0
+    except OSError:
+        started = False
+    if not started:
+        if old is None:  # a failed `add` leaves no new registration: the station stays live and renews by itself
+            save(root, WAIT_KEY + args.story, "")
+        raise NotDone("the process that renews the claims did not start")
+    print(f"registered {args.story}")
+    return 0
+
+
+def command_drop(root, args):
+    names(args.story)
+    save(root, WAIT_KEY + args.story, "")
+    print(f"dropped {args.story}")
+    return 0
+
+
+def command_list(root, args):
+    results, found = rows(root, RENEW_KEY), []
+    for story, registration in sorted(registrations(root).items()):
+        hours = max(0, int((time.time() - (seconds_of(registration["since"]) or 0)) // 3600))
+        found.append({"story": story, **registration, "age_hours": hours, "old": hours >= OLD_HOURS,
+                      **result_of(results, story, registration["since"])})
+    if args.json:
+        print(json.dumps(found, sort_keys=True))
+        return 0
+    for row in found:
+        print(f"{row['story']} {row['station']} since {row['since']} age {row['age_hours']}h{' old' if row['old'] else ''} "
+              f"renewed {row['renewed_at'] or '-'} lease {row['expires_at'] or '-'} {row['state']} {row['cause'] or '-'}")
+    return 0
+
+
+def heartbeat_age(root):
+    value = rows(root, HEARTBEAT_KEY).get("", {})
+    at = seconds_of(value.get("at"))
+    return value.get("pid"), None if at is None else time.time() - at
+
+
+def command_start(root, files):
+    interval()
+    holder = files.holder()
+    if holder and holder[1] == SCRIPT:
+        print(f"running pid {holder[0]}")
+        return 0
+    if holder and command_stop(files):
+        return 1
+    process = subprocess.Popen([sys.executable, SCRIPT, "--repo", str(root), "serve"], stdin=subprocess.DEVNULL,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True, cwd=str(root))
+    deadline = time.time() + START_WAIT_SECONDS
+    while time.time() < deadline:
+        if process.poll() is not None:
+            holder = files.holder()
+            if process.returncode == 2 and holder and holder[1] == SCRIPT:  # another start took the lock at the same time
+                print(f"running pid {holder[0]}")
+                return 0
+            break
+        if heartbeat_age(root)[0] == process.pid:
+            print(f"started pid {process.pid}")
+            return 0
+        time.sleep(0.2)
+    if process.poll() is None:
+        process.terminate()  # no heartbeat: a process that nobody can check must not stay
+    print("sofa-claim-renew: no heartbeat of a new process", file=sys.stderr)
+    return 1
+
+
+def command_stop(files):
+    """SIGTERM only: the process ends the renewal that runs, then stops. A SIGKILL can cut a Plan write."""
+    holder = files.holder()
+    pid = holder[0] if holder else 0
+    sent = False
+    if pid > 1:  # never 0 or 1: a signal to 0 reaches the process group of the caller
+        try:
+            os.kill(pid, signal.SIGTERM)
+            sent = True
+        except (ProcessLookupError, PermissionError):  # gone, or a new process of another user took the pid
+            pass
+    if not sent:
+        print("not running")
+        return 1
+    deadline = time.time() + STOP_WAIT_SECONDS
+    while time.time() < deadline:
+        if files.holder() is None:
+            print("stopped")
+            return 0
+        time.sleep(0.1)
+    print(f"still running pid {pid}")
+    return 1
+
+
+def command_status(root, files):
+    holder, age = files.holder(), heartbeat_age(root)[1]
+    fresh = age is not None and age <= STALE_SECONDS
+    print(f"{'running pid ' + str(holder[0]) if holder else 'not running'}, "
+          f"heartbeat {'none' if age is None else str(int(age)) + ' seconds old'}")
+    return 0 if holder and fresh else 1
+
+
+def command_serve(root, files):
+    seconds = interval()
+    handle = files.open(files.lock, os.O_RDWR)
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        os.close(handle)
+        return 2
+    os.ftruncate(handle, 0)
+    os.write(handle, f"{os.getpid()}\n{SCRIPT}\n".encode())
+    signal.signal(signal.SIGTERM, lambda *_: STOP.set())
+
+    def beat():
+        """A thread of its own, because 1 renewal can take longer than the limit of `status`."""
+        while True:
+            store(root, "kv", "set", HEARTBEAT_KEY, json.dumps({"at": now(), "pid": os.getpid()}, sort_keys=True))
+            if STOP.wait(HEARTBEAT_SECONDS):
+                return
+
+    threading.Thread(target=beat, daemon=True).start()
+    renewer = Renewer(root, files, seconds)
+    while not STOP.is_set():
+        try:
+            renewer.one_pass()
+        except Exception:  # noqa: BLE001 - 1 failed pass must not end the renewal of each claim; no text of it is shown
+            try:
+                files.line({"story": "", "state": "on", "cause": "script error"})
+            except OSError:
+                pass
+        STOP.wait(min(TICK_SECONDS, seconds / 3))
+    return 0
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="sofa-claim-renew", description=__doc__, allow_abbrev=False,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--repo", required=True, help="the main folder")
+    commands = parser.add_subparsers(dest="command", required=True)
+    for name in ("add", "drop", "list", "renew", "start", "stop", "status", "serve"):
+        command = commands.add_parser(name, allow_abbrev=False)
+        if name in ("add", "drop"):
+            command.add_argument("--story", required=True)
+        if name == "add":
+            command.add_argument("--station", required=True)
+        if name == "list":
+            command.add_argument("--json", action="store_true")
+    args = parser.parse_args(argv)
+    try:
+        root = main_repo(args.repo, allow_plain=True)
+        files = Files(root)
+        if args.command == "add":
+            return command_add(root, files, args)
+        if args.command == "drop":
+            return command_drop(root, args)
+        if args.command == "list":
+            return command_list(root, args)
+        if args.command == "renew":
+            return 0 if Renewer(root, files, interval()).one_pass(each=True) else 1
+        if args.command == "start":
+            return command_start(root, files)
+        if args.command == "stop":
+            return command_stop(files)
+        if args.command == "status":
+            return command_status(root, files)
+        return command_serve(root, files)
+    except Usage as exc:
+        print(f"sofa-claim-renew: {exc}", file=sys.stderr)
+        return 2
+    except (NotDone, PlanFailure) as exc:
+        print(f"sofa-claim-renew: {exc}", file=sys.stderr)
+        return 1
+    except OSError as exc:
+        print(f"sofa-claim-renew: a file operation failed ({errno.errorcode.get(exc.errno or 0, 'no errno')})", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

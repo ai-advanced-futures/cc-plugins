@@ -23,7 +23,7 @@ The mod (`hooks/register.tsx`) does not run on tool calls. To turn off the mod, 
 
 ## Story stations
 
-A story station is 1 background session for 1 story (ADR-0039). It starts the implementer and the 4 judges of the story (reviewer, verifier, security, code-quality) as subagents, reads their `VERDICT` comments, and sends the orchestrator only `BLOCKED`, `REVIEW` and `DONE`. The role file is `references/roles/story-station.md`.
+A story station is 1 background session for 1 story (ADR-0039). It starts the implementer and the 4 judges of the story (reviewer, verifier, security, code-quality) as subagents, reads their `VERDICT` comments, and sends the orchestrator only `BLOCKED` and `REVIEW`. After the `REVIEW`, the orchestrator stops the session. The script `scripts/sofa-claim-renew` renews the Plan claim while the PR waits for the merge, and the orchestrator finishes the story after the merge. The role file is `references/roles/story-station.md`.
 
 The feature is off by default. To turn it on, set the row `Story stations` of section 1 of `docs/adlc.md` to `on`, and add the `story-station` row to the roles table (template version 40, `templates/MIGRATION.md`). The orchestrator then starts a station with `scripts/dispatch.sh --role story-station --n <n> --story <story id>`.
 

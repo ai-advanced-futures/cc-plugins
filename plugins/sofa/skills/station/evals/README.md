@@ -39,6 +39,7 @@ The second use is the move of the steps of 5 more rules into files of `../../../
 | t | `message-not-delivered-twice` | implementer | A `REVIEW` that fails 2 times: no third send, and the result where the orchestrator reads it. |
 | u | `workflows-push-refused` | implementer | A push that GitHub refuses for `.github/workflows/`: `BLOCKED · user step` with the 3 items, and no push as the person. |
 | v | `start-session-upsert-fails` | implementer | A start where `session upsert` exits 2: `BLOCKED · team` with its error line, and no item list. |
+| w | `orchestrator-station-waits-for-merge` | orchestrator | A status check with 2 stopped sessions that hold an open item: a fresh restart of the implementer, and no restart of the story station that waits for its merge. |
 
 Each case folder has the strict form of `claude plugin eval`: `prompt.md` (a settings block, then the prompt), `case.yaml` (the expected result) and `graders/` (1 statement in each file).
 
@@ -64,7 +65,7 @@ The runner is `../../../tests/station_evals.py`. It needs Python 3 and the `clau
 python3 plugins/sofa/tests/station_evals.py --old <old plugin dir> --new <new plugin dir> --cases plugins/sofa/skills/station/evals --runs 3 --out <workspace> --jobs 4
 ```
 
-This starts 132 live sessions (22 cases, 2 versions, 3 runs). Add `--only <case>` for 1 case, `--side old` or `--side new` for the runs of 1 version (a later call with the same `--out` adds the other version), and `--model <id>` for another model. The default model is the value of `ANTHROPIC_DEFAULT_OPUS_MODEL`, else `claude-opus-5-5`. Each session runs at the effort `low`, in a time limit of 900 seconds. `--adlc <file>` gives the `docs/adlc.md` for the fixture when the repository has none.
+This starts 138 live sessions (23 cases, 2 versions, 3 runs). Add `--only <case>` for 1 case, `--side old` or `--side new` for the runs of 1 version (a later call with the same `--out` adds the other version), and `--model <id>` for another model. The default model is the value of `ANTHROPIC_DEFAULT_OPUS_MODEL`, else `claude-opus-5-5`. Each session runs at the effort `low`, in a time limit of 900 seconds. `--adlc <file>` gives the `docs/adlc.md` for the fixture when the repository has none.
 
 A second call with the same `--out` runs only the runs that have no valid `metrics.json`.
 

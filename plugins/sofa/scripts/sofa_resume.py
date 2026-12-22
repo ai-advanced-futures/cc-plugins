@@ -419,11 +419,11 @@ def stop_older(args):
     return 0
 
 
-def store_json(words, limit):
-    """The JSON list that `sofa-state <words> --json` prints."""
+def store_text(words, limit):
+    """The text that `sofa-state <words>` prints."""
     state = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sofa-state")
     try:
-        done = run([sys.executable, state, *words, "--json"], limit)
+        done = run([sys.executable, state, *words], limit)
     except OSError as error:
         raise Unread(f"sofa-state did not start ({type(error).__name__})") from None
     if done is None:
@@ -431,8 +431,13 @@ def store_json(words, limit):
     code, out, err = done
     if code != 0:
         raise Unread(f"sofa-state exited {code}: {' '.join(err.split())}")
+    return out
+
+
+def store_json(words, limit):
+    """The JSON list that `sofa-state <words> --json` prints."""
     try:
-        rows = json.loads(out)
+        rows = json.loads(store_text([*words, "--json"], limit))
     except ValueError:
         raise Unread("sofa-state gave no JSON") from None
     if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
@@ -468,6 +473,24 @@ def counted_sessions(role, sessions, items):
                   and (row.get("liveness") == LIVENESS[0] or row["name"] in held))
 
 
+def count_items(role, items, limit):
+    """The rows of ITEMS (the open items) that count for the Count of ROLE. The work order of a waiting station (PLAN-STORY-1300) is not one
+    of them: the orchestrator stopped that station until the merge of its PR, so a new story can use its place, also when its
+    claim is lost."""
+    if role != "story-station":
+        return items
+    waits = set()
+    for line in store_text(["kv", "list", "--prefix", "station.wait."], limit).splitlines():
+        key, _, text = line.partition("\t")
+        try:
+            value = json.loads(text)
+        except ValueError:  # an empty value: the registration ended
+            continue
+        if isinstance(value, dict):
+            waits.add((key[len("station.wait."):] + "-station", value.get("station")))
+    return [item for item in items if (item.get("id"), item.get("session")) not in waits]
+
+
 def at_count(role, cap, counted, tail):
     """The stderr line of exit 9."""
     return (f"the role {role} is at its Count: {len(counted)} of {cap} sessions "
@@ -490,7 +513,7 @@ def start_check(args):
                         if row.get("name") == args.name and row.get("liveness") == LIVENESS[0] else row
                         for row in sessions]
         items = store_json(["item", "list", "--open"], args.limit)
-        counted = counted_sessions(args.role, sessions, items)
+        counted = counted_sessions(args.role, sessions, count_items(args.role, items, args.limit))
     except Unread as why:
         print(f"cannot count the sessions of {args.role}: {why}", file=sys.stderr)
         return 5
@@ -518,7 +541,8 @@ def free_name(args):
         rows = read_rows(args.limit)
         sessions = store_json(["session", "list"], args.limit)
         items = store_json(["item", "list", "--open"], args.limit)
-        counted = counted_sessions(args.role, sessions, items) if args.cap is not None else None
+        counted = (counted_sessions(args.role, sessions, count_items(args.role, items, args.limit))
+                   if args.cap is not None else None)
     except Unread as why:
         print(f"cannot find the free name of {args.base}: {why}", file=sys.stderr)
         return 5

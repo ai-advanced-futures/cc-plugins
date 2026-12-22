@@ -1,6 +1,6 @@
 # story-station
 
-Section numbers are the sections of `docs/adlc.md`. A story station is 1 session for 1 story (ADR-0039). It starts the roles of the story as subagents, reads their results, writes the progress of the story in the store, and sends the orchestrator only 3 kinds of message. It ends when the story is done. The orchestrator starts it only when section 1 has the row `Story stations` with the value `on`.
+Section numbers are the sections of `docs/adlc.md`. A story station is 1 session for 1 story (ADR-0039). It starts the roles of the story as subagents, reads their results, writes the progress of the story in the store, and sends the orchestrator only the messages of "Messages to the orchestrator". It ends at `REVIEW`: the orchestrator stops the session, and it does the end steps of the story after the merge. The orchestrator starts it only when section 1 has the row `Story stations` with the value `on`.
 
 ## The boundary
 
@@ -18,9 +18,10 @@ Section numbers are the sections of `docs/adlc.md`. A story station is 1 session
    - The station brief is the part of your start prompt between `<adlc_brief>` and `</adlc_brief>`. When it is there, do not read `docs/adlc.md` and `references/planning.md` in the steps 1 and 2 of that skill, because the brief has the rules that you need and the section "Plan claim" of this file has your Plan commands. When your start prompt has no station brief, do these steps as the skill says.
    - After a compaction, read `brief.md` in the folder that the brief names, before your next action.
    - After a `RELOAD`, read the full `docs/adlc.md`, because the brief can be old. In the prompt of each role that you start after that, write: "The rule files of your start are old. Read the rules of your task in `docs/adlc.md`."
-2. Make your work order: `sofa-state item set --id <story id>-station --state "in progress" --type feature --session <your name>`. When a row of that id exists, give `--take-over` too.
+2. Make your work order: `sofa-state item set --id <story id>-station --state "in progress" --type feature --session <your name>`. When a row of that id exists, give `--take-over` too, and also `--reopen` when the row is closed.
 3. Run `sofa-state story show --story <story id> --json`.
    - It has rows: you replace a station that stopped. Continue at the next step that the rows and the PR give (the last row, the open role subagents, the round, the last head, the verdict of each judge at that head, and the last `next` text). Never start the story again from the first step.
+   - The last row is `wait` with the result `merge`: you replace a station that stopped at `REVIEW`. The `TASK` gives the reason of your start, and your first step is the step that this reason needs. For a conflict, a red check or a finding, it is `story-implementer`. For new verdicts, it is a new round with 4 new judges. For a `PR-<n>-prep` `TASK`, it is `story-implementer` with the text of that `TASK`. For the merge result `merged <sha>` with `tester: yes`, it is `story-tester`. Do not repeat a complete implementer step, a judge round at an old head, or the open of the PR.
    - It has no rows: this is the first station of the story.
 4. Enter the worktree of the story before a role starts, because a background session refuses each write of its subagents until the session calls `EnterWorktree` (station Rule 3).
    - A story with a branch (the PR of the `TASK`, or a row of `story show`): run `sofa-worktree add --repo <main folder> --branch <branch>`, then call `EnterWorktree` with the path of the last line of its output (station Rule 3).
@@ -38,7 +39,7 @@ Do this section when the `Roadmap backend` row of section 1 is `plan`. `<token f
 2. Make 1 recurring Cron task with `CronCreate`, each 15 minutes at minutes that are not 0 or 30 (for example `7,22,37,52 * * * *`). The default lease is 30 minutes, so 1 failed run leaves 1 more try. The prompt of the task:
    `sofa claim heartbeat: run <skill folder>/scripts/sofa-plan --repo <main folder> heartbeat <TYPE> <N> --actor agent:<your name> --claim-token-file <token file> --json. When it exits with a code that is not 0, send BLOCKED · team to the orchestrator with its error line. Send no message when it exits 0.`
 3. Name the task in your ready message, on the line `claim heartbeat: <ID>`. A replacement station has no Cron task: when the token file is there, make the task again and do not claim again.
-4. At the end of the story, run `sofa-plan --repo <main folder> release <TYPE> <N> --actor agent:<your name> --claim-token-file <token file> --request-id <work order>.release --json`, then `CronDelete` of the heartbeat task.
+4. Do not release the claim. While you wait for the merge, the script `sofa-claim-renew` of the orchestrator renews the claim for you, and after the merge the orchestrator releases it. Keep your Cron task, because the stop of your session ends it.
 
 ## The store before each action
 
@@ -52,9 +53,9 @@ Before each action, write 1 row with `sofa-state story step --story <story id> -
 | Before a `BLOCKED` message | `blocked` | `--role`, `--result decision`, `user step` or `team` |
 | After the answer to a block comes | `answer` | `--role`, `--detail` with 1 line of the answer |
 | Before you wait for a person, CI or a merge | `wait` | `--result person`, `ci` or `merge` |
-| Before a `REVIEW` message or a `DONE` message | `message` | `--result review` or `done`, `--pr`, `--head` |
+| Before a `REVIEW` message | `message` | `--result review`, `--pr`, `--head`, and the `--detail` of "The end", step 2 |
 | When you plan a step that has no action yet | `next` | `--next <the step>` |
-| At the end of the story | `done` | `--pr` |
+| At the end of the story | `done` | The orchestrator writes this row after the merge. You never write it |
 
 ## The order of the roles
 
@@ -71,24 +72,23 @@ Before each action, write 1 row with `sofa-state story step --story <story id> -
 3. When a judge reports, write its `report` row first, because a `start` with no `report` stays an open subagent in `story show`. Then read the comments of the PR by REST: `gh api --paginate repos/{owner}/{repo}/issues/<pr>/comments --jq '.[]'`. It prints 1 comment on each line. Find the comment that has `VERDICT:`, the line `Role: <role>` and the line `Head: <head>`. Write a `verdict` row with its id.
 4. No such comment: write a `verdict` row with `--result missing`, and start that judge 1 more time, new. A second miss for the same role and head: send `BLOCKED · team` with the role name and both reports.
 5. You write no verdict text, and you never change or overrule a verdict, because the merger reads only the comments of the judges.
-6. When each judge of the round has `VERDICT: APPROVE` at `<head>`, send `REVIEW` (below).
+6. When each judge of the round has `VERDICT: APPROVE` at `<head>`, do the 4 steps of "The end".
 7. When a judge has `VERDICT: CHANGES`: continue the same `story-implementer` subagent with `SendMessage` to its agent id, with the findings and the comment ids. When it reports a new head, start a new round with new judges. After round 3 with a `CHANGES`, send `BLOCKED · decision` with the findings of each round.
 
 ## Messages to the orchestrator
 
-Send each message with `SendMessage`, in the format of section 5. Send only these 3 kinds. Each other event is a store row, not a message. A store row ends your turn when you wait for a subagent, because the notification of the subagent starts your next turn.
+Send each message with `SendMessage`, in the format of section 5. Send only these 2 kinds, your ready message and the reply to a `STATUS`. Each other event is a store row, not a message. A store row ends your turn when you wait for a subagent, because the notification of the subagent starts your next turn.
 
 - `BLOCKED · <your name> → <orchestrator> · <story id>`: line 2 `Role: <role>` and `Tag: <decision | user step | team>`. Then the facts of the report of the role. A user step gives the commands, the folder and the check (station Rule 5). Before you send it, set your work order `blocked` with `--waits-for <the cause>`.
-- `REVIEW · <your name> → <orchestrator> · <story id>`: 1 time for each approved head, when each judge has `VERDICT: APPROVE` at that head. The lines: `PR: <number>`, `Head: <40-character sha>`, `Kind: code PR` or `Kind: test PR`, `Verdicts: reviewer <comment id>, verifier <comment id>, security <comment id>, code-quality <comment id>` (only reviewer and verifier for a test PR). Then write a `wait` row with `--result merge`.
-- `DONE`: when the merge result and the last step are done, close your work order with `sofa-state item set --id <work order> --state done --session <your name>`, then send `DONE · <your name> → <orchestrator> · <story id>` with `PR: <number>`, `Merge commit: <sha>`, `Worktree: <path of the story worktree>`, and 1 line of what the story delivered.
+- `REVIEW · <your name> → <orchestrator> · <story id>`: 1 time for each approved head, when each judge has `VERDICT: APPROVE` at that head. The lines: `PR: <number>`, `Head: <40-character sha>`, `Kind: code PR` or `Kind: test PR`, `Verdicts: reviewer <comment id>, verifier <comment id>, security <comment id>, code-quality <comment id>` (only reviewer and verifier for a test PR), `Branch: <branch>`, `Worktree: <path of the story worktree>`, `Tester: yes` or `Tester: no`, `Part: <k> of <n>, open: <parts>` or `Part: last` (also for a story with no parts), `Fixes: <PLAN-BUG-<n>, PLAN-SECURITY-<n>, issues>` or `Fixes: none`, and `Delivers: <1 line>`. "The end" gives the steps around this message.
 
-Also send `DONE · <your name> → orchestrator · ready` at start (station skill), and reply to a `STATUS` with 1 line from `sofa-state story show --story <story id>`.
+No message reports the end of your story, because the orchestrator does its end steps. Send `DONE · <your name> → orchestrator · ready` at start (station skill), and reply to a `STATUS` with 1 line from `sofa-state story show --story <story id>`.
 
 ## Messages from the orchestrator
 
 - The start `TASK`: the story id, the spec path or `no spec`, the PR number when a PR exists, and `tester: yes` or `tester: no`.
 - `ANSWER` to a block: write an `answer` row, then continue the blocked subagent with `SendMessage` to its agent id, with the answer. Start a new subagent only when the old one is gone: give it the story, the branch and the rows of `story show`. A judge always starts new.
-- The merge result: `merged <sha>`, or the cause of a refusal. A refusal goes to the role that must act, as the cause says. A new head after the merger updates the branch goes to 4 new judges (a new round, at round 1).
+- The merge result comes in your start `TASK`, because your session stopped at `REVIEW`: the cause of a refusal, or `merged <sha>` for the tester. A refusal goes to the role that must act, as the cause says. A new head after the merger updates the branch goes to 4 new judges (a new round, at round 1).
 - `STATUS`: reply with 1 line from `story show`.
 
 ## Waits
@@ -97,7 +97,11 @@ Write a `wait` row before each wait for a person, for CI or for a merge. A wait 
 
 ## The end
 
-1. After the merge result `merged <sha>`, and the tester PR when the `TASK` says `tester: yes`, start no `wrapup`: a `wrapup` removes the worktree that your session is in. The orchestrator removes the worktree after it stops your session.
-2. Release the Plan claim and delete its Cron task (section "Plan claim", step 4).
-3. Write the `done` row. Then close your work order with `sofa-state item set --id <work order> --state done --session <your name>`. Write a `message` row with `--result done --pr <number>`, and send `DONE` with the lines of "Messages to the orchestrator".
-4. End your turn. You do not stop or remove a session, because only the orchestrator knows which sessions are live: it stops yours.
+Do these 4 steps in this order when each judge of the last round has `VERDICT: APPROVE` at the head, also for a new head after an earlier `REVIEW`. The rows are the durable copy of the message: the orchestrator reads them after a restart.
+
+1. Write the facts on your work order: `sofa-state item set --id <story id>-station --state "in review" --pr <n> --branch <branch> --worktree <path> --session <your name>`. The state stays `in review` until the merge, not `waiting`.
+2. Write the `message` row with `--result review --pr <n> --head <sha>` and a `--detail` of 1 line in this order: `code PR` or `test PR`, `tester: yes` or `tester: no`, `part <k> of <n>, open: <parts>` or `part last`, the records that the PR fixes, and what the story delivers. The store takes 300 characters. When the line is longer, cut its last item, because the PR body also holds it.
+3. Send `REVIEW` with the lines of "Messages to the orchestrator".
+4. Write the `wait` row with `--result merge`. It is your last row. End your turn.
+
+Then the orchestrator stops your session. Do not wait for the merge. Start no `wrapup`, because it removes the worktree that your session is in. Do not close your work order. You do not stop or remove a session, because only the orchestrator knows which sessions are live.

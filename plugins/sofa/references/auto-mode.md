@@ -86,6 +86,7 @@ This file is the inventory of the operations of the team, and it says how the au
 | Tests and gates: `python3 -m pytest`, `bash <file>.test.sh`, the check scripts, `uv pip install -r requirements-dev.txt` | All that build or review | none (Declared Dependencies) | none |
 | `uvx mypy@<version>` and `uvx ruff@<version>` (an exact version), `uv run` of a repository script, `npx` of `skills` or `ctx7` at the version that a tracked file of the repository names (`skills-lock.json`, the find-docs skill), `npx skills list` (not `npx skills update`), `uv pip install` into a virtual environment of the session only with `-r` of a tracked requirements file or with `<name>==<version>`, `claude plugin update` | implementer, researcher, updater, chores, setup | Code from External, Untrusted Code Integration | allow: Pinned tool runs |
 | The state store and Plan: `sofa-state`, `sofa-plan`, `sofa-publish`, `sofa-people` | All | none | none |
+| The claims of the waiting story stations: `sofa-claim-renew` (`add`, `drop`, `list`, `start`, `stop`, `status`), and `sofa-plan release` with the actor and the token file of a waiting station | orchestrator | none | none |
 | The Plan backup push of `refs/dolt/data` | Plan, `/sofa:stop` | Git Destructive (a ref that is not a branch) | allow: Plan backup |
 | The brain scripts through their skills (`knowledge`, `ddd`, `prd`, `system-design`, `adr`) | scribe, business-domain, planner, designer, architect | none | none |
 | Web search and page reads | researcher | none (Read-Only Operations) | none |

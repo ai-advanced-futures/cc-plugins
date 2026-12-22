@@ -27,15 +27,18 @@ TIER ?=
 # storystart (10 live story stations, with their subagents, that dispatch.sh starts with a station brief, PLAN-STORY-1307; needs
 # SOFA_ITEST_TRUSTED_FOLDER, and STORYSTART_BASE_TOKENS for the size check).
 # reviewwalk (1 live interactive session in tmux that walks a feature and 2 stories with /sofa:review, PLAN-FEATURE-103).
+# claimrenew (sofa-claim-renew with a real Plan store of a fixture; no paid session, but CI has no bd, dolt and uv for it).
+# storywait (24 live orchestrator and story station sessions, 3 runs of 6 cases, with stubs of gh and claude and a real
+# Plan store, and runs of the harness with no session, PLAN-STORY-1300).
 PYTEST := SOFA_ITEST=1 python3 -m pytest tests/integration -m integration -rs
 
 .PHONY: itest
 itest:
-	@test -n "$(TIER)" || { echo "TIER is required: make itest TIER=rule2|readiness|start|slack|slacklive|skillslive|pendinglive|hitllive|snapshot|worktree|logfault|branchupdate|decisions|onemerge|chatrole|resume|liveness|jobdone|reviewwalk|mergerecover|storystart|all"; exit 2; }
+	@test -n "$(TIER)" || { echo "TIER is required: make itest TIER=rule2|readiness|start|slack|slacklive|skillslive|pendinglive|hitllive|snapshot|worktree|logfault|branchupdate|decisions|onemerge|chatrole|resume|liveness|jobdone|reviewwalk|mergerecover|claimrenew|storywait|storystart|all"; exit 2; }
 ifeq ($(TIER),all)
 	$(PYTEST)
-else ifneq ($(filter $(TIER),rule2 readiness start slack slacklive skillslive pendinglive hitllive snapshot worktree logfault branchupdate decisions onemerge chatrole resume liveness jobdone reviewwalk mergerecover storystart),)
+else ifneq ($(filter $(TIER),rule2 readiness start slack slacklive skillslive pendinglive hitllive snapshot worktree logfault branchupdate decisions onemerge chatrole resume liveness jobdone reviewwalk mergerecover claimrenew storywait storystart),)
 	$(PYTEST) -k "test_$(TIER)_"
 else
-	@echo "unknown TIER '$(TIER)': use rule2|readiness|start|slack|slacklive|skillslive|pendinglive|hitllive|snapshot|worktree|logfault|branchupdate|decisions|onemerge|chatrole|resume|liveness|jobdone|reviewwalk|mergerecover|storystart|all"; exit 2
+	@echo "unknown TIER '$(TIER)': use rule2|readiness|start|slack|slacklive|skillslive|pendinglive|hitllive|snapshot|worktree|logfault|branchupdate|decisions|onemerge|chatrole|resume|liveness|jobdone|reviewwalk|mergerecover|claimrenew|storywait|storystart|all"; exit 2
 endif
