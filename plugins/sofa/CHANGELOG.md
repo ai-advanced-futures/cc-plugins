@@ -1,5 +1,13 @@
 # Changelog
 
+## 22.10.43
+
+- The hook of a story station stops fewer correct commands: it reads the name of a guarded program in a search pattern or a path, the text of a heredoc that only writes a file or a page of a graph, and `sofa-state --help` as harmless.
+- A refusal for a variable in the path of an output file now names the variable and gives the permitted form. The role prompt gives the permitted form of an output file, an edit and a mutant.
+- New stop: the hook reads a command after `rtk` as the command itself, so `rtk gh pr merge` or `rtk git push --force` is now refused. Run only the commands that your role permits.
+- New stop: a judge cannot post its verdict when the verdict file does not name each refusal of the hook, or when an approval has a check that was not done. Put `Refusals: <n>` and 1 line for each refusal into the file, as the role prompt says.
+- New stop: the hook of a story station checks a program name in each case, because macOS runs `gh` for `GH`. It also refuses a brace that the shell expands in a `gh` command or as a program name. Write the program name in lower case, and write each word of a `gh` command or quote the brace.
+
 ## 22.10.42
 
 - `/sofa:floor live artifact` and hitl publish the live floor and write its data with the tools of the MCP server `claude-artifacts`, so the live floor works in a background session (PLAN-STORY-1283).
