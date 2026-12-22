@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.25
+
+- Add the skill `/system-design:derive <specs folder>`. It reads a folder of old specs, newest first, and has an adversarial judge test each design fact against the code of today and the bar of the plugin. It saves the facts that pass through `system-design:learn`, and writes a ledger with the place of each spec and a loss check of that ledger. The skill gives its workflow script 6 batches or less in 1 call, with 2 agents for each batch.
+
 ## 0.4.24
 
 - Fix the PostToolUse hook on a machine where `uv` is not on the `PATH` of the session. The hook now also finds `uv` in its usual install folders, and uses `python3` only when it is 3.11 or newer and has `pyyaml` and `jsonschema`. Before, a system `python3` with no `pyyaml` gave a Python error after each edit of a page.
