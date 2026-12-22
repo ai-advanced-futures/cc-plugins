@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """story-station: the start values of a story station session (ADR-0039).
 
-The commands (agents, settings, check) and the exit codes are in the docstring of story_station.py. It uses no
+The commands (agents, settings, check, brief) and the exit codes are in the docstring of story_station.py. It uses no
 package, so python3 runs it. dispatch.sh runs it on the fresh start of a session with `--role story-station`.
 """
 

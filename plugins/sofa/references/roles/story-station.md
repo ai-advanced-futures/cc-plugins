@@ -15,6 +15,9 @@ Section numbers are the sections of `docs/adlc.md`. A story station is 1 session
 ## At start
 
 1. Load the `sofa:station` skill and do its steps "At start", with these changes: skip step 3b, because you make no `gh` write and no `git push`; your story id is the output of `printenv SOFA_STORY`, and your name is the output of `printenv SOFA_SESSION_NAME`.
+   - The station brief is the part of your start prompt between `<adlc_brief>` and `</adlc_brief>`. When it is there, do not read `docs/adlc.md` and `references/planning.md` in the steps 1 and 2 of that skill, because the brief has the rules that you need and the section "Plan claim" of this file has your Plan commands. When your start prompt has no station brief, do these steps as the skill says.
+   - After a compaction, read `brief.md` in the folder that the brief names, before your next action.
+   - After a `RELOAD`, read the full `docs/adlc.md`, because the brief can be old. In the prompt of each role that you start after that, write: "The rule files of your start are old. Read the rules of your task in `docs/adlc.md`."
 2. Make your work order: `sofa-state item set --id <story id>-station --state "in progress" --type feature --session <your name>`. When a row of that id exists, give `--take-over` too.
 3. Run `sofa-state story show --story <story id> --json`.
    - It has rows: you replace a station that stopped. Continue at the next step that the rows and the PR give (the last row, the open role subagents, the round, the last head, the verdict of each judge at that head, and the last `next` text). Never start the story again from the first step.

@@ -8,6 +8,8 @@
 # It handles `publication` locally and uses `guarded_run` for GitHub commands.
 # Other commands, including `backup --remote origin` and `unshare`, pass unchanged (`unshare` also on a profile that is still shared).
 # With no profile it runs no Plan command and exits 2; `publication disable` still stops publication.
+# In a story station (`SOFA_STORY_STATION=1`, PLAN-STORY-1307) the `--json` answer is shorter: `claim`, `heartbeat`, `release` and `set` leave out `record.events`, `record.body` and `record.fields.description`, and `show` leaves out the top-level `events`.
+# Each other key, the exit code and stderr stay; an answer that is not a JSON object, an answer with no `--json`, and each other command (`history` too) go out as Plan gives them. With `--redact` the filter runs after the strip of the claim token, and the redact file stays full.
 # END NOTES
 """Run Plan with the selected main repository profile, without a shell."""
 import argparse
@@ -32,6 +34,54 @@ def strip_claim_tokens(value):
     if isinstance(value, list):
         return [strip_claim_tokens(item) for item in value]
     return value
+
+
+# PLAN-STORY-1307: the commands with a shorter answer in a story station.
+SHORT_WORDS = ("claim", "heartbeat", "release", "set", "show")
+
+
+def short_command(command, words):
+    """The command word when this call gets the shorter answer of a story station, else None."""
+    if os.environ.get("SOFA_STORY_STATION") != "1" or "--json" not in command or not words:
+        return None
+    return words[0] if words[0] in SHORT_WORDS else None
+
+
+def shorten(word, data):
+    """Leave out the event list and the story text of a write answer, and the event list of a show answer."""
+    if not isinstance(data, dict):
+        return data
+    if word == "show":
+        return {key: value for key, value in data.items() if key != "events"}
+    record = data.get("record")
+    if not isinstance(record, dict):
+        return data
+    record = {key: value for key, value in record.items() if key not in ("events", "body")}
+    if isinstance(record.get("fields"), dict):
+        record["fields"] = {key: value for key, value in record["fields"].items() if key != "description"}
+    return {**data, "record": record}
+
+
+def run_captured(plan, root, command):
+    """Run Plan with its output captured. Its stderr goes out as it is. Return the exit status, stdout and the JSON value
+    of stdout (None when stdout is not JSON)."""
+    code, out, err = run([*plan.command, *command], cwd=root)
+    if err:
+        sys.stderr.write(err)
+    try:
+        data = json.loads(out or "")
+    except ValueError:
+        data = None
+    return (code if code >= 0 else 128 - code), out, data
+
+
+def run_short(plan, root, command, word):
+    code, out, data = run_captured(plan, root, command)
+    if isinstance(data, dict):
+        sys.stdout.write(json.dumps(shorten(word, data), ensure_ascii=False) + "\n")
+    elif out:
+        sys.stdout.write(out)
+    return code
 
 
 def redact_target(root, name):
@@ -64,22 +114,18 @@ def write_private(target, text):
         raise
 
 
-def run_redacted(plan, root, command, target):
-    code, out, err = run([*plan.command, *command], cwd=root)
-    if err:
-        sys.stderr.write(err)
-    try:
-        data = json.loads(out or "")
-    except ValueError:
-        data = None
+def run_redacted(plan, root, command, target, word):
+    code, out, data = run_captured(plan, root, command)
     if code == 0:
         write_private(target, out or "")
         if data is None:
             raise PlanFailure(f"Plan output is not JSON; it is only in .sofa/redact/{target.name}")
         print(f"sofa-plan: the full output is in .sofa/redact/{target.name}", file=sys.stderr)
-    if data is not None:
+    if data is not None and word:
+        print(json.dumps(shorten(word, strip_claim_tokens(data)), ensure_ascii=False))
+    elif data is not None:
         print(json.dumps(strip_claim_tokens(data), indent=None if "--json" in command else 2))
-    return code if code >= 0 else 128 - code
+    return code
 
 
 def main():
@@ -120,8 +166,11 @@ def main():
         if len(words) == 2 and words[0] == "jira":
             # PLAN-FEATURE-99: each Jira command gets the saved credential location, and an apply gets the controls.
             return jira_command(plan, args.command, words[1])
+        word = short_command(args.command, words)
         if target:
-            return run_redacted(plan, root, args.command, target)
+            return run_redacted(plan, root, args.command, target, word)
+        if word:
+            return run_short(plan, root, args.command, word)
         code, _, _ = run([*plan.command, *args.command], cwd=root, capture=False)
         return code if code >= 0 else 128 - code
     except PlanFailure as exc:

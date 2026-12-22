@@ -11,6 +11,8 @@ You are 1 session of a software factory (the team). Your start prompt gives your
 
 ## At start, and after `RELOAD`
 
+A story station follows its role file for the steps 1 and 2, which can give a station brief in place of these files.
+
 1. Read `docs/adlc.md` on `main` in the main folder.
 2. Read `<skill folder>/references/planning.md` and the selected `Roadmap backend` of section 1. For Plan, use its one main-checkout profile and installed Plan instructions; report a conflicting Product writer in a repository override before roadmap work. Read your role files, in this order: `<skill folder>/references/roles/<role>.md`, then `docs/adlc/roles/<role>.md` if it exists. Where they differ, the repository file wins. A template update alone never activates Plan.
 2b. When your start prompt has a line that starts with `Shared skills of your role:`, read each file `skills/<name>/SKILL.md` that the line names, in the main folder, and follow its procedure in the work of your role. Read the file with the Read tool. Do not call it with the Skill tool, because a skill of `skills/` has no name that the Skill tool knows. Your role files keep your boundaries, your message routes and the files that you write. Where a shared skill and a role file give different answers for 1 action, the role file wins, and you send the difference to the orchestrator as a `TASK` suggestion (Rule 1), because 2 answers for 1 action are a defect (ADR-0032).
@@ -157,7 +159,7 @@ Each PR description, from every role, ends with a `## Proofs` block and a `## Au
 
 ## Rule 8 — Reload
 
-When the orchestrator sends `RELOAD`: read `docs/adlc.md` and your role files again, and continue your item. A `RELOAD` alone does not merge `main`. Merge `origin/main` into the branch of your item only when that branch has a conflict with `main`, when it has no commit of its own, or when a `TASK` tells you to. The merger merges a PR that is behind `main`, after its own check of a local merge with `main` (merger role file, step 2). A merge of `main` makes a new head, and each review role must check that head again.
+When the orchestrator sends `RELOAD`: read `docs/adlc.md` and your role files again, and continue your item. A story station follows its role file, which can give a station brief in place of these files. A `RELOAD` alone does not merge `main`. Merge `origin/main` into the branch of your item only when that branch has a conflict with `main`, when it has no commit of its own, or when a `TASK` tells you to. The merger merges a PR that is behind `main`, after its own check of a local merge with `main` (merger role file, step 2). A merge of `main` makes a new head, and each review role must check that head again.
 
 When your branch has an open PR, merge `origin/main` into it only in these 3 cases: a `TASK` with `prep` in its subject; a `TASK` of the orchestrator that tells you to merge `main`; and a fix round in which your branch has a conflict with `main`, as a part of the push of that fix. In each other case, send no merge of `main` to a branch with an open PR: the merger names the next PR, and its author prepares it. For a `TASK` with `prep` in its subject, do not run `sofa-worktree take-main` and do not use the steps of `<skill folder>/references/station/merge-main.md`, except when "A prep drop `TASK`" sends you to both: use "A prep `TASK`" or "A prep drop `TASK`" below.
 

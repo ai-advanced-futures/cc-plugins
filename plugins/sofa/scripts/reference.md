@@ -23,7 +23,7 @@ A bullet is the spec of one script or of one area of `sofa-state`.
 - `readiness.py`: checks if a repository is ready for a sofa team. (notes: the NOTES block at the top of the file)
 - `sofa_plan.py`: selects `Roadmap backend` and `Plan workspace` from the main checkout, resolves installed Plan, and checks `describe`, `check`, and `list`. (notes: the NOTES block at the top of the file)
 - `sofa_publication.py`: optional Plan-to-GitHub publication controls. (notes: the NOTES block at the top of the file)
-- `sofa-plan`: `sofa-plan --repo <main folder> <Plan command args>`: forwards arguments to installed Plan with the selected absolute profile and main-folder working directory. (notes: the NOTES block at the top of the file)
+- `sofa-plan`: `sofa-plan --repo <main folder> <Plan command args>`: forwards arguments to installed Plan with the selected absolute profile and main-folder working directory; in a story station, the JSON answers of 5 commands are shorter. (notes: the NOTES block at the top of the file)
 - `sofa-publish`: (notes: the NOTES block at the top of the file)
 - For selected Plan, snapshot roadmap data comes from Plan through `sofa_plan.py`, with `source: plan`, `read_at`, and null `commit`/`committed_at`.
   Product-specific roadmap file reads in the snapshot details below apply only to the legacy backend.
@@ -375,19 +375,32 @@ Exit 2: not a git repository, or no `docs/adlc.md`.
   Each of these errors exits 2 with 1 line and starts no session.
   A `--free-name` of `story-station` with no `--story` works as before.
   A resume (`--resume <id>`) of `--role story-station` exits 2 with 1 line and starts no session (issue 4506): a stopped station gets a fresh start with the same `--story`, and the new session continues from the store rows.
-  On a fresh start with `--story`, after the `SOFA_SESSION_NAME` step, the script runs `story-station settings --settings <json> --story=<id>`, then `story-station agents --adlc <file> --main-folder <main folder>`, then `story-station check --settings <json> --agents <json>` (its output goes to stderr), and adds `--agents <json>` directly after `--settings`.
-  A failure of 1 of the 3 exits 2 and starts no session, also on `--dry-run`.
+  On a fresh start with `--story`, after the `SOFA_SESSION_NAME` step, the script runs `story-station settings --settings <json> --story=<id> --adlc <file>`, then `story-station brief --adlc <file> --main-folder <main folder>`, then `story-station agents --adlc <file> --main-folder <main folder>`, then `story-station check --settings <json> --agents <json> --main-folder <main folder>` (its output goes to stderr), and adds `--agents <json>` directly after `--settings`.
+  The start prompt gets the station brief between the lines `<adlc_brief>` and `</adlc_brief>`, after the line that names the role file.
+  Exit 3 of `brief` gives 1 warning line, and the station starts with no brief and reads the full file.
+  Each other failure of 1 of the 4 exits 2 and starts no session, also on `--dry-run`.
+  A real start then writes the files of the brief with `story-station brief --write`, before it stops an older session; a failure exits 2.
   `DISPATCH_STORY_STATION` names another `story-station` command (tests).
   Each other role gets no `--agents` value and no hook entry.
   The models of the `--agents` entries come from the roles table as they are: they do not go through the `ANTHROPIC_DEFAULT_<FAMILY>_MODEL` mapping of `--model`.
 - `story-station` and `story_station.py` (ADR-0039): the start values of a story station session.
   `agents --adlc <file> [--main-folder <dir>] [--plugin-root <dir>]` prints the `--agents` JSON on 1 line: 1 entry for each of the 9 role types (`story-specifier`, `story-architect`, `story-designer`, `story-implementer`, `story-tester`, `story-reviewer`, `story-verifier`, `story-security`, `story-code-quality`).
   Each entry has `description`, `prompt` (from `../references/story-station/role-prompt.md`, with `{role}`, `{role_type}`, `{role_class}` and `{plugin_root}` filled), `tools` for a judge (a builder gets each tool, so it has no `tools` key), and `model` from the Model cell of the row of the role in the roles table (no `model` key when the row is missing or the cell is empty or a dash).
+  The prompt of a builder has the common sections and the section `## A builder` of the role prompt, and the prompt of a judge has the common sections and the section `## A judge` (D-13081).
+  When the role prompt has no such section, has it 2 times or has it with no text, `agents` exits 2 with an error that names the section.
+  With `--main-folder` and a station brief, each prompt also has the title of each rule (the full form).
+  When the full form is more than 120,000 bytes, each prompt has 1 line that names the file `rules.md` of the brief folder in place of the titles (the short form).
   With `--main-folder`, the prompt of a role whose Skills cell has `skills/<name>` entries gets 1 line that starts with `Shared skills of your role:` and names each `SKILL.md` with its absolute path in that folder (the spec is the comment at `shared_skills`).
   `settings --settings <json> --story <id> [--plugin-root <dir>]` prints the settings with 1 `PreToolUse` entry (`matcher` `*`, the command `python3 "<plugin root>/hooks/story-station-hook.py"`, timeout 60; not added 2 times), `env.SOFA_STORY_STATION` `1` and `env.SOFA_STORY` `<id>`, and keeps each other key.
+  With `--adlc <file>`, it also sets `enabledPlugins` `false` for each plugin of the section 1 row `Story station plugins off`, `autoMemoryEnabled` `false` and `skillListingBudgetFraction` `0.002`.
+  `brief --adlc <file> --main-folder <dir> [--write]` prints the station brief: section 1, each rule of section 2 (a long rule only as its title), and section 5.
+  With `--write`, it also writes `<dir>/.sofa/briefs/<hash>/` with 1 file for each rule (the spec is the comment at `Brief`).
   A story id matches `^[A-Za-z0-9][A-Za-z0-9_-]*$`.
   `check --settings <json> --agents <json> [--rules <file>]` exits 0 only when the settings hold the hook entry and both env values, and the agents JSON has the 9 types and each type has a rule set (a key of `sets`, or an alias to a key) in the rules file (`--rules`, then `SOFA_STORY_STATION_RULES`, then `../references/story-station-rules.json`); else it prints 1 line for each fault and exits 1.
+  It also gives a fault for an agents JSON of more than 125,000 bytes and, with `--main-folder <dir>`, for a row `Story station plugins off` that names `sofa` or a plugin that a story role uses.
+  Exit 1 of `brief --write`: the folder cannot be used.
   Exit 2: bad input.
+  Exit 3 of `brief`: the ADLC file has not the sections or the rules that a brief needs.
   Tests: `../tests/test_story_station_cli.py`.
 
 ## Floor rule defaults
