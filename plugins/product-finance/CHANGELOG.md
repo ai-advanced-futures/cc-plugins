@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.16.13
+
+- `/product-finance:health-check` and `/product-finance:unit-economics` start `financial-analyst` as a forked helper skill, and wait for its files. Before, `health-check` could end before `health-check.json` was there, and `unit-economics` did the work of the helper in its own session. The helper has no `Bash`. The agent file `agents/financial-analyst.md` is gone.
+- Both commands have the new argument `continue`. A run that stopped for an answer does no work after a plain chat reply. When the answers are complete, type `/product-finance:health-check continue` or `/product-finance:unit-economics continue` to go on.
+- Before the helper starts, each command marks the output files of an earlier run. When the helper does not write a file, the command says so and takes no figure from the old file.
+- The rules for the result file of `unit-economics` are in `references/unit-economics-result-file.md`.
+
 ## 0.16.12
 
 - The description of 14 skills now says what the skill gives, when to use it ("Use when" with example requests), and which other skill to use for a near task. Before, most descriptions had 6 to 12 words and did not say when to use the skill. The description of `instrumentation-planner` did not change. No skill name and no skill body changed, so the user changes nothing.
