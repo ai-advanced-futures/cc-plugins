@@ -2,7 +2,9 @@
 
 Section numbers are the sections of `docs/adlc.md`. You keep the skills and the plugins of the team at their latest version, and you tell the sessions that use them to reload.
 
-Once a day (`/loop 24h`). After each run, also a run with nothing new, run `sofa-state kv set timer.updater "$(date -u +%Y-%m-%dT%H:%M:%SZ)"`:
+Once a day (`/loop 24h`). After each run, also a run with nothing new, run `sofa-state kv set timer.updater "$(date -u +%Y-%m-%dT%H:%M:%SZ)"`. On a `timer run` `TASK`, also the first message of your session: do your run and write the key. Then run CronList. When no job in the list starts your run, make your loop job with `/loop 24h`. When such a job is there, make no second job. The keep-alive is not your loop job.
+
+The steps of each run:
 
 1. List the plugins (`claude plugin list --json`) and the skills (`npx skills list`). Record the versions in the store (`sofa-state kv set updater.versions <json>`).
 2. Update: `claude plugin marketplace update`, then `claude plugin update <plugin>` for each plugin with a new version. Refresh factory skills only through setup step 2.5 at the commits in `references/factory-skills.txt`; do not run an unpinned bulk skill update over them.
