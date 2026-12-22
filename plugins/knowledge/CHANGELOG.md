@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.3.1
+
+- `kq.py page` prints more text of 1 page after a search hit. `kq.py page NODE --section HEADING` prints the full body of 1 section, cut at 4,000 characters of passage text. `kq.py page NODE --all` prints the whole page, cut at 12,000 characters of passage text. Headings are not in the count. The letters and the digits of HEADING are enough to find the section, so a caller types no character that a shell can run. A cut output says that it is cut. The output of `find` and `near` does not change (PLAN-STORY-1232).
+- `/knowledge:ask` can fetch at most 2 times for 1 question, and `/knowledge:ponder` at most 3 times, when the printed text of a page stops before the fact.
+
 ## 2.3.0
 
 - The generic knowledge graph can live on its own branch (`context/knowledge`), with no pull request for each learn. `/knowledge:setup` asks where to keep the graph, and for the branch it moves the graph: it pushes the branch, stops tracking the graph files, adds the ignore lines, and writes the key `branch` in `.claude/knowledge.json`. The person commits and merges that change. `/knowledge:learn` and `/knowledge:forget` save their changes to the branch as their last step, and ask first about changes that no learn saved. New hooks: the session start recommends `/knowledge:setup` until the person chooses, and syncs the copy of the graph; `EnterWorktree` makes the copy in a new worktree; the stop hook tells the session about changes that no learn saved. `CC_PLUGINS_KNOWLEDGE_KNOWLEDGE_BRANCH_ENABLED=0` turns these hooks off. `registry.add` now keeps the other keys of an entry.
