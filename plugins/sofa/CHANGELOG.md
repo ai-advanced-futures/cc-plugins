@@ -1,5 +1,10 @@
 # Changelog
 
+## 22.10.30
+
+- Fix: a session with another locale or another time zone no longer takes the merge lease from a merger that still runs. Before, the start time of a process was the text of `ps`, which changes with the locale and the time zone of the caller, so a caller could read a live process as gone. The start time has 1 form now, for example `2026-12-21T17:16:37Z`. The same fix applies to the gates, the attempts, the lock of `sofa-lifecycle`, the hook `merge-gate-guard`, and the running gate of the Board. A lease, an attempt or a gate that an older version wrote stays with its live process.
+- After the update, start the merger session and a running `sofa-board serve` fresh before the next merge. Code from before the update reads the new form as a gone process: the old hook of a running merger then does not guard the check helpers, and an old Board shows no gate.
+
 ## 22.10.29
 
 - The status check finds a live timer role that did not run in its period plus 60 minutes, sends it 1 `TASK`, and tells the troubleshooter when the role still does not run. Each timer role checks its job list after a `timer run`, and makes its loop job again only when the job is not there (PLAN-STORY-1319).
