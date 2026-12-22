@@ -85,6 +85,11 @@
 # The value always holds env.SOFA_SESSION_NAME=<session name> on a fresh start: the mod reads it
 # at session.start (the classic.* hooks do not run under managed settings).
 #
+# The watchdog pilot (PLAN-STORY-1154): on a fresh start, `sofa-state pilot settings` adds the 5 watchdog values to
+# the env object when `kv pilot.watchdog` names the session, and `sofa-state pilot mark` records the job after the
+# start. A failure of one of the 2 gives a warning and stops no start. A resume and a dry run write no mark.
+# DISPATCH_SOFA_STATE names another command in tests.
+#
 # A story station (ADR-0039): --story <story id> is valid only with --role
 # story-station, and not with --resume or --free-name. --role story-station with
 # --resume exits 2 and starts no session (issue 4506). A fresh start of
@@ -495,6 +500,8 @@ fi
 # only the exit code (STORY-386), because a resume passes no --settings.
 settings=""
 [ -n "$resume" ] || [ -z "$style" ] || settings="{\"outputStyle\":\"$style\"}"
+state_cmd="${DISPATCH_SOFA_STATE:-$(cd "$(dirname "$0")" && pwd)/sofa-state}"   # test variable
+pilot=0
 github_cmd="${DISPATCH_SOFA_GITHUB:-$(cd "$(dirname "$0")" && pwd)/sofa-github}"
 github_err="$(mktemp)"
 github_rc=0
@@ -659,6 +666,16 @@ import json, sys
 s = json.loads(sys.argv[1]) if sys.argv[1] else {}
 s.setdefault("env", {})["SOFA_SESSION_NAME"] = sys.argv[2]
 print(json.dumps(s, separators=(",", ":")))' "$settings" "$name")" || fail "could not add SOFA_SESSION_NAME to the settings"
+  # PLAN-STORY-1154: the watchdog values of the pilot, before the check of a story station, so that the check and a
+  # dry run see the final value. `pilot settings` is read-only and prints the value as it came for each other session.
+  pilot_rc=0
+  pilot_settings="$(cd "$cwd" && python3 "$state_cmd" pilot settings --station "$name" --settings "$settings")" || pilot_rc=$?
+  if [ "$pilot_rc" -ne 0 ] || [ -z "$pilot_settings" ]; then
+    echo "dispatch.sh: warning: sofa-state pilot settings failed (exit $pilot_rc); $name starts with no watchdog pilot value" >&2
+  elif [ "$pilot_settings" != "$settings" ]; then
+    settings="$pilot_settings"
+    pilot=1
+  fi
   # A story station (ADR-0039): the hook entry and the env values in --settings, the
   # --agents JSON of the 9 role subagents, and a check of both before the start.
   agents_json=''
@@ -792,6 +809,11 @@ if [ -n "$resume" ] && [ "${id:0:8}" != "$job" ] && [ "${id:0:8}" != "${resume:0
     echo "dispatch.sh: Claude Code started a copy $id in place of session $job, because the session still ran, and the stop of the copy failed (${stopped:-no output}). The copy still runs with no --settings: stop it now with \`claude stop ${id:0:8}\`." >&2
   fi
   exit 3
+fi
+# PLAN-STORY-1154: the mark that this job started with the watchdog values. A failure does not change the start.
+if [ "$pilot" -eq 1 ]; then
+  (cd "$cwd" && python3 "$state_cmd" pilot mark --station "$name" --job "${id:0:8}" --settings "$settings") > /dev/null \
+    || echo "dispatch.sh: warning: no start mark for $name; a cancel of this session stays held" >&2
 fi
 if [ -z "$resume" ]; then
   sort_rc=0
