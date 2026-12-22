@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.10.39
+
+- The hook of a story station permits a builder or a judge a command that only names `dispatch.sh`, for example as an argument of an edit script or in the text of a page. It reads the command with a closed grammar, and each command outside the grammar that it refused before stays refused (PLAN-STORY-1240).
+
 ## 22.10.38
 
 - In a story station, a read-only helper such as `knowledge:reader-s` can run `kq.py page`, the page fetch of `/knowledge:ask` and `/knowledge:ponder`. The hook refused the command before, and the answer was then partial (PLAN-BUG-44).
