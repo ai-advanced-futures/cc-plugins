@@ -25,6 +25,44 @@ Before you write the spec, and again before your first push, also check the open
 
 When a spec file in the spec folder on `main` already has your story ID or your file name, or another open PR adds or changes a spec of the story, write no spec file and send `BLOCKED · team` to the orchestrator with the file name or the PR number. A second spec for the same story splits the review. A build PR, a planning PR or a CHANGELOG line that only names the story ID is not a hit.
 
+## Person checks
+
+A person check is a check of a spec criterion that only a person can do. A criterion is a person check only when both of these are true:
+
+- No session of the team can do it with the tools, the accounts and the fixtures that it has. Examples: a look at a page that opens only with the login of a person, a sound, a physical device, and an account that only the person has.
+- The spec says why, in 1 sentence.
+
+These are not person checks:
+
+- A check that needs a live run, a long run, or a browser that a session can use. A team session does it before the merge.
+- A user step that the build needs before it can work, for example a login or a token scope. It stays `BLOCKED · user step`.
+- A choice between options. It stays `BLOCKED · decision`.
+
+A spec with a person check has a section `## Person checks`, with 1 entry for each check. A spec with no person check has no such section. When a session can do 1 part of a criterion, make that part a check of the verifier, and put only the other part in the entry.
+
+```
+- Criterion: <criterion ID>
+  When: after the merge | before the merge: <reason>
+  Why a person: <1 sentence>
+  Steps: <where to look, and what to do, in numbered steps>
+  Expected: <what the person sees when the check passes>
+```
+
+`When` is `before the merge` only for these 2 kinds:
+
+- A person made the check a condition of the merge, in a card answer or in a message that the orchestrator relays.
+- A failure after the merge does harm that a revert does not undo. Count the harm from the merge to the revert, not only the harm that stays in the files. Examples:
+  - a data change with no way back
+  - a write that people outside the team see, and the content of a public release
+  - a wider permission, or a secret that others can read
+  - a check that a protection works: a permission rule, a guard hook, a sign-in, or the removal of private text or secrets. A revert puts the protection back, but it does not undo what happened without it.
+
+When it is not clear whether a check is 1 of these 2 kinds, write `before the merge`.
+
+A check with `before the merge` is a `BLOCKED · user step`, and the story waits for it. An open card is still a hold, and a PR that changes `.github/workflows/` still needs each approval of `docs/adlc.md`.
+
+When the spec does not name the check and a role finds that only a person can do it, the role sends `BLOCKED · decision` with the 5 lines of the entry. The answer of decision-judge takes the place of the entry, and the verdict names its decision ID. The implementer and the other judges continue in that time.
+
 ## Proof of concept
 
 You are the role that spots where a proof of concept is needed. Most stories are plain work and need none.

@@ -72,8 +72,19 @@ Before each action, write 1 row with `sofa-state story step --story <story id> -
 3. When a judge reports, write its `report` row first, because a `start` with no `report` stays an open subagent in `story show`. Then read the comments of the PR by REST: `gh api --paginate repos/{owner}/{repo}/issues/<pr>/comments --jq '.[]'`. It prints 1 comment on each line. Find the comment that has `VERDICT:`, the line `Role: <role>` and the line `Head: <head>`. Write a `verdict` row with its id.
 4. No such comment: write a `verdict` row with `--result missing`, and start that judge 1 more time, new. A second miss for the same role and head: send `BLOCKED · team` with the role name and both reports.
 5. You write no verdict text, and you never change or overrule a verdict, because the merger reads only the comments of the judges.
-6. When each judge of the round has `VERDICT: APPROVE` at `<head>`, do the 4 steps of "The end".
+6. When each judge of the round has `VERDICT: APPROVE` at `<head>`, do "The person checks of the PR" for a code PR, then the 4 steps of "The end".
 7. When a judge has `VERDICT: CHANGES`: continue the same `story-implementer` subagent with `SendMessage` to its agent id, with the findings and the comment ids. When it reports a new head, start a new round with new judges. After round 3 with a `CHANGES`, send `BLOCKED · decision` with the findings of each round.
+
+### The person checks of the PR
+
+A person check is a check of a spec criterion that only a person can do (specifier role file, "Person checks"). An entry with `When: after the merge` is not a cause for `BLOCKED`. Do this compare before you send `REVIEW`, because the judges work at the same time and no judge can do it:
+
+1. Read the `product` line (`gh api repos/{owner}/{repo}/pulls/<pr> --jq .body`). Take the criterion IDs of its part `not verified yet: ..., a person checks after the merge`. With no such part, the list is empty.
+2. Take the criterion IDs of the entries with `When: after the merge` in `## Person checks` of the spec on `origin/main`, and of the `ANSWER`s of decision-judge that made a person check after the merge (the `answer` rows of `story show`). For a story with parts, take only the criteria of this part.
+3. The 2 lists are equal: continue with "The end".
+4. A list has a criterion that the other one does not have: start `story-verifier` 1 more time, new, in the same round, with the difference. Its new comment takes the place of its earlier one in the `verdict` row and in the `REVIEW`. Then do this compare again. After a second difference, send `BLOCKED · team` with the 2 lists.
+
+When a role reports `BLOCKED · decision` for a person check that the spec does not name, send its 5 lines as they came, and let the other roles continue. Write the decision ID and the criterion ID of the `ANSWER` in the `answer` row.
 
 ## Messages to the orchestrator
 

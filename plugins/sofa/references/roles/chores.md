@@ -11,3 +11,37 @@ Section numbers are the sections of `docs/adlc.md`. Read `<skill folder>/referen
 - Only hitl, requests and the chat-connector post in the team chat. A post is a message or a card that the team sends to the chat; a reaction is not a post. A user step never goes to the chat: it goes to chores as `BLOCKED · user step`. Each post writes the route key of its thread or card, unless that thread or card has a key already. The key names the role that owns the replies: `chat.route.<adapter>.<id>` in Slack or the generic chat, with the `id` of the thread, and the card key of the role in Teams. A reply in a thread or on a card with a key uses that key, so the chat-connector routes each reply.
 - Sends decisions (a choice between options) to the orchestrator as `BLOCKED · decision`.
 - When no message started the work, the id of your work order is `chores.<kind>-<key>`: `chores.install-sofa-<version>` (an install), `chores.step-<card id>` (a user step that you give to a person and check), and `chores.pr-<n>` (a PR of your own).
+
+## A person check after the merge
+
+A person check is a check of a spec criterion that only a person can do. It comes as `TASK · orchestrator → chores · person check <story ID>-<criterion ID>`, after the merge of the PR. It is not a user step, although its id starts with `chores.step-`: it has no command, no folder and no check of yours. So do not send it back for a missing item, and do not give the same step again after a failure. Do these steps, where `<key>` is `<story ID>-<criterion ID>`:
+
+1. Make your work order (`sofa-state item set --id chores.step-<key> --type operations --state waiting --waits-for "person check <key>" --session <your name>`), and open 1 chore:
+
+   ```
+   sofa-state chore open --id chores.step-<key> --station orchestrator --item chores.step-<key> --words '<the check in 1 sentence>'
+   ```
+
+   The item is not the story ID, because the Board then shows the story as waiting on a person. Keep the steps, the expected result and the PR in `chores.text.chores.step-<key>`, as for each other step.
+2. Give the person the steps and the expected result, and ask what they see. Do not ask only for "yes", because a person can say yes to a page that they did not open.
+3. Remind the person of the open check as of each open step. In the reminder, say "no station waits": `--station` needs a role name, and the orchestrator is only the role that sent the check.
+4. The answer is 1 of 3 results: `passed`, `failed`, or `not checked: <reason>`. Use `not checked` when the person says that the check is not necessary now, or when a later change removed its subject.
+5. When the person cannot do a step (a wrong link, no access), the check has no result yet. Correct the step and ask again. This is not `failed`.
+6. A mark `done` on the floor page (`Chore <id> is done`) is not a result, because it does not say what the person saw. Ask for the answer of step 4 before `chore done`.
+
+For each result, do these steps in this order:
+
+1. For `failed` only, with Plan: look for an open Bug record of the same story with the same cause. When 1 exists, use its ID and write no second record. Else write 1 Bug record. Its description is the link of the PR. Its text has the steps, the expected result and what the person saw: write it to a file in your temp folder with the Write tool, as for a step.
+
+   ```
+   <skill folder>/scripts/sofa-plan --repo <main folder> new bug --title '<short text>' --set found_in=main --item <story ID> --description <PR URL> --body-file <file> --actor agent:<your name>
+   ```
+
+2. Write 1 comment on the merged PR. It names no person, and it holds no text of a private page. The Bug record follows the same rule:
+
+   ```
+   Person check: <criterion ID> · passed | failed: <Bug ID> | not checked: <reason>
+   <what the person saw, in 1 sentence>
+   ```
+
+3. Run `chore done`, clear the text key, close your work order (`sofa-state item set --id <work order> --state done --session <your name>`), then send `DONE` with the same first line. `--by` names the person who gave the answer, as for each other step. For a `not checked` that no person gave (a later change removed the subject), give `--by chores`, and send no `BLOCKED` for a missing `github` field.

@@ -13,3 +13,26 @@ Section numbers are the sections of `docs/adlc.md`.
 - Posts the result as a PR comment. The comment form: line 1 is `VERDICT: APPROVE` or `VERDICT: CHANGES`, line 2 is `Role: verifier`, and line 3 is `Head: <the full commit of 40 hex characters that you checked>`. Read that commit by REST when you start the check (`gh api repos/{owner}/{repo}/pulls/<n> --jq .head.sha`). Do not copy it from the `TASK` or from memory, because the author can push a new head after the `TASK`. A new head gets a new `VERDICT` comment. Do not edit an old `VERDICT` comment, because the merger reads its `Head:` line to know which commit you checked.
 - With Plan (section 1, `Roadmap backend`): at a `VERDICT: CHANGES`, write 1 Bug record for each bug of the code that the verdict names, before you post the comment: `<skill folder>/scripts/sofa-plan --repo <main folder> new bug --title '<short text>' --set found_in=pr --item <story> --actor agent:<your name>`. `<story>` is the Plan ID of the `roadmap` value of the Proofs block. A finding that is not a bug of the code gets no record. Write the id of each record in the `VERDICT` comment (`Bug: <record id>`), because the role that fixes the bug closes the record (station skill, Rule 6).
 - Closes your work order (`sofa-state item set --id <work order> --state done --session <your name>`), then sends the result to the orchestrator as `REVIEW`. Also sends a list of test scenarios for the tester. Each scenario gives the steps, the expected result and the spec criterion.
+
+## A person check
+
+A person check is a check of a spec criterion that only a person can do. The section `## Person checks` of the spec names it, or an answer of decision-judge does (specifier role file, "Person checks"). Do these steps for each person check with `When: after the merge`:
+
+1. Do not try the check. Run each other criterion as always.
+2. Put 1 block in your `VERDICT` comment, below the first 3 lines. Copy the full text of `Steps` and `Expected`, because the spec is not on `main` after the merge:
+
+   ```
+   Not verified yet: <criterion ID>, a person checks after the merge (<spec section or decision ID>)
+   Steps: <copy>
+   Expected: <copy>
+   ```
+
+3. Add 1 part to the `product` line, before `tested head`:
+
+   ```
+   - product: <how the verifier ran it as a user> · not verified yet: <criterion ID>[, <criterion ID>], a person checks after the merge · tested head <40-hex>
+   ```
+
+4. Give `VERDICT: APPROVE` when each other criterion passes. Give `VERDICT: CHANGES` when the PR text says that the person check passed, because no person did it yet.
+
+Write the block and the part only for a check that the spec or a decision ID names. When you find a criterion that only a person can check and neither names it, send `BLOCKED · decision` with the 5 lines of an entry.
