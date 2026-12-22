@@ -1,5 +1,13 @@
 # Changelog
 
+## 22.10.32
+
+- A story station starts with a smaller context. Its start prompt has a station brief: the values, the rules and the message format of `docs/adlc.md`, with a long rule only as its title and its file. The station does not read the full file, and each role gets the title of each rule. The prompt of a builder role has only the builder rules of the role prompt, and the prompt of a judge has only the judge rules. The memory of Claude Code is off in a story station, and `sofa-plan` gives it shorter JSON answers.
+  
+  The new optional row `Story station plugins off` of section 1 names plugins that a story station starts without. No row means that each plugin stays on.
+  
+  2 new stops of a start. (1) The row names `sofa`, a plugin that a story role uses, or a name that is not `<plugin>@<marketplace>`: change the row as the error says. (2) `.sofa` or `.sofa/briefs` of the main folder is a link or a file, or a file of the station brief has another text: remove the path that the error names, and start again.
+
 ## 22.10.31
 
 - Each role makes its loop job with a prompt that names its own run, so a loop tick does no work outside the role. A role that finds an old loop job with no such prompt makes the right job and deletes the old one. The prompt of support keeps its limit on public issue text (PLAN-STORY-1328).
