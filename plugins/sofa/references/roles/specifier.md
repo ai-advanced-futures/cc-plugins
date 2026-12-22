@@ -25,6 +25,31 @@ Before you write the spec, and again before your first push, also check the open
 
 When a spec file in the spec folder on `main` already has your story ID or your file name, or another open PR adds or changes a spec of the story, write no spec file and send `BLOCKED · team` to the orchestrator with the file name or the PR number. A second spec for the same story splits the review. A build PR, a planning PR or a CHANGELOG line that only names the story ID is not a hit.
 
+## Live runs
+
+A live run is a check of a spec criterion that needs 1 of these 2:
+
+- A live Claude Code session: `claude -p`, `claude --bg`, or an interactive `claude` in a tmux server. A slash command or a skill that must run in a session is of this kind.
+- A tool of an MCP server. A look at a web page with the Playwright tools is of this kind.
+
+The hook of a story station refuses these 2 kinds to each judge, so a session of the verifier outside the station does them before the merge.
+
+These are not live runs:
+
+- A test suite, a script, a long run, or `claude plugin test`.
+- A check that a script or a fixture can show as well as a session can. Write the script in the spec, because a live run costs tokens and time.
+- A command that the hook refuses for another reason, for example its form. It stays `BLOCKED · team`, and nobody runs it in another session to go past the hook.
+- A check that no session can do ("Person checks" below).
+
+A spec with a live run has a section `## Live runs`, with 1 entry for each check. A spec with no live run has no such section. When only 1 part of a criterion needs a live run, write that part as its own entry, and leave the other part to the verifier of the station.
+
+```
+- Criterion: <criterion ID>
+  Why not the station: a Claude Code session | an MCP tool: <name>
+  Steps: <the fixture, the command or the prompt, in numbered steps>
+  Expected: <what the transcript, the file or the page shows when the check passes>
+```
+
 ## Person checks
 
 A person check is a check of a spec criterion that only a person can do. A criterion is a person check only when both of these are true:

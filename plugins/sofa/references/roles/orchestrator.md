@@ -151,10 +151,94 @@ When the `DONE` of chores says `failed: <Bug ID>`, send the planner a `TASK` for
 
 Do this only when section 1 of `docs/adlc.md` has the row `Story stations` with the value `on`. Else no story gets a story station, and each other rule of this file stays as it is. With `on`, a story station replaces the implementer and the 4 review roles of 1 story (`references/roles/story-station.md`, ADR-0039). For a story with a story station, this section, with its subsections, replaces the bullets "As soon as a story is `ready`" and "Send each code PR to a reviewer" of "Work", the busy rule of 30 minutes of "Status check", and the bullet "Do not stop or delete a free session".
 
-- Start: `<n>` is the number at the end of the story id with no leading zero (`PLAN-STORY-1206` gives `1206`, `STORY-07` gives `7`), so the session name names the story: `<prefix>-story-station-1206`. Only when a live session has that name (a story of another id form with the same number), take a free name with `<skill folder>/scripts/dispatch.sh --adlc docs/adlc.md --role story-station --free-name` and use its number. Then run `<skill folder>/scripts/dispatch.sh --adlc docs/adlc.md --role story-station --n <n> --story <story id> --prompt-file <file>`, with the start `TASK` after the line `First message:`: the story id, the spec path or `no spec`, the PR number when a PR exists, and `tester: yes` or `tester: no`.
+- Start: `<n>` is the number at the end of the story id with no leading zero (`PLAN-STORY-1206` gives `1206`, `STORY-07` gives `7`), so the session name names the story: `<prefix>-story-station-1206`. Only when a live session has that name (a story of another id form with the same number), take a free name with `<skill folder>/scripts/dispatch.sh --adlc docs/adlc.md --role story-station --free-name` and use its number. Then run `<skill folder>/scripts/dispatch.sh --adlc docs/adlc.md --role story-station --n <n> --story <story id> --prompt-file <file>`, with the start `TASK` after the line `First message:`: the story id, the spec path or `no spec`, the PR number when a PR exists, `tester: yes` or `tester: no`, and then the line of the live runs. A live run is a check of a spec criterion that needs a live Claude Code session or a tool of an MCP server (specifier role file, "Live runs").
+
+  ```
+  live run: <criterion ID>[, <criterion ID>]
+  live run: none
+  ```
+
+  Copy the IDs from the section `## Live runs` of the spec. With `no spec`, use the test of the specifier role file on the criteria of the story. A replacement station gets the line with the live criteria of its key `live.<story ID>`, and 1 line `returned: <entry>` for each returned entry of the key ("The live runs of a station"). With no key, give it the same line again.
+- A station whose start `TASK` names a live criterion: do "The live runs of a station".
 - The messages of a story station are only `BLOCKED` and `REVIEW` for its story, its ready message at start, and the reply to a `STATUS`. Route a `BLOCKED` by its tag, as for each role ("Work"). Send each `ANSWER` back to the station.
 - On `REVIEW` of a station: do "A station that waits for its merge". After the merge result, do "The end of a merged story" or "A refused merge". The merge result does not go to the station, because its session is stopped.
 - Stuck check: at each status check, run `sofa-state story stuck --limit-min 45`. A station on a line of its output gets 1 `STATUS`. When it is on a line again at the next status check, give it a fresh restart with the same `--story`: the new session reads the store (`sofa-state story show`) and continues the story. A waiting station is never on a line, because its last row is `wait`.
+
+### The live runs of a station
+
+The hook of a story station refuses a live run to each judge. So the team verifier does it: a session of the role `verifier` outside the station (verifier role file, "A live run for a story station"). The merge waits for its result, and the station does not wait. A test PR gets no live run.
+
+Keep 1 key for each story with a live run:
+
+```
+sofa-state kv set live.<story ID> '<live criteria or none> · returned <entries or none> · run <head or none> · result <comment ID or none> · review <pr> <head> or none'
+```
+
+- Live criteria: the criteria that the team verifier must check.
+- Returned entries: the criteria that the team verifier gave back. An entry is `<criterion ID> <station|before|after|passed> <decision ID or none> <comment ID> <head or none>`, and a comma is between 2 entries. The head is the commit of a person check: with `before`, the head that chores has now, or `none` after a failed check; with `passed`, the head that the person checked. For the other words, it is `none`. A returned criterion is a live criterion again only when its answer says so.
+
+Start the live run:
+
+1. When you start a station whose start `TASK` names a live criterion, write the key with `returned none`, `run none`, `result none` and `review none`. When the story has a key with a value, keep it: this is a replacement station.
+2. At each status check, for each key of `sofa-state kv list --prefix live.` that has a live criterion, read `sofa-state story show --story <story ID> --json`. Take the PR and the head of the last `start` row with the role `story-verifier`. When its head is empty, read the head by REST.
+3. When that head is not the `run` head of the key, choose a session of the verifier with the steps of "A second session of code-quality and of the verifier" (`review open`), and send it this `TASK`. Then write the head in the `run` field, and set the `result` field to `none`.
+
+   ```
+   TASK · orchestrator → <verifier> · PR-<n>-live: live run for <story ID>
+   Head: <40-hex>
+   Criteria: <criterion IDs>
+   Spec: <path on main>, section "Live runs" | comment <VERDICT comment ID>
+   ```
+
+   Name all live criteria of the key and no returned criterion, also when only 1 is new, because the merge needs 1 comment with all of them. The `Spec:` line names the comment of the verifier of the station for a criterion that the spec does not mark.
+4. After the merge, or when the story stops, set the key to an empty value.
+
+A head that only merges `main` and starts no judge round needs no new live run. The rules of the merger for such a head apply to each role of its `TASK`, so also to `live-verifier`.
+
+Decide if a `REVIEW` of a station is complete:
+
+- On a `REVIEW` or a `BLOCKED` of the team verifier, write the ID of its line `Comment: <comment ID>` in the `result` field. Take the ID only from a message of the session that got the `TASK` of step 3. Do not search the PR for a comment with `Role: live-verifier`, because a judge of the station can post one by mistake.
+- The criteria of a `REVIEW` are the live criteria of the key and the criteria of its `Live run:` line, together. So a criterion of the key counts also when the line says `Live run: none`. A `Kind: test PR` has none.
+- A `REVIEW` that names a returned criterion in its `Live run:` line is older than the return. It is not complete, and it starts no new run. Wait for the next `REVIEW` of the station.
+- A `REVIEW` is not complete while the key has an entry with `before`, also when it has no criteria.
+- In each other case, a `REVIEW` with no criteria is complete.
+- In each other case, a `REVIEW` with criteria is complete only when the `result` field has a comment ID, and that comment of the team account has `VERDICT: APPROVE`, `Role: live-verifier`, the head of the `REVIEW` in `Head:`, and each of these criteria in `Criteria:`.
+
+When the `REVIEW` is complete, send the `TASK` to the merger, and add `live-verifier <comment id>` to its verdicts when the story has a live criterion.
+
+When it is not complete:
+
+1. Write the PR and the head in the `review` field, and add each criterion that is not in the key to its live criteria. Make the key when the story has none.
+2. When you sent no run for this head and these criteria, send it now (step 3 of the start).
+3. Look at the key again when the result comes and at each status check, and send the `TASK` to the merger when the `REVIEW` of the `review` field is complete.
+
+After the result:
+
+- `APPROVE`: send nothing to the station.
+- `CHANGES`, and the station is live: send `TASK · orchestrator → <station> · <story ID>: live run changes`, with the comment ID.
+- `CHANGES`, and the station is stopped: start a fresh station as "A refused merge" says, with the comment ID as the cause.
+
+The team verifier returns a criterion with a `BLOCKED`. Route it by its tag. The answer gives the next step:
+
+| Answer | Next step |
+|---|---|
+| The check is a live run, with other steps, or its cause is gone | Send the `TASK` of step 3 again for the same head, with the steps of the answer. The criterion stays a live criterion |
+| The check is not a live run | Return the criterion to the station, with `station` |
+| A person checks after the merge | Return the criterion to the station, with `after` |
+| A person checks before the merge | Do "A person check before the merge" below |
+
+A person check before the merge:
+
+1. Move the criterion to an entry with `before` and the head of the PR, and send chores the check for that head as a `BLOCKED · user step`.
+2. When chores reports `passed`, return the criterion to the station, with `passed` and the head that the person checked.
+3. When chores reports `failed`, keep the entry at `before`, and set its head and the `review` field to `none`. Then do the `CHANGES` item above, with the report of chores in place of the comment ID.
+4. On the next `REVIEW` with a new head, for each entry with `before` and the head `none`, send chores the check again for the new head, and write that head in the entry. Without this step the merge waits with no end, because no other rule starts the check again.
+5. When the station sends `BLOCKED · user step` for a new check of an entry with `passed`, change the entry to `before` with the new head, and do these steps again from step 2.
+
+To return a criterion to the station:
+
+1. Move the criterion from the live criteria of the key to an entry with the word of the answer, the decision ID, the comment ID and the head. Set the `review` field to `none`, so that the result of another criterion does not start the merge. Keep the `result` field.
+2. Send `TASK · orchestrator → <station> · <story ID>: criterion back <criterion ID>`, with the entry. When the station is stopped, start a fresh station as "A refused merge" says, with this `TASK` as the cause.
 
 ### A station that waits for its merge
 
@@ -162,12 +246,12 @@ A waiting station is a story station that you stopped after its `REVIEW`, while 
 
 Do these steps in this order, because a stopped station with no registration loses its claim and gets a restart:
 
-1. Send the `TASK` to the merger at once, with the PR, the head, and the 4 `VERDICT` comment ids of the `Verdicts:` line (2 ids and `test PR` for a `Kind: test PR`). With a hold on the PR ("A stopped merger"), send no merge `TASK` until the hold ends, but do steps 2 to 4 at once.
+1. Send the `TASK` to the merger at once, with the PR, the head, and the 4 `VERDICT` comment ids of the `Verdicts:` line (2 ids and `test PR` for a `Kind: test PR`). When the `REVIEW` is not complete ("The live runs of a station"), hold only this `TASK`, and do steps 2 to 4 at once. With a hold on the PR ("A stopped merger"), send no merge `TASK` until the hold ends, but do steps 2 to 4 at once.
 2. Run `<renew> add --story <ID> --station <station>`. When it fails, run it 1 more time. When it fails again, leave the station live, because its Cron task still renews the claim, and send a `TASK` to the troubleshooter with the output.
 3. Check that the last row of `sofa-state story show --story <ID>` is `wait` with the result `merge`, and that the session is not `busy` in `claude agents --json`. Else leave the station live, and do this step again at the next status check.
 4. Run `claude stop <job id>`, and check that the session and its process ended (the job id and the check as "PAUSE now", step 4). A failed stop goes to the next status check.
 
-Give a waiting station no restart, no `STATUS` and no `TASK`: only "A refused merge" and a test PR start it again. When a status check finds a registered station live and you did not start it, do steps 3 and 4 again: the scheduler can start a station whose last turn ended with an API error. A waiting station uses no place of the Count of its role. When it must start again and the Count is full, keep its registration and start it when a place is free.
+Give a waiting station no restart, no `STATUS` and no `TASK`: only "A refused merge", a test PR, and "The live runs of a station" (a `CHANGES` or a returned criterion) start it again. When a status check finds a registered station live and you did not start it, do steps 3 and 4 again: the scheduler can start a station whose last turn ended with an API error. A waiting station uses no place of the Count of its role. When it must start again and the Count is full, keep its registration and start it when a place is free.
 
 A station with an older role file has no `Worktree:` line in its `REVIEW`. Take the PR from its `message` row, the branch from the PR, and the worktree from `git worktree list`.
 
@@ -175,7 +259,7 @@ A station with an older role file has no `Worktree:` line in its `REVIEW`. Take 
 
 Do this after the merge result `merged <sha>` of the merger, and when a start or a status check finds the merged PR of a waiting station. Take the values from the `REVIEW`, or from its copy in the store: the last `message` row of `sofa-state story show --story <ID>` and the work order `<ID>-station`. Each step is safe to repeat, so after a stop begin again at step 1.
 
-1. Read `gh api repos/{owner}/{repo}/pulls/<n>`. Continue only when `merged` is `true`. Take `merge_commit_sha`, `head.sha` and `merged_at`. For a code PR, also do "A person check after the merge" now, before step 3 can end these steps.
+1. Read `gh api repos/{owner}/{repo}/pulls/<n>`. Continue only when `merged` is `true`. Take `merge_commit_sha`, `head.sha` and `merged_at`. For a code PR, also do "A person check after the merge" now, before step 3 can end these steps, and set a key `live.<ID>` that has a value to an empty value.
 2. When the session of the station is still live, stop it as step 4 of "A station that waits for its merge" says.
 3. With `tester: yes` and a merged code PR, do "A test PR" in place of the next steps.
 4. Release the claim for the station (only when the `Roadmap backend` is `plan`): `sofa-plan --repo <main folder> release <TYPE> <N> --actor agent:<station> --claim-token-file <token file> --request-id <ID>-station.release --json`. For a story with parts, the request id ends with `.part-<k>`. When Plan answers `work has no claim`, continue.
@@ -231,7 +315,7 @@ The `scheduler` restarts the sessions that stopped on an API error (section 8). 
 - For an open item that the scheduler did not restart in 15 minutes (section 8).
 - A restart that the operator asks for on the floor page: hitl sends the line `Restart the stopped session <name> of the <role> station.` (STORY-464). Do a fresh restart of that session (see "A fresh restart"). If it is live, do nothing and tell hitl that it runs.
 
-If `sofa-state kv get reload.pending` prints names, do a fresh restart of each free live session of that list (see "A fresh restart"). Then write the list again without the names that you restarted and without the stopped sessions. Why: the next start of a stopped session loads the latest skills. The check sends no other messages to the sessions, except the `TASK`s of the 3 bullets below and of the merged PR check, because each message interrupts the work of a session. The colour check, the backup check, the follow-up check and the timer role check can each send 1 `TASK`, and the follow-up check can start chores for its `TASK`. The chat check can restart the `chat-connector` and send chores 1 user step. The claim renewal check can send chores 1 user step and the troubleshooter 1 `TASK`.
+If `sofa-state kv get reload.pending` prints names, do a fresh restart of each free live session of that list (see "A fresh restart"). Then write the list again without the names that you restarted and without the stopped sessions. Why: the next start of a stopped session loads the latest skills. The check sends no other messages to the sessions, except the `TASK`s of the 3 bullets below and of the merged PR check, because each message interrupts the work of a session. The colour check, the backup check, the follow-up check and the timer role check can each send 1 `TASK`, and the follow-up check can start chores for its `TASK`. The chat check can restart the `chat-connector` and send chores 1 user step. The claim renewal check can send chores 1 user step and the troubleshooter 1 `TASK`. The keys `live.` ("The live runs of a station") can give a verifier 1 `TASK` and the merger 1 `TASK` for each story.
 
 - For each `left over: <id>` line in a `DONE · ready`, send that session 1 `TASK` for each id: continue it (with the branch, the PR and the worktree of `sofa-state item list --session <name> --json`), or close it as `cancelled` when the work is gone. Write no row yourself.
 - Lost messages. Note the UTC time now, in the form `YYYY-MM-DDTHH:MM:SSZ`. Run `sofa-state kv get delivery.check`, then `sofa-state item list --json`. Each row whose `waits_for` starts with `message not delivered: `, and whose `updated_at` is the same as or newer than the stored time (each such row when the key has no value), is a message that its session could not send (station skill, Rule 4). Read the message from the row, and from the `VERDICT` comment or the PR comment of its PR. Act on it as on the message. Write no row of that session. Then run `sofa-state kv set delivery.check <the UTC time from before item list>`.

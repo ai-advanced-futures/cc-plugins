@@ -21,7 +21,7 @@ Section numbers are the sections of `docs/adlc.md`. A story station is 1 session
 2. Make your work order: `sofa-state item set --id <story id>-station --state "in progress" --type feature --session <your name>`. When a row of that id exists, give `--take-over` too, and also `--reopen` when the row is closed.
 3. Run `sofa-state story show --story <story id> --json`.
    - It has rows: you replace a station that stopped. Continue at the next step that the rows and the PR give (the last row, the open role subagents, the round, the last head, the verdict of each judge at that head, and the last `next` text). Never start the story again from the first step.
-   - The last row is `wait` with the result `merge`: you replace a station that stopped at `REVIEW`. The `TASK` gives the reason of your start, and your first step is the step that this reason needs. For a conflict, a red check or a finding, it is `story-implementer`. For new verdicts, it is a new round with 4 new judges. For a `PR-<n>-prep` `TASK`, it is `story-implementer` with the text of that `TASK`. For the merge result `merged <sha>` with `tester: yes`, it is `story-tester`. Do not repeat a complete implementer step, a judge round at an old head, or the open of the PR.
+   - The last row is `wait` with the result `merge`: you replace a station that stopped at `REVIEW`. The `TASK` gives the reason of your start, and your first step is the step that this reason needs. For a conflict, a red check or a finding, it is `story-implementer`. For new verdicts, it is a new round with 4 new judges. For a `PR-<n>-prep` `TASK`, it is `story-implementer` with the text of that `TASK`. For the merge result `merged <sha>` with `tester: yes`, it is `story-tester`. For a `live run changes` or a `criterion back`, it is the step of "The live runs of the story". Do not repeat a complete implementer step, a judge round at an old head, or the open of the PR.
    - It has no rows: this is the first station of the story.
 4. Enter the worktree of the story before a role starts, because a background session refuses each write of its subagents until the session calls `EnterWorktree` (station Rule 3).
    - A story with a branch (the PR of the `TASK`, or a row of `story show`): run `sofa-worktree add --repo <main folder> --branch <branch>`, then call `EnterWorktree` with the path of the last line of its output (station Rule 3).
@@ -62,7 +62,7 @@ Before each action, write 1 row with `sofa-state story step --story <story id> -
 - A story with a merged spec: `story-implementer` makes the PR. Then the 4 judges `story-reviewer`, `story-verifier`, `story-security` and `story-code-quality`, each new, all at the same time.
 - Start `story-specifier`, `story-architect` or `story-designer` first only when the `TASK` says that the story has no spec (`no spec`) or needs a design answer.
 - Start `story-tester` after the merge only when the `TASK` says `tester: yes`. Give it the test scenarios of the report of `story-verifier`. Its PR is a test PR: start `story-reviewer` and `story-verifier` new on it, as in the judge round below.
-- Start each role with the `Agent` tool and its type (`subagent_type: story-<role>`). Give no `name` and no `team_name`: a named subagent runs as a teammate, and the hook then sees its name, not its type, and refuses each of its calls. Use the agent id of the result. In a background session each `Agent` call runs in the background, and its result comes as a notification. Give the role 1 task: the story id, the spec path, the PR number and the head when they exist, and the step.
+- Start each role with the `Agent` tool and its type (`subagent_type: story-<role>`). Give no `name` and no `team_name`: a named subagent runs as a teammate, and the hook then sees its name, not its type, and refuses each of its calls. Use the agent id of the result. In a background session each `Agent` call runs in the background, and its result comes as a notification. Give the role 1 task: the story id, the spec path, the PR number and the head when they exist, and the step. Give `story-implementer` and `story-verifier` the `live run:` line of your start `TASK` too, and give `story-verifier` each returned entry.
 - Each judge starts new for each round, with a fresh context. Never continue a judge, because a judge with the context of an earlier round is not a fresh check.
 
 ## A judge round
@@ -86,18 +86,47 @@ A person check is a check of a spec criterion that only a person can do (specifi
 
 When a role reports `BLOCKED · decision` for a person check that the spec does not name, send its 5 lines as they came, and let the other roles continue. Write the decision ID and the criterion ID of the `ANSWER` in the `answer` row.
 
+### The live runs of the story
+
+A live run is a check of a spec criterion that needs a live Claude Code session or a tool of an MCP server (specifier role file, "Live runs"). The hook refuses both to each role of the story. So the team verifier does it: a session of the verifier outside your station, that the orchestrator starts. You do not wait for it, because only the `TASK` to the merger needs its result.
+
+- `story-verifier` does not try a criterion of the `live run:` line. Its comment names each one with this line, and the line is not a cause for `CHANGES` or for `BLOCKED`:
+
+  ```
+  Not verified yet: <criterion ID>, the team verifier checks before the merge (<spec section>)
+  ```
+
+- Copy the criterion IDs of these lines to the `Live run:` line of your `REVIEW`. With no such line, write `Live run: none`.
+
+On `live run changes`: write a `next` row with the comment ID. Wait for the other judges of the round, then do step 7 of "A judge round" with all findings, also when you sent the `REVIEW`. This is a `CHANGES` of the round, and it counts for the limit of 3 rounds.
+
+On `criterion back <criterion ID>`, the entry of the `TASK` has the form `<criterion ID> <station|before|after|passed> <decision ID or none> <comment ID> <head or none>`:
+
+1. Write an `answer` row with the entry. The criterion is not in the `live run:` line of your next tasks, and `story-verifier` gets the entry in each later round.
+2. Start only `story-verifier`, new, at the same head, with the entry. This is not a new judge round: the other 3 verdicts stay, because the code did not change.
+3. Write its new comment in a `verdict` row. It takes the place of the earlier one.
+4. When it is `VERDICT: APPROVE`, do step 6 of "A judge round", with a new `REVIEW`. Its `Live run:` line does not have the criterion. When it is `VERDICT: CHANGES`, do step 7.
+5. For an entry with `passed`, a later round can change the code of the criterion after the head of the entry, which is the head that the person checked. When `story-verifier` reports this, send `BLOCKED · user step` for a new check.
+
 ## Messages to the orchestrator
 
 Send each message with `SendMessage`, in the format of section 5. Send only these 2 kinds, your ready message and the reply to a `STATUS`. Each other event is a store row, not a message. A store row ends your turn when you wait for a subagent, because the notification of the subagent starts your next turn.
 
 - `BLOCKED · <your name> → <orchestrator> · <story id>`: line 2 `Role: <role>` and `Tag: <decision | user step | team>`. Then the facts of the report of the role. A user step gives the commands, the folder and the check (station Rule 5). Before you send it, set your work order `blocked` with `--waits-for <the cause>`.
-- `REVIEW · <your name> → <orchestrator> · <story id>`: 1 time for each approved head, when each judge has `VERDICT: APPROVE` at that head. The lines: `PR: <number>`, `Head: <40-character sha>`, `Kind: code PR` or `Kind: test PR`, `Verdicts: reviewer <comment id>, verifier <comment id>, security <comment id>, code-quality <comment id>` (only reviewer and verifier for a test PR), `Branch: <branch>`, `Worktree: <path of the story worktree>`, `Tester: yes` or `Tester: no`, `Part: <k> of <n>, open: <parts>` or `Part: last` (also for a story with no parts), `Fixes: <PLAN-BUG-<n>, PLAN-SECURITY-<n>, issues>` or `Fixes: none`, and `Delivers: <1 line>`. "The end" gives the steps around this message.
+- `REVIEW · <your name> → <orchestrator> · <story id>`: 1 time for each approved head, and 1 more time at the same head after each `criterion back`, when each judge has `VERDICT: APPROVE` at that head. The lines: `PR: <number>`, `Head: <40-character sha>`, `Kind: code PR` or `Kind: test PR`, `Verdicts: reviewer <comment id>, verifier <comment id>, security <comment id>, code-quality <comment id>` (only reviewer and verifier for a test PR), `Branch: <branch>`, `Worktree: <path of the story worktree>`, `Tester: yes` or `Tester: no`, `Part: <k> of <n>, open: <parts>` or `Part: last` (also for a story with no parts), `Fixes: <PLAN-BUG-<n>, PLAN-SECURITY-<n>, issues>` or `Fixes: none`, `Live run: <criterion IDs>` or `Live run: none`, and `Delivers: <1 line>`. "The end" gives the steps around this message.
 
 No message reports the end of your story, because the orchestrator does its end steps. Send `DONE · <your name> → orchestrator · ready` at start (station skill), and reply to a `STATUS` with 1 line from `sofa-state story show --story <story id>`.
 
 ## Messages from the orchestrator
 
-- The start `TASK`: the story id, the spec path or `no spec`, the PR number when a PR exists, and `tester: yes` or `tester: no`.
+- The start `TASK`: the story id, the spec path or `no spec`, the PR number when a PR exists, `tester: yes` or `tester: no`, and the line of the live runs. No such line is the same as `live run: none`. A replacement station also gets 1 line `returned: <entry>` for each criterion that came back.
+
+  ```
+  live run: <criterion ID>[, <criterion ID>]
+  live run: none
+  ```
+
+- `<story ID>: live run changes` and `<story ID>: criterion back <criterion ID>`: do "The live runs of the story".
 - `ANSWER` to a block: write an `answer` row, then continue the blocked subagent with `SendMessage` to its agent id, with the answer. Start a new subagent only when the old one is gone: give it the story, the branch and the rows of `story show`. A judge always starts new.
 - The merge result comes in your start `TASK`, because your session stopped at `REVIEW`: the cause of a refusal, or `merged <sha>` for the tester. A refusal goes to the role that must act, as the cause says. A new head after the merger updates the branch goes to 4 new judges (a new round, at round 1).
 - `STATUS`: reply with 1 line from `story show`.
@@ -111,7 +140,7 @@ Write a `wait` row before each wait for a person, for CI or for a merge. A wait 
 Do these 4 steps in this order when each judge of the last round has `VERDICT: APPROVE` at the head, also for a new head after an earlier `REVIEW`. The rows are the durable copy of the message: the orchestrator reads them after a restart.
 
 1. Write the facts on your work order: `sofa-state item set --id <story id>-station --state "in review" --pr <n> --branch <branch> --worktree <path> --session <your name>`. The state stays `in review` until the merge, not `waiting`.
-2. Write the `message` row with `--result review --pr <n> --head <sha>` and a `--detail` of 1 line in this order: `code PR` or `test PR`, `tester: yes` or `tester: no`, `part <k> of <n>, open: <parts>` or `part last`, the records that the PR fixes, and what the story delivers. The store takes 300 characters. When the line is longer, cut its last item, because the PR body also holds it.
+2. Write the `message` row with `--result review --pr <n> --head <sha>` and a `--detail` of 1 line in this order: `code PR` or `test PR`, `tester: yes` or `tester: no`, `part <k> of <n>, open: <parts>` or `part last`, `live run <criterion IDs>` or `live run none`, the records that the PR fixes, and what the story delivers. The store takes 300 characters. When the line is longer, cut its last item, because the PR body also holds it.
 3. Send `REVIEW` with the lines of "Messages to the orchestrator".
 4. Write the `wait` row with `--result merge`. It is your last row. End your turn.
 
