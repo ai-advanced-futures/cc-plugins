@@ -8,6 +8,7 @@ A chat adapter is 1 process that connects 1 chat tool. It has 1 folder, .sofa/ch
   outbox/taken/         The adapter renames an entry to this folder BEFORE it sends.
   outbox/uncertain/     The door moves an entry here when its wait ended after the adapter took the entry.
   outbox/done/          An entry with a result.
+  cards/                1 file for each decision card with buttons (chat_cards.py), for an adapter that has cards.
   heartbeat             The adapter changes the time of this file at least each 60 seconds.
 
 A spool line is 1 JSON object with a "type":
@@ -23,15 +24,26 @@ The reader gives each line its number: the number of the first line of the file,
 accepts only a whole line (it ends with a new line) that is valid. A bad line keeps its number and is skipped.
 
 An outbox entry is 1 JSON object with an "op": post (text, and thread for a reply), react and unreact (target,
-reaction), and read (target: the id of the first message of a thread). The text uses the Slack mark form.
+reaction), read (target: the id of the first message of a thread), and card (key: post the card of this file). The
+text uses the Slack mark form. read and card are optional: sofa-chat adapter set says which ones the script has.
 
 An adapter script uses the class Adapter (Python), or the commands of this file:
 
   python3 chat_contract.py message --id ID --user U --text-file F [--thread ID]
   python3 chat_contract.py reaction --target ID --user U --reaction NAME [--removed]
-  python3 chat_contract.py take          Print {"entry": NAME, ...the entry} of the next send, or nothing.
+  python3 chat_contract.py take          Print {"entry": NAME, ...the entry} of the next send, or nothing. A card
+                                         has its "view", which the script draws.
   python3 chat_contract.py result --entry NAME --state sent|not-sent|uncertain [--id ID] [--error WORDS]
   python3 chat_contract.py beat
+
+A script that has cards uses Adapter.cards(), or these commands. An exit code is the code of chat_cards.CardError:
+
+  python3 chat_contract.py card-stale    Print {"message": ID, "view": ...} for each message to edit.
+  python3 chat_contract.py card-shown --key KEY --message ID --version N
+                                         After an edit, and after a post before its result: ID shows version N of the view.
+  python3 chat_contract.py card-press --key KEY --message ID --press ID --user U --name NAME --do choose|ask|undo
+          [--option N] [--text-file F] [--rule] [--answer ID]
+                                         Print {"view": ..., "words": a line for this person or null}.
 
 The script gets the paths in SOFA_CHAT_SPOOL, SOFA_CHAT_OUTBOX and SOFA_CHAT_HEARTBEAT, and its name in
 SOFA_CHAT_ADAPTER. This file uses only the standard library, and no part of it knows a chat tool.
@@ -51,7 +63,7 @@ ADAPTERS = ("slack", "generic")      # teams is a reserved name: the Teams mailb
 EVENT_TYPES = ("message", "reaction_added", "reaction_removed", "gap")
 RESULT = "result"
 STATES = ("sent", "not-sent", "uncertain")
-OPS = ("post", "react", "unreact", "read")
+OPS = ("post", "react", "unreact", "read", "card")
 LINE_MAX_BYTES = 256 * 1024
 SPOOL_MAX_BYTES = 1024 * 1024
 TEXT_MAX_BYTES = 40000
@@ -59,6 +71,7 @@ ID_MAX = 256
 TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 ENTRY_RE = re.compile(r"[0-9]{10,20}-[0-9a-f]{8}\.json")
 REACTION_RE = re.compile(r"[a-z0-9_+-]{1,64}")
+KEY_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,79}")      # the key of a card: its question ID
 SPOOL_FILE_RE = re.compile(r"spool\.([0-9]{1,18})\.jsonl")
 ENV_SPOOL, ENV_OUTBOX, ENV_HEARTBEAT, ENV_ADAPTER = ("SOFA_CHAT_SPOOL", "SOFA_CHAT_OUTBOX", "SOFA_CHAT_HEARTBEAT",
                                                      "SOFA_CHAT_ADAPTER")
@@ -135,6 +148,10 @@ def is_id(value):
             and not any(ord(c) < 32 or ord(c) == 127 for c in value))
 
 
+def is_key(value):
+    return isinstance(value, str) and KEY_RE.fullmatch(value) is not None
+
+
 def line_problem(obj):
     """Why OBJ is not a valid spool line, or None when it is valid."""
     if not isinstance(obj, dict):
@@ -192,6 +209,8 @@ def entry_problem(obj):
         return None
     if op == "read":
         return None if is_id(obj.get("target")) else "a read needs a target"
+    if op == "card":
+        return None if is_key(obj.get("key")) else "a card needs a key"
     return "no known op"
 
 
@@ -454,6 +473,7 @@ class Adapter:
 
     def __init__(self, spool, outbox, heartbeat, name="generic"):
         self.spool, self.outbox, self.heartbeat, self.name = Path(spool), Path(outbox), Path(heartbeat), name
+        self._cards, self._drawn = None, {}                      # take(): the name of a card entry -> (key, version)
         make_outbox(self.outbox)
 
     @classmethod
@@ -493,14 +513,38 @@ class Adapter:
         self._append({"type": "gap", "from": start, "to": end})
 
     def take(self):
-        """The next send as (name, entry), or None. A file that is no valid entry gets the result not-sent here."""
+        """The next send as (name, entry), or None. The entry of a card has the `view` to draw. These get their result
+        here: a file that is no valid entry, a card that cannot be read, and a card that has a message already, because
+        an earlier post of it ended after the wait of the door."""
         while True:
             got = take(self.outbox)
-            if got is None or got[1] is not None:
-                return got
-            self.result(got[0], "not-sent", error="the entry is not valid")
+            if got is None:
+                return None
+            name, entry = got
+            why = "the entry is not valid"
+            if entry is not None and entry["op"] == "card":
+                try:
+                    there = self.cards().get(entry["key"])["messages"]
+                    if there:
+                        self.result(name, "sent", id=there[0]["id"])
+                        continue
+                    entry["view"] = self.cards().view(entry["key"])
+                    self._drawn[name] = entry["key"], entry["view"]["version"]
+                except (ContractError, OSError) as e:
+                    entry, why = None, e
+            if entry is not None:
+                return name, entry
+            self.result(name, "not-sent", error=why)
 
     def result(self, entry, state, id=None, error=None, items=None):
+        """The result of the send ENTRY. For a card, the ID of its message goes to the card file first, so the edits find
+        the message also after the door stopped its wait."""
+        key, version = self._drawn.pop(entry, (None, 0))
+        if key and state == "sent" and is_id(id):
+            try:
+                self.cards().shown(key, id, version)
+            except (ContractError, OSError) as e:                # the door writes it again
+                print(f"chat_contract: the message of a card is not saved: {e}", file=sys.stderr, flush=True)
         obj = {"type": RESULT, "entry": entry, "state": state}
         if id is not None:
             obj["id"] = id
@@ -509,6 +553,28 @@ class Adapter:
         if items is not None:
             obj["items"] = items
         self._append(obj)
+
+    def cards(self):
+        """The cards with buttons of this adapter (chat_cards.Cards). A helper of an older version has no cards()."""
+        if self._cards is None:
+            from chat_cards import Cards        # chat_cards uses this module
+            self._cards = Cards(self.spool.parent)
+        return self._cards
+
+
+def card_command(cards, args):
+    """Run 1 of the commands card-..., for a script in another language."""
+    if args.command == "card-stale":
+        for message, got in cards.stale():
+            print(json.dumps({"message": message, "view": got}, ensure_ascii=False))
+    elif args.command == "card-shown":
+        cards.shown(args.key, args.message, args.version)
+    else:
+        text = Path(args.text_file).read_text(encoding="utf-8") if args.text_file else ""
+        got, words = cards.press(args.key, args.message, args.press, args.user, args.name, args.do,
+                                 option=args.option, text=text, rule=args.rule, answer=args.answer)
+        print(json.dumps({"view": got, "words": words}, ensure_ascii=False))
+    return 0
 
 
 def main(argv=None):
@@ -531,9 +597,26 @@ def main(argv=None):
     p.add_argument("--id")
     p.add_argument("--error")
     sub.add_parser("beat")
+    sub.add_parser("card-stale")
+    for name in ("card-shown", "card-press"):
+        p = sub.add_parser(name)
+        p.add_argument("--key", required=True)
+        p.add_argument("--message", required=True)
+        if name == "card-shown":
+            p.add_argument("--version", required=True, type=int)
+    p.add_argument("--press")
+    p.add_argument("--user", required=True)
+    p.add_argument("--name", default="")
+    p.add_argument("--do", required=True, choices=("choose", "ask", "undo"))
+    p.add_argument("--option", type=int)
+    p.add_argument("--text-file")
+    p.add_argument("--rule", action="store_true")
+    p.add_argument("--answer")
     args = parser.parse_args(argv)
     try:
         adapter = Adapter.from_env()
+        if args.command.startswith("card-"):
+            return card_command(adapter.cards(), args)
         if args.command == "message":
             with open(args.text_file, encoding="utf-8") as fh:
                 adapter.message(args.id, args.user, fh.read(), args.thread)
@@ -549,9 +632,10 @@ def main(argv=None):
             adapter.beat()
     except (ContractError, OSError) as e:
         print(f"chat_contract: {e}", file=sys.stderr)
-        return 1
+        return getattr(e, "code", 1)
     return 0
 
 
 if __name__ == "__main__":
+    sys.modules["chat_contract"] = sys.modules[__name__]         # chat_cards imports it: 1 module, so 1 ContractError
     sys.exit(main())

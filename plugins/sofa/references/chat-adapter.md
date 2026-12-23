@@ -9,7 +9,7 @@ The plugin holds no code of that chat tool. The script holds its own configurati
 ## Register, test and start
 
 ```bash
-sofa-chat adapter set [--can-read] [--env NAME]... -- COMMAND [ARG]...
+sofa-chat adapter set [--can-read] [--can-card] [--env NAME]... -- COMMAND [ARG]...
 sofa-chat adapter check
 sofa-chat use generic
 sofa-chat adapter start
@@ -17,11 +17,16 @@ sofa-chat adapter start
 
 - `adapter set` keeps the start command in the state store. The command holds no secret.
 - Give `--can-read` only when the script has the read operation.
+- Give `--can-card` only when the script has cards with buttons (`references/chat-cards.md`). `adapter check` then also tests a card.
+  The cards turn on at the next `adapter start`, because a script that runs already can be an older one. `card_on` of `adapter status` is `true` from that start.
+  Before that start, a person must look at a card with `sofa-chat adapter try-card`. Run it directly after `adapter set`: the chat-connector starts a script that stopped or hangs, and that start also turns the cards on.
+  When the card is not right, run `adapter set` at once with no `--can-card`, until the script is correct.
+  In a team that uses this chat already, run `adapter stop` and `adapter start` after that look.
 - Give `--env NAME` for each environment value that the script needs. The script gets no other value of the session.
   The value comes from the environment, else from the `env` block of `.claude/settings.local.json` of the main folder (git ignores it).
   `adapter status` names each value that is missing in `env_missing`, and it never prints a value.
 - `adapter check` is the conformance test. It runs the script in a temporary folder with `SOFA_CHAT_CHECK=1`.
-  The script sends 1 test post and 1 test reaction to its chat tool, so point it at a test place when that value is set.
+  The script sends 1 test post and 1 test reaction to its chat tool, and with `--can-card` 1 sample card and its edit. So point it at a test place when that value is set.
 - `adapter check` stores its result (`check` of `adapter status`). The readiness item `chat-adapter` reads it, and `adapter set` drops it.
 - The chat-connector role starts the script with `adapter start`, and starts it again when its heartbeat is stale.
 - `/sofa:setup` (step 5c) does these steps with a person. It starts a background session that writes the script in `.sofa/chat-adapter/` from the brief of `sofa-chat adapter brief`.
@@ -94,11 +99,13 @@ Each file of `outbox/new/` is 1 JSON object.
 | `post` | `text`, and `thread` for a reply in a thread | `sent` with the `id` of the new message |
 | `react`, `unreact` | `target`, `reaction` | `sent` |
 | `read` | `target` (a message id) | `sent` with `items` |
+| `card` | `key` (the key of a card file) | `sent` with the `id` of the new message |
 
 The items of a read are the messages of the thread (`type: message`, `id`, `thread`, `user`, `text`, and `own` true for a post of the script)
 and the reactions of the message `target` (`type: reaction`, `target`, `reaction`, `users`).
 A script with no read operation is set with no `--can-read`, and it gets no `read` entry.
 After a gap, a person then confirms each open question again.
+A script with no cards is set with no `--can-card`, and it gets no `card` entry. `references/chat-cards.md` gives the rules of the cards.
 
 ## What the plugin does
 

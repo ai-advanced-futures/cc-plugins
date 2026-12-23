@@ -35,6 +35,8 @@
   post, react, unreact, read, link, adapter set|start|stop|status|check|brief, user set|find|list
            The commands of the chat contract (ADR-0055) for the adapters slack and generic. Their text
            is in chat_door.py, and the rules of an adapter script are in references/chat-adapter.md.
+  card post|todo|record|done|reopen|reply|close|change, adapter try-card
+           The decision cards with buttons, for an adapter that has cards. Their text is in chat_card_door.py.
            The commands below (send to listen, and the others of Teams) are the Teams mailbox path,
            which is outside the chat contract.
   send --cards FILE --role hitl|requests
@@ -133,6 +135,7 @@ sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import readiness as rd  # noqa: E402
+import chat_card_door  # noqa: E402
 import chat_door  # noqa: E402
 
 STATE = HERE / "sofa-state"
@@ -292,8 +295,8 @@ def kv_set(key, value):
 
 
 def open_asks():
-    """{question ID: channel} of the open asks of the store, for the waiting mark of a card (chat_door.py). None when
-    the store gives no list: the door then changes no waiting mark."""
+    """{question ID: its row} of the open asks of the store, for the cards (chat_door.py, chat_card_door.py). None when
+    the store gives no list."""
     done = state(["ask", "list", "--json"])
     try:
         rows = json.loads(done.stdout) if done.returncode == 0 else None
@@ -301,8 +304,15 @@ def open_asks():
         rows = None
     if not isinstance(rows, list):
         return None
-    return {row["id"]: row.get("channel") for row in rows
+    return {row["id"]: row for row in rows
             if isinstance(row, dict) and row.get("id") and not row.get("closed_at")}
+
+
+def ask(action, question):
+    """Close or reopen the ask QUESTION, for a card with buttons (chat_card_door.py)."""
+    done = state(["ask", action, "--id", question])
+    if done.returncode != 0:
+        raise Fail(f"sofa-state ask {action} failed: {done.stderr.strip()}", 1)
 
 
 def kv_list(prefix):
@@ -351,7 +361,8 @@ def show_line():
 
 def door():
     """The chat contract commands (chat_door.py) with the store and the folder of this call."""
-    return chat_door.Door(Fail, kv_get, kv_set, lambda: store_path(ROOT).parent, lambda: ROOT, target, open_asks, kv_list)
+    return chat_door.Door(Fail, kv_get, kv_set, lambda: store_path(ROOT).parent, lambda: ROOT, target, open_asks, kv_list,
+                          people, ask)
 
 
 def subject():
@@ -1058,7 +1069,8 @@ def main():
     p.set_defaults(run=cmd_check)
     p = sub.add_parser("paths", parents=[common])
     p.set_defaults(run=cmd_paths)
-    chat_door.register(sub, common, door(), lambda: [p["slug"] for p in people()])
+    adapter = chat_door.register(sub, common, door(), lambda: [p["slug"] for p in people()])
+    chat_card_door.register(sub, adapter, common, door())
     args = parser.parse_args()
     ROOT = args.root
     try:

@@ -16,7 +16,10 @@ An event of a chat adapter (ADR-0055: slack, or generic, the adapter script of t
 chat spool of that adapter (.sofa/chat/<adapter>/spool.<first>.jsonl), named by its seq; --adapter names the adapter
 of a --seq (needed when the team has a generic adapter). A line of an old Slack spool (.sofa/slack-events.jsonl) keeps its seq. The watch prints
 no result line of a send; it prints {"type": "send-late", ...} for a result that came after the wait of sofa-chat
-ended, and {"type": "adapter-stale", ...} when the generic script writes no heartbeat. A Teams event is a
+ended, and {"type": "adapter-stale", ...} when the generic script writes no heartbeat. It prints {"type": "card-work",
+"card": KEY} when a card with buttons (chat_cards.py) has new open work, at the start of the watch, and again each 30
+minutes while the work stays; this line has no seq and needs no receipt, because the card file keeps the work. The work
+`close` gives no line, because the watch does not read the asks: hitl finds it with `sofa-chat card todo`. A Teams event is a
 file of the chat inbox (.sofa/chat/inbox/sofa-hitl/ and sofa-requests/, and their taken/ folders), named by its key
 <folder>/<file name>. The receipts are in .sofa/chat-receipts.jsonl (mode 600): 1 line with at, seq or key, action and
 reason, and no text. Each append holds the lock .sofa/chat-receipts.lock, and each hour the watch writes the file again
@@ -46,6 +49,7 @@ sys.path.insert(0, str(HERE))
 import chat_contract as cc  # noqa: E402
 import readiness as rd  # noqa: E402
 import slack_listen as sl  # noqa: E402
+from chat_cards import Cards, pieces as card_pieces  # noqa: E402
 
 Fail = sl.Fail
 
@@ -73,6 +77,8 @@ CHAT_TIMEOUT = 30
 KILL_GRACE = 5
 STALE_SECONDS = 180
 STALE_REPEAT_SECONDS = 600
+CARD_REPEAT_SECONDS = 1800
+CARD_POST_SECONDS = 120  # a card with no message ID is work after this time, because its post can still run
 TEXT_CUT = 3000
 REASON_MAX = 80
 LINE_MAX = 300
@@ -331,7 +337,7 @@ def prune_taken(root, now):
 
 def prune_generic(root, now):
     """The generic spool: delete a file that is not the live one, that the position has passed and that is
-    RETAIN_DAYS old, and each such file MAX_AGE_DAYS old. Delete each old file of outbox/done."""
+    RETAIN_DAYS old, and each such file MAX_AGE_DAYS old. Delete each old file of outbox/done and each old card."""
     folder = sl.chat_dir(root, "generic")
     files = cc.spool_files(folder)
     at = sl.position(root, "generic") if len(files) > 1 else 0
@@ -343,6 +349,7 @@ def prune_generic(root, now):
         if age >= sl.MAX_AGE_DAYS * 86400 or (age >= sl.RETAIN_DAYS * 86400 and at >= nxt - 1):
             path.unlink(missing_ok=True)
     cc.prune_done(folder / "outbox", now, KEEP_DONE)
+    Cards(folder, clock=lambda: now).prune(KEEP_DONE)
 
 
 # ---------------------------------------------------------------- the 2 states and sofa-chat
@@ -411,6 +418,8 @@ class Watcher:
         self.results = {adapter: {} for adapter in cc.ADAPTERS}
         self.results_at = {adapter: 0 for adapter in cc.ADAPTERS}
         self.adapter_stale_at = None
+        self.cards = Cards(sl.chat_dir(root, "generic"))
+        self.cards_printed = {}  # the key of a card -> (the work of its last card-work line, the time of that line)
         self.teams_printed = set()
         self.last_states = self.last_heartbeat = self.last_ensure = self.last_prune = self.last_rewrite = None
         self.stale_at = None
@@ -510,6 +519,7 @@ class Watcher:
             if self.generic:
                 self.adapter_lines("generic", out)
                 out.extend(self.adapter_stale(now))
+                out.extend(self.card_lines(now))
             if self.teams:
                 self.teams_lines(out)
                 if self.last_ensure is None or now - self.last_ensure >= POLLER_SECONDS:
@@ -616,6 +626,22 @@ class Watcher:
             return []
         self.adapter_stale_at = now
         return [{"type": "adapter-stale", "adapter": "generic", "heartbeat_at": sl.iso(at) if at is not None else None}]
+
+    def card_lines(self, now):
+        """card-work for each card whose open work has a new piece, or whose line is CARD_REPEAT_SECONDS old. hitl then
+        runs `sofa-chat card todo`, which calculates the work again, so a lost or a second line does no harm."""
+        out, before, self.cards_printed = [], self.cards_printed, {}
+        for card in self.cards.all():
+            pieces = {piece for piece in card_pieces(card)
+                      if piece[0] != "post" or now - card["made_at"] >= CARD_POST_SECONDS}
+            if not pieces:
+                continue
+            old, at = before.get(card["key"], (set(), None))
+            if pieces - old or now - at >= CARD_REPEAT_SECONDS:
+                at = now
+                out.append({"type": "card-work", "card": card["key"]})
+            self.cards_printed[card["key"]] = (pieces, at)
+        return out
 
     def receipts(self):
         """key_receipts, read again only when the receipts file changed."""

@@ -3,14 +3,19 @@
 
 It connects no real chat tool. Its "chat tool" is the folder $SOFA_CHAT_LOOPBACK:
 
-  in/*.json    1 file for each event of a person: a spool line with no adapter (type message, reaction_added or
-               reaction_removed). The script writes the line to the chat spool and deletes the file.
-  sent.jsonl   1 line for each send of the script, with the id that the "chat tool" gave.
+  in/*.json      1 file for each event of a person: a spool line with no adapter (type message, reaction_added or
+                 reaction_removed), or a press on a card (the arguments of Cards.press() in the field press). The
+                 script writes the line to the chat spool, or gives the press to the card, and deletes the file.
+  sent.jsonl     1 line for each send and each edit of the script, with the id that the "chat tool" gave.
+  replies.jsonl  1 line for each press: the card and the line that the person gets as the reply.
+
+Its test place is the folder test/ in that folder. With SOFA_CHAT_CHECK=1 or SOFA_CHAT_TRY=1, it uses only the test
+place, so it can run next to the script of the team.
 
 Copy it as the start of a script for a real chat tool: put the calls of the chat tool where the comments say so.
 The rules of a script are in references/chat-adapter.md. Register and test it with:
 
-  sofa-chat adapter set --env SOFA_CHAT_LOOPBACK -- python3 <this file>
+  sofa-chat adapter set --can-card --env SOFA_CHAT_LOOPBACK -- python3 <this file>
   sofa-chat adapter check
 """
 
@@ -36,18 +41,39 @@ def read_sent(sent):
 
 def do_send(sent, entry):
     """Do 1 send in the chat tool and return its id. A real script calls its chat tool here, and converts the Slack
-    mark form of entry["text"] and the Slack reaction name to the form of its chat tool."""
+    mark form of entry["text"] and the Slack reaction name to the form of its chat tool. For a card, it draws
+    entry["view"] as a card of its chat tool."""
     done = dict(entry, id=f"loop-{len(read_sent(sent)) + 1}")
-    with open(sent, "a", encoding="utf-8") as fh:
-        fh.write(json.dumps(done, ensure_ascii=False) + "\n")
+    cc.append_line(sent, done)
     return done["id"]
+
+
+def do_press(replies, cards, press):
+    """Give 1 press to its card. The reply shows the card to the person at once, and the edit of the main loop shows it
+    to everybody. A real script first checks that the person can use this chat."""
+    view, words = cards.press(**press)
+    cc.append_line(replies, {"view": view, "words": words})
+
+
+def do_edits(sent, cards):
+    """Edit each message that shows an old state of its card, also after a restart. cards.stale() keeps the wait after
+    a failed edit, so a real script only says that the edit failed."""
+    for message, view in cards.stale():
+        try:
+            cc.append_line(sent, {"op": "edit", "id": message, "view": view})
+            cards.shown(view["key"], message, view["version"])
+        except OSError as e:
+            cards.failed(view["key"], message, view["version"], type(e).__name__)
 
 
 def main():
     loop = Path(os.environ.get("SOFA_CHAT_LOOPBACK") or ".")
+    if "1" in (os.environ.get("SOFA_CHAT_CHECK"), os.environ.get("SOFA_CHAT_TRY")):
+        loop = loop / "test"
     inbox, sent = loop / "in", loop / "sent.jsonl"
     inbox.mkdir(parents=True, exist_ok=True)
     adapter = cc.Adapter.from_env()
+    cards = adapter.cards()
     stop = []
     signal.signal(signal.SIGTERM, lambda *_: stop.append(1))
     signal.signal(signal.SIGINT, lambda *_: stop.append(1))
@@ -61,12 +87,14 @@ def main():
         for path in sorted(inbox.glob("*.json")):
             try:
                 event = json.loads(path.read_text(encoding="utf-8"))
-                if event.get("type") == "message":
+                if event.get("type") == "press":
+                    do_press(loop / "replies.jsonl", cards, event["press"])
+                elif event.get("type") == "message":
                     adapter.message(event["id"], event.get("user", ""), event.get("text", ""), event.get("thread"))
                 else:
                     adapter.reaction(event["target"], event.get("user", ""), event.get("reaction", ""),
                                      removed=event.get("type") == "reaction_removed")
-            except (ValueError, KeyError, cc.ContractError) as e:
+            except (ValueError, KeyError, TypeError, cc.ContractError) as e:
                 print(f"dropped {path.name}: {e}", file=sys.stderr, flush=True)
             path.unlink(missing_ok=True)
         # 2. The sends. take() renames the entry to taken/ BEFORE the send, so a restart cannot send it again.
@@ -86,6 +114,8 @@ def main():
                 # send call, because the message can be in the chat.
                 adapter.result(name, "not-sent", error=type(e).__name__)
             got = adapter.take()
+        # 3. The edits of the cards.
+        do_edits(sent, cards)
         time.sleep(0.1)
     return 0
 

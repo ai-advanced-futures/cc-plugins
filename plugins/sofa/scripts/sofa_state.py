@@ -215,6 +215,10 @@
 # `--by` that is not `human:<login>` exits 2, an unknown ask exits 1.
 # Each row of the snapshot section `open_asks` has `acknowledged_at`, and the snapshot holds no person; the login is a private value of the guard.
 #
+# `sofa-state ask reopen --id <ask>` (ADR-0055, `../references/chat-cards.md`): opens a closed ask again, because a person took the answer back.
+# It deletes the close time and keeps each other value; an open ask prints "no change" and exits 0; an unknown ask exits 1.
+# `ask approve` and `recommend decide` with the same record a second time print "no change" and exit 0, also when the ask is closed; a second record with another value is refused.
+#
 # `sofa-state ask open ... --question <text> [--option <text>]... [--recommend <n> --reason <text>] [--channel slack|teams|claude]` (STORY-458, spec `docs/superpowers/specs/2026-11-26-STORY-458-the-team-store-keeps-the-words-and-the-options-of-each-question-design.md`): keeps the words of a card in `asks` (`question`, `reason`, `channel`) and `ask_options` (1 row for each option in order, `recommended`).
 # Each text has 1 to 2000 characters and no control character but a new line or a tab; at most 6 options; each refusal exits 2 and names the option, not the text.
 # Each open ask of the snapshot has `question`, `reason`, `channel`, `options` and `answer` (`options`, `typed`, or null with no words).
@@ -2556,6 +2560,17 @@ def cmd_ask_close(con, a):
         raise UsageError(f"no open ask with id {a.id}")
 
 
+def cmd_ask_reopen(con, a):
+    """Open a closed ask again, with its words, because a person took the answer back. `ask open` keeps closed_at of
+    an ask that is there. An open ask stays as it is (exit 0), so a caller can do the step again after a stop."""
+    cur = con.execute("UPDATE asks SET closed_at = NULL WHERE id = ? AND closed_at IS NOT NULL", (a.id,))
+    con.commit()
+    if cur.rowcount == 0:
+        if con.execute("SELECT 1 FROM asks WHERE id = ?", (a.id,)).fetchone() is None:
+            raise UsageError(f"no ask with id {a.id}")
+        print(f"ask {a.id} is open; no change")
+
+
 APPROVE_CARDS = ("first", "reply")
 APPROVE_ANSWERS = ("approve", "change", "accept", "accept and prioritize", "reject")
 
@@ -2564,6 +2579,7 @@ def cmd_ask_approve(con, a):
     """Write the Approve record of 1 hitl card (PLAN-STORY-1111, spec PLAN-STORY-1068 sections 2 and 3.3). The text
     comes from --text-file as bytes, and the record keeps their SHA-256. The command refuses, and writes nothing, a
     second record of 1 question, an ask that is closed or not there, and a --session whose stored role is not hitl.
+    The same record again is no error, also for a closed ask, because hitl does the step again after a stop.
     The session check is a consistency guard, not a security boundary: no store write binds to its caller."""
     try:
         data = Path(a.text_file).read_bytes()
@@ -2584,15 +2600,20 @@ def cmd_ask_approve(con, a):
     ask = con.execute("SELECT closed_at FROM asks WHERE id = ?", (a.id,)).fetchone()
     if ask is None:
         raise UsageError(f"ask approve: no ask with id {a.id}; no record written", 2)
-    if ask[0] is not None:
-        raise UsageError(f"ask approve: the ask {a.id} is closed; no record written", 2)
-    if con.execute("SELECT 1 FROM approvals WHERE question = ?", (a.id,)).fetchone():
+    record = (a.issue, a.card, a.answer, text, hashlib.sha256(data).hexdigest(), json.dumps(labels), a.close)
+    old = con.execute("SELECT issue, card, answer, text, text_sha256, labels, close FROM approvals WHERE question = ?",
+                      (a.id,)).fetchone()
+    if old is not None and tuple(old) == record:
+        con.rollback()
+        print(f"the ask {a.id} has this Approve record; no change")
+        return
+    if old is not None:
         raise UsageError(f"ask approve: the ask {a.id} has an Approve record; a record is never replaced; "
                          "no record written", 2)
+    if ask[0] is not None:
+        raise UsageError(f"ask approve: the ask {a.id} is closed; no record written", 2)
     con.execute("INSERT INTO approvals (question, issue, card, answer, text, text_sha256, labels, close, recorded_by, "
-                "recorded_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (a.id, a.issue, a.card, a.answer, text, hashlib.sha256(data).hexdigest(), json.dumps(labels),
-                 a.close, a.session, a.at))
+                "recorded_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", (a.id, *record, a.session, a.at))
     con.commit()
 
 
@@ -3265,7 +3286,8 @@ def cmd_recommend_sync(con, a):
 def cmd_recommend_decide(con, a):
     """`recommend decide` (STORY-600, Done when 2): hitl records the decision of the operator on a recommendation:
     accepted, changed (with the words of the change) or declined, who made it (human:<login>) and when. A decided
-    recommendation is not decided again."""
+    recommendation is not decided again. The same decision of the same person again is no error (exit 0), because hitl
+    does the step again after a stop."""
     if a.decision not in REC_DECISIONS:
         raise UsageError(f"recommend decide: --decision is not 1 of {', '.join(REC_DECISIONS)}; no change", 2)
     if not _PERSON.fullmatch(a.by or ""):
@@ -3276,15 +3298,20 @@ def cmd_recommend_decide(con, a):
     refuse_not_person("recommend decide", a.by, person_logins(con, a, "recommend decide"))
     con.execute("BEGIN IMMEDIATE")
     refuse_login_in_keys(con, "recommend decide", a.by)
-    row = con.execute("SELECT decision FROM recommendations WHERE id = ?", (a.id,)).fetchone()
+    row = con.execute("SELECT decision, decided_by, change FROM recommendations WHERE id = ?", (a.id,)).fetchone()
     if row is None:
         con.rollback()
         raise UsageError(f"recommend decide: no recommendation {plain(a.id)}; no change")
+    change = a.change if a.decision == "changed" else None
+    if tuple(row) == (a.decision, a.by, change):
+        con.rollback()
+        print(f"{a.id} has this decision; no change")
+        return
     if row["decision"] is not None:
         con.rollback()
         raise UsageError(f"recommend decide: {plain(a.id)} is {row['decision']} already; no change")
     con.execute("UPDATE recommendations SET decision = ?, decided_by = ?, decided_at = ?, change = ? WHERE id = ?",
-                (a.decision, a.by, a.at, a.change if a.decision == "changed" else None, a.id))
+                (a.decision, a.by, a.at, change, a.id))
     con.commit()
 
 
@@ -10146,6 +10173,8 @@ def build_parser():
     sp.add_argument("--close", required=True, choices=("yes", "no"))
     sp.add_argument("--session", required=True, help="the name of the hitl session")
     sp = leaf(k, "close", cmd_ask_close, "close an ask")
+    sp.add_argument("--id", required=True)
+    sp = leaf(k, "reopen", cmd_ask_reopen, "open a closed ask again, after a person took the answer back")
     sp.add_argument("--id", required=True)
     sp = leaf(k, "ack", cmd_ask_ack, "record the first acknowledgement of an ask by a person (STORY-447)")
     sp.add_argument("--id", required=True)
