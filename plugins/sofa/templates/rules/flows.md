@@ -46,7 +46,7 @@ any role: BLOCKED · decision (with the result of knowledge:ask) → orchestrato
   → decision-judge: knowledge:ask (station Rule 2), assessor subagent (level, confidence, reversibility, visibility), cross-check
        cell = decide → ANSWER to the orchestrator (line `decided by: decision-judge (...)`), decision in the state store, TASK to scribe
        cell = ask    → card → orchestrator forwards it unchanged → hitl → human → ANSWER → decision-judge validates the pages it used (scribe)
-  → orchestrator sends the ANSWER to the role that asked, and to the planner or the architect when a rule or an ADR changes
+  → orchestrator sends the ANSWER to each station that asked, relayed or waits for it, and to the planner or the architect when a rule or an ADR changes
   → hitl: daily digest of the autonomous decisions. A veto by number → ASK, and the pages lose veracity
 ```
 
