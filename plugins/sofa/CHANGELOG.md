@@ -1,5 +1,16 @@
 # Changelog
 
+## 22.11.0
+
+- hitl posts a decision card with buttons in the generic chat, when a person turned these cards on with `sofa-chat adapter set --can-card`. A person answers with 1 press and needs no second confirmation. The card shows the answer to everybody, and **Undo** takes it back for 24 hours.
+  
+  - hitl does the work of a card with `sofa-chat card todo`: an answer, an undo, a question, a post or a close. A stop between 2 steps loses no answer.
+  - The chat-connector sends hitl a `TASK` when a card has new work. The orchestrator does nothing for a repeated answer. When a person takes an answer back, each role that got it stops that work, and the merger holds its open PR until the author compared it with the next answer.
+  - `/sofa:setup` (step 5c) asks if the script must show cards with buttons, and a person tries a sample card before the team uses it.
+  - Section 7 of the template names the card with buttons, with a migration step. The auto mode rule for the generic chat covers the `card` commands.
+  
+  A team with Slack, with Teams through product-messenger, or with a generic adapter with no such cards keeps the card as a thread.
+
 ## 22.10.48
 
 - The chat contract gets decision cards with buttons, for an instance with a generic chat adapter. A card is 1 message: a person chooses an option with 1 press, with or with no condition, asks a question, or takes the answer back. The message shows the answer to everybody.
