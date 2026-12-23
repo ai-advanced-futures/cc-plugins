@@ -16,8 +16,31 @@ knowledge as a graph: `product`, `business-domain`, `architecture`, `system-desi
   relevant context facts when available. Quote evidence for unknown or disputed facts.
 - `/knowledge:forget <graph>:/<path>`: remove a page and each reference to
   it, after one yes.
+- `/knowledge:judging-altitude <decision or fact>`: decide the level where 1
+  decision or fact is recorded, with the reasons. It writes nothing. See
+  "The altitude of a decision".
 - `knowledge:checking` (hidden): run the brain check and the general check
   after a write.
+
+## The altitude of a decision
+
+The altitude is the level where a decision or a fact is recorded: the PRD, the
+domain model, an ADR, the system design, a spec, the code, or general knowledge.
+For a technical choice, 2 properties decide:
+
+- **Reach:** parts outside the owner of the choice must obey it or depend on it.
+- **Weight:** the choice is expensive to undo, or a stated goal fails without it.
+
+| Reach | Weight | Level |
+|---|---|---|
+| yes | yes | an ADR |
+| yes | no | the system design, as a convention or an interface |
+| no | yes | the system design |
+| no | no | the system design when a later author needs a reason that the code does not show, else only the code |
+
+When the steps leave a doubt between 2 levels, the skill chooses the lower one. The skill gives the verdict
+only: you or the calling skill writes the record. `eval/altitude-cases.json`
+holds 40 cases with the expected level of each.
 
 ## Choose a reader
 
