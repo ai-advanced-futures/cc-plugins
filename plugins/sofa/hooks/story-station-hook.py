@@ -21,10 +21,11 @@ git has no option before its subcommand, and gh has no `-R`/`--repo`.
 
 PLAN-STORY-1238: before the cut, 1 scan (Scan) reads the command as a shell reads it: quotes, a backslash, `${NAME}`, a
 real comment, a redirection and a heredoc. Each operator character that is text (in quotes, after a backslash, or in a
-heredoc body) becomes a private-use mark (MARKS), so the cut and the rules do not see it. The marks hold only when each
-program of the pipeline (a compound command counts as 1 pipeline) is on the closed list TEXT_PROGRAMS, with no option
-that runs a command and no word with a brace or a `$`; a brace or a `$` is no problem for READ_PROGRAMS, which have no
-option that runs a command (PLAN-STORY-1289). A quoted `>` is text, except in a pipeline with a program
+heredoc body) becomes a private-use mark (MARKS), so the cut and the rules do not see it. A mark holds only when its own
+program and each later program of the pipeline are on the closed list TEXT_PROGRAMS, because only these can read the
+text; in a pipeline with a compound command or a process substitution, each program must be on it (PLAN-STORY-1341). A
+program on the list has no option that runs a command and no word with a brace or a `$`; a brace or a `$` is no problem
+for READ_PROGRAMS, which have no option that runs a command (PLAN-STORY-1289). A quoted `>` is text, except in a pipeline with a program
 outside the list and a word that expands or a glob that can name a shell (PLAN-BUG-25). A heredoc body of such a
 pipeline is text, and no program starts in it; after `cat <<'EOF' |`, the program after the body joins its pipeline.
 The scan gives up, and the old check holds for the full command, on a substitution, an open quote or heredoc, `((`,
@@ -49,7 +50,8 @@ with `scripts/sofa-post-verdict`, alone in its call, with its own role, on a PR 
 scratch place (check_post_verdict(), PLAN-STORY-1257); it has no `gh` write to a comments endpoint. The hook reads the PR
 numbers of the story (`SOFA_STORY`) with `sofa-state story show --json`; the script reads the repository from the remote
 `origin`. The variable `SOFA_STORY_STATION_STORE_CMD` names another store command (for tests). With `scratch_writes`, a file program of `scratch_programs` (`rm`, `cp`, `sed -i`, ...) and an output
-redirection may write only below /tmp/, /private/tmp/ or the scratchpad folder.
+redirection may write only below /tmp/, /private/tmp/ or the scratchpad folder. `patch` has 1 form, on a folder with the
+story and the role of the judge in its name, after the hook reads the names in the diff (check_patch(), PLAN-STORY-1338).
 
 2 more rules of a judge (PLAN-STORY-1237): a `>` in quotes is text when no shell can run the quoted text
 (real_redirects()), and a judge can make a new bare repository in a scratch folder and fetch into it
@@ -336,12 +338,13 @@ class Scan:
     """1 pass over the raw command: its simple commands, and each operator character that is text.
 
     `cmds` holds [pipeline number, words, True when a word has a brace or a `$` outside single quotes]. `text` holds
-    (position, index of the command that owns the text operator). `ok` is False when the scan gives up: then the old
+    (position, index of the command that owns the text operator). `grouped` holds the pipelines with a compound command
+    or a process substitution. `ok` is False when the scan gives up: then the old
     check holds for the full command (spec Part 1)."""
 
     def __init__(self, cmd):
         self.cmd, self.ok, self.comment, self.brace = cmd, True, False, False
-        self.cmds, self.text, self.heredocs = [[0, [], False]], [], []
+        self.cmds, self.text, self.heredocs, self.grouped = [[0, [], False]], [], [], set()
         try:
             self.ok = self.read()
             self.pages = self.find_pages()
@@ -377,6 +380,7 @@ class Scan:
                         return False
                     if first and w in OPENS:
                         depth += 1
+                        self.grouped.add(current[0])
                     elif first and w in CLOSES:
                         depth -= 1
                         if depth < 0:
@@ -474,6 +478,7 @@ class Scan:
                     return False  # `name()` or `name ()`: a function definition can replace a text program
                 if c == "(":
                     depth += 1
+                    self.grouped.add(self.cmds[-1][0])
                 elif c == ")":
                     depth -= 1
                     if depth < 0:
@@ -580,18 +585,24 @@ class Scan:
 
     def marked(self):
         """The command with each text operator as its mark, or None when the old check must hold. A text operator stays
-        visible when its pipeline has a program that is not a text program. A quoted `>` is text, except in such a
-        pipeline with a word that expands or a glob word that can name a shell (PLAN-BUG-25, D-12544:
-        `arch /bin/b?sh -c '...'`, `strace $SH -c '...'`)."""
+        visible when its own command is not a text program, or when a program that is not a text program comes after
+        that command in the pipeline: only a later program can read the text (PLAN-STORY-1341). In a pipeline with a
+        compound command or a process substitution, the text can go to each program (`{ python3; } <<< '...'`), so 1
+        such program keeps each operator visible. A quoted `>` is text, except in a pipeline of such a program with a
+        word that expands or a glob word that can name a shell (PLAN-BUG-25, D-12544: `arch /bin/b?sh -c '...'`,
+        `strace $SH -c '...'`)."""
         if not self.ok:
             return None
         bad = {p for p, words, expands in self.cmds if not self.text_program(words, expands)}
         unclear = {p for p, words, expands in self.cmds if p in bad and (expands or any(
             re.search(r"[*?[]", w) and fnmatch.filter(SHELL_WORDS, os.path.basename(w).lower()) for w in words))}
+        last = {p: len(self.cmds) if p in self.grouped else i for i, (p, words, expands) in enumerate(self.cmds)
+                if not self.text_program(words, expands)}
         keep = {}
         for at, owner in self.text:
             pipeline = self.cmds[owner][0]
-            keep[at] = keep.get(at, True) and ((self.cmd[at] == ">" and pipeline not in unclear) or pipeline not in bad)
+            keep[at] = keep.get(at, True) and ((self.cmd[at] == ">" and pipeline not in unclear)
+                                               or owner > last.get(pipeline, -1))
         out = list(self.cmd)
         for at, ok in keep.items():
             if ok:
@@ -1163,6 +1174,8 @@ def check_bash(rs, cmd, data):
             except Refuse as e:
                 why = str(e)
             why = why and PostRefusal(why)
+        elif prog in PATCH and rs["scratch_writes"]:
+            why = None if patch_word(before, part) else check_patch(words, ctx)
         elif prog in rs["programs"]:
             why = check_program(rs, prog, words, ctx, part, at)
         elif prog in rs["scratch"]:
@@ -1328,6 +1341,13 @@ class Context:
         return len(paths) <= MAX_PATHS and all(
             "{" not in p and not any(x.startswith(".") and fnmatch.fnmatchcase("..", x) for x in p.split("/"))
             and self.scratch(p) for p in paths)
+
+    def own(self, path, name):
+        """True for a path in the scratch folder or the scratch worktree of a judge, whose name starts with `name`."""
+        if not self.scratch(path):
+            return False
+        parts = os.path.relpath(os.path.realpath(path), os.path.realpath("/tmp")).split("/")
+        return "".join((parts[2:] if parts[0] == "sofa-worktrees" else parts)[:1]).startswith(name)
 
     def scratch(self, path):
         """True for an absolute path below /tmp/, /private/tmp/ or the scratchpad folder, with no `..` part."""
@@ -2051,6 +2071,92 @@ def check_scratch_program(spec, prog, words, ctx, part, place):
         targets = args
     if not targets or not all(ctx.target(t, place) for t in targets):
         return f"{prog} may change only an absolute path {where}, with no .. part"
+    return None
+
+
+PATCH = ("patch", "gpatch")
+PATCH_OPTIONS = ("-R", "-N", "-f", "-s", "--dry-run")
+MAX_PATCH = 1_000_000
+HUNK = re.compile(r"@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@(?: .*)?")
+INDEX = re.compile(r"index [0-9a-f]+\.\.[0-9a-f]+(?: 100(?:644|755))?")
+DIFF_NAME = re.compile(r"(?:---|\+\+\+) [A-Za-z0-9._@%+,-]+/([A-Za-z0-9._/@%+,-]+)(?:\t.*)?")
+
+
+def diff_files(text):
+    """The files that `patch -p1` changes with this unified diff, or None when the text has a line that is not the
+    2 first lines of `git diff`, a pair of `---` and `+++` lines with 1 name, or a full hunk. In another line, `patch`
+    can find a rename or a second name, and then write a file that this function does not see (PLAN-STORY-1338)."""
+    lines, names, i = text.split("\n"), [], 0
+    if lines.pop() or not lines:
+        return None
+    while i < len(lines):
+        head = lines[i].split() if lines[i].startswith("diff ") else []
+        i += bool(head)
+        i += bool(head and i < len(lines) and INDEX.fullmatch(lines[i]))
+        pair = [DIFF_NAME.fullmatch(x) for x in lines[i:i + 2]]
+        if len(pair) < 2 or not all(pair) or lines[i][0] != "-" or lines[i + 1][0] != "+" or pair[0][1] != pair[1][1]:
+            return None
+        if any(w.partition("/")[2] != pair[0][1] for w in head[-2:]):
+            return None
+        names.append(pair[0][1])
+        i += 2
+        hunks = 0
+        while i < len(lines) and (m := HUNK.fullmatch(lines[i])):
+            old, new = (int(x) if x else 1 for x in m.groups())
+            i, hunks = i + 1, hunks + 1
+            while i < len(lines) and (old > 0 or new > 0 or lines[i][:2] == "\\ "):
+                kind = lines[i][:1]
+                if not kind or kind not in " -+\\":
+                    return None
+                old -= kind in " -"
+                new -= kind in " +"
+                i += 1
+            if old or new:
+                return None
+        if not hunks:
+            return None
+    return names
+
+
+def patch_word(before, part):
+    """True when the word `patch` is data for the word before it: an import of Python, a method of HTTP, or a `-k`
+    expression of pytest."""
+    before = before or ""
+    return before in ("import", "-X", "--request") or before.endswith(",") or (
+        before in ("-k", "and", "or", "not") and bool(re.search(r"\bpytest\b", part)))
+
+
+def check_patch(words, ctx):
+    """`patch` of a judge changes only files of its own scratch folder. The hook reads the names in the diff, because
+    the text of the command does not hold them. The call is alone, so no other command changes the diff after this check."""
+    role = caller_of(ctx.data)[len("story-"):]
+    story = os.environ.get("SOFA_STORY", "")
+    own = f"{story if STORY_ID.fullmatch(story) else '<story id>'}-{role}-"
+    form = ("patch is permitted only in this form, alone in 1 Bash call, with literal absolute paths: patch -p1 -d <folder> "
+            f"-i <diff file>, and before -p1 only {', '.join(PATCH_OPTIONS)}. <folder> is your folder /tmp/{own}... or your "
+            f"scratch worktree /tmp/sofa-worktrees/<repository>/{own}..., or a folder below it")
+    raw = [w for w in re.split(r"[ \t]+", joined(ctx.data["tool_input"]["command"])) if w]
+    if not all(PLAIN_WORD.fullmatch(w) for w in raw) or base(raw) != words:
+        return form
+    rest = words[1:]
+    while rest and rest[0] in PATCH_OPTIONS:
+        rest = rest[1:]
+    if len(rest) != 5 or rest[:2] != ["-p1", "-d"] or rest[3] != "-i" or not ctx.own(rest[2], own):
+        return form
+    folder, diff = rest[2], rest[4]
+    if not diff.startswith("/") or not os.path.isfile(diff) or os.path.getsize(diff) > MAX_PATCH:
+        return f"patch needs a diff file that exists, with a literal absolute path and {MAX_PATCH} bytes at most"
+    with open(diff, encoding="utf-8", errors="surrogateescape", newline="") as f:
+        names = diff_files(f.read())
+    if names is None:
+        return ("patch is permitted only with a unified diff that changes the text of files that exist (`git diff`, or "
+                "`diff -u`), with 1 name in each pair of --- and +++ lines, and no rename, new file, removed file or other text")
+    for name in names:
+        path = os.path.join(folder, name)
+        if "" in name.split("/") or not os.path.isfile(path) or not ctx.own(path, own):
+            return f"patch can change only a file of your scratch folder that exists, and the diff names {name}"
+        if any(os.path.islink(path + end) for end in (".rej", ".orig")):
+            return f"the reject file or the backup file of {name} is a link, so patch can write to another folder"
     return None
 
 
