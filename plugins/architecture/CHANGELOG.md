@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.4.16
+
+- **`adr.py new` takes the number of the new ADR with `--id` (PLAN-STORY-1347).** `--id 60` makes `0060-<slug>.md`. Use it when another branch or an open pull request already has the next number. With no `--id`, the new ADR gets the next number, as before. `/architecture:learn` gives a number only when the session knows of such a clash.
+  
+  **A new stop: `scripts/adr/adr_new.py --id` refuses a value that is not a number from 1 to 9999, and each value in a corpus with the id scheme `date`.** Give a valid number, or leave `--id` out.
+  
+  A repository with a copy of the scripts in `scripts/adr/` gets the `vendored-drift` warning, and `adr.py check --strict` fails, until you run `/architecture:setup --refresh`.
+
 ## 1.4.15
 
 - `adr.py upgrade` and `scaffold.py --adopt` check all pages before the first write, so a stop leaves no half-written corpus. After the repair, `--adopt` runs again.
