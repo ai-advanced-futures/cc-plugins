@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.3.3
+
+- New skill `/knowledge:judging-altitude <decision or fact>`. It decides the altitude of 1 decision: the level where it is recorded (PRD, domain model, ADR, system design, spec, code, or general knowledge), and gives the scope, the reach and the weight behind the verdict. A technical choice is an ADR only when it has reach (parts outside its owner must obey it or depend on it) and weight (it is expensive to undo, or a stated goal fails without it). The skill writes nothing, and no other skill calls it yet.
+
 ## 2.3.2
 
 - `knowledge:ask` and `knowledge:ponder` now read the graphs of the checkout of the current folder, also when `CLAUDE_PROJECT_DIR` names another checkout. Before, after `EnterWorktree` or a `cd` to a second checkout, they answered from the pages of the first checkout. When the checkout of the current folder has no `.claude/knowledge.json`, they read the project of `CLAUDE_PROJECT_DIR`, as before. To read the first checkout, run the skill with the current folder in it.
