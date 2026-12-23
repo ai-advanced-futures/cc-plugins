@@ -20,6 +20,8 @@ import json
 import re
 from pathlib import Path
 
+from session_folder import session_path
+
 PREFIX = "mc-dispatch: "
 EVENTS_FILE = "subagent-events.jsonl"
 REVALIDATION_DIR = "revalidation"
@@ -42,7 +44,7 @@ def render(mission_dir, dpo, stage: str, start_id: str) -> str:
 def events_file(line: dict, cwd=None) -> Path:
     """The events file of a dispatch line: dpo-<N>/, or revalidation/ for a stage without a DPO.
     The one rule of where the hooks write the events of a start."""
-    mission = Path(cwd or ".") / line["mission_dir"]
+    mission = session_path(cwd, line["mission_dir"])
     if line["dpo"] is None or line["stage"] in STAGES_WITHOUT_A_DPO:
         return mission / REVALIDATION_DIR / EVENTS_FILE
     return mission / f"dpo-{line['dpo']}" / EVENTS_FILE
@@ -81,7 +83,7 @@ def parse_transcript(path, limit: int = 65536) -> dict | None:
     if not path:
         return None
     try:
-        with open(Path(path), "rb") as f:
+        with open(session_path(path), "rb") as f:
             text = f.read(limit).decode("utf-8", errors="replace")
     except OSError:
         return None

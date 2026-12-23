@@ -71,7 +71,6 @@ import json
 import os
 import re
 import sys
-from pathlib import Path
 
 plugin_dir = os.environ["PLUGIN_DIR"]
 sys.path.insert(0, os.path.join(plugin_dir, "lib"))
@@ -83,6 +82,7 @@ from dpo_path_resolver import (
     MultipleDPOFoldersError,
 )
 from i17_write_tracker import record_write
+from session_folder import session_path
 
 # R1C T2-4 fix: authoritative JSON parse — robust against backslash-escaped
 # quotes (and any other valid JSON escapes) in file_path.
@@ -118,7 +118,7 @@ if dpo_n is None:
 
 # Derive mission_dir using the enforce-lifecycle-state.sh line-96 split idiom
 try:
-    mission_dir = Path(
+    mission_dir = session_path(
         target.split(".mission-")[0]
         + ".mission-"
         + target.split(".mission-")[1].split("/")[0]

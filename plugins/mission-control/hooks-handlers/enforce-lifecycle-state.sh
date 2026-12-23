@@ -77,6 +77,7 @@ from pathlib import Path
 plugin_dir = os.environ["PLUGIN_DIR"]
 sys.path.insert(0, os.path.join(plugin_dir, "lib"))
 from lifecycle_runner import verify_signature  # type: ignore
+from session_folder import session_path
 from dpo_path_resolver import (
     extract_dpo_n_from_path,
     resolve_dpo_dir,
@@ -99,7 +100,7 @@ for t in targets:
     dpo_n = extract_dpo_n_from_path(t)
     if dpo_n is None:
         continue
-    mission_dir = Path(t.split(".mission-")[0] + ".mission-" + t.split(".mission-")[1].split("/")[0])
+    mission_dir = session_path(t.split(".mission-")[0] + ".mission-" + t.split(".mission-")[1].split("/")[0])
 
     # schema_version gate
     esy = mission_dir / "execution-state.yaml"
@@ -124,23 +125,26 @@ for t in targets:
         # will create it.
         continue
 
+    # The messages name a relative target with its relative folder.
+    shown = dpo_dir if Path(t).is_absolute() else dpo_dir.relative_to(session_path())
+
     # Bootstrap exemption (consolidated) per ADR-045: the triggering write IS the
     # state-file creation itself, and the file doesn't exist yet.
-    if not state_path.exists() and str(Path(t).resolve()) == str(state_path.resolve()):
+    if not state_path.exists() and str(session_path(t).resolve()) == str(state_path.resolve()):
         continue
 
     if not state_path.exists():
         print(f"BLOCKED: write to {t} requires dpo-lifecycle-state.json for DPO {dpo_n}.", file=sys.stderr)
-        print(f"Cause: no signed lifecycle state exists in {dpo_dir}/.", file=sys.stderr)
+        print(f"Cause: no signed lifecycle state exists in {shown}/.", file=sys.stderr)
         print(f"Fix: run Phase A for DPO {dpo_n} (init-state) before a write in its folder.", file=sys.stderr)
         print(f"See: ADR-023 (Universal DPO Lifecycle Enforcement)", file=sys.stderr)
         sys.exit(3)
     try:
         if not verify_signature(state_path):
-            print(f"BLOCKED: tampered state file at {state_path}", file=sys.stderr)
+            print(f"BLOCKED: tampered state file at {shown / state_path.name}", file=sys.stderr)
             sys.exit(3)
     except Exception as e:
-        print(f"BLOCKED: unreadable state file at {state_path}: {e}", file=sys.stderr)
+        print(f"BLOCKED: unreadable state file at {shown / state_path.name}: {e}", file=sys.stderr)
         sys.exit(3)
 
 sys.exit(0)
@@ -164,11 +168,11 @@ if [ "$HOOK_EVENT" = "PostToolUse" ] || [ -z "$HOOK_EVENT" ]; then
 # dependencies = ["pyyaml", "ruamel.yaml"]
 # ///
 import os, json, sys, re
-from pathlib import Path
 
 plugin_dir = os.environ["PLUGIN_DIR"]
 sys.path.insert(0, os.path.join(plugin_dir, "lib"))
 from lifecycle_runner import verify_signature  # type: ignore
+from session_folder import session_path
 import yaml
 
 payload = json.loads(os.environ.get("MC_INPUT", "") or "{}")
@@ -184,7 +188,7 @@ if not m:
 dpo_n = m.group(1)
 
 # Locate mission dir
-mission_dir = Path(
+mission_dir = session_path(
     file_path.split(".mission-")[0]
     + ".mission-"
     + file_path.split(".mission-")[1].split("/")[0]
@@ -208,7 +212,7 @@ if (int(major), int(minor)) >= (3, 14):
 
 # Check signed state
 state_path = mission_dir / f"dpo-{dpo_n}" / "dpo-lifecycle-state.json"
-file_p = Path(file_path)
+file_p = session_path(file_path)
 flags_dir = file_p.parent
 
 

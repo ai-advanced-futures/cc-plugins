@@ -5,14 +5,19 @@
 #
 # The Python, in this order:
 #   1. $MISSION_CONTROL_PYTHON, when set (the tests set it);
-#   2. uv run --quiet --no-project, when uv is on PATH: uv reads the PEP 723
-#      header of the script, or of a heredoc on standard input, and installs
-#      its dependencies. --no-project keeps uv away from a uv project of the
-#      session folder: a script with no header would otherwise sync it.
-#      `mc_python -c CODE` runs `uv run --quiet --no-project python -c CODE`;
+#   2. uv run --quiet --directory <plugin folder> --no-project, when uv is on
+#      PATH: uv reads the PEP 723 header of the script, or of a heredoc on
+#      standard input, and installs its dependencies. --no-project keeps uv away
+#      from a uv project: a script with no header would otherwise sync it.
+#      `mc_python -c CODE` runs the same command with `python -c CODE`;
 #      inline code that needs a package is a heredoc with a header instead;
 #   3. python3.
 # With no Python at all, mc_python names the fix on stderr and returns 127.
+#
+# Each Python runs in the plugin folder (PLAN-SECURITY-79). In the session folder,
+# uv takes the Python of a .venv, a .python-version or a uv.toml of the project,
+# and Python imports a json.py of the project. MC_SESSION_DIR gives the session
+# folder to Python: lib/session_folder.py session_path joins a relative path to it.
 #
 # When Python cannot import a module, or uv cannot run the script (no network
 # and an empty cache), mc_python prints the cause and the fix on the stderr of
@@ -21,17 +26,28 @@
 
 exec 9>&2
 
+_MC_PLUGIN_FOLDER="$(CDPATH= cd -- "${BASH_SOURCE[0]%/*}/.." && pwd)" || _MC_PLUGIN_FOLDER=""
+
+# Runs in the subshell of mc_python, so its export and its cd do not reach the handler.
 _mc_python_exec() {
-  if [ -n "${MISSION_CONTROL_PYTHON:-}" ]; then
-    "$MISSION_CONTROL_PYTHON" "$@"
+  local python="${MISSION_CONTROL_PYTHON:-}"
+  # `cd ""` stays in the session folder.
+  if [ -z "$_MC_PLUGIN_FOLDER" ]; then
+    echo "mission-control: the plugin folder was not found, so no Python runs." >&9
+    return 127
+  fi
+  export MC_SESSION_DIR="$PWD"
+  if [ -n "$python" ]; then
+    case "$python" in /*|[A-Za-z]:*) ;; */*) python="$PWD/$python" ;; esac
+    cd "$_MC_PLUGIN_FOLDER" && "$python" "$@"
   elif command -v uv >/dev/null 2>&1; then
     if [ "${1:-}" = "-c" ]; then
-      uv run --quiet --no-project python "$@"
+      uv run --quiet --directory "$_MC_PLUGIN_FOLDER" --no-project python "$@"
     else
-      uv run --quiet --no-project "$@"
+      uv run --quiet --directory "$_MC_PLUGIN_FOLDER" --no-project "$@"
     fi
   elif command -v python3 >/dev/null 2>&1; then
-    python3 "$@"
+    cd "$_MC_PLUGIN_FOLDER" && python3 "$@"
   else
     echo "mission-control: no Python found. Fix: install uv (https://docs.astral.sh/uv/)." >&9
     return 127

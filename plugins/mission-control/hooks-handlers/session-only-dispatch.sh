@@ -33,12 +33,12 @@ MC_INPUT="$input" MC_PLUGIN_ROOT="$plugin_root" mc_python - <<'PYRULE' || rc=$?
 # dependencies = ["pyyaml"]
 # ///
 import json, os, sys
-from pathlib import Path
 
 root = os.environ["MC_PLUGIN_ROOT"]
 sys.path.insert(0, os.path.join(root, "lib"))
 from completion_artifact import find_active_mission
 from dispatch_events import layer_rule
+from session_folder import session_path
 
 try:
     payload = json.loads(os.environ.get("MC_INPUT", "") or "{}")
@@ -46,7 +46,7 @@ except ValueError:
     sys.exit(0)
 if not isinstance(payload, dict):
     sys.exit(0)
-mission = find_active_mission(Path(payload.get("cwd") or "."))
+mission = find_active_mission(session_path(payload.get("cwd")))
 allow, message = layer_rule(payload, root, mission is not None)
 if not allow:
     print(message, file=sys.stderr)

@@ -123,7 +123,7 @@ def guarded_mission(payload: dict) -> Path | None:
     mission_agent = agent.startswith(ns) and agent[len(ns):] in dispatch_events.MISSION_AGENTS
     if not mission_agent and dispatch_line.parse(prompt) is None:
         return None
-    return dispatch_events.session_mission(payload.get("cwd") or ".", payload.get("session_id"))
+    return dispatch_events.session_mission(payload.get("cwd"), payload.get("session_id"))
 
 
 def check_start(payload: dict) -> dict:

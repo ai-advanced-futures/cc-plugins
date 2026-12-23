@@ -32,6 +32,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import dispatch_line  # noqa: E402
+from session_folder import session_path  # noqa: E402
 from state_file_writer import locked_append  # noqa: E402
 from time_utils import utc_now_iso  # noqa: E402
 
@@ -182,7 +183,7 @@ def session_mission(cwd, session_id=None) -> Path | None:
     `dispatch_model: session`) and session_id is its owner session (in_bound); else None."""
     from completion_artifact import find_active_mission  # noqa: PLC0415 - standard library only
 
-    mission = find_active_mission(Path(cwd or "."))
+    mission = find_active_mission(session_path(cwd))
     try:
         text = (mission / "execution-state.yaml").read_text(encoding="utf-8") if mission else ""
     except OSError:
@@ -211,7 +212,7 @@ def line_rule(payload: dict, mission: Path | None) -> tuple[bool, str]:
     if line is None:
         return False, (f"BLOCKED: a start of {agent} in mission {mission.name} needs a dispatch line as the "
                        f"first line of its prompt (ADR-072). {LINE_COMMANDS}")
-    line_mission = Path(payload.get("cwd") or ".") / line["mission_dir"]
+    line_mission = session_path(payload.get("cwd"), line["mission_dir"])
     if not _same(line_mission, mission):
         return False, (f"BLOCKED: the dispatch line of this start names {line['mission_dir']}, which is not the "
                        f"active mission {mission}. {LINE_COMMANDS}")

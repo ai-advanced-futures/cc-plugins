@@ -90,7 +90,7 @@ A person decides each proposal later, in the top-level session, and the `learn` 
 
 The agents and the skills always run a script with `uv run`, so `uv` is required. Two variables pick the Python for the other runs:
 
-- `MISSION_CONTROL_PYTHON`: the Python for each run that a hook starts, and for a script of this plugin that another script of this plugin starts.
+- `MISSION_CONTROL_PYTHON`: the Python for each run that a hook starts, and for a script of this plugin that another script of this plugin starts. A hook starts it in the folder of this plugin, not in the folder of the session.
 - `MISSION_CONTROL_GRAPH_PYTHON`: the Python for a script of the `knowledge` plugin that a script of this plugin starts.
 
 When a variable is not set, these runs use `uv run`, or `python3` when `uv` is not there.

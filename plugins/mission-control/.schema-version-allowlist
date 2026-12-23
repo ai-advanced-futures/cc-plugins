@@ -56,3 +56,11 @@ plugins/mission-control/agents/planner.md
 # one `warnings` line, the devil's advocate checks only the listed ADRs. Same reason.
 plugins/mission-control/agents/plan-auditor.md
 plugins/mission-control/agents/devils-advocate-agent.md
+
+# PLAN-STORY-1383 — the Python of the hooks runs in the plugin folder, so these files join a
+# relative path to the session folder with `session_path` (lib/session_folder.py). The same input
+# gives the same exit code, files and state fields as before: only the way to open a file changes.
+# No dispatch rule, no field of the dispatch line and no state schema changes.
+plugins/mission-control/hooks-handlers/enforce-lifecycle-state.sh
+plugins/mission-control/lib/dispatch_events.py
+plugins/mission-control/lib/dispatch_line.py

@@ -19,6 +19,9 @@ if [ "$TOOL_NAME" != "Write" ] || [ -z "$FILE_PATH" ]; then
   exit 0
 fi
 
+# Python runs in the plugin folder, so it needs an absolute path.
+case "$FILE_PATH" in /*|[A-Za-z]:*) ;; *) FILE_PATH="$PWD/$FILE_PATH" ;; esac
+
 # Check if the written file is a state file we care about
 FILENAME=$(basename "$FILE_PATH")
 case "$FILENAME" in

@@ -40,6 +40,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import dispatch_line  # noqa: E402
 from dpo_path_resolver import DPOPathError, resolve_dpo_dir  # noqa: E402
+from session_folder import session_path  # noqa: E402
 
 MISSION_END = "mission-end"
 
@@ -233,7 +234,7 @@ def map_provider(cap_path: Path | str | None, stage: str) -> str | None:
     if not cap_path:
         return native
     try:
-        lines = Path(cap_path).read_text(encoding="utf-8").splitlines()
+        lines = session_path(cap_path).read_text(encoding="utf-8").splitlines()
     except OSError:
         return native
     key = re.compile(rf"^['\"]?{re.escape(stage)}['\"]?\s*:\s*$")
@@ -310,7 +311,7 @@ def _decision_for_line(mission: Path, line: dict, agent: str, cwd) -> tuple[bool
     dpo_index, stage = line["dpo"], line["stage"]
     if OWN_STAGE_AGENTS.get(stage) != agent:
         return False, ""
-    line_mission = Path(cwd or ".") / line["mission_dir"]
+    line_mission = session_path(cwd, line["mission_dir"])
     if line_mission.is_dir():
         mission = line_mission
     match = [o for o in open_stages(mission) if o[0] == dpo_index and o[1] == stage]
@@ -355,7 +356,7 @@ def hook_decision(payload: dict) -> tuple[bool, str]:
     agent = own_agent(payload.get("agent_type"))
     if agent is None:
         return False, ""
-    mission = find_active_mission(Path(payload.get("cwd") or "."))
+    mission = find_active_mission(session_path(payload.get("cwd")))
     if mission is None:
         return False, ""
     # ADR-072: the dispatch line in the transcript names the DPO and the stage exactly.

@@ -27,9 +27,9 @@ if { [ "$TOOL_NAME" = "Task" ] || [ "$TOOL_NAME" = "Agent" ]; } && { [[ "$INPUT"
 # ///
 import json, os, sys
 import yaml
-from pathlib import Path
 
 sys.path.insert(0, os.path.join(os.environ["PLUGIN_DIR_GUARD"], "lib"))
+from session_folder import session_path
 from dispatch_line import STAGES_WITHOUT_A_DPO, parse
 
 
@@ -50,14 +50,14 @@ except ValueError:
 if not isinstance(payload, dict):
     sys.exit(0)
 from dispatch_events import in_bound, line_rule, session_mission
-allowed, message = line_rule(payload, session_mission(payload.get("cwd") or ".", payload.get("session_id")))
+allowed, message = line_rule(payload, session_mission(payload.get("cwd"), payload.get("session_id")))
 if not allowed:
     print(message, file=sys.stderr)
     sys.exit(3)
 line = parse(((payload.get("tool_input") or {}).get("prompt")) or "")
 if not line:
     sys.exit(0)
-mission_dir = Path(payload.get("cwd") or ".") / line["mission_dir"]
+mission_dir = session_path(payload.get("cwd"), line["mission_dir"])
 # The owner session bound (PLAN-STORY-1054 R1): a mission that another session dispatches
 # holds no start of this session.
 if not in_bound(mission_dir, payload.get("session_id")):
