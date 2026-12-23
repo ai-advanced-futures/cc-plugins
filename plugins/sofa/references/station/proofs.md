@@ -13,7 +13,7 @@ Each PR description, from every role, ends with this block. Each line has a link
 - <D-id> (<level>, <confidence>, <reversibility>, <visibility>): <one line> | none
 ```
 
-`review` names the role that reviews, not a status. Do not write `pending`, `waiting` or other status in the `process` line, and do not edit the `process` line after the `APPROVE`. The merger reads the verdict from the `REVIEW` results and their `VERDICT:` comments (merger role file, step 1), not from the body. Only the `product` line says `pending`, until the verifier writes it.
+`review` names the role that reviews, not a status. Do not write `pending`, `waiting` or other status in the `process` line, and do not edit the `process` line after the `APPROVE`. The merger reads the verdict from the `REVIEW` results and their `VERDICT:` comments (merger role file, step 1), not from the body. Only the `product` line says `pending`, until the verifier writes it. When the `process` line leaves out a role that reviews, the author adds the role before the first `APPROVE` of the pull request. After that `APPROVE`, nobody edits the line, also not the merger. A role name that is missing there after that `APPROVE` is no finding and stops no merge, because the merger reads the roles from its `TASK` and from the `VERDICT` comments.
 
 A person check is a check of a spec criterion that only a person can do (specifier role file, "Person checks"). When the check runs after the merge, the verifier adds 1 part to the `product` line, before `tested head`. The part does not stop the merge, because it does not say that the line waits for the verifier:
 
