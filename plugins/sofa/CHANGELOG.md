@@ -1,5 +1,13 @@
 # Changelog
 
+## 22.11.5
+
+- **The lifecycle executor has the kind `cancel`, with its switch off (PLAN-STORY-1153, ADR-0058).** `sofa-lifecycle request --kind cancel --cause stall` stops a busy station that is stuck in an expired API wait, proves that the old process ended, and starts the same session again. It acts only when the code proves the identity of the session, the expired wait, no open tool call and no child work. The store key `lifecycle.cancel` is its switch. This version refuses each `cancel` with `cancel-off`, also with the switch on, because the minimum time before the new start has no measured value yet.
+  
+  **A new stop: a team session can write only `off` to `lifecycle.executor` and `lifecycle.cancel`.** `sofa-state kv set` refuses each other value from a team session, also from the orchestrator (exit 2). To turn a switch on, a person runs `sofa-state kv set <key> on` at the factory machine, in their own terminal.
+  
+  After `off` of `lifecycle.executor`, the orchestrator settles the open operations before it starts a station by hand.
+
 ## 22.11.4
 
 - New stop: a judge of a story station can no longer run `patch` outside its scratch folder. Run it alone in 1 call, as `patch -p1 -d <folder> -i <diff file>`, on your own folder `/tmp/<story id>-<role>-...` or on your scratch worktree with a name that starts with `<story id>-<role>-`. The diff changes only files that exist there (PLAN-STORY-1338).
