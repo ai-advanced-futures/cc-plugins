@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.12.5
+
+- A story station starts again in a repository that has the row of the template. The template gave the role `story-station` the Count `0–n`, and `dispatch.sh` refuses that value, so each start stopped with `bad Count value for role story-station`. The template now has `—` (no limit). The next `/sofa:start` updates `docs/adlc.md` and changes the cell `0–n`. A limit that the repository wrote itself stays.
+
 ## 22.12.4
 
 - decision-judge trusts the brains with no score. Before, high confidence needed a page with a veracity of 70 or more. No brain can store a veracity, so a question that followed from an accepted ADR could go to a person as `medium`. Now a page of the `adr`, `prd`, `system-design` or `ddd` graph, or the roadmap record, can give high confidence, also when the page is a draft or is old. A page that is deprecated, an ADR that is not accepted, and a page that can disagree with `main` cannot. A page of the `knowledge` graph that names no decision gives `medium` at most. As a result, decision-judge can decide more questions that change the text of an ADR. The daily digest shows them, and a person can veto each one.

@@ -8,6 +8,15 @@ When a step adds a row to section 9, write the date of today in the column `Date
 
 The floor configuration `.claude/sofa-floor.json` has its own revision, not a step of this file. To move it from revision 1 to revision 2 (sofa 22.6.131, PLAN-STORY-667): first update the sofa plugin on each station of the factory, because an older plugin stops on a revision 2 file. Then run `sofa-state floor migrate --write` in a worktree, and merge the file in a PR.
 
+## 55 → 56
+<!-- step: story-station-count -->
+
+`dispatch.sh` refuses the Count `0–n`, so no story station starts. This step changes only the roles table and section 9. It starts no session.
+
+1. The roles table: in the row that starts with `| story-station |`, when the `Count` cell is `0–n` or `0-n`, replace it with `—` (no limit). Keep each other value, because it is the limit of the repository. Skip this item when the table has no such row.
+2. Section 9: add the row `Migrated to sofa template version 56; the Count of story-station is —`.
+3. Set `<!-- sofa-template-version: 56 -->`.
+
 ## 54 → 55
 <!-- step: link-card -->
 
