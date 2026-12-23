@@ -33,7 +33,8 @@ PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 TEMPLATES = PLUGIN_ROOT / "templates"
 VERBATIM = TEMPLATES / "verbatim"
 sys.path.insert(0, str(VERBATIM / "scripts"))
-import adr_lib  # noqa: E402  (the plugin copy, never a vendored one)
+import adr_index  # noqa: E402  (the plugin copy, never a vendored one)
+import adr_lib  # noqa: E402  (the same)
 
 
 def register_needs_seed(target: Path, dir_: str, register: str) -> bool:
@@ -136,9 +137,9 @@ def plugin_version() -> str:
         return json.load(f)["version"]
 
 
-def write_config(path: Path, dir_: str, register: str, id_scheme: str, gate: dict,
-                 *, exclude=(), schema=None, rules=None, extra_corpora=()) -> None:
-    payload = {
+def config_payload(dir_: str, register: str, id_scheme: str, gate: dict,
+                   *, exclude=(), schema=None, rules=None, extra_corpora=()) -> dict:
+    return {
         "dir": dir_,
         "register": {"path": register, "exclude": list(exclude)},
         "id_scheme": id_scheme,
@@ -148,6 +149,9 @@ def write_config(path: Path, dir_: str, register: str, id_scheme: str, gate: dic
         "rules": rules,
         "extra_corpora": list(extra_corpora),
     }
+
+
+def write_config(path: Path, payload: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
 
@@ -265,6 +269,18 @@ def build_index(target: Path, gate: dict) -> int:
         command = gate.get("command") or "the repository tool"
         print(f"NOTE: gate mode repo: run {command} to write the register block and the LINKS blocks")
     return code
+
+
+def adopt_stops(target: Path, payload: dict) -> list:
+    """The messages that stop adopt. It writes nothing."""
+    mode = gate_mode_of(payload["gate"])
+    try:
+        corpus = adr_lib.corpus_of(target, payload)
+        # In `plugin+repo` adopt writes new vendored copies itself, and `repo` uses none.
+        return adr_lib.unreadable_pages(corpus) or adr_index.write_stops(
+            corpus, register=mode != "repo", vendored=mode == "plugin")[1]
+    except adr_lib.CorpusError as error:
+        return [str(error)]
 
 
 def adopt_manifest(gate: dict) -> list:
@@ -567,7 +583,13 @@ def main() -> int:
         if config_path.exists():
             print(f"ERROR: {config_path} already exists; refusing to overwrite", file=sys.stderr)
             return 1
-        write_config(config_path, dir_, register, args.id_scheme, gate)
+        payload = config_payload(dir_, register, args.id_scheme, gate)
+        stops = adopt_stops(target, payload)
+        if stops:
+            adr_index.print_errors(
+                [*stops, "nothing was written; repair the pages and run --adopt again"])
+            return 1
+        write_config(config_path, payload)
         print(f"wrote {config_path.relative_to(target).as_posix()}")
         stage_gate(target, gate, tokens, verb="wrote")
         # Navigation is always on (spec 9.1, D2), also for an adopted corpus.
@@ -604,7 +626,7 @@ def main() -> int:
     (target / dir_).mkdir(parents=True, exist_ok=True)
     written = stage_corpus_files(target, register, tokens, verb="wrote")
     written.extend(stage_gate(target, gate, tokens, verb="wrote"))
-    write_config(config_path, dir_, register, args.id_scheme, gate)
+    write_config(config_path, config_payload(dir_, register, args.id_scheme, gate))
     print("wrote .claude/adr.json")
     written.append(".claude/adr.json")
     root_result = append_root_block(target, dir_, register, tokens)

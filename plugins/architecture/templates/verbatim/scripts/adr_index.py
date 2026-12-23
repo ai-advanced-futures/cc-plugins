@@ -692,10 +692,13 @@ def vendored_stop(corpus):
             "run /architecture:setup --refresh first")
 
 
-def print_cycles(cycles) -> None:
-    for cycle in cycles:
-        print("ERROR: superseded_by chain is a cycle: " + " -> ".join(cycle),
-              file=sys.stderr)
+def cycle_messages(cycles) -> list[str]:
+    return ["superseded_by chain is a cycle: " + " -> ".join(cycle) for cycle in cycles]
+
+
+def print_errors(messages) -> None:
+    for message in messages:
+        print(f"ERROR: {message}", file=sys.stderr)
 
 
 def check_navigation(corpus) -> int:
@@ -706,7 +709,7 @@ def check_navigation(corpus) -> int:
         print(f"ERROR: {error}", file=sys.stderr)
         return 2
     if navigation.cycles:
-        print_cycles(navigation.cycles)
+        print_errors(cycle_messages(navigation.cycles))
         return 1
     stale = [f"{relative} is missing; run /architecture:index" if state == "missing"
              else f"{relative} is stale against the corpus"
@@ -973,18 +976,69 @@ def _canonical_records(corpus):
     ]
 
 
-def _noncanonical(records, tracked) -> list[str]:
+def _missing_fields(record) -> list[str]:
+    fields = {"prefix": record.prefix, "title": record.title, "area": record.area,
+              "date": record.date, "lifecycle": record.status}
+    return [name for name, value in fields.items() if not value]
+
+
+def _noncanonical(records, tracked) -> list:
     # Read-tolerant: a legacy ADR still carrying bold-key headers, and any ADR
     # the register already tracks (migration in progress), render under the
     # unfiled section with placeholders. Write-strict only bites a fresh ADR
     # that has adopted frontmatter but left a canonical field empty.
     return [
-        record.filename
+        record
         for record in records
         if record.source == "frontmatter"
         and record.filename not in tracked
-        and not all((record.prefix, record.title, record.area, record.date, record.status))
+        and _missing_fields(record)
     ]
+
+
+def bullet_stop(records, current: str) -> list[str]:
+    """The message for the pages that give no canonical bullet, or an empty list."""
+    tracked = {bullet.filename for section in parse_register(current)
+               for bullet in section.bullets}
+    invalid = _noncanonical(records, tracked)
+    if not invalid:
+        return []
+    lines = ["cannot produce a canonical bullet for "
+             + ", ".join(record.filename for record in invalid)]
+    lines += [f"{record.filename}: it has "
+              + ", ".join(f"no {name}" for name in _missing_fields(record))
+              for record in invalid]
+    return ["\n".join(lines)]
+
+
+def write_stops(corpus, *, register=True, vendored=True) -> tuple:
+    """Each stop of a `--write --nav` run, as (exit code, messages, navigation context).
+
+    It writes nothing, so a caller that writes before the generator runs it first.
+    `register=False` is the gate mode `repo`: the tool of the repository owns the
+    register block. `vendored=False` skips the check of the vendored copy.
+    """
+    stop = None
+    if register or corpus.register != (corpus.dir / NAV_INDEX).resolve():
+        stop = owner_index_stop(corpus)
+    if stop is None and vendored:
+        stop = vendored_stop(corpus)
+    if stop:
+        return 2, [stop], None
+    try:
+        context = nav_context(corpus)
+        cycles = preflight(context)
+    except adr_lib.CorpusError as error:
+        return 2, [str(error)], None
+    if cycles:
+        return 1, cycle_messages(cycles), None
+    try:
+        current = corpus.register.read_text(encoding="utf-8") if corpus.register.is_file() else ""
+    except UnicodeDecodeError:
+        return 2, [f"{corpus.register.relative_to(corpus.root).as_posix()}: "
+                   "the file is not UTF-8 text"], None
+    messages = bullet_stop(context.live, current) if register else []
+    return (1, messages, None) if messages else (0, [], context)
 
 
 def main() -> int:
@@ -1002,42 +1056,29 @@ def main() -> int:
         parser.error("--nav is a modifier of --write")
 
     corpus = adr_lib.load_corpus(args.repo_root, args.config)
-    # Read the corpus and run the guards before the register is written, so a
-    # stop of section 13.1 writes no file.
+    # Run the stops before the register is written, so a stop of section 13.1
+    # writes no file.
     navigation_context = None
     if args.write and (args.nav or navigation_is_on(corpus)):
         # The stops run on each run that writes a generated file, not on
         # `--write --nav` only: a plain `--write` would otherwise write over an
         # archive index that the owner wrote. [inferred]
-        stop = owner_index_stop(corpus) or vendored_stop(corpus)
-        if stop:
-            print(f"ERROR: {stop}", file=sys.stderr)
-            return 2
-        try:
-            navigation_context = nav_context(corpus)
-            cycles = preflight(navigation_context)
-        except adr_lib.CorpusError as error:
-            print(f"ERROR: {error}", file=sys.stderr)
-            return 2
-        if cycles:
-            # A cycle is found here, before the register is written, because
-            # a stop of section 13.1 writes no file.
-            print_cycles(cycles)
-            return 1
+        code, messages, navigation_context = write_stops(corpus)
+        if code:
+            print_errors(messages)
+            return code
     current = corpus.register.read_text(encoding="utf-8") if corpus.register.is_file() else ""
-    # `nav_context` parsed the same live files with the same arguments, so a
-    # second read of the corpus would give the same records.
-    records = (navigation_context.live if navigation_context is not None
-               else _canonical_records(corpus))
+    if navigation_context is not None:
+        # `nav_context` parsed the same live files with the same arguments, so a
+        # second read of the corpus would give the same records.
+        records = navigation_context.live
+    else:
+        records = _canonical_records(corpus)
+        messages = bullet_stop(records, current)
+        if messages:
+            print_errors(messages)
+            return 1
     sections = parse_register(current)
-    tracked = {bullet.filename for section in sections for bullet in section.bullets}
-    invalid = _noncanonical(records, tracked)
-    if invalid:
-        print(
-            "ERROR: cannot produce a canonical bullet for " + ", ".join(invalid),
-            file=sys.stderr,
-        )
-        return 1
 
     block = build_block(corpus, sections, records=records, warning=detect_warning(current))
     if not args.write:
@@ -1079,7 +1120,7 @@ def main() -> int:
     # it. The spec does not name the order; this is the order that makes
     # `--write --nav` give the same bytes each run. [inferred]
     return write_navigation_files(
-        corpus, build_navigation(corpus, navigation_context, cycles=cycles))
+        corpus, build_navigation(corpus, navigation_context, cycles=[]))
 
 
 if __name__ == "__main__":

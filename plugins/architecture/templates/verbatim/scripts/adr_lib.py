@@ -967,7 +967,12 @@ def load_corpus(repo_root=None, config_path=None) -> Corpus:
             raw = json.loads(path.read_text(encoding="utf-8"))
         except json.JSONDecodeError as error:
             raise CorpusError(f"invalid ADR config: {path}") from error
-    return Corpus(root=root, config=_normalize_config(raw))
+    return corpus_of(root, raw)
+
+
+def corpus_of(root, raw) -> Corpus:
+    """The corpus of a configuration, also of one that is not on disk yet."""
+    return Corpus(root=Path(root).resolve(), config=_normalize_config(raw))
 
 
 def discover_active(corpus: Corpus):
@@ -997,19 +1002,36 @@ def discover_archived(corpus: Corpus):
                   key=lambda p: p.name)
 
 
-def relationship_corpus(corpus: Corpus) -> dict[str, Adr]:
+def _relationship_paths(corpus: Corpus) -> list[Path]:
     paths = list(corpus.dir.glob("*.md")) if corpus.dir.is_dir() else []
     if corpus.archive and corpus.archive.is_dir():
         paths.extend(corpus.archive.rglob("*.md"))
+    return [path for path in sorted(paths)
+            if not (path.name in NON_ADR_BASENAMES or path.resolve() == corpus.register
+                    or is_generated_index(path))]
+
+
+def relationship_corpus(corpus: Corpus) -> dict[str, Adr]:
     records = {}
-    for path in sorted(paths):
-        if (path.name in NON_ADR_BASENAMES or path.resolve() == corpus.register
-                or is_generated_index(path)):
-            continue
+    for path in _relationship_paths(corpus):
         if path.name in records:
             raise CorpusError(f"ADR filename collision: {path.name}")
         records[path.name] = parse_adr(path, corpus.id_scheme, root=corpus.dir)
     return records
+
+
+def unreadable_pages(corpus: Corpus) -> list[str]:
+    """`<path from the repository root>: <cause>` for each page that the parser cannot read."""
+    out = []
+    # The generator also reads a README of the archive, which is not in the relationship corpus.
+    for path in sorted({*_relationship_paths(corpus), *discover_archived(corpus)}):
+        try:
+            cause = parse_adr(path, corpus.id_scheme).frontmatter_error
+        except UnicodeDecodeError:
+            cause = "the file is not UTF-8 text"
+        if cause:
+            out.append(f"{path.relative_to(corpus.root).as_posix()}: {cause}")
+    return out
 
 
 # A `#` after a space starts a comment for `_without_comment`, so a value that
@@ -1065,6 +1087,8 @@ def dump_frontmatter(meta: dict) -> str:
             else:
                 lines.append(f"{key}:")
                 lines.extend(f"  - {_emit(str(item))}" for item in items)
+        elif key == "parent_spec" and isinstance(value, list):
+            lines.extend(_unknown_lines(key, value))
         elif key == "model":
             lines.append("model:")
             lines.extend(f"  {model_key}: {_emit(str(value[model_key]))}"

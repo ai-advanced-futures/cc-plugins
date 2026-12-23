@@ -1,5 +1,5 @@
 ---
-description: Scaffolds an architecture-decision-record corpus into the repository this is invoked in. Setup can adopt an existing corpus with config only; it vendors deterministic gate tooling only when explicitly requested. Detects a prior corpus and offers import, greenfield, adopt, or migrate. Use for "/architecture:setup", "set up ADRs in this repo", "scaffold an ADR corpus", "adopt an existing ADR folder", or "migrate legacy ADRs to frontmatter".
+description: Scaffolds an architecture-decision-record corpus into the repository this is invoked in. Setup can adopt an existing corpus and changes no text of an ADR; it vendors deterministic gate tooling only when explicitly requested. Detects a prior corpus and offers import, greenfield, adopt, or migrate. Use for "/architecture:setup", "set up ADRs in this repo", "scaffold an ADR corpus", "adopt an existing ADR folder", or "migrate legacy ADRs to frontmatter".
 argument-hint: "[corpus path]"
 disable-model-invocation: true
 allowed-tools: Bash, Read, Grep, Glob, Write, Edit, AskUserQuestion, Skill
@@ -70,9 +70,10 @@ Ask with `AskUserQuestion`, once:
   call.
 - **Greenfield** -- no existing corpus, or start fresh at a new path. Writes a new corpus at
   `docs/adr/` (or the given path) with an empty register.
-- **Adopt** -- a corpus was found. Writes `.claude/adr.json` matching what is already there and
-  only `.claude/adr.json` unless the optional deterministic gate is selected. **Changes no text of
-  an ADR. It can add a generated LINKS block.**
+- **Adopt** -- a corpus was found. Writes `.claude/adr.json` matching what is already there, the
+  register frontmatter, the index files, and the generated `LINKS` blocks. The optional
+  deterministic gate adds its own files. **Changes no text of an ADR. It can add a generated
+  LINKS block.**
 - **Migrate** -- adopts, then converts legacy bold-key metadata to frontmatter with
   `${CLAUDE_PLUGIN_ROOT}/templates/verbatim/scripts/adr_migrate.py`. Two levers: `--frontmatter`
   (the default) folds bold keys and
@@ -118,7 +119,8 @@ person wants a non-default verdict) to any of these when step 3 asked for the ga
 
 - Greenfield: `--target <root> --dir <dir> --today <YYYY-MM-DD>`
 - Adopt: `--target <root> --dir <dir> --id-scheme <sequential|date> --adopt --today <YYYY-MM-DD>`.
-  Without `--gate-deterministic`, adoption writes only `.claude/adr.json`.
+  Without `--gate-deterministic`, adoption writes only `.claude/adr.json`, the register
+  frontmatter, the index files, and the generated `LINKS` blocks.
 - A prior corpus already scaffolded and the person wants it brought current:
   `--target <root> --refresh --today <YYYY-MM-DD>` (the gate is re-read from the existing
   `.claude/adr.json` and refreshed to match; `--refresh` takes only `--gate-mode`,
@@ -135,6 +137,10 @@ intentionally unregistered ADR, or orphan; default an ADR orphan to indexing, no
 A non-zero exit means it refused (a manifest target already existed, or `--refresh` ran with no
 `.claude/adr.json`). Report the refusal and stop. Never delete files to force it through, because
 the refusal protects files that the person already has.
+
+Adopt also refuses, and writes nothing, when it cannot read a page, or when a page has no title or
+no area (gate mode `repo` accepts such a page). Show each line of the output to the person. The
+person repairs the pages. Then run the same command again.
 
 ## Step 6 -- run the gates and report the receipt
 
@@ -209,5 +215,6 @@ on), and then writes `manifest.md` and the registry entry `adr`.
 3. When `docs/adr/CLAUDE.md` exists, show its rules: they are now in the
    router block and the skills. Delete the file only after a yes.
 4. Run `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/adr.py --root <root> upgrade`.
+   Show each `by hand:` line of its output to the user, because only a person can repair that page.
 5. Call the `knowledge:checking` skill with the graph `adr`. Never report
    success while it returns `CHECKS: FAILED`, because a failed check means the graph is broken.

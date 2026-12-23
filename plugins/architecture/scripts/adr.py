@@ -28,6 +28,7 @@ from collections import Counter
 from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import replace
 from datetime import datetime, timezone
+from itertools import takewhile
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -96,14 +97,18 @@ def rel(root, path) -> str:
 LOG_DIR = "log"
 
 
+def check_log_folder(c) -> None:
+    if c.archive is not None and c.archive.resolve() == (c.dir / LOG_DIR).resolve():
+        raise UsageError(f"archive_dir is {LOG_DIR!r}: the log entry files and the archived ADRs "
+                         f"cannot share 1 folder; rename archive_dir in .claude/adr.json")
+
+
 def log(c, operation, text, who) -> None:
     """Write 1 entry file `log/<YYYY-MM-DD>/<HHMMSS>-<4 hex>.md` (PLAN-STORY-928, ADR-0041).
 
     `log.md` is frozen and gets no line, so 2 branches that each write an entry make 2 file
     names, and git merges them with no conflict."""
-    if c.archive is not None and c.archive.resolve() == (c.dir / LOG_DIR).resolve():
-        raise UsageError(f"archive_dir is {LOG_DIR!r}: the log entry files and the archived ADRs "
-                         f"cannot share 1 folder; rename archive_dir in .claude/adr.json")
+    check_log_folder(c)
     now = stamp()
     entry = f"* **{operation}**: {' '.join(text.split())}, by {who}, at {now}\n"
     day = c.dir / LOG_DIR / now[:10]
@@ -154,11 +159,26 @@ def manifest_fields(c) -> dict:
             "generated": {"by": f"adr/{version()}", "at": stamp()}}
 
 
+def read_manifest(c):
+    """The fields of `manifest.md`, or None when there is no such file."""
+    path = c.dir / "manifest.md"
+    if not path.is_file():
+        return None
+    try:
+        front = adr_lib.split_frontmatter(path.read_text("utf-8"))[0]
+        fields = None if front is None else yaml.safe_load(front)
+    except (UnicodeDecodeError, yaml.YAMLError) as error:
+        raise UsageError(f"cannot read {rel(c.root, path)}: {error}") from error
+    if not isinstance(fields, dict):
+        raise UsageError(f"cannot read {rel(c.root, path)}: it has no frontmatter")
+    return fields
+
+
 def write_manifest(c) -> bool:
     path = c.dir / "manifest.md"
     fields = manifest_fields(c)
-    if path.is_file():
-        old = yaml.safe_load(adr_lib.split_frontmatter(path.read_text("utf-8"))[0])
+    old = read_manifest(c)
+    if old is not None:
         # Keep each key of the old manifest that the save code does not write, for example a
         # hand-set `cite_folders` (brain standard, section 6). The fields of the save code win.
         fields = {**old, **fields, "retired_ids": old.get("retired_ids") or []}
@@ -169,9 +189,22 @@ def write_manifest(c) -> bool:
     return True
 
 
+def read_registry(root) -> dict:
+    file = Path(root) / ".claude" / "knowledge.json"
+    if not file.is_file():
+        return {"graphs": {}}
+    try:
+        data = json.loads(file.read_text("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise UsageError(f"cannot read .claude/knowledge.json: {error}") from error
+    if not isinstance(data, dict) or not isinstance(data.get("graphs", {}), dict):
+        raise UsageError("cannot read .claude/knowledge.json: it is not an object with the object `graphs`")
+    return data
+
+
 def registry_add(root, path) -> bool:
     file = Path(root) / ".claude" / "knowledge.json"
-    data = json.loads(file.read_text("utf-8")) if file.is_file() else {"graphs": {}}
+    data = read_registry(root)
     if data.setdefault("graphs", {}).get(GRAPH) == {"path": path}:
         return False
     data["graphs"][GRAPH] = {"path": path}
@@ -206,11 +239,16 @@ def gate_command(c) -> str:
     return command if isinstance(command, str) and command.strip() else "the repository tool"
 
 
-def run_vendored(root, name, *argv) -> subprocess.CompletedProcess:
-    """Run a script of the vendored copy in `scripts/adr/`, as CI does (806 decisions 4 to 6)."""
+def vendored_script(root, name) -> Path:
     path = Path(root) / "scripts" / "adr" / name
     if not path.is_file():
         raise UsageError(f"gate mode plugin+repo needs scripts/adr/{name}: run /architecture:setup --refresh")
+    return path
+
+
+def run_vendored(root, name, *argv) -> subprocess.CompletedProcess:
+    """Run a script of the vendored copy in `scripts/adr/`, as CI does (806 decisions 4 to 6)."""
+    path = vendored_script(root, name)
     return run_bounded([sys.executable, str(path), *argv], root, f"scripts/adr/{name}")
 
 
@@ -271,17 +309,19 @@ def register_is_root_index(c) -> bool:
     return c.register == (c.dir / adr_index.NAV_INDEX).resolve()
 
 
+def generator_stops(c):
+    """Raise the error of a stop of the index generator, or return its navigation context."""
+    plugin = gate_mode(c) != "repo"
+    code, messages, context = adr_index.write_stops(c, register=plugin, vendored=plugin)
+    if code:
+        raise (DataError if code == 1 else UsageError)("\n".join(messages))
+    return context
+
+
 def repo_nav_files(c) -> dict:
     """The knowledge navigation files of `repo` mode (806 decision 9): no ADR page and no register."""
-    context = adr_index.nav_context(c)
-    cycles = adr_index.preflight(context)
-    if cycles:
-        raise DataError("superseded_by chain is a cycle: " + "; ".join(" -> ".join(cycle) for cycle in cycles))
-    if not register_is_root_index(c):
-        stop = adr_index.owner_index_stop(c)
-        if stop:
-            raise UsageError(stop)
-    nav = adr_index.build_navigation(c, context, cycles)
+    context = generator_stops(c)
+    nav = adr_index.build_navigation(c, context, [])
     prefix = adr_index.corpus_prefix(c)
     drop = {f"{prefix}{path}" for path in context.by_path}
     if register_is_root_index(c):
@@ -307,7 +347,13 @@ def repo_regen(root) -> None:
         if adr_index.LINKS_START in text:
             continue
         head, _body = adr_lib.split_frontmatter(text)
-        if head is not None and has_link(yaml.safe_load(head)):
+        if head is None:
+            continue
+        try:
+            meta = yaml.safe_load(head)
+        except (yaml.YAMLError, ValueError):  # for example `title: A: B`, which the ADR parser reads
+            meta = adr_lib.load_frontmatter(head)
+        if has_link(meta):
             block = f"{adr_index.LINKS_START}\n{adr_index.LINKS_END}\n"
             record.path.write_text(text.rstrip("\n") + "\n\n" + block, encoding="utf-8")
 
@@ -344,29 +390,28 @@ def seed(root) -> bool:
     return adr_lib.seed_register(c.register, c.dir, text, stamp()[:10])
 
 
-def rewrite_generated_by(path, value) -> bool:
-    """Rewrite only the `by:` line of a block `generated:` mapping, in place.
+def rewrite_generated_by(text, value):
+    """The text with only the `by:` line of a block `generated:` mapping rewritten.
 
-    Keep each other byte, also comments. Return False, and change nothing,
-    when `by` is not a plain one-line scalar under a block mapping."""
-    text = path.read_bytes().decode("utf-8")
+    Keep each other character, also comments. Return None when `by` is not a
+    plain one-line scalar under a block mapping."""
     front, _body = adr_lib.split_frontmatter(text)
     try:
         root_node = yaml.compose(front)
     except yaml.YAMLError:
-        return False
+        return None
     if not isinstance(root_node, yaml.MappingNode):
-        return False
+        return None
     fields = [node for name, node in root_node.value if name.value == "generated"]
     if len(fields) != 1 or not isinstance(fields[0], yaml.MappingNode) or fields[0].flow_style:
-        return False
+        return None
     nodes = [node for name, node in fields[0].value if name.value == "by"]
     if len(nodes) != 1:
-        return False
+        return None
     node = nodes[0]
     if (not isinstance(node, yaml.ScalarNode) or node.style not in (None, "'", '"')
             or node.start_mark.line != node.end_mark.line):
-        return False
+        return None
     offset = text.index(front)
     start, end = offset + node.start_mark.index, offset + node.end_mark.index
     if start == end and text[start - 1:start] == ":":
@@ -374,9 +419,8 @@ def rewrite_generated_by(path, value) -> bool:
     new = text[:start] + value + text[end:]
     candidate, _ = adr_lib.split_frontmatter(new)
     if (yaml.safe_load(candidate) or {}).get("generated", {}).get("by") != value:
-        return False
-    path.write_bytes(new.encode("utf-8"))
-    return True
+        return None
+    return new
 
 
 def stale(root) -> list[str]:
@@ -522,48 +566,96 @@ def cmd_init(args) -> int:
     return 0
 
 
+def upgrade_stops(c):
+    """Raise the error of each stop that a later step of `upgrade` has, or return the navigation context.
+    It writes nothing."""
+    check_log_folder(c)
+    if gate_mode(c) == "plugin+repo":
+        vendored_script(c.root, "adr_index.py")
+    context = generator_stops(c)
+    read_manifest(c)
+    read_registry(c.root)
+    return context
+
+
+def upgraded(c, record) -> tuple:
+    """Bring 1 page to the standard, with no write: (the new text or None, changes, notes for a person)."""
+    name = rel(c.root, record.path)
+    changes, notes = [], []
+    old = text = record.path.read_bytes().decode("utf-8")
+    meta, body = load(record.path)
+    before = dict(meta)
+    # migrate_lifecycle walks discover()/discover_archived(), which drop a
+    # register.exclude file, and the pass with no write runs before it. So a
+    # legacy status can still be here, and it moves the same way (A14). [inferred]
+    if meta.get("lifecycle") is None and meta.get("status") in adr_lib.LIFECYCLES:
+        lifecycle = meta["status"]
+        meta["status"] = adr_lib.OKF_STATUS_OF[lifecycle]
+        meta["lifecycle"] = lifecycle
+    for key in adr_lib.RELATIONS:
+        value = meta.get(key)
+        if isinstance(value, list):
+            meta[key] = [_delink(c, item) for item in value]
+        elif value is not None:
+            meta[key] = _delink(c, value)
+    parents = meta.get("parent_spec")
+    if isinstance(parents, list):
+        notes.append(f"by hand: {name}: parent_spec holds " + (
+            "a list with 1 value; write it as 1 string" if len(parents) == 1
+            else f"{len(parents)} values; keep 1 value"))
+    meta.setdefault("generated", {"by": "process:adr-upgrade", "at": f"{record.date or stamp()[:10]}T00:00:00Z"})
+    if not meta.get("description"):
+        # Without strip_links, the generated block of an earlier run can be the first text of the body.
+        draft = adr_lib.description_draft(adr_index.strip_links(body))
+        if draft:
+            meta["description"] = draft
+        else:
+            notes.append(f"by hand: {name}: no description, and no text for a draft; write 1 sentence")
+    if meta != before:
+        text = "---\n" + adr_lib.dump_frontmatter(meta) + "---\n" + body
+    generated = meta.get("generated")
+    if isinstance(generated, dict) and not adr_lib.is_actor(generated.get("by")):
+        stamped = rewrite_generated_by(text, f"adr/{version()}")
+        if stamped is None:
+            changes.append(f"kept {record.filename}: rewrite generated.by by hand")
+        else:
+            text = stamped
+    if text == old:
+        return None, changes, notes
+    return text, changes + [f"updated {record.filename}"], notes
+
+
 def cmd_upgrade(args) -> int:
     c = corpus(args.root)
-    changes = []
+    unreadable = adr_lib.unreadable_pages(c)
+    if unreadable:
+        raise UsageError(f"cannot read {len(unreadable)} ADR page(s), so no file is changed:\n"
+                         + "\n".join(unreadable))
+    try:
+        context = upgrade_stops(c)
+    except (UsageError, DataError) as error:
+        raise type(error)(f"no file is changed: {error}") from error
+    # context.records comes from relationship_corpus, which also walks a nested archive folder that
+    # discover_archived does not. [inferred]
+    records = [record for record in context.records.values() if record.source == "frontmatter"]
+    for record in records:
+        try:
+            upgraded(c, record)
+        except (UsageError, KeyError, TypeError, ValueError, yaml.YAMLError) as error:
+            raise UsageError(f"no file is changed: cannot upgrade {rel(c.root, record.path)}: "
+                             f"{type(error).__name__}: {error}") from error
+
+    changes, notes = [], []
     with redirect_stdout(io.StringIO()) as out:
         adr_migrate.migrate_lifecycle(c, apply=True)
     if not out.getvalue().startswith("0 ADRs"):
         changes.append("moved the ADR lifecycle to `lifecycle`")
-    # relationship_corpus parses every path into a record (discover/discover_archived give Path
-    # objects), and it also walks a nested archive folder that discover_archived does not. [inferred]
-    for record in adr_lib.relationship_corpus(c).values():
-        if record.source != "frontmatter":
-            continue
-        meta, body = load(record.path)
-        before = dict(meta)
-        # migrate_lifecycle walks discover()/discover_archived(), which drop a
-        # register.exclude file; this record came from relationship_corpus, so it
-        # still sees a legacy status here and moves it the same way (A14). [inferred]
-        if meta.get("lifecycle") is None and meta.get("status") in adr_lib.LIFECYCLES:
-            lifecycle = meta["status"]
-            meta["status"] = adr_lib.OKF_STATUS_OF[lifecycle]
-            meta["lifecycle"] = lifecycle
-        for key in adr_lib.RELATIONS:
-            value = meta.get(key)
-            if isinstance(value, list):
-                meta[key] = [_delink(c, item) for item in value]
-            elif value is not None:
-                meta[key] = _delink(c, value)
-        meta.setdefault("generated", {"by": "process:adr-upgrade", "at": f"{record.date or stamp()[:10]}T00:00:00Z"})
-        if not meta.get("description"):
-            meta["description"] = adr_lib.description_draft(body)
-        updated = False
-        if meta != before:
-            record.path.write_text("---\n" + adr_lib.dump_frontmatter(meta) + "---\n" + body, encoding="utf-8")
-            updated = True
-        generated = meta.get("generated")
-        if isinstance(generated, dict) and not adr_lib.is_actor(generated.get("by")):
-            if rewrite_generated_by(record.path, f"adr/{version()}"):
-                updated = True
-            else:
-                changes.append(f"kept {record.filename}: rewrite generated.by by hand")
-        if updated:
-            changes.append(f"updated {record.filename}")
+    for record in records:
+        text, page_changes, page_notes = upgraded(c, record)
+        if text is not None:
+            record.path.write_bytes(text.encode("utf-8"))
+        changes += page_changes
+        notes += page_notes
     if seed(args.root):
         changes.append("added the register frontmatter")
     if not (c.dir / "log.md").exists():
@@ -576,7 +668,7 @@ def cmd_upgrade(args) -> int:
         changes.append("wrote the registry entry adr")
     if changes:
         log(c, "Upgrade", f"brought the corpus to the brain standard ({len(changes)} changes)", "process:adr-upgrade")
-    print("\n".join(changes) if changes else "the corpus is on the standard: nothing to change")
+    print("\n".join(notes + (changes or ["the corpus is on the standard: nothing to change"])))
     return 0
 
 
@@ -1186,10 +1278,21 @@ def import_step(copy, name, command, check=False) -> list:
                    if line.startswith("SKIP: ") and "K-fresh" not in line]
     if result.returncode and not (check and result.returncode == 1
                                   and any(issue.level == adr_lint.ERROR for issue in issues)):
-        lines = [line for line in output.splitlines() if line.strip()] or [f"exit {result.returncode}"]
         issues.append(adr_lint.Issue(adr_lint.ERROR, name, "step",
-                                     next((line for line in lines if line.startswith("ERROR")), lines[-1])))
+                                     step_error(output, check) or f"exit {result.returncode}"))
     return issues
+
+
+def step_error(output, check) -> str:
+    """The first error of a failed step, or its last line. An error of a step that writes can name its pages on
+    the lines below it, up to an empty line or the next error."""
+    lines = output.splitlines()
+    first = next((n for n, line in enumerate(lines) if line.startswith("ERROR")), None)
+    if first is None:
+        return next((line for line in reversed(lines) if line.strip()), "")
+    below = [] if check else [line.strip() for line in takewhile(
+        lambda line: line.strip() and not line.startswith("ERROR"), lines[first + 1:])]
+    return f"{lines[first].rstrip(':')}: {'; '.join(below)}" if below else lines[first]
 
 
 def find_knowledge(root) -> Path:
@@ -1387,6 +1490,17 @@ def import_plan(args) -> ImportPlan:
     return plan
 
 
+def write_planned_setup(copy, config) -> None:
+    """Write the configuration and the gate files into the copy. A stop of adopt writes none of them, and with no
+    configuration the later steps would run on the default folder (PLAN-BUG-93)."""
+    import scaffold
+
+    scaffold.write_config(copy / CLAUDE_FILES[0], config)
+    tokens = {"DIR": config["dir"], "REGISTER": config["register"]["path"], "TODAY": ""}
+    with redirect_stdout(io.StringIO()):
+        scaffold.stage_gate(copy, config["gate"], tokens, verb="wrote")
+
+
 def fill_plan(root, copy, plan, links, script) -> None:
     config, mode, folder = plan.config, plan.mode, plan.config["dir"]
     pages = adr_names(adr_lib.Corpus(root=copy, config=config))
@@ -1401,6 +1515,8 @@ def fill_plan(root, copy, plan, links, script) -> None:
             adopt = [sys.executable, str(PLUGIN_ROOT / "scripts" / "scaffold.py"), "--target", str(copy), "--dir", folder,
                      "--id-scheme", config["id_scheme"], "--adopt", "--gate-mode", mode, "--today", stamp()[:10]]
             issues += import_step(copy, "adopt", adopt + (["--gate-command", plan.command] if plan.command else []))
+            if not (copy / CLAUDE_FILES[0]).is_file():
+                write_planned_setup(copy, config)
         for step in ("upgrade", "regen"):
             issues += import_step(copy, step, [*adr_py, step])
         issues += page_rules(copy, config, mode)

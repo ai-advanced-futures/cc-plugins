@@ -32,8 +32,8 @@ of open findings.
 
 - **`/architecture:setup`** — bootstrap. Detects any prior corpus, offers import, greenfield,
   adopt, or migrate, confirms once, then writes the corpus, `.claude/adr.json`, and both CLAUDE.md rule blocks.
-  Adoption writes only `.claude/adr.json` and the generated files unless `--gate-deterministic` is
-  requested. Changes no text of an ADR. It can add a generated LINKS block. Ends only
+  Adoption writes only `.claude/adr.json`, the register frontmatter, the index files, and the
+  generated `LINKS` blocks unless `--gate-deterministic` is requested. Changes no text of an ADR. It can add a generated LINKS block. Ends only
   when the register indexes clean and the lint reports zero errors. Then it adds a short router
   block to the repo `CLAUDE.md` -- where the corpus is, which file to read first, and the two
   commands to use -- between `<!-- adr:router start/end -->` markers, on every path: fresh,
@@ -224,7 +224,8 @@ record's status and uses a matching `# partial` inline comment on both relations
 edges.
 
 The parser is read-tolerant: it also reads legacy bold-key metadata (`**Status:** Accepted`) so an
-existing corpus adopts unmodified and lints clean on day one, flagged only as a warning. Writers
+existing corpus lints clean on day one, flagged only as a warning. Adoption changes no text of an
+ADR. It can add a generated LINKS block. Writers
 emit frontmatter only. Existing frontmatter is edited textually: changes preserve untouched keys,
 their ordering, and inline comments.
 
@@ -236,7 +237,9 @@ their ordering, and inline comments.
 `adr_index.py`, `adr_lint.py`, and `adr_migrate.py` from `templates/verbatim/scripts`, so it runs
 the same code as the CI copy and the hook below. `upgrade` brings an old corpus to the brain
 standard: it moves `status` to `lifecycle`, adds a `generated` stamp to each ADR that has none,
-writes `log.md` when it is missing, and writes `manifest.md`. Each log entry is 1 file
+writes `log.md` when it is missing, and writes `manifest.md`. It checks all pages first: when it
+cannot read a page, or the index generator would stop, it names the cause and changes no file. A
+`by hand:` line names a page that a person must repair. Each log entry is 1 file
 `log/<YYYY-MM-DD>/<HHMMSS>-<4 hex>.md`, so 2 open PRs do not conflict in the log, and `log.md`
 keeps only the older entries (PLAN-STORY-928). A skill reads the log only with `adr.py log`, which
 lists the entries of `log/` and of `log.md`, newest first (`--since YYYY-MM-DD`, `--limit N`;
