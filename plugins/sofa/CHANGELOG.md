@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.12.3
+
+- Sofa no longer counts advisor calls. This also holds for you if you still have the advisor on: the cost of its calls is then in no figure of sofa, and no line shows it. It holds before Claude Code turns the advisor off, and after it with `CLAUDE_CODE_ENABLE_DEPRECATED_ADVISOR=1`. The advisor calls that sofa counted before this version keep their cost.
+
 ## 22.12.2
 
 - In the generic chat, a person who is already linked confirms each new user on a link card. The team keeps the messages of the new user and marks the first one with an hourglass. After the answer, it handles them in order, or it drops them after a refusal. The interview of requests no longer starts for such a user. Slack and Teams do not change.
