@@ -310,20 +310,6 @@ def check_claude(repo):
     else:
         items.append(item("permission-mode", "claude", "wrong", f"defaultMode {mode} in {source} needs a person",
                           "/auto-mode-setup"))
-
-    advisor = settings.get("advisor")
-    if isinstance(advisor, dict) and "enabled" in advisor:
-        advisor = advisor["enabled"]
-    elif "advisorEnabled" in settings:
-        advisor = settings["advisorEnabled"]
-    elif isinstance(settings.get("advisorModel"), str) and settings["advisorModel"].strip():
-        advisor = True
-    if advisor is None or isinstance(advisor, dict):
-        items.append(item("advisor", "claude", "unknown", "no advisor key in ~/.claude/settings.json", "/advisor"))
-    elif advisor:
-        items.append(item("advisor", "claude", "ok", "advisor is on"))
-    else:
-        items.append(item("advisor", "claude", "wrong", "advisor is off", "/advisor"))
     items.append(inbound_item(repo))
     items.append(worktree_allow_item(repo))
     return items
