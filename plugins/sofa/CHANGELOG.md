@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.11.7
+
+- After a pause, a timer role that got an overdue `TASK` has 60 minutes from `RESUME` before the orchestrator reports it to the troubleshooter.
+
 ## 22.11.6
 
 - After a safety check (a hook of sofa, the auto mode check or a permission rule) refuses a call, a session tries no second way to the same result. The rule is now in the station skill (Rule 5b), so it holds in each team, with 3 exceptions. The session names the refusal and writes the step as not done. An installed `docs/adlc.md` gets 1 place for the exceptions of its repository, and keeps the exceptions that it has.
