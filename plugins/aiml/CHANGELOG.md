@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.1
+
+When you answer one of the 3 telemetry skills in a later turn, the skill now gives you the command to type. Before, its calls were refused.
+
 ## 0.9.0
 
 ### Changed

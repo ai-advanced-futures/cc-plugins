@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.4.13
+
+- ### Fixed
+  - The reverse link of `deviates_from` in the LINKS block of an ADR is `deviated from by:`. Before, it was `deviates from from:`. The reverse links `refines from:` and `related from:` do not change (PLAN-STORY-1339).
+    Run `adr.py regen` 1 time after the update. This is necessary only when an ADR names another ADR in `deviates_from`. The stop depends on the gate mode:
+    - Gate mode `plugin`: the named ADR is stale until the regen. `adr.py check` gives `[index-drift]` and exits 1, and `regen --check` gives `STALE`. Run `/architecture:index`, which runs the regen, and commit the changed ADRs.
+    - Gate mode `plugin+repo`: this applies to each repository, because the copy in `scripts/adr/` is old. `adr.py check` gives `[vendored-drift]`, and `check --strict` exits 1. Run `/architecture:setup --refresh`, then `/architecture:setup --refresh --force`, then `/architecture:index`. Commit the script and the ADRs together, because the CI gate (`adr_index.py --check`) fails when only 1 of them is committed.
+    - Gate mode `repo`: nothing changes, because the tool of the repository writes the LINKS blocks.
+
 ## 1.4.12
 
 - New skill `/architecture:import`: it brings an ADR corpus that another tool wrote into the checks. It prints a report first and writes nothing in the repository. The report gives the findings of today, each change, the tools of the repository that do the same job, the proposed gate mode, and the value of the hook switch.

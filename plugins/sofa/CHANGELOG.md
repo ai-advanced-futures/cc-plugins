@@ -1,5 +1,19 @@
 # Changelog
 
+## 22.10.45
+
+- A story station stops when its spec must change after the PR opened, and when the story grows past a limit.
+  decision-judge and the station give each answer and each blocking finding 1 of 3 classes: `no change` (fixed in the same PR), `new story` (the PR does not change for it) or `change`. On `change`, the station sends `BLOCKED · scope` and stops, the specifier puts all known changes in 1 spec amendment, and a fresh station continues the story after its merge. When a decision drops the amendment, the orchestrator ends the hold of the PR.
+  
+  4 new stops of a run that works today:
+  
+  - No role starts for a new head after 4 judged heads of the story, or at a cost of $100. The station sends 1 `BLOCKED · scope`. Answer it with `Limit: go on` or `Limit: stop`. The new command `sofa-state story start-check` gives the counts. With no price list in the floor configuration, the cost has no limit, and the station says so.
+  - The hook of a story station refuses the start of a judge whose task does not have exactly 1 line `Judge head: <40-character sha>`. Add the line when you start a judge by hand.
+  - `sofa-state story step --kind start` for a judge role needs `--head` and `--pr`. Add both options to a script that writes such a row.
+  - The hook refuses `sofa-state story step` for each builder of a story station, also with `--db` of a test store, because only the station writes the rows of the story. In a test, start the command from a test file and not from a Bash call.
+  
+  A station that is live with the old version finishes as before. A fresh station can take a story that is already over a limit: it then blocks at its first start of a role.
+
 ## 22.10.44
 
 - A station now sees when the pages of an answer are old. The new command `sofa-brains compare` compares the graphs in the folder of the session with their remote branches, and it names each page that differs. Station Rule 2 runs it beside each ask, and the station then reads the current text of a changed page with `git show`. When the command cannot compare a graph, the station says so and does not call the answer current.

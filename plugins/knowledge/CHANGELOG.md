@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.3.2
+
+- `knowledge:ask` and `knowledge:ponder` now read the graphs of the checkout of the current folder, also when `CLAUDE_PROJECT_DIR` names another checkout. Before, after `EnterWorktree` or a `cd` to a second checkout, they answered from the pages of the first checkout. When the checkout of the current folder has no `.claude/knowledge.json`, they read the project of `CLAUDE_PROJECT_DIR`, as before. To read the first checkout, run the skill with the current folder in it.
+  
+  When `.claude/knowledge.json` names a graph whose folder is not in the checkout, `kq.py` prints a `SKIP:` line to standard error, and the reader names that gap. The exit code stays 0.
+
 ## 2.3.1
 
 - `kq.py page` prints more text of 1 page after a search hit. `kq.py page NODE --section HEADING` prints the full body of 1 section, cut at 4,000 characters of passage text. `kq.py page NODE --all` prints the whole page, cut at 12,000 characters of passage text. Headings are not in the count. The letters and the digits of HEADING are enough to find the section, so a caller types no character that a shell can run. A cut output says that it is cut. The output of `find` and `near` does not change (PLAN-STORY-1232).
