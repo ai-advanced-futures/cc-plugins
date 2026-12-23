@@ -32,8 +32,9 @@ KQ_END_OF_QUESTION
 Each `==` line gives a node, type, title, and status. The result includes the
 best pages and passages. When the question is empty, request a question instead
 of answering. When no local graph is available, report the script's notice.
-When remote graphs were excluded, name that gap. Neither `ask` nor `ponder`
-can answer for those graphs.
+When remote graphs were excluded, name that gap. When a `SKIP:` line says that
+this checkout has no folder for a graph, name that gap too. Neither `ask` nor
+`ponder` can answer for those graphs.
 
 ## Step 2: search with the words of the graph
 

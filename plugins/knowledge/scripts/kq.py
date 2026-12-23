@@ -161,14 +161,38 @@ def parse(node, text, here, bundle, graph):
     return p
 
 
+def checkout_of(folder):
+    """The nearest folder at or above folder with a .git entry, or None. No git call."""
+    return next((d for d in [folder, *folder.parents] if (d / ".git").exists()), None)
+
+
+def listed_folder(folder, top=None):
+    """The nearest folder at or above folder with a graph list, and not above top."""
+    for d in [folder, *folder.parents]:
+        if (d / ".claude/knowledge.json").is_file():
+            return d
+        if d == top:
+            break
+    return None
+
+
 def find_root(arg):
     if arg:
         return Path(arg).resolve()
-    here = Path(os.environ.get("CLAUDE_PROJECT_DIR") or Path.cwd()).resolve()
-    for d in [here, *here.parents]:
-        if (d / ".claude/knowledge.json").is_file():
-            return d
-    return None
+    variable = os.environ.get("CLAUDE_PROJECT_DIR")
+    if not variable:
+        return listed_folder(Path.cwd().resolve())
+    project = Path(variable).resolve()
+    try:
+        here = Path.cwd().resolve()
+    except OSError:  # the current folder is deleted
+        here = project
+    # After EnterWorktree or a cd, the variable stays the folder where the session started.
+    # So another checkout with its own graph list comes before the variable.
+    top = checkout_of(here)
+    if top and top != checkout_of(project):
+        return listed_folder(here, top) or listed_folder(project)
+    return listed_folder(project)
 
 
 def graph_files(root):
@@ -192,6 +216,8 @@ def graph_files(root):
             continue
         bundle = (root / spec["path"]).resolve()
         roots.append(bundle)
+        if not bundle.is_dir():
+            print(f"SKIP: graph {graph}. This checkout has no folder {spec['path']}.", file=sys.stderr)
         # The `log/` folder at the bundle root holds log entry files, not pages (STORY-109).
         files += [(graph, bundle, f) for f in sorted(bundle.rglob("*.md"))
                   if f.name not in SKIP_FILES and f.relative_to(bundle).parts[0] != "log"]

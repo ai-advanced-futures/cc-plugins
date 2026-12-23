@@ -38,7 +38,8 @@ local graph is available, report the script's notice and stop. When the request
 requires remote graphs, supplied start nodes, or neighbor filters, stop and
 report that those features are unsupported by `knowledge:ponder`, because
 ignoring the request's limits could answer a different question. When remote graphs were excluded, name
-that gap: any answer covers local graphs only, not the excluded graphs.
+that gap: any answer covers local graphs only, not the excluded graphs. When a
+`SKIP:` line says that this checkout has no folder for a graph, name that gap too.
 
 ## Step 2: search with the words of the graph
 
