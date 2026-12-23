@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.3.6
+
+- The knowledge hook now checks a page on Windows when Claude Code gives the path as `C:\...`, and when `PATH` has no `jq` and no `python3` that works. Before, the hook said nothing in these cases (PLAN-STORY-937).
+  
+  - The hook reads its input and writes its notes with `jq`, then `python3`, then `uv`. A `jq` that writes CRLF also works.
+  - The hook starts `uv` in the folder of the plugin, so a `.venv`, a `.python-version` or a `uv` setting of your project does not select its Python.
+  - The new script `scripts/plugin_finder.py` finds the root of another plugin with no `bash` and no `python3` on `PATH`. When it finds none, it prints each place that it read and why. The knowledge plugin uses its search, and the order of the places does not change. A place that cannot be read no longer stops the search.
+
 ## 2.3.5
 
 - The README and the texts of the session-start hook and the stop hook say that a step that adds a batch of person pages that a person confirmed, for example step 6 of `/sofa:setup`, can also save to the branch of the knowledge graph. The step first runs `knowledge_branch.py begin` and asks to keep or to drop older changes. Only the texts change: the hooks still save nothing.
