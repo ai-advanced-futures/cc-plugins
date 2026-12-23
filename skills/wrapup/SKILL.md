@@ -8,7 +8,7 @@ description: >-
   returns to the default branch and pulls). Destructive
   — hard-stops on uncommitted work, unpushed commits, or an in-progress merge/rebase. If the PR is
   still open, drive it to green first with a PR-driving skill (e.g. relay:refining-prs).
-allowed-tools: AskUserQuestion(*), Read(*), ExitWorktree(*), Bash(git rev-parse *), Bash(git remote set-head *), Bash(git symbolic-ref *), Bash(git branch *), Bash(git worktree *), Bash(git status *), Bash(git config --get *), Bash(git fetch origin), Bash(git fetch --prune origin), Bash(git ls-remote --heads -- origin *), Bash(git checkout *), Bash(git pull origin HEAD), Bash(pwd), Bash("${CLAUDE_SKILL_DIR}/scripts/branch-landed.sh" *), Bash("${CLAUDE_SKILL_DIR}/scripts/head-on-remote.sh" origin *)
+allowed-tools: AskUserQuestion(*), Read(*), ExitWorktree(*), Bash(git rev-parse *), Bash(git remote set-head origin -a), Bash(git symbolic-ref --short refs/remotes/origin/HEAD), Bash(git branch -r), Bash(git branch --list -- *), Bash(git branch -d -- *), Bash(git branch -D -- *), Bash(git worktree list), Bash(git worktree list --porcelain), Bash(git worktree unlock -- *), Bash(git worktree remove -- *), Bash(git status *), Bash(git config --get *), Bash(git fetch origin), Bash(git fetch --prune origin), Bash(git ls-remote --heads -- origin *), Bash(git checkout --detach), Bash(git switch --guess -- *), Bash(git pull origin HEAD), Bash(pwd), Bash("${CLAUDE_SKILL_DIR}/scripts/branch-landed.sh" *), Bash("${CLAUDE_SKILL_DIR}/scripts/head-on-remote.sh" origin *)
 ---
 
 # wrapup — tear down a finished work session
@@ -231,25 +231,25 @@ command after it fails with "Unable to read current working directory".
    to item 2.
    - The reason reads `claude session <name> (pid <N> start <date>)` → the harness wrote it for the
      session that works here, and you are the session closing it. Run
-     `git worktree unlock <worktree path>` and continue.
+     `git worktree unlock -- <worktree path>` and continue.
    - The reason is any other text → a person locked it on purpose. Stop and report the reason.
    - `locked` lines on other worktrees are for the report only. They do not block
-     `git worktree remove <your own path>`, so do not stop for one or unlock one.
+     `git worktree remove -- <your own path>`, so do not stop for one or unlock one.
    - Do not use `remove -f -f`, because force hides the question of who owns the lock. A single
      `--force` does not override a lock.
 2. **Free the branch:** `git checkout --detach`. `git branch -d` refuses while the branch is checked
    out here, and this is the only way to release it from inside. The worktree is about to be
    deleted, so the detached state costs nothing. Skip this item and item 3 if step 1 found you on
    the default branch.
-3. **Delete the branch:** `git branch -d <branch>`. Paste the name you wrote down in step 1.
+3. **Delete the branch:** `git branch -d -- <branch>`. Paste the name you wrote down in step 1.
    This succeeds because HEAD is on the branch tip, so it is not evidence that the work merged.
    Step 3 is the evidence. If it refuses, the branch is checked out in ANOTHER worktree: say
    which one and stop, because `-D` will not override that either.
-4. **Verify now, while you still have a working directory:** `git branch --list <branch>` must be
+4. **Verify now, while you still have a working directory:** `git branch --list -- <branch>` must be
    empty. Everything after item 6 is unverifiable, so check here.
 5. **Prune the remote-tracking ref:** `git fetch --prune origin`. If it fails, the only cost is a
    stale ref — note it and carry on.
-6. **Remove the worktree, last:** `git worktree remove <worktree path>`. Paste the top-level path
+6. **Remove the worktree, last:** `git worktree remove -- <worktree path>`. Paste the top-level path
    from step 1. Exit 0 is the proof that the directory is gone, because you cannot check after.
 
 **Run no shell command after the remove until step 5 moves this session back.** The working
@@ -257,9 +257,11 @@ directory no longer exists. Write the report from what you already recorded.
 
 ### Path B — you are not in a worktree
 
-1. `git checkout <default-branch>`.
-2. `git branch -d <branch>`. Here a refusal is real, because HEAD is on the default branch. Step 3
-   already answered whether the work landed: on exit 0 run `git branch -D <branch>`; on exit 1 or 2
+1. `git switch --guess -- <default-branch>`. When this clone has no local `<default-branch>`, git makes it
+   from the branch of the remote. If the command fails, stop, keep `<branch>`, and report the error.
+   Do not try another form, because the skill has no grant for it.
+2. `git branch -d -- <branch>`. Here a refusal is real, because HEAD is on the default branch. Step 3
+   already answered whether the work landed: on exit 0 run `git branch -D -- <branch>`; on exit 1 or 2
    you already asked the user.
 3. `git pull origin HEAD`. `HEAD` is the default branch of the remote.
    - If `git remote set-head origin -a` failed in step 1, do not pull. The default branch can have
@@ -278,14 +280,15 @@ Say which path you took: **`self-removal`** (path A), **`return-to-default`** (p
 **`nothing-to-remove`** (the step-1 early exit).
 
 Confirm with this evidence:
-- Path A: `git branch --list <branch>` was empty at item 4, and `git worktree remove` exited 0.
+- Path A: `git branch --list -- <branch>` was empty at item 4, and `git worktree remove` exited 0.
   If step 1 found you on the default branch, say `self-removal, no branch deleted` and drop the
   branch evidence line — keeping that branch was the correct outcome.
-- Path B: `git branch --list <branch>` is empty, `git worktree list` no longer shows the path,
+- Path B: `git branch --list -- <branch>` is empty, `git worktree list` no longer shows the path,
   `git rev-parse --abbrev-ref HEAD` is the default branch, and `git status` reports up to date.
 - If path B item 3 did not pull, or its pull failed, `git status` can report that the branch is
   behind. That is not an incomplete teardown. Report the path, then "`<default-branch>` is not
-  updated" and the cause.
+  updated" and the cause. If the refresh of step 1 failed, also write this sentence in the report:
+  "`<default-branch>` can be an old name of the default branch."
 
 **If a check fails, the teardown is not complete.** Say what is left (a branch, a worktree that is
 not removed, a checkout on the wrong branch). Do not tell the user that the session is safe to
