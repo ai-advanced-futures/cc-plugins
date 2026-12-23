@@ -43,13 +43,16 @@ Commands (each takes --root, the git root):
   5. Commit on top of the head and push, with no force. When the branch moved, start again
      from step 2, at most --tries times.
 - `stop`: the Stop hook. It saves nothing. When the copy has changes that no learn saved, it
-  tells the session 1 time for each state of the copy that only /knowledge:learn saves them.
+  tells the session 1 time for each state of the copy which steps save them.
 - `status`: the commit of the copy, the head of the branch, and the changed files.
 - `migrate [--branch <name>]`: the step of knowledge:setup that moves the graph to a branch. It
   makes the branch from the committed lane files (from the files on disk for a graph that no
   commit has yet), pushes it with no force, stops tracking the lane files, adds the ignore lines
   and writes the registry key. The person commits that change and merges it.
 - `keep`: the step of knowledge:setup that keeps the graph on the default branch (`"branch": null`).
+
+1 other step runs `begin` first and `save` last: a step that adds a batch of person pages that a
+person confirmed, for example step 6 of /sofa:setup (ADR-0060). Each other step does not save.
 
 In a checkout whose HEAD still tracks lane files (before the migration is merged), `sync` and
 `stop` do nothing, and `save` refuses. Each hook exits 0 and reads the registry before any git
@@ -445,15 +448,16 @@ def sync(repo, args):
     mine = repo.snapshot()
     changed = repo.diff_files(repo.tree(base), mine)
     if changed and not args.discard and mine != repo.tree(None):
-        note += (f" The copy has {len(changed)} changed file(s) and stays at {str(base)[:9]}. Only"
-                 " /knowledge:learn saves them; it asks first whether to keep them or to drop them.")
+        note += (f" The copy has {len(changed)} changed file(s) and stays at {str(base)[:9]}."
+                 " No step saved them. The next /knowledge:learn asks whether to keep them or to drop them.")
     elif changed or base != tip:
         repo.checkout(tip)
     repo.settle()
     return (f"Knowledge graph: {repo.lane}/ is a copy of the branch {repo.branch} ({tip[:9]}); git ignores it. "
             f"To answer from it, run /knowledge:ask, or search {repo.lane}/. "
-            "A change of the graph is permanent only through /knowledge:learn or /knowledge:forget, "
-            f"which save it to the branch with no pull request. Any other change of these files stays local.{note}")
+            "A change of the graph is permanent only through /knowledge:learn, /knowledge:forget or a step that adds "
+            "a confirmed batch of person pages, which save it to the branch with no pull request. "
+            f"Any other change of these files stays local.{note}")
 
 
 def hook_input():
@@ -569,8 +573,9 @@ def stop(args):
     write_bytes(repo.told_file, (state + "\n").encode())
     return (f"{len(changed)} file(s) of the knowledge graph changed outside /knowledge:learn "
             f"({', '.join(changed[:3])}). They are local to this worktree and are NOT saved. "
-            "Only /knowledge:learn or /knowledge:forget saves a change of the knowledge graph; "
-            "it asks first whether to keep these changes or to drop them. Tell the person.")
+            "Only /knowledge:learn, /knowledge:forget or a step that adds a confirmed batch of person pages saves "
+            "a change of the knowledge graph; it asks first whether to keep these changes or to drop them. "
+            "Tell the person.")
 
 
 def begin(repo_root, args):

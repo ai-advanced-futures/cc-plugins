@@ -220,11 +220,25 @@ Read `<skill folder>/references/setup/step-5-11-enterworktree-permission.md` in 
 
 ## Step 6 — The human team
 
-The outcome: 1 person page for each person of the human team in the `knowledge` brain, from 1 confirmed table, in 1 PR, with 0 knowledge check errors, and 1 row for each person in the state store (the line `store:` of `add` gives the counts). The pages are the record, and each session reads the team from the store. The user types only corrections, because `<skill folder>/scripts/sofa-people draft` already gathers what GitHub, git and Slack know. Show each `unavailable` source with its cause.
+The outcome: 1 person page for each person of the human team in the `knowledge` brain, from 1 confirmed table, in 1 PR or on the branch of the graph, with 0 knowledge check errors, and 1 row for each person in the state store (the line `store:` of `add` gives the counts). The pages are the record, and each session reads the team from the store. The user types only corrections, because `<skill folder>/scripts/sofa-people draft` already gathers what GitHub, git and Slack know. Show each `unavailable` source with its cause.
 
 Interview the user and write the batch as `<skill folder>/references/human-team.md` says. On a running team, send the batch to the orchestrator as a `TASK` for scribe instead of the PR.
 
-The person who starts the team needs a person page with the tag `github:<login>` (the readiness item `operator-page`). The interview asks for the GitHub login of each person. Item 4 of the interview checks the batch for the login of that person before you write the batch. After `add`, run `python3 <skill folder>/scripts/readiness.py --json` in the worktree of the PR, and read the item `operator-page`. When its detail says "only in the working tree", the batch is correct, and the item waits for the merge of the PR. When its detail says that no person page has the tag, show the detail and go back to item 4 of the interview. When the item is `unknown`, show its detail and its fix: step 6 ends, and the report of step 7 names the item. After the merge, run `git fetch origin` in the main folder, and run `readiness.py --json` there again. The item must be `ok`, because hitl posts with no mention of the person until then. Until then, the report of step 7 names the PR, or the skip of item 4. On a running team, do not run this check, because scribe writes the pages and readiness checks the item at the next start.
+The person who starts the team needs a person page with the tag `github:<login>` (the readiness item `operator-page`). The interview asks for the GitHub login of each person. Item 4 of the interview checks the batch for the login of that person before you write the batch. On a running team, run no command of the 2 parts below, because scribe writes and saves the pages, and readiness checks the item at the next start.
+
+Before `add`, read the key `branch` of the graph `knowledge` in `.claude/knowledge.json`. It selects 1 of the 2 parts.
+
+**No `branch`, or `null`: the pages go into a PR.** After `add`, run `python3 <skill folder>/scripts/readiness.py --json` in the worktree of the PR, and read the item `operator-page`. When its detail says "only in the working tree", the batch is correct, and the item waits for the merge of the PR. When its detail says that no person page has the tag, show the detail and go back to item 4 of the interview. When the item is `unknown`, show its detail and its fix: step 6 ends, and the report of step 7 names the item. After the merge, run `git fetch origin` in the main folder, and run `readiness.py --json` there again. The item must be `ok`, because hitl posts with no mention of the person until then. Until then, the report of step 7 names the PR, or the skip of item 4.
+
+**A `branch`: the pages go to that branch, and no PR holds them.** `<branch script>` is `<knowledge plugin>/scripts/knowledge_branch.py`, and `<knowledge plugin>` is the `installPath` of the plugin `knowledge` in `~/.claude/plugins/installed_plugins.json`. Do these steps in this order (ADR-0060):
+
+1. Run `python3 <branch script> begin --root "<worktree>"`. It prints 1 JSON line.
+   - Exit 2 or 3: show the `reason`, and do not run `add`. Step 6 ends, and the report of step 7 names the item.
+   - `storage` is not `branch`: use the part for a PR.
+   - `changed` lists files: the copy has older changes that nobody saved, and the save of item 3 also saves them. Show the files, and ask the user to keep them or to drop them. To drop them, run `python3 <branch script> sync --discard --root "<worktree>"`, then `begin` again, because `sync` exits 0 also when it fails. When `changed` still lists files, show the line of `sync`, and end as for exit 2.
+2. Run `add`.
+3. Run `python3 <branch script> save --root "<worktree>" --message "docs(knowledge): add the human team"`. The save is done when its JSON line has the result `saved` or `nothing to save`. On another result, show its `reason`: step 6 ends, and the report of step 7 names the item and the worktree, because only that worktree has the pages.
+4. Run `git fetch origin`, then `python3 <skill folder>/scripts/readiness.py --json`. The item `operator-page` must be `ok`. When it is `unknown` because `gh` names no account of a person, show its detail, and name the item in the report of step 7: the pages are saved. When no person page has the tag, go back to item 4 of the interview, or name the skip of item 4 in the report.
 
 ## Step 7 — Report
 

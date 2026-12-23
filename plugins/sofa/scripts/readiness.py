@@ -203,6 +203,12 @@ def first_token(cell):
     return m.group(1).strip() if m else cell.strip()
 
 
+def is_placeholder(cell):
+    """The value of the cell is a placeholder: the cell starts with `<`, also in backticks. An example in the
+    explanation after the value does not count."""
+    return cell.lstrip(" `").startswith("<")
+
+
 def template_version(text):
     m = re.search(r"sofa-template-version:\s*(\d+)", text)
     return m.group(1) if m else None
@@ -521,7 +527,7 @@ def check_team(repo):
         else:
             items.append(item("adlc-version", "team", "wrong", f"sofa-template-version {have or 'absent'}, the template has {want}",
                               "/sofa:start migrates it", True))
-        left = [k for k, v in repo.setup_values().items() if first_token(v).startswith("<")]
+        left = [k for k, v in repo.setup_values().items() if is_placeholder(v)]
         if left:
             items.append(item("adlc-placeholders", "team", "wrong", "placeholders left in section 1: " + ", ".join(left),
                               "/sofa:setup"))
@@ -847,11 +853,16 @@ def path_fault(path):
     return None
 
 
+def knowledge_graph(root):
+    """The entry of the graph knowledge in the registry, or None. The entry can have a wrong type."""
+    registry = Path(root) / ".claude" / "knowledge.json"
+    return read_json(registry).get("graphs", {}).get("knowledge") if registry.exists() else None
+
+
 def knowledge_entry(root):
     """(path, None) for the knowledge brain of the registry, (None, cause) when its path is refused, and (None, None)
     when the registry names no knowledge brain. An empty path names no brain."""
-    registry = Path(root) / ".claude" / "knowledge.json"
-    entry = read_json(registry).get("graphs", {}).get("knowledge") if registry.exists() else None
+    entry = knowledge_graph(root)
     if not isinstance(entry, dict) or entry.get("path", "") == "":
         return None, None
     fault = path_fault(entry["path"])
@@ -862,6 +873,26 @@ def knowledge_path(root):
     """The registry path of the knowledge brain (for example docs/wiki/bundle), or None. None also for a refused path:
     a caller that says why uses knowledge_entry."""
     return knowledge_entry(root)[0]
+
+
+BRANCH_FIX = "set the key branch of the graph knowledge in .claude/knowledge.json to a branch name or null"
+
+
+def knowledge_ref(root):
+    """(ref, own branch, fault): the ref of origin that holds the person pages. The key branch of the graph knowledge
+    names the branch (ADR-0060). With no key, or with null, the ref is the default branch and there is no own branch.
+    Each other value that is not a name gives only the fault. Call it after knowledge_entry, which gives a path."""
+    branch = knowledge_graph(root).get("branch")
+    if branch is None:
+        return default_branch(root), None, None
+    if not isinstance(branch, str) or not branch.strip():
+        return None, None, "the branch key of the graph knowledge in .claude/knowledge.json is not a branch name or null"
+    return f"origin/{branch.strip()}", branch.strip(), None
+
+
+def ref_readable(root, ref):
+    """git can read the commit of the local ref."""
+    return run(["git", "-C", str(root), "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"])[0] == 0
 
 
 def frontmatter(path):
@@ -1059,35 +1090,44 @@ def gh_person(out):
 
 
 def operator_page(repo, path, pages):
-    """The person who starts the team has a person page: 1 person page on the default branch of origin has the tag
-    github:<login>, where the login is the active account of gh auth status. `pages` are the person pages of the
-    working tree.
+    """The person who starts the team has a person page: 1 person page on the branch of origin that the registry names
+    for the knowledge graph, else on its default branch, has the tag github:<login>, where the login is the active
+    account of gh auth status. `pages` are the person pages of the working tree.
 
     It does not block the start: the team gets it as a pending task, and hitl posts with no mention until the page
-    is on main. A team session has no account of a person (ADR-0007), so the item is unknown there. The case of the
+    is on that branch. A team session has no account of a person (ADR-0007), so the item is unknown there. The case of the
     letters does not count, because GitHub does not use it in a login."""
     who, source = gh_person(repo.gh_status()[1]), "the active account of gh auth status"
     if who is None:
         return item("operator-page", "human", "unknown",
                     "gh auth status names no active account of a person",
                     "gh auth login, in the session of the person")
-    branch = default_branch(repo.root)
+    ref, own, fault = knowledge_ref(repo.root)
+    if fault:
+        return item("operator-page", "human", "unknown", fault, BRANCH_FIX)
+    if own:
+        if not ref_readable(repo.root, ref):
+            return item("operator-page", "human", "unknown", f"cannot read {ref}", "git fetch origin")
+        local_fix = no_page_fix = f"/sofa:setup (step 6 saves the page to the branch {own}), then git fetch origin"
+    else:
+        local_fix = "merge the PR of /sofa:setup step 6, then git fetch origin"
+        no_page_fix = "/sofa:setup (step 6, scripts/sofa-people); when its PR is open, merge it, then git fetch origin"
 
     def tagged(page):
         return page.get("github", "").casefold() == who.casefold()
 
-    page = next((p for p in branch_person_pages(repo.root, branch, path) if tagged(p)), None)
+    page = next((p for p in branch_person_pages(repo.root, ref, path) if tagged(p)), None)
     if page:
         return item("operator-page", "human", "ok",
-                    f"{branch} has {path}/entities/{page['slug']}.md with the tag github:{page['github']} ({source})")
+                    f"{ref} has {path}/entities/{page['slug']}.md with the tag github:{page['github']} ({source})")
     local = next((p for p in pages if tagged(p)), None)
     if local:
         return item("operator-page", "human", "missing",
-                    f"{path}/entities/{local['slug']}.md has the tag github:{who} only in the working tree, not on {branch}",
-                    "merge the PR of /sofa:setup step 6, then git fetch origin")
+                    f"{path}/entities/{local['slug']}.md has the tag github:{who} only in the working tree, not on {ref}",
+                    local_fix)
     return item("operator-page", "human", "missing",
-                f"no person page of {path} on {branch} has the tag github:{who}, {source}",
-                "/sofa:setup (step 6, scripts/sofa-people); when its PR is open, merge it, then git fetch origin")
+                f"no person page of {path} on {ref} has the tag github:{who}, {source}",
+                no_page_fix)
 
 
 def local_env_value(root, name):

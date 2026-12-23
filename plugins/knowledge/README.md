@@ -178,10 +178,14 @@ On its own branch:
   the bundle) except `AGENTS.md`. Each worktree holds a copy of the files.
 - The session-start hook brings the copy to the head of the branch. The hook
   after `EnterWorktree` makes the copy in the new worktree.
-- Only `/knowledge:learn` and `/knowledge:forget` save a change. Their last step
-  puts the changes of the copy on the branch, with no force. When the copy
-  already has changes at their start, they ask to keep the changes in the save
-  or to drop them.
+- Only `/knowledge:learn` and `/knowledge:forget` save a change, with 1
+  exception below. Their last step puts the changes of the copy on the branch,
+  with no force. When the copy already has changes at their start, they ask to
+  keep the changes in the save or to drop them.
+- The exception: a step that adds a batch of person pages that a person
+  confirmed, for example step 6 of `/sofa:setup`, can also save. It runs
+  `knowledge_branch.py begin`, asks the same question when the copy already has
+  changes, adds the pages, and runs `knowledge_branch.py save`.
 - The stop hook saves nothing. When the copy has changes that no learn saved,
   it tells the session 1 time.
 - CI on the default branch has no graph. A job that checks the graph must fetch

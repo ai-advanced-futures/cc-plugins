@@ -243,29 +243,31 @@ def check_uv():
 
 def check_person(root, login, chat_kind):
     """The rows person-page, person-chat-id and person-owns, and the person page or None."""
+    def unknown(cause, fix=""):
+        return [row(i, "human", "unknown", cause, fix)
+                for i in ("person-page", "person-chat-id", "person-owns")], None, False
+
     try:
         path, fault = rd.knowledge_entry(root)
     except (ValueError, AttributeError):
-        cause = ".claude/knowledge.json does not parse"
-        return [row(i, "human", "unknown", cause) for i in ("person-page", "person-chat-id", "person-owns")], None, False
+        return unknown(".claude/knowledge.json does not parse")
     if login is None:
-        cause = "needs gh-login"
-        return [row(i, "human", "unknown", cause) for i in ("person-page", "person-chat-id", "person-owns")], None, False
+        return unknown("needs gh-login")
     if not path:
-        cause = fault or "the repository has no knowledge brain"
-        return [row(i, "human", "unknown", cause) for i in ("person-page", "person-chat-id", "person-owns")], None, False
-    ref = rd.default_branch(root)
-    rc, _ = rd.run(["git", "-C", str(root), "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"])
-    if rc != 0:
-        return [row(i, "human", "unknown", f"cannot read {ref}", "git fetch origin, then run the check again")
-                for i in ("person-page", "person-chat-id", "person-owns")], None, False
+        return unknown(fault or "the repository has no knowledge brain")
+    ref, own, fault = rd.knowledge_ref(root)
+    if fault:
+        return unknown(fault, rd.BRANCH_FIX)
+    if not rd.ref_readable(root, ref):
+        return unknown(f"cannot read {ref}", "git fetch origin, then run the check again")
     pages = rd.branch_person_pages(root, ref, path)
     page = next((p for p in pages if p.get("github", "").casefold() == login.casefold()), None)
     if page is None:
         no_page = "no person page"
+        done = "saved to that branch" if own else "merged"
         return [row("person-page", "human", "missing",
                     f"no person page on {ref} has the tag github:{login} (from {ref} of the last fetch)",
-                    "see the draft request below; when the page is merged, git fetch origin, then run the check again"),
+                    f"see the draft request below; when the page is {done}, git fetch origin, then run the check again"),
                 row("person-chat-id", "human", "unknown", no_page),
                 row("person-owns", "human", "unknown", no_page)], None, True
     rows = [row("person-page", "human", "ok",
