@@ -78,7 +78,7 @@ or changes made by an external editor. `/business-domain:ask` keeps its initial
 
 - `uv`, or `python3` 3.11 or later with `pyyaml` and `jsonschema`.
 - `git`. The hook finds the repository root with it.
-- `jq` is optional. The hook uses `python3` when `jq` is absent.
+- `jq` is optional. The hook uses `python3`, then `uv`, when `jq` is absent or fails.
 
 ## Development
 

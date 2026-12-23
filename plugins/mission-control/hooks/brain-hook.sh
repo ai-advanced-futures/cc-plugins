@@ -34,27 +34,35 @@
 # a python3 that is 3.11 or newer and has pyyaml and jsonschema. With no
 # runner, the hook runs no step.
 #
+# The hook reads and writes JSON with jq, then python3, then the runner above.
+# With none of them, it says nothing.
+#
 # The same file ships in 9 plugins. Find the copies with
 # `ls plugins/*/hooks/brain-hook.sh`, and change all copies together.
 set -uo pipefail
+# UTF-8 in each step: bash keeps the bytes of the input in the locale C, and a
+# script of the hook writes UTF-8 also on Windows, where the code page is not
+# UTF-8. Python with -I ignores PYTHONUTF8, so json_get uses bytes.
+export LC_ALL=C PYTHONUTF8=1
 
 plugin_root="${CLAUDE_PLUGIN_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 # shellcheck source=/dev/null
 . "$plugin_root/hooks/brain-hook.conf"
 
+# json_get JQ_PATH PYTHON_CODE: a value of the JSON on stdin, or nothing. It
+# uses jq, or the Python command of the array json_python when that is not
+# empty, and it fails when that program fails. It removes each CR, because a
+# jq on Windows writes CRLF.
 json_get() {
-  if command -v jq >/dev/null 2>&1; then
-    jq -r "$1 // empty" 2>/dev/null
+  local out
+  if [ "${#json_python[@]}" = 0 ]; then
+    out="$(jq -r "$1 // empty" 2>/dev/null)" || return 1
   else
-    python3 -I -c "
-import json, sys
-try:
-    d = json.load(sys.stdin)
-    print($2 or '')
-except Exception:
-    print('')
-" 2>/dev/null
+    out="$("${json_python[@]}" -I -c "import json, sys
+d = json.load(sys.stdin.buffer)
+sys.stdout.buffer.write(str($2 or '').encode())" 2>/dev/null)" || return 1
   fi
+  printf '%s' "${out//$'\r'/}"
 }
 
 # pick_runner PYTHON: fill the array runner with the command that starts a
@@ -86,6 +94,15 @@ pick_runner() {
   return 1
 }
 
+# hook_runner: pick_runner, and uv starts in the folder of the plugin. In the
+# folder of the session, uv takes the interpreter of a .venv, a
+# .python-version or a uv setting there or in a parent, so a repository could
+# run its own program (PLAN-SECURITY-78). So each path of a script is absolute.
+hook_runner() {
+  pick_runner "${!PYTHON_VAR:-}" || return 1
+  if [ "${runner[1]:-}" = run ]; then runner+=(--directory "$plugin_root"); fi
+}
+
 # Print the folder of each bundle of the brain that exists under the root $1.
 bundle_dirs() {
   local root="$1" registry="$1/.claude/knowledge.json" brain_config="${BRAIN_CONFIG:+$1/$BRAIN_CONFIG}"
@@ -104,15 +121,29 @@ bundle_dirs() {
   done
 }
 
+# The first read finds the program for JSON: jq, then python3, then the runner.
+# A program counts only when it exits 0, because the python3 of the Microsoft
+# Store is on PATH and fails.
 input="$(cat)"
-tool="$(printf '%s' "$input" | json_get '.tool_name' 'd.get("tool_name")')"
+json_python=()
+read_tool() { tool="$(json_get '.tool_name' 'd.get("tool_name")' <<<"$input")"; }
+if ! read_tool; then
+  json_python=(python3)
+  if ! read_tool; then
+    hook_runner || exit 0
+    json_python=("${runner[@]}")
+    if [ "${runner[1]:-}" = run ]; then json_python+=(--no-project python); fi
+    read_tool || exit 0
+  fi
+fi
 save="$plugin_root/scripts/$SAVE_SCRIPT"
 
 case "$tool" in
   Write|Edit)
     path="$(printf '%s' "$input" | json_get '.tool_input.file_path' 'd.get("tool_input", {}).get("file_path")')"
     [ -n "$path" ] || exit 0
-    case "$path" in /*) ;; *) path="$PWD/$path" ;; esac
+    # Claude Code on Windows gives C:\a\b, also in Git Bash.
+    case "$path" in [A-Za-z]:[\\/]*) path="${path//\\//}" ;; /*) ;; *) path="$PWD/$path" ;; esac
     dir="$(cd "$(dirname "$path")" 2>/dev/null && pwd -P)" || exit 0
     root="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)" || exit 0
     inside=""
@@ -124,7 +155,7 @@ case "$tool" in
   *) exit 0 ;;
 esac
 
-if ! pick_runner "${!PYTHON_VAR:-}"; then
+if ! hook_runner; then
   printf '{"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": "%s"}}\n' \
     "$SAVE_SCRIPT hook: the regen and the checks did not run, because no uv and no python3 3.11 or newer with pyyaml and jsonschema was found. Install uv, or put its folder on PATH (for example /opt/homebrew/bin or ~/.local/bin), then run $SAVE_SCRIPT regen and $SAVE_SCRIPT check."
   exit 0
@@ -143,8 +174,8 @@ if ! out="$(run "$save" --root "$root" regen 2>&1)"; then
   exit 2
 fi
 
-changed_file="$(mktemp)"; new_shown="$(mktemp)"
-trap 'rm -f "$changed_file" "$new_shown"' EXIT
+changed_file="$(mktemp)"; new_shown="$(mktemp)"; finder_err="$(mktemp)"
+trap 'rm -f "$changed_file" "$new_shown" "$finder_err"' EXIT
 
 # Both checks run, also after an error of the first one, because the filter
 # decides from the findings of both.
@@ -159,9 +190,16 @@ case "$common" in
             projects+=(--project "$main_folder")
           fi ;;
 esac
-knowledge="$(bash "$plugin_root/scripts/probe-plugin.sh" knowledge scripts/knowledge.py "${projects[@]}")"
-if [ -z "$knowledge" ]; then
-  general="SKIP: K-general (the knowledge plugin is not installed, so the general check did not run)"; general_rc=0
+# The finder exits 1 only when the plugin is not installed, and prints why. The cause comes after the first ": ",
+# because the filter below reads a "/" before it as a page path.
+knowledge="$(run "$plugin_root/scripts/plugin_finder.py" knowledge scripts/knowledge.py "${projects[@]}" 2>"$finder_err")"; found=$?
+general_rc=0
+if [ "$found" = 1 ]; then
+  general="SKIP: K-general (the knowledge plugin is not installed, so the general check did not run: $knowledge)"
+elif [ "$found" != 0 ]; then
+  cause=""
+  if [ "$found" = 3 ]; then cause=": $(cat "$finder_err")"; fi
+  general="SKIP: K-general (the search for the knowledge plugin is not complete, so the general check did not run: exit $found${cause//$'\n'/ })"
 else
   args=()
   for graph in $GRAPHS; do args+=(--graph "$graph"); done
@@ -238,12 +276,13 @@ fi
 [ -n "$notes" ] || exit 0
 context="The checks of $GRAPHS gave notes after the change:
 $notes"
-if command -v jq >/dev/null 2>&1; then
+if [ "${#json_python[@]}" = 0 ]; then
   jq -cn --arg c "$context" '{hookSpecificOutput: {hookEventName: "PostToolUse", additionalContext: $c}}'
 else
-  python3 -I -c '
+  printf '%s' "$context" | "${json_python[@]}" -I -c '
 import json, sys
-print(json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": sys.argv[1]}}))
-' "$context"
+text = sys.stdin.buffer.read().decode("utf-8", "replace")
+print(json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": text}}))
+'
 fi
 exit 0
