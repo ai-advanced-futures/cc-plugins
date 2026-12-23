@@ -25,7 +25,6 @@
 # The git calls of the script (the roadmap read of `snapshot take`, the private values of the row leaves, the main folder) run with a copy of the environment that has no repository key (`REPO_ENV_KEYS`: the 13 keys of `git rev-parse --local-env-vars` other than `GIT_CONFIG_PARAMETERS` and `GIT_CONFIG_COUNT`, and `GIT_NAMESPACE`; issues 1845 and 1865), plus `GIT_TERMINAL_PROMPT=0` and an empty `GIT_ASKPASS`, each in its own process group with a time limit of 60 seconds (`SOFA_GIT_TIMEOUT`, a number greater than 0, a test setting; a bad value exits 2).
 # `git_reason` gives the detail of a failed git step: the first `! ` line of its stderr, then `, ` and the first `remote:` line; else the first line; else `git exited <rc>`.
 # `snapshot take` refuses a store id that is not 16 hex digits (`store_id` checks the value that it returns, STORY-536).
-# `decision log` refuses an `--id` that exists with exit 2, and only `--replace` writes over a row.
 # After the commit, `decision log` checks `--summary` against `RISKY_SUBJECTS` (STORY-226, D-10454): the subjects `ADR`, `tool grant`, `permission`, `secret or key`, `licence` and `security`, each a list of regular expressions with `re.IGNORECASE`.
 # On a match it prints 1 line to stderr, `sofa-state: decision <D-id> names a risky subject (<subject>, ...): ... send BLOCKED · decision before the PR opens (station Rule 7)`; stdout stays the id and the exit code stays 0.
 # `--by decision-judge` and `--by hitl` get no warning, and `--by architect` skips the subject `ADR` only.
@@ -62,7 +61,7 @@
 # Exit 0: no finding.
 # Exit 1: a finding.
 # Exit 2: it could not read the body, the body is empty, or it could not read `--head` or the graphs.
-# `decided_by`, `--replace` and the basis are words that a session gives, so the check is a consistency check and not a security boundary.
+# `decided_by` and the basis are words that a session gives, so the check is a consistency check and not a security boundary.
 #
 # `sofa-state report [--json]` (STORY-401): the first line of the text is `bot <slug>[bot]`, then 1 empty line, then the section `sessions`; `--json` has the top-level key `bot` before the 5 keys `sessions`, `items`, `open_asks`, `queue` and `decisions_24h`, and the key `differences` last (PLAN-STORY-858).
 # It names no instance, because a repository has 1 factory (the key `instance` of sofa 11 is gone).
@@ -717,6 +716,10 @@ def open_db(path):
     add_column(con, "decisions", "ask", "TEXT")
     # The Teams ID of a person (the Entra object ID). An earlier version kept it in the kv key chat.entra.<slug>.
     add_column(con, "people", "teams_id", "TEXT")
+    # The decision that a veto or a correction supersedes, and which of the 2 the row is (PLAN-STORY-1342).
+    add_column(con, "decisions", "supersedes", "TEXT")
+    add_column(con, "decisions", "kind", "TEXT")
+    guard_decisions(con)  # the last step, because the update trigger names each column
     return con
 
 
@@ -1961,25 +1964,117 @@ def cmd_story_start_check(con, a):
 # An id is D- and 1 to 9 ASCII digits. Use `fullmatch`: a longer id makes `int()` slow or raise.
 DECISION_ID_RE = re.compile(r"D-([0-9]{1,9})")
 
+# The table `decisions` takes inserts only (PLAN-STORY-1342): a veto and a correction are new rows. `vetoed_at` is the old
+# form of a veto, and no code writes it.
 INSERT_DECISION = """
-    INSERT INTO decisions (id, story, level, confidence, reversibility, visibility,
-                           decided_by, summary, at, vetoed_at, basis)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)
+    INSERT INTO decisions (id, story, level, confidence, reversibility, visibility, decided_by, summary, at,
+                           basis, ask, supersedes, kind)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 """
+
+# The 1 home of the rule of a current decision: each reader uses DECISIONS or DECISIONS_SHOWN in place of the table name.
+# `vetoed_at` is the time of a veto of each form, and `superseded_by` is the veto or the correction of the row. These are
+# constants and not SQL views, because a view in the store stays when the code changes.
+_DECISIONS_QUERY = """SELECT d.id, d.story, d.level, d.confidence, d.reversibility, d.visibility, d.decided_by,
+    d.summary, d.at, CASE WHEN s.kind = 'veto' THEN COALESCE(d.vetoed_at, s.at) ELSE d.vetoed_at END AS vetoed_at,
+    d.basis, d.ask, d.supersedes, d.kind, s.id AS superseded_by
+    FROM decisions d LEFT JOIN decisions s ON s.supersedes = d.id"""
+DECISIONS = f"({_DECISIONS_QUERY})"
+# Each decision 1 time: with no veto row, and with no row that a correction supersedes. A vetoed decision stays.
+DECISIONS_SHOWN = f"({_DECISIONS_QUERY} WHERE d.kind IS NOT 'veto' AND s.kind IS NOT 'correction')"
+
+
+def decisions_shown(con):
+    """DECISIONS_SHOWN, or the plain table in a store that has not the new columns. A read-only command (`walk`,
+    `pilot settings`) adds no column, and no row of such a store supersedes another row."""
+    return DECISIONS_SHOWN if {"supersedes", "kind"} <= table_columns(con, "decisions") else "decisions"
+
+
+DECISIONS_GUARD_TEXT = ('decisions takes inserts only: correct with "decision log --corrects", veto with "decision veto '
+                        '--by --summary"; an open session of an older sofa version must start again')
+
+
+def decisions_guard_gaps(con):
+    """(type, name, SQL) of each object of the guard of `decisions` that the store has not, or has in another form."""
+    changed = " OR ".join(f'OLD."{row[1]}" IS NOT NEW."{row[1]}"' for row in con.execute("PRAGMA table_info(decisions)"))
+    refuse = f"BEGIN SELECT RAISE(ABORT, '{DECISIONS_GUARD_TEXT}'); END"
+    want = [
+        ("INDEX", "decisions_supersedes", "CREATE UNIQUE INDEX decisions_supersedes ON decisions (supersedes) "
+         "WHERE supersedes IS NOT NULL"),
+        # An update that changes no value passes: `decision log` of an older version runs one.
+        ("TRIGGER", "decisions_no_update", "CREATE TRIGGER decisions_no_update BEFORE UPDATE ON decisions "
+         f"WHEN {changed} {refuse}"),
+        ("TRIGGER", "decisions_no_delete", f"CREATE TRIGGER decisions_no_delete BEFORE DELETE ON decisions {refuse}"),
+        # INSERT OR REPLACE goes past the 2 triggers above.
+        ("TRIGGER", "decisions_no_overwrite", "CREATE TRIGGER decisions_no_overwrite BEFORE INSERT ON decisions WHEN "
+         f"EXISTS (SELECT 1 FROM decisions WHERE id = NEW.id OR supersedes = NEW.supersedes) {refuse}"),
+    ]
+    have = {row[0]: row[1] for row in con.execute("SELECT name, sql FROM sqlite_master WHERE tbl_name = 'decisions'")}
+    return [gap for gap in want if have.get(gap[1]) != gap[2]]
+
+
+def write_decisions_guard(con):
+    """Make each missing object of the guard, in the transaction of the caller: no BEGIN and no commit here."""
+    for kind, name, sql in decisions_guard_gaps(con):
+        con.execute(f"DROP {kind} IF EXISTS {name}")
+        con.execute(sql)
+
+
+def guard_decisions(con):
+    """Make the guard of the table `decisions` in its own transaction. With no gap, it writes nothing and takes no lock.
+    The triggers stop a mistake: they are not a security boundary, because each process of the machine can write the
+    file."""
+    if not decisions_guard_gaps(con):
+        return
+    con.execute("BEGIN IMMEDIATE")
+    try:
+        write_decisions_guard(con)  # it reads the gaps again under the lock: another process can have made the guard
+        con.commit()
+    except BaseException:
+        con.rollback()
+        raise
+
+
+def superseded_fault_action(row):
+    """(why ROW of DECISIONS is not a current decision, what to do in its place), or None for a current decision."""
+    again = "log the decision again as a new one"
+    if row["kind"] == "veto":
+        return f"{row['id']} is a veto", again
+    if row["vetoed_at"]:
+        return f"{row['id']} has a veto", again
+    if row["superseded_by"]:
+        return f"{row['id']} was corrected by {row['superseded_by']}", f"name {row['superseded_by']}"
+    return None
+
+
+def superseded_fault(row):
+    """Why ROW of DECISIONS is not a current decision, or None."""
+    fault = superseded_fault_action(row)
+    return fault[0] if fault else None
+
+
+def refuse_superseded(con, decision_id, missing_code):
+    """The row of DECISION_ID that a veto or a correction can supersede: a current decision. Each other one is refused
+    with exit 2, and an id that is not in the store with MISSING_CODE. The caller holds the write lock."""
+    row = con.execute(f"SELECT * FROM {DECISIONS} WHERE id = ?", (decision_id,)).fetchone()
+    if row is None:
+        raise UsageError(f"no decision with id {decision_id}", code=missing_code)
+    fault = superseded_fault_action(row)
+    if fault:
+        raise UsageError(f"decision {fault[0]}; {fault[1]}", code=2)
+    return row
+
 
 # PLAN-STORY-1103: the summary of a decision is 1 line of text: not empty, not only spaces, no control character.
 # No length limit (D-11821).
 _DECISION_SUMMARY = re.compile(r"[^\x00-\x1f\x7f]+")
-DECISION_SUMMARY_ERROR = ("decision log: --summary is empty, holds only spaces, or holds a control character "
-                          "or a new line; no decision written.")
 
-ON_ID_CONFLICT_UPDATE = """
-    ON CONFLICT(id) DO UPDATE SET
-        story = excluded.story, level = excluded.level, confidence = excluded.confidence,
-        reversibility = excluded.reversibility, visibility = excluded.visibility,
-        decided_by = excluded.decided_by, summary = excluded.summary, at = excluded.at,
-        basis = excluded.basis
-"""
+
+def refuse_summary(lead, summary):
+    """Refuse (exit 2) a SUMMARY of `decision log` or `decision veto` that is not 1 line of text."""
+    if not _DECISION_SUMMARY.fullmatch(summary) or not summary.strip():
+        raise UsageError(f"{lead}: --summary is empty, holds only spaces, or holds a control character or a new line; "
+                         "no decision written.", code=2)
 
 
 # A repository has 1 factory on 1 machine, so 1 store gives each decision id. The next id is the highest D-<n> of the
@@ -2174,13 +2269,11 @@ def store_id(con, refusal):
 
 
 def cmd_decision_log(con, a):
-    """Record a decision and print its id. With no --id, take the next id of the store."""
-    if a.replace and not a.id:
-        raise UsageError("--replace needs --id", code=2)
+    """Record a decision and print its id. With no --id, take the next id of the store. With --corrects, the new row
+    supersedes the named decision, which does not change (PLAN-STORY-1342)."""
     if a.id is not None and not DECISION_ID_RE.fullmatch(a.id):
         raise UsageError("--id must be D- and 1 to 9 digits, for example D-042", code=2)
-    if not _DECISION_SUMMARY.fullmatch(a.summary) or not a.summary.strip():
-        raise UsageError(DECISION_SUMMARY_ERROR, code=2)
+    refuse_summary("decision log", a.summary)
     # The write lock comes before each read, so 2 sessions do not take the same id, and a rename that commits first
     # is read here.
     con.execute("BEGIN IMMEDIATE")
@@ -2194,17 +2287,17 @@ def cmd_decision_log(con, a):
         if faults:
             raise UsageError("decision log: --basis is not a decision source: " + "; ".join(faults)
                              + "; no decision written.", code=2)
+    if a.corrects is not None:
+        refuse_superseded(con, a.corrects, 2)
     decision_id = a.id or next_decision_id(con)
     old = con.execute("SELECT story FROM decisions WHERE id = ?", (decision_id,)).fetchone()
-    if old and not a.replace:
+    if old:
         raise UsageError(f"decision {decision_id} exists (story {old['story']}); give no --id "
-                         "to take the next free id, or --replace to write over it", code=2)
-    # Only --replace writes over a row. A plain insert fails on an id that exists.
-    sql = INSERT_DECISION + (ON_ID_CONFLICT_UPDATE if a.replace else "")
-    con.execute(sql, (decision_id, a.story, a.level, a.confidence, a.reversibility,
-                      a.visibility, a.by, a.summary, a.at, basis))
+                         f"to take the next free id, or --corrects {decision_id} to correct it", code=2)
     # --ask needs no Approve record: a `do not post` decision also gets the link (spec PLAN-STORY-1068 3.2).
-    con.execute("UPDATE decisions SET ask = ? WHERE id = ?", (a.ask, decision_id))
+    con.execute(INSERT_DECISION, (decision_id, a.story, a.level, a.confidence, a.reversibility, a.visibility, a.by,
+                                  a.summary, a.at, basis, a.ask, a.corrects,
+                                  None if a.corrects is None else "correction"))
     con.commit()
     print(decision_id)
     subjects = risky_subjects(a.by, a.summary)
@@ -2257,14 +2350,12 @@ def rule_since(con, key, at):
 
 def source_decision_fault(con, decision_id):
     """Why the decision DECISION_ID is not a decision source, or None."""
-    row = con.execute("SELECT decided_by, vetoed_at FROM decisions WHERE id = ?", (decision_id,)).fetchone()
+    row = con.execute(f"SELECT * FROM {DECISIONS} WHERE id = ?", (decision_id,)).fetchone()
     if row is None:
         return f"{decision_id} is not in the store"
     if not is_source_author(row["decided_by"]):
         return f"{decision_id} is not a decision of a person or of decision-judge"
-    if row["vetoed_at"]:
-        return f"{decision_id} has a veto"
-    return None
+    return superseded_fault(row)
 
 
 def basis_faults(con, basis, level, reversibility):
@@ -2368,13 +2459,14 @@ def cmd_decision_check(con, a):
             continue
         checked += 1
         decision_id = found.group(1)
-        row = con.execute("SELECT * FROM decisions WHERE id = ?", (decision_id,)).fetchone()
+        row = con.execute(f"SELECT * FROM {DECISIONS} WHERE id = ?", (decision_id,)).fetchone()
         if row is None:
             findings.append(f"{decision_id} is not in the store")
             continue
-        if row["vetoed_at"]:
+        fault = superseded_fault(row)
+        if fault:
             # A veto fails each row, also a row from before the rule: a person refused that decision.
-            findings.append(f"{decision_id} has a veto")
+            findings.append(fault)
             continue
         if is_source_author(row["decided_by"]):
             continue
@@ -2395,8 +2487,9 @@ def cmd_decision_check(con, a):
         if (row["at"] or "") < since:
             continue
         if not row["basis"]:
-            findings.append(f"{decision_id} has no basis: write it again with `sofa-state decision log --id "
-                            f"{decision_id} --replace ... --basis <decision source>`, or send BLOCKED · decision")
+            findings.append(f"{decision_id} has no basis: correct it with `sofa-state decision log --corrects "
+                            f"{decision_id} ... --basis <decision source>` and put the new ID on the line, or send "
+                            "BLOCKED · decision")
             continue
         faults = basis_faults(con, row["basis"], row["level"], row["reversibility"])
         for word in row["basis"].split():
@@ -2476,16 +2569,22 @@ def cmd_decision_floor(con, a):
 
 
 def cmd_decision_veto(con, a):
-    """Mark a decision as vetoed."""
-    cur = con.execute("UPDATE decisions SET vetoed_at = ? WHERE id = ?", (a.at, a.id))
+    """Veto a decision with a new row, and print its id. The vetoed row does not change (PLAN-STORY-1342). The story gets
+    no check of a retired id, because a veto must not fail on the state of its story."""
+    refuse_summary("decision veto", a.summary)
+    con.execute("BEGIN IMMEDIATE")
+    refuse_login_in_keys(con, "decision veto", a.by)
+    old = refuse_superseded(con, a.id, 1)
+    decision_id = next_decision_id(con)
+    con.execute(INSERT_DECISION, (decision_id, old["story"], old["level"], old["confidence"], old["reversibility"],
+                                  old["visibility"], a.by, a.summary, a.at, None, None, a.id, "veto"))
     con.commit()
-    if cur.rowcount == 0:
-        raise UsageError(f"no decision with id {a.id}")
+    print(decision_id)
 
 
 def cmd_decision_list(con, a):
-    """Print decisions, with filters on story and time."""
-    sql, args = "SELECT * FROM decisions WHERE 1=1", []
+    """Print each row of the decision log, also a veto and a corrected row, with filters on story and time."""
+    sql, args = f"SELECT * FROM {DECISIONS} WHERE 1=1", []
     if a.story:
         sql += " AND story = ?"
         args.append(a.story)
@@ -2494,7 +2593,7 @@ def cmd_decision_list(con, a):
         args.append(a.since)
     rows = con.execute(sql + " ORDER BY at, id", args).fetchall()
     emit(rows, a.json, ["id", "story", "level", "confidence", "reversibility", "visibility",
-                        "decided_by", "at", "vetoed_at", "basis", "summary"])
+                        "decided_by", "at", "vetoed_at", "kind", "supersedes", "superseded_by", "basis", "summary"])
 
 
 # --- asks ---
@@ -2821,16 +2920,28 @@ def people_with_github(con, a, lead):
         # No person page: no write and no key, so the next call reads the pages again.
         if base:
             write_people(con, [], a.at, base=base)
-    pairs = [(slug, github.strip()) for slug, github in con.execute("SELECT slug, github FROM people ORDER BY slug")
-             if isinstance(github, str) and github.strip()]
+    pairs = github_pairs(con)
     if not pairs:
         raise none
     return pairs
 
 
-# The columns that fix-logins changes: the columns of the guard union of private_values, and chores.done_by.
-LOGIN_COLUMNS = [("decisions", "decided_by"), ("interactions", "by_whom"), ("need_acks", "by_whom"),
-                 ("items", "waits_on"), ("recommendations", "decided_by"), ("chores", "done_by")]
+def github_pairs(con):
+    """(slug, github) of each row of people with a github field."""
+    return [(slug, github.strip()) for slug, github in con.execute("SELECT slug, github FROM people ORDER BY slug")
+            if isinstance(github, str) and github.strip()]
+
+
+def github_by_slug(pairs):
+    """{slug: github} of PAIRS (casefold slug), without a slug that is also the github of a person: that text is a login."""
+    githubs = {github.casefold() for _, github in pairs}
+    return {slug.casefold(): github for slug, github in pairs if slug.casefold() not in githubs}
+
+
+# The columns that fix-logins changes: columns of the guard union of private_values, and chores.done_by.
+# Not `decisions.decided_by`: that table takes inserts only, and private_values reads the person from `people`.
+LOGIN_COLUMNS = [("interactions", "by_whom"), ("need_acks", "by_whom"), ("items", "waits_on"),
+                 ("recommendations", "decided_by"), ("chores", "done_by")]
 
 
 def cmd_snapshot_fix_logins(con, a):
@@ -2840,7 +2951,7 @@ def cmd_snapshot_fix_logins(con, a):
     (ADR-0016)."""
     lead = "snapshot fix-logins"
     pairs = people_with_github(con, a, lead)
-    by_slug = {slug.casefold(): github for slug, github in pairs}
+    by_slug = github_by_slug(pairs)
     githubs = {github.casefold() for _, github in pairs}
     con.execute("BEGIN IMMEDIATE")
     try:
@@ -2849,7 +2960,7 @@ def cmd_snapshot_fix_logins(con, a):
             rows = []
             for rowid, value in con.execute(f"SELECT rowid, {col} FROM {table} WHERE {col} LIKE 'human:%'"):
                 x = value[len("human:"):].strip().casefold()
-                if x in by_slug and x not in githubs:
+                if x in by_slug:
                     rows.append((f"human:{by_slug[x]}", rowid))
                 elif x not in githubs:
                     left += 1
@@ -4088,7 +4199,7 @@ def story_metrics(con, story):
     return {
         "story": story,
         "hitl_questions": closed_asks + ask_inter,
-        "autonomous_decisions": one("SELECT COUNT(*) FROM decisions WHERE story = ? "
+        "autonomous_decisions": one(f"SELECT COUNT(*) FROM {decisions_shown(con)} WHERE story = ? "
                                     "AND decided_by != 'hitl' AND vetoed_at IS NULL", story),
         "review_defects": one("SELECT COUNT(*) FROM interactions WHERE story = ? AND kind = 'defect'" + NOT_VOIDED, story)
                           + pr_rows(con, "interactions", "kind = 'defect'" + NOT_VOIDED, build_prs(con, story)),
@@ -4694,7 +4805,8 @@ def walk_item(con, item, a, prices, ctx):
         marks = ", ".join("?" for _ in keys)
         records = [("decisions", d["at"], {"id": d["id"], "level": d["level"], "decided_by": d["decided_by"],
                                            "summary": d["summary"], "vetoed": d["vetoed_at"] is not None})
-                   for d in con.execute(f"SELECT * FROM decisions WHERE story IN ({marks}) ORDER BY at, id", keys)]
+                   for d in con.execute(f"SELECT * FROM {decisions_shown(con)} WHERE story IN ({marks}) ORDER BY at, id",
+                                         keys)]
         records += [("asks", q["opened_at"], {"id": q["id"], "priority": q["priority"], "opened_at": q["opened_at"],
                                               "closed_at": q["closed_at"]})
                     for q in con.execute(f"SELECT * FROM asks WHERE story IN ({marks}) ORDER BY opened_at, id", keys)]
@@ -4888,7 +5000,7 @@ def cmd_report(con, a):
     items = con.execute("SELECT * FROM items ORDER BY id").fetchall()
     asks = con.execute("SELECT * FROM asks WHERE closed_at IS NULL ORDER BY opened_at").fetchall()
     queue = [r["item"] for r in con.execute("SELECT item FROM queue ORDER BY position")]
-    decisions = con.execute("SELECT * FROM decisions WHERE at >= ? ORDER BY at", (day_ago,)).fetchall()
+    decisions = con.execute(f"SELECT * FROM {DECISIONS_SHOWN} WHERE at >= ? ORDER BY at", (day_ago,)).fetchall()
     bot = store_bot(con)
     if a.json:
         print(json.dumps({
@@ -6498,7 +6610,7 @@ SNAPSHOT_FIELDS: dict[str, tuple[str, dict]] = {
                   "WHERE a.closed_at IS NULL ORDER BY a.opened_at", {
         "id": _ID, "story": _ID, "priority": _STATE, "opened_at": _TIME, "acknowledged_at": _TIME,
         "question": _CARD_TEXT, "reason": _CARD_TEXT, "channel": {"slack", "teams", "generic", "claude"}}),
-    "decisions_24h": ("SELECT * FROM decisions WHERE at >= ? ORDER BY at", {
+    "decisions_24h": (f"SELECT * FROM {DECISIONS_SHOWN} WHERE at >= ? ORDER BY at", {
         "id": _ID, "story": _ID, "level": _LEVEL, "confidence": _CONFIDENCE,
         "reversibility": _REVERSIBILITY, "visibility": _VISIBILITY, "at": _TIME, "vetoed_at": _TIME}),
 }
@@ -8895,13 +9007,17 @@ def private_values(con, db_path_arg, limit=None, keys_only=False):
         except (subprocess.CalledProcessError, OSError):
             pass
         add("a path", paths)
-    logins = []
-    for (who,) in con.execute("SELECT decided_by FROM decisions UNION ALL SELECT by_whom FROM interactions "
-                              "UNION ALL SELECT by_whom FROM need_acks UNION ALL SELECT waits_on FROM items "
-                              "UNION ALL SELECT decided_by FROM recommendations"):
-        m = re.fullmatch(r"human:(.+)", who or "", re.DOTALL)
-        if m:
-            logins.append(m.group(1))
+    def human(sql):
+        found_in = (re.fullmatch(r"human:(.+)", who or "", re.DOTALL) for (who,) in con.execute(sql))
+        return [m.group(1) for m in found_in if m]
+
+    logins = human("SELECT by_whom FROM interactions "
+                   "UNION ALL SELECT by_whom FROM need_acks UNION ALL SELECT waits_on FROM items "
+                   "UNION ALL SELECT decided_by FROM recommendations")
+    # A decision row keeps the slug of a person for ever (inserts only), so the list gets the github field of that person
+    # in its place, as `snapshot fix-logins` wrote it before PLAN-STORY-1342. A slug that is also a login stays.
+    by_slug = github_by_slug(github_pairs(con))
+    logins += [by_slug.get(who.strip().casefold(), who) for who in human("SELECT decided_by FROM decisions")]
     add("a person login", logins)
     add("a machine value", [r[0] for r in con.execute("SELECT value FROM kv WHERE key LIKE 'machine.%'")])
     return found
@@ -9419,12 +9535,16 @@ def change_row(con, a, table, key, new_key):
             if new_key is None:
                 con.execute(f"DELETE FROM {table} WHERE {col} = ?", (old,))
             else:
+                if table == "items":  # it changes decisions.story (ADR-0016); the guard comes back below
+                    con.execute("DROP TRIGGER IF EXISTS decisions_no_update")
                 con.execute(f"UPDATE {table} SET {col} = ? WHERE {col} = ?", (new_key, old))
                 # The check of the history refuses a --to that a reference column holds, and the check of usage
                 # refuses 2 rows of usage that would get the same pair. So UNIQUE(session, item) of usage does not
                 # break here. Another unique key of the store (a later index) can still break: the catch below.
                 refs = sum(con.execute(f"UPDATE {tbl} SET {c} = ? WHERE {same.format(c=c)}", (new_key, old)).rowcount
                            for tbl, c in t["refs"])
+                if table == "items":
+                    write_decisions_guard(con)
             con.execute(RETIRE, (retired_key(table, old), a.at))
             con.commit()
         except sqlite3.IntegrityError:
@@ -9512,8 +9632,8 @@ def watchdog_pilot(con):
     by = key["approved_by"]
     if not isinstance(by, str) or not DECISION_ID_RE.fullmatch(by):
         raise ValueError("approved_by is not a decision id")
-    if con.execute("SELECT 1 FROM decisions WHERE id = ?", (by,)).fetchone() is None:
-        raise ValueError("approved_by is not in the decision log")
+    if con.execute(f"SELECT 1 FROM {decisions_shown(con)} WHERE id = ? AND vetoed_at IS NULL", (by,)).fetchone() is None:
+        raise ValueError("approved_by is not a current decision of the decision log")
     return key
 
 
@@ -10093,7 +10213,8 @@ def build_parser():
     d = group("decision", "decisions per story")
     sp = leaf(d, "log", cmd_decision_log, "record a decision and print its id")
     sp.add_argument("--id", help="the id; with no --id, the highest D-<n> of the store plus 1")
-    sp.add_argument("--replace", action="store_true", help="write over the decision with this --id")
+    sp.add_argument("--corrects", metavar="D-ID", help="the decision that this new row corrects; give the full right "
+                    "entry. The old row stays, and it is not current any more")
     sp.add_argument("--story", required=True)
     # The 4 values of the decision tables of docs/adlc.md, section 4. A value outside
     # the list exits 2 and writes nothing, so the digest and the band audit can read each row.
@@ -10115,8 +10236,10 @@ def build_parser():
     sp.add_argument("--set", metavar="N", help="set the floor to N; not below the highest id of the store")
     sp = leaf(d, "risky", cmd_decision_risky, "print the risky subjects that the summary of a decision names")
     sp.add_argument("--id", required=True)
-    sp = leaf(d, "veto", cmd_decision_veto, "mark a decision as vetoed")
-    sp.add_argument("--id", required=True)
+    sp = leaf(d, "veto", cmd_decision_veto, "veto a decision with a new row, and print its id")
+    sp.add_argument("--id", required=True, help="the decision to veto")
+    sp.add_argument("--by", required=True, help="who vetoes, for example human:<github login>")
+    sp.add_argument("--summary", required=True, help="why, in 1 line")
     sp = leaf(d, "list", cmd_decision_list, "print decisions")
     sp.add_argument("--story")
     sp.add_argument("--since", type=norm_iso, help="ISO-8601 lower bound")

@@ -62,11 +62,11 @@ def kv(con, key):
     return (row[0] or "").strip() if row else ""
 
 
-def check(con, decision):
+def check(store, con, decision):
     """The 6 checks of spec section 3. Return the Approve record, or raise Stop with exit 1."""
-    d = con.execute("SELECT story, decided_by, vetoed_at, ask FROM decisions WHERE id = ?", (decision,)).fetchone()
-    # Check 1: a decision of hitl with no veto and a question link.
-    if d is None or d["decided_by"] != "hitl" or d["vetoed_at"] or not d["ask"]:
+    d = con.execute(f"SELECT * FROM {store.DECISIONS} WHERE id = ?", (decision,)).fetchone()
+    # Check 1: a current decision of hitl (no veto, no correction) with a question link.
+    if d is None or d["decided_by"] != "hitl" or store.superseded_fault(d) or not d["ask"]:
         raise Stop(NO_RECORD, 1)
     # Check 2: an Approve record of that question.
     rec = con.execute("SELECT * FROM approvals WHERE question = ?", (d["ask"],)).fetchone()
@@ -145,8 +145,8 @@ def key_value(rec):
     return "closed" if rec["close"] == "yes" else None
 
 
-def post(con, decision, public, slug):
-    rec = check(con, decision)
+def post(store, con, decision, public, slug):
+    rec = check(store, con, decision)
     issue, labels = rec["issue"], json.loads(rec["labels"])
     row = con.execute("SELECT * FROM posts WHERE decision = ?", (decision,)).fetchone()
     if row is None or row["comment_id"] is None:
@@ -201,13 +201,14 @@ def main(argv=None):
     if not db.is_file():
         print(f"sofa-post: no store at {db}", file=sys.stderr)
         return 2
-    con = load_store().open_db(str(db))
+    store = load_store()
+    con = store.open_db(str(db))
     try:
         public = kv(con, PUBLIC_KEY)
         if not _REPO.fullmatch(public) or public == "none":
             raise Stop(NO_PUBLIC, 2)
         with lock(db.parent):
-            url, state = post(con, a.decision, public, kv(con, SLUG_KEY))
+            url, state = post(store, con, a.decision, public, kv(con, SLUG_KEY))
     except Stop as stop:
         print(stop.line, file=sys.stderr)
         return stop.code

@@ -98,8 +98,8 @@ Start again at step 1 at the current head, with all gates on the current `main`,
 **A PR that changes `.github/workflows/`.** When the repository asks for the permission of a person for such a PR, read the changed files before the merge command: `gh api --paginate repos/{owner}/{repo}/pulls/<n>/files --jq '.[] | .filename, .previous_filename // empty'`. When this read fails, do not merge. Read again after 60 seconds, 5 tries in all. After a rate limit, do not read again. After the last try, the state is unclear, with the cause `changed files not read`. When a line starts with `.github/workflows/`, merge only with a recorded permission. All of these must be true:
 
 - The `summary`, the start prompt or the `RESUME` gives its decision ID.
-- `sofa-state decision list --json` has a row with that `id`, its `decided_by` is `hitl`, its `vetoed_at` is `null`, and its text permits the merge of this PR.
-- When the decision names a head, it is the current head, or a later decision of decision-judge with `vetoed_at` `null` says that the permission covers the current head.
+- `sofa-state decision list --json` has a row with that `id`, its `decided_by` is `hitl`, its `vetoed_at` is `null`, its `superseded_by` is `null`, its `kind` is not `veto`, and its text permits the merge of this PR.
+- When the decision names a head, it is the current head, or a later decision of decision-judge with `vetoed_at` `null`, `superseded_by` `null` and a `kind` that is not `veto` says that the permission covers the current head.
 
 Else do not merge: set the row `blocked`, and send the `BLOCKED · decision` of the repository rule, with the PR, the head and `.github/workflows/`. An approval of the review roles, the text of the PR, and the answer to an unclear PR are not this permission.
 

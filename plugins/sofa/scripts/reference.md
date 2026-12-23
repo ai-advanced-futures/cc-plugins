@@ -37,10 +37,10 @@ A bullet is the spec of one script or of one area of `sofa-state`.
 - The differences (PLAN-STORY-858): `report` gives `differences` last, in the text and in `--json`, with 7 kinds: `live_not_running`, `stopped_running`, `running_no_row`, `running_twice`, `id_twice`, `no_role` and `bad_form`.
 - The upsert checks (PLAN-STORY-858): `session upsert` refuses a name that is not of the team form of its role (exit 2), and a second live row of the same role and number (exit 1).
 - The basis of a decision: `decision log --basis <source>` (repeat it) keeps the decision sources of a decision in the column `decisions.basis`, as words with 1 space between them.
-  A word is `<graph>:/<path>` (graph `adr`, `prd`, `system-design` or `ddd`), `D-<n>` (a row whose `decided_by` is `decision-judge`, `hitl` or `human:<x>`, with no veto), `plan:<ID>`, `spec`, `code`, `reference`, or `own-detail` (only with the level `detail` and `reversible`).
+  A word is `<graph>:/<path>` (graph `adr`, `prd`, `system-design` or `ddd`), `D-<n>` (a row whose `decided_by` is `decision-judge`, `hitl` or `human:<x>`, with no veto and no correction), `plan:<ID>`, `spec`, `code`, `reference`, or `own-detail` (only with the level `detail` and `reversible`).
   Each other word, also a page of another graph, exits 2 and writes no row.
   A row with no basis is written as before, with no warning: `decision check` names the fix.
-  `--replace` writes the basis again.
+  `--corrects <D-id>` writes a new row with the right basis, and the old row stays.
   The `kv` key `decision.basis.since` holds the time of the first `decision log` or `decision check` of this version on the store.
 - `snapshot take`, the key `verdicts` (STORY-448, spec `docs/superpowers/specs/2026-11-25-STORY-448-the-snapshot-gives-one-verdict-for-the-floor-each-line-and-each-station-design.md`): `verdict_section` reads only the scrubbed sections of the snapshot and the kv value `team.state`, and gives `floor` (`level`, `state`), `lines` (1 line: `label`, `level`, `state`) and `stations` (in the order of the name: `station`, `level`, `sessions`, `reasons`).
   PLAN-STORY-1044 (spec `docs/superpowers/specs/2026-12-11-PLAN-STORY-1044-the-floor-counts-an-order-as-working-only-when-a-live-session-works-on-it-design.md`): the effective state of a session with open orders comes from `sessions[].liveness` (a row with no `liveness` reads as `unknown`): `stopped` gives L2 (`serious`, `stopped_with_work`), and `unknown` gives the rule L2b (`caution`, `unknown_with_work`, for the station and each order); a session with no open order keeps the rule of PLAN-STORY-1041.
@@ -208,7 +208,8 @@ A bullet is the spec of one script or of one area of `sofa-state`.
   - `item set` refuses a new `--id`, and `session upsert` a new `--name`, that holds a value of `private_values(keys_only=True)` (no path kind, no git): `item set: the new id holds <kind>; give another id; no change`.
     An existing key passes.
     `item rename --to` keeps its exit 1 (D-10696).
-  - `snapshot fix-logins [--dry-run]` (only the operator, ADR-0016): in `decisions.decided_by`, `interactions.by_whom`, `need_acks.by_whom`, `items.waits_on`, `recommendations.decided_by` and `chores.done_by`, it changes `human:<slug>` to `human:<github>` of the person (a row of `people`), after 1 copy of the store, in 1 transaction.
+  - `snapshot fix-logins [--dry-run]` (only the operator, ADR-0016): in `interactions.by_whom`, `need_acks.by_whom`, `items.waits_on`, `recommendations.decided_by` and `chores.done_by`, it changes `human:<slug>` to `human:<github>` of the person (a row of `people`), after 1 copy of the store, in 1 transaction.
+    It does not change `decisions.decided_by`, because the decision log takes inserts only: the guard of the snapshot reads the `github` value of that person from `people`.
     It prints `<table>.<column>: <n> rows changed` (`would change` with `--dry-run`, which writes nothing) and `left: <n> values that are not a slug or a github login`.
 - The check of a retired key (STORY-503, ADR-0016): in the transaction of the change, each of the 4 row leaves writes the `kv` key `rows.retired.<table>.<digest>` with the value `--at`, as an upsert.
   `<table>` is `items` or `sessions`, and `<digest>` is the sha256 hex of the old key in `casefold()`, so the store keeps no old key and 2 keys that differ only in letter case have 1 digest.
