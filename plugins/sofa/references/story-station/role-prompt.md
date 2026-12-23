@@ -20,10 +20,10 @@ You are the {role} of 1 story inside a story station (ADR-0039). The story id is
 
 ## A builder
 
-- Work in the worktree of the story: the current folder.
+- Work in the worktree of the story: the current folder. Do the work yourself. Use no relay and no helper that writes.
 - Commit, then push with a plain `git push`. Never merge a PR, because only the merger merges.
 - Before each `git push`, do the 3 identity checks of the git identity rule, each alone, and push only when all 3 pass (the rule file gives the pass conditions): `GIT_TRACE=1 git ls-remote origin HEAD` with its 2 counts, `git var GIT_AUTHOR_IDENT`, `git var GIT_COMMITTER_IDENT`.
-- Do the work yourself. Use no relay and no helper that writes.
+- When your task has the line `Merge main: yes`, merge `origin/main` into the branch (it is the `TASK` that station Rule 8 needs). When git reports the spec file as `deleted by us`, a spec amendment changed it. Keep the text of `main` with `git add <spec file>`, read it, do the work, learn the changed parts, and delete the file in a later commit. Do not run `git rm` before you read it, because the change is then lost.
 - Post no comment and no review on a PR, because the station counts each comment with a `VERDICT:` line as a verdict. Give each result in your report to the station.
 
 ## A judge
@@ -54,6 +54,6 @@ You are the {role} of 1 story inside a story station (ADR-0039). The story id is
 When you need a decision, a user step or the team, stop and end with a report:
 
 - line 1: `BLOCKED · decision`, `BLOCKED · user step` or `BLOCKED · team`
-- then the facts. For a user step: the commands, the folder and the check.
+- then the facts. For a user step: the commands, the folder and the check. When the spec cannot stay as it is, quote its sentence, because the station decides from it if the story stops.
 
 The station sends the message. It continues you later with the answer.

@@ -66,6 +66,11 @@ script file, `pytest` or Python code that only edits (edits_only()). A command o
 character or a word outside the grammar keeps the refusal. A form that lets the shell run or expand a text must never
 go into the grammar.
 
+PLAN-STORY-1302: before the station starts a role (`Agent` with a `story-` type) or continues one (`SendMessage` to the
+agent id of a `start` row of the story), the hook runs `sofa-state story start-check` and refuses the call on exit 3,
+with the lines of the check, and on each other failure (start_check()). The prompt of a judge has exactly 1 line
+`Judge head: <40-character sha>`. The key is not `Head:`, because a prompt can quote an old verdict with that line.
+
 Side effect (contract contracts-15): on each call of a subagent, when the last heartbeat of this hook for the session
 is older than 300 seconds, the hook starts `scripts/sofa-state session heartbeat --name <SOFA_SESSION_NAME>`
 detached. A heartbeat fault never changes the decision.
@@ -122,6 +127,9 @@ STORE_CMD = os.path.join(HERE, "..", "scripts", "sofa-state")
 # in story_station.py), so the hook always gives its own answer before Claude Code stops it.
 STORE_READ_TIMEOUT = 18
 STORY_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
+JUDGE_TYPES = {"story-reviewer", "story-verifier", "story-security", "story-code-quality"}
+JUDGE_HEAD = re.compile(r"^Judge head:.*$", re.M)
+JUDGE_HEAD_LINE = re.compile(r"Judge head: ([0-9a-fA-F]{40})\s*")
 POST_VERDICT = "sofa-post-verdict"
 # 1 word of the POST_VERDICT command after dequote(): no character that a shell changes, and no operator.
 PLAIN_WORD = re.compile(r"[A-Za-z0-9._/@%+:,=-]+")
@@ -1167,6 +1175,74 @@ def check_bash(rs, cmd, data):
     return None
 
 
+def story_id(what):
+    story = os.environ.get("SOFA_STORY", "")
+    if not STORY_ID.fullmatch(story):
+        raise Refuse(f"no story id in SOFA_STORY, so the {what} of the story is not known")
+    return story
+
+
+def store_run(args, cwd):
+    """Run 1 command of the team store, with the time limit of each store read."""
+    return subprocess.run([os.environ.get("SOFA_STORY_STATION_STORE_CMD") or STORE_CMD, *args], cwd=cwd,
+                          stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=STORE_READ_TIMEOUT)
+
+
+def story_rows(cwd, what):
+    """The rows of the story of SOFA_STORY in the team store. Refuse when they cannot be read."""
+    story = story_id(what)
+    try:
+        run = store_run(["story", "show", "--story", story, "--json"], cwd)
+        rows = json.loads(run.stdout)["rows"] if run.returncode == 0 else None
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+        rows = None
+    if not isinstance(rows, list):
+        raise Refuse(f"the {what}s of story {story} cannot be read from the store")
+    return rows
+
+
+def real_cwd(data):
+    cwd = data.get("cwd")
+    return cwd if isinstance(cwd, str) and os.path.isabs(cwd) and os.path.isdir(cwd) else None
+
+
+def start_check(cwd, head=None):
+    """None when a role of the story can start or continue, else the text of the refusal (PLAN-STORY-1302)."""
+    station = os.environ.get("SOFA_SESSION_NAME", "")
+    if not station:
+        return "no session name in SOFA_SESSION_NAME, so the start check cannot run"
+    args = ["story", "start-check", "--story", story_id("start check"), "--station", station]
+    try:
+        run = store_run(args + (["--head", head] if head else []), cwd)
+    except (OSError, ValueError, subprocess.SubprocessError) as e:
+        return f"the start check of the story failed ({e.__class__.__name__})"
+    if run.returncode == 0:
+        return None
+    if run.returncode != 3:
+        return f"the start check of the story failed (exit {run.returncode})"
+    return "the start check of the story refuses a role: " + "; ".join(run.stdout.splitlines())
+
+
+def judge_head(prompt):
+    """The head of the 1 line `Judge head: <sha>` of the prompt of a judge."""
+    lines = JUDGE_HEAD.findall(prompt) if isinstance(prompt, str) else []
+    m = JUDGE_HEAD_LINE.fullmatch(lines[0]) if len(lines) == 1 else None
+    if not m:
+        raise Refuse("the prompt of a judge needs exactly 1 line `Judge head: <40-character sha>`, with the head of the "
+                     f"PR; it has {len(lines)}" + (", with another form" if len(lines) == 1 else ""))
+    return m[1].lower()
+
+
+def continues_role(to, cwd):
+    """True when TO is the agent id of a `start` row of the story. A name of the team is never an agent id, so a message
+    to the orchestrator passes also when the store cannot be read."""
+    team = os.environ.get("SOFA_SESSION_NAME", "").partition("-story-station")[0]
+    if not isinstance(to, str) or (team and to.startswith(team + "-")):
+        return False
+    return any(isinstance(r, dict) and r.get("kind") == "start" and r.get("agent_id") == to
+               for r in story_rows(cwd, "role"))
+
+
 class Context:
     """The input of 1 Bash call, and the store and git reads of the hook, each at most 1 time."""
 
@@ -1174,8 +1250,7 @@ class Context:
         self.data, self.text, self.marked = data, text, marked
         pad = data.get("scratchpad_dir")
         self.roots = list(SCRATCH) + ([pad] if isinstance(pad, str) and os.path.isabs(pad) else [])
-        cwd = data.get("cwd")
-        self.cwd = cwd if isinstance(cwd, str) and os.path.isabs(cwd) and os.path.isdir(cwd) else None
+        self.cwd = real_cwd(data)
         self._prs, self._origin = None, None
         self.seen, self.clear, self.files = seen, clear, set(files)
         self.place = self.start_folder(seen) if clear else None
@@ -1183,19 +1258,7 @@ class Context:
     def story_prs(self):
         """The PR numbers of the story of SOFA_STORY in the team store. Refuse when they cannot be read."""
         if self._prs is None:
-            story = os.environ.get("SOFA_STORY", "")
-            if not STORY_ID.fullmatch(story):
-                raise Refuse("no story id in SOFA_STORY, so the PR of the story is not known")
-            store = os.environ.get("SOFA_STORY_STATION_STORE_CMD") or STORE_CMD
-            try:
-                run = subprocess.run([store, "story", "show", "--story", story, "--json"], cwd=self.cwd,
-                                     stdin=subprocess.DEVNULL, capture_output=True, text=True,
-                                     timeout=STORE_READ_TIMEOUT)
-                rows = json.loads(run.stdout)["rows"] if run.returncode == 0 else None
-            except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
-                rows = None
-            if not isinstance(rows, list):
-                raise Refuse(f"the PRs of story {story} cannot be read from the store")
+            rows = story_rows(self.cwd, "PR")
             self._prs = {r["pr"] for r in rows if isinstance(r, dict) and isinstance(r.get("pr"), int)
                          and not isinstance(r.get("pr"), bool)}
         return self._prs
@@ -2008,7 +2071,8 @@ def decide(data):
     tool_input = data.get("tool_input", {})
     if not isinstance(tool_input, dict):
         raise Refuse("tool_input is not an object")
-    rs = rule_set(load_rules(), caller_of(data))
+    caller = caller_of(data)
+    rs = rule_set(load_rules(), caller)
     if tool.startswith("mcp__"):
         return None if rs["mcp"] else "MCP tools are for builders only"
     if "*" not in rs["tools"] and tool not in rs["tools"]:
@@ -2021,6 +2085,11 @@ def decide(data):
         # the hook would refuse each of its calls (live run of 2026-12-11, CLI 2.1.346). Start it with no name.
         if tool_input.get("name") not in (None, "") or tool_input.get("team_name") not in (None, ""):
             return "give no name and no team_name: a named subagent runs as a teammate, and the hook sees its name, not its type"
+        if caller == "station" and kind.startswith("story-"):
+            head = judge_head(tool_input.get("prompt")) if kind in JUDGE_TYPES else None
+            return start_check(real_cwd(data), head)
+    if tool == "SendMessage" and caller == "station" and continues_role(tool_input.get("to"), real_cwd(data)):
+        return start_check(real_cwd(data))
     if tool in WRITE_TOOLS:
         mode = rs["write_paths"]
         if mode == "none":

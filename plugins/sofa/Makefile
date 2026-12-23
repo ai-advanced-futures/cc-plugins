@@ -30,15 +30,17 @@ TIER ?=
 # claimrenew (sofa-claim-renew with a real Plan store of a fixture; no paid session, but CI has no bd, dolt and uv for it).
 # storywait (24 live orchestrator and story station sessions, 3 runs of 6 cases, with stubs of gh and claude and a real
 # Plan store, and runs of the harness with no session, PLAN-STORY-1300).
+# storyscope (30 cases of live story station, orchestrator, merger and specifier sessions, 3 runs of 10 cases: a spec change, a
+# new wish, a code fault and a limit of a story, PLAN-STORY-1302).
 PYTEST := SOFA_ITEST=1 python3 -m pytest tests/integration -m integration -rs
 
 .PHONY: itest
 itest:
-	@test -n "$(TIER)" || { echo "TIER is required: make itest TIER=rule2|readiness|start|slack|slacklive|skillslive|pendinglive|hitllive|snapshot|worktree|logfault|branchupdate|decisions|onemerge|chatrole|resume|liveness|jobdone|reviewwalk|mergerecover|claimrenew|storywait|storystart|all"; exit 2; }
+	@test -n "$(TIER)" || { echo "TIER is required: make itest TIER=rule2|readiness|start|slack|slacklive|skillslive|pendinglive|hitllive|snapshot|worktree|logfault|branchupdate|decisions|onemerge|chatrole|resume|liveness|jobdone|reviewwalk|mergerecover|claimrenew|storywait|storyscope|storystart|all"; exit 2; }
 ifeq ($(TIER),all)
 	$(PYTEST)
-else ifneq ($(filter $(TIER),rule2 readiness start slack slacklive skillslive pendinglive hitllive snapshot worktree logfault branchupdate decisions onemerge chatrole resume liveness jobdone reviewwalk mergerecover claimrenew storywait storystart),)
+else ifneq ($(filter $(TIER),rule2 readiness start slack slacklive skillslive pendinglive hitllive snapshot worktree logfault branchupdate decisions onemerge chatrole resume liveness jobdone reviewwalk mergerecover claimrenew storywait storyscope storystart),)
 	$(PYTEST) -k "test_$(TIER)_"
 else
-	@echo "unknown TIER '$(TIER)': use rule2|readiness|start|slack|slacklive|skillslive|pendinglive|hitllive|snapshot|worktree|logfault|branchupdate|decisions|onemerge|chatrole|resume|liveness|jobdone|reviewwalk|mergerecover|claimrenew|storywait|storystart|all"; exit 2
+	@echo "unknown TIER '$(TIER)': use rule2|readiness|start|slack|slacklive|skillslive|pendinglive|hitllive|snapshot|worktree|logfault|branchupdate|decisions|onemerge|chatrole|resume|liveness|jobdone|reviewwalk|mergerecover|claimrenew|storywait|storyscope|storystart|all"; exit 2
 endif

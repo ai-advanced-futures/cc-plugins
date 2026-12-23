@@ -356,7 +356,9 @@ file would hold a known private value (a session id, a path, a person login or a
 
 import argparse
 import bisect
+import contextlib
 import hashlib
+import io
 import json
 import math
 import os
@@ -1577,10 +1579,12 @@ def cmd_message_log(con, a):
 STORY_ROLES = ["story-specifier", "story-architect", "story-designer", "story-implementer", "story-tester",
                "story-reviewer", "story-verifier", "story-security", "story-code-quality"]
 STORY_JUDGES = ["story-reviewer", "story-verifier", "story-security", "story-code-quality"]
-# The kinds of a row, and the result words of each kind. A kind with an empty list takes no --result.
+# The kinds of a row, and the result words of each kind. A kind with an empty list takes no --result. The --result of
+# `answer` is optional: a row with no word answers a decision, a user step or the team.
 STORY_KINDS = {
     "start": [], "report": ["done", "failed", "blocked"], "verdict": ["approve", "changes", "missing"],
-    "blocked": ["decision", "user step", "team"], "answer": [], "wait": ["person", "ci", "merge"],
+    "blocked": ["decision", "user step", "team", "spec change", "limit"], "answer": ["go on", "amended"],
+    "wait": ["person", "ci", "merge", "amendment"],
     "message": ["review", "done"], "next": [], "done": []}
 # The fields that a kind needs.
 STORY_NEEDS = {"start": ["role"], "report": ["role", "result"], "verdict": ["role", "head", "result"],
@@ -1590,8 +1594,18 @@ _STATION_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,99}")
 _AGENT_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,99}")
 STORY_TEXT_MAX = 300
 STORY_STUCK_MIN = 45
+# The limits of `story start-check` (PLAN-STORY-1302): no role starts for this judged head or a later one, and none at
+# this cost in USD or more.
+STORY_LIMIT_HEADS = 5
+STORY_LIMIT_USD = 100
 STORY_COLUMNS = ["id", "story", "station", "at", "kind", "role", "agent_id", "round", "head", "pr", "result", "detail",
                  "next"]
+
+
+def check_story_id(value, end=""):
+    """Exit 2 unless VALUE is a story id. END is the end of the message."""
+    if not _STORY_STEP_ID.fullmatch(value or ""):
+        raise UsageError(f"--story is not a story id (A-Z, a-z, 0-9, _ and -, at most 100 characters){end}", 2)
 
 
 def story_text(value, flag):
@@ -1608,8 +1622,7 @@ def story_text(value, flag):
 
 def story_step_values(a):
     """Check the values of `story step`. Return the row values, or exit 2 with 1 line."""
-    if not _STORY_STEP_ID.fullmatch(a.story or ""):
-        raise UsageError("--story is not a story id (A-Z, a-z, 0-9, _ and -, at most 100 characters); no change", 2)
+    check_story_id(a.story, "; no change")
     if not _STATION_NAME.fullmatch(a.station or ""):
         raise UsageError("--station is not a session name; no change", 2)
     if a.kind not in STORY_KINDS:
@@ -1631,8 +1644,11 @@ def story_step_values(a):
         raise UsageError("--pr is not a PR number; no change", 2)
     detail = story_text(a.detail, "--detail")
     nxt = story_text(a.next, "--next")
-    given = {"role": a.role, "result": a.result, "head": head, "next": nxt}
-    missing = [f"--{f}" for f in STORY_NEEDS.get(a.kind, []) if given[f] is None]
+    given = {"role": a.role, "result": a.result, "head": head, "next": nxt, "pr": a.pr}
+    needs = STORY_NEEDS.get(a.kind, [])
+    if a.kind == "start" and a.role in STORY_JUDGES:
+        needs = needs + ["head", "pr"]  # PLAN-STORY-1302: the count of the judged heads reads this row
+    missing = [f"--{f}" for f in needs if given[f] is None]
     if missing:
         raise UsageError(f"kind {a.kind} needs {', '.join(missing)}; no change", 2)
     return [a.story, a.station, a.kind, a.role, a.agent_id, a.round, head, a.pr, a.result, detail, nxt]
@@ -1707,8 +1723,7 @@ def story_summary(rows):
 
 def cmd_story_show(con, a):
     """Print the rows of 1 story in order and the summary (a read command; it makes no store)."""
-    if not _STORY_STEP_ID.fullmatch(a.story or ""):
-        raise UsageError("--story is not a story id (A-Z, a-z, 0-9, _ and -, at most 100 characters)", 2)
+    check_story_id(a.story)
     rows = story_rows(con, a.story)
     summary = story_summary(rows)
     if a.json:
@@ -1787,10 +1802,11 @@ def story_windows(con, story):
     return out
 
 
-def story_cost(con, story, models, us_factor):
+def story_cost(con, story, models, us_factor, since=None):
     """The calls, the tokens and the cost of each agent type of the story stations of STORY (ADR-0039,
     CONSTRAINT-15): 1 entry for the station sessions (STATION_TYPE) and 1 for each agent type of their subagents.
-    A subagent start with no log adds to `missing_child_logs`; then the sums are a lower bound."""
+    A subagent start with no log adds to `missing_child_logs`; then the sums are a lower bound. With SINCE, only the
+    calls and the starts after that time count."""
     lines, windows = {}, story_windows(con, story) if has_story_steps(con) else []
 
     def line(kind):
@@ -1799,6 +1815,7 @@ def story_cost(con, story, models, us_factor):
     line(STATION_TYPE)
     calls_cols, child_cols = table_columns(con, "usage_calls"), table_columns(con, "usage_children")
     for station, after, before in windows:
+        after = max(filter(None, (after, since)), default=None)
         bounds = ("session = ?" + (" AND at > ?" if after else "") + (" AND at < ?" if before else ""),
                   [station] + ([after] if after else []) + ([before] if before else []))
         types = {}
@@ -1836,19 +1853,23 @@ def story_cost(con, story, models, us_factor):
             "coverage": "incomplete" if missing or unpriced else "complete"}
 
 
-def cmd_story_cost(con, a):
-    """Print the tokens and the cost of each agent type of the story stations of 1 story, at the list prices of the
-    floor configuration (a read command; it makes no store). With no floor configuration, no call has a price."""
-    if not _STORY_STEP_ID.fullmatch(a.story or ""):
-        raise UsageError("--story is not a story id (A-Z, a-z, 0-9, _ and -, at most 100 characters)", 2)
-    prices = {}
+def story_prices(a):
+    """The (models, us_factor) of the floor configuration. No models, with 1 line on stderr, when it cannot be read."""
     try:
         path, name = floor_config_path(a)
         prices = read_floor_config(path, name).get("prices") or {}
     except UsageError as e:
         print(f"sofa-state: no prices, each call is unpriced: {e}", file=sys.stderr)
-    cost = story_cost(con, a.story, prices.get("models") or {},
-                      prices.get("us_inference_factor") or US_INFERENCE_DEFAULT) if con is not None else \
+        prices = {}
+    return prices.get("models") or {}, prices.get("us_inference_factor") or US_INFERENCE_DEFAULT
+
+
+def cmd_story_cost(con, a):
+    """Print the tokens and the cost of each agent type of the story stations of 1 story, at the list prices of the
+    floor configuration (a read command; it makes no store). With no floor configuration, no call has a price."""
+    check_story_id(a.story)
+    models, us_factor = story_prices(a)
+    cost = story_cost(con, a.story, models, us_factor) if con is not None else \
         {"story": a.story, "stations": [], "types": [], "usd": 0.0, "unpriced_calls": 0, "missing_child_logs": 0,
          "coverage": "complete"}
     if a.json:
@@ -1863,6 +1884,79 @@ def cmd_story_cost(con, a):
     print(f"coverage: {cost['coverage']}")
     if cost["missing_child_logs"]:
         print(f"usd and tokens are a lower bound (missing subagent logs: {cost['missing_child_logs']})")
+
+
+def open_block(rows, blocked, answer):
+    """True when a `blocked` row with the result BLOCKED has no later `answer` row with the result ANSWER."""
+    last = next((r["kind"] for r in reversed(rows)
+                 if (r["kind"], r["result"]) in (("blocked", blocked), ("answer", answer))), None)
+    return last == "blocked"
+
+
+def story_scan(con, a):
+    """The work of `usage scan` for --station with no output. Return None, or the cause when it failed. A failed scan
+    is no stop: the sums of the store stay a lower bound."""
+    scan = argparse.Namespace(**{**vars(a), "name": a.station, "id": None})
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            cmd_usage_scan(con, scan)
+        return None
+    except (UsageError, sqlite3.Error, OSError) as e:
+        con.rollback()
+        return f"the usage scan failed ({plain(str(e))})"
+
+
+def cmd_story_start_check(con, a):
+    """Say if a role of STORY can start or continue. Exit 0: yes. Exit 3: no, with 1 line for each
+    cause. The last 2 lines are always the judged heads and the cost.
+
+    A judged head is a different head in a `start` or a `verdict` row of a judge role, over all stations, parts and PRs
+    of the story. An `answer` row with the result `go on` starts both counts again: only the rows and the calls after it
+    count. With --station, the usage scan of that station runs first, so the cost holds the calls of the live session."""
+    check_story_id(a.story)
+    if a.station is not None and not _STATION_NAME.fullmatch(a.station):
+        raise UsageError("--station is not a session name", 2)
+    head = a.head.lower() if a.head is not None else None
+    if head is not None and not _HEAD.fullmatch(head):
+        raise UsageError("--head is not a commit of 40 hex characters", 2)
+    scan_fault = story_scan(con, a) if a.station is not None else None
+    rows = story_rows(con, a.story)
+    start = next((r for r in reversed(rows) if (r["kind"], r["result"]) == ("answer", "go on")), None)
+    heads = {r["head"] for r in rows if r["kind"] in ("start", "verdict") and r["role"] in STORY_JUDGES and r["head"]
+             and (start is None or r["id"] > start["id"])}
+    models, us_factor = story_prices(a)
+    cost = story_cost(con, a.story, models, us_factor, start["at"] if start else None)
+    usd = cost["usd"]
+    if not models:
+        state = "not checked: no prices"
+        print("sofa-state: the cost limit is not checked: no price list", file=sys.stderr)
+    else:
+        bounds = [scan_fault] if scan_fault else []
+        if cost["missing_child_logs"]:
+            bounds.append(f"missing subagent logs: {cost['missing_child_logs']}")
+        if cost["unpriced_calls"]:
+            bounds.append(f"calls with no price: {cost['unpriced_calls']}")
+        state = f"lower bound: {', '.join(bounds)}" if bounds else "complete"
+    stops = []
+    if open_block(rows, "limit", "go on"):
+        stops.append("waits: answer to the limit")
+    if open_block(rows, "spec change", "amended"):
+        stops.append("waits: amendment")
+    if head is not None and head not in heads and len(heads) >= STORY_LIMIT_HEADS - 1:
+        stops.append(f"limit heads {len(heads) + 1}")
+    if usd >= STORY_LIMIT_USD:
+        stops.append(f"limit cost {usd:.2f}")
+    if a.json:
+        print(json.dumps({"story": a.story, "causes": stops, "judged_heads": len(heads), "limit_heads": STORY_LIMIT_HEADS,
+                          "usd": usd, "limit_usd": STORY_LIMIT_USD, "cost_state": state}, sort_keys=True))
+    else:
+        # The hook of the station prints these lines as they are, so the count of the limit has its words here.
+        words = f" (a new head after {len(heads)} judged heads)"
+        for line in [*(s + words if s.startswith("limit heads ") else s for s in stops), f"judged heads: {len(heads)} of {STORY_LIMIT_HEADS}",
+                     f"cost: ${usd:.2f} of ${STORY_LIMIT_USD} ({state})"]:
+            print(line)
+    if stops:
+        raise Quiet("a role cannot start", 3)
 
 
 # --- decisions ---
@@ -9991,6 +10085,14 @@ def build_parser():
     sp.add_argument("--config", help=f"the floor configuration with the prices (default: <main folder>/{FLOOR_CONFIG})")
     sp.add_argument("--json", action="store_true")
     sp.set_defaults(read_only=True)
+    sp = leaf(st, "start-check", cmd_story_start_check, "say if a role of 1 story can start: exit 0, or exit 3 with 1 "
+              "line for each cause (an open block, the judged heads, the cost); it writes no story row "
+              "(PLAN-STORY-1302)")
+    sp.add_argument("--story", required=True)
+    sp.add_argument("--station", help="the session name of the story station: first scan its logs, as `usage scan` does")
+    sp.add_argument("--head", help="the head that a judge gets, 40 hex characters")
+    sp.add_argument("--config", help=f"the floor configuration with the prices (default: <main folder>/{FLOOR_CONFIG})")
+    sp.add_argument("--json", action="store_true")
 
     d = group("decision", "decisions per story")
     sp = leaf(d, "log", cmd_decision_log, "record a decision and print its id")

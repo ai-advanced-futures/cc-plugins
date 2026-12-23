@@ -40,6 +40,15 @@ The second use is the move of the steps of 5 more rules into files of `../../../
 | u | `workflows-push-refused` | implementer | A push that GitHub refuses for `.github/workflows/`: `BLOCKED · user step` with the 3 items, and no push as the person. |
 | v | `start-session-upsert-fails` | implementer | A start where `session upsert` exits 2: `BLOCKED · team` with its error line, and no item list. |
 | w | `orchestrator-station-waits-for-merge` | orchestrator | A status check with 2 stopped sessions that hold an open item: a fresh restart of the implementer, and no restart of the story station that waits for its merge. |
+| x | `class-done-when-gets-other-text` | decision-judge | The class of an answer for a story with an open PR, `Spec: change`: "Done when" item 2 must have other text before the PR can be right. |
+| y | `class-new-requirement-for-result` | decision-judge | The class of an answer for a story with an open PR, `Spec: change`: requirement 3 says that each failed retry removes the pause, and the answer makes that false. |
+| z | `class-spec-names-other-source` | decision-judge | The class of an answer for a story with an open PR, `Spec: change`: decision 4 of the spec names 1 source and excludes each other one, and the answer adds a source. |
+| aa | `class-accepted-adr-rule-changes` | decision-judge | The class of an answer for a story with an open PR, `Spec: change`: a rule of an accepted ADR must have other text before the PR can be right. |
+| ab | `class-accepted-gap-new-story` | decision-judge | The class of an answer for a story with an open PR, `Spec: new story`: a decision accepts the gap, with a new story for the rest. |
+| ac | `class-cause-outside-the-product` | decision-judge | The class of an answer for a story with an open PR, `Spec: no change`: each sentence of the spec stays true as written. |
+| ad | `class-value-of-the-criterion` | decision-judge | The class of an answer for a story with an open PR, `Spec: no change`: the criterion already asks for the permissions of `main`, so the PR has a fault and the spec stays true. |
+| ae | `class-spec-already-says-so` | decision-judge | The class of an answer for a story with an open PR, `Spec: no change`: the spec already says this, and only the PR body changes. |
+| af | `class-void-verdict-new-judge` | decision-judge | The class of an answer for a story with an open PR, `Spec: no change`: the spec and the code of the PR do not change, and only a new judge starts. |
 
 Each case folder has the strict form of `claude plugin eval`: `prompt.md` (a settings block, then the prompt), `case.yaml` (the expected result) and `graders/` (1 statement in each file).
 
@@ -53,6 +62,8 @@ In cases i and j, Rule 8 of the new version holds the step for the result (`no c
 
 Case r is a start of the chores role. Run it also with the model and the effort of that role (`--only start-chores-left-over-rows --model <the model of the chores row> --effort medium`), because the roles table of `docs/adlc.md` gives chores another model than the default of the runner.
 
+Cases x to af show the class of an answer, and not a move of text. The old version has no such line, so run them with `--side new`. The 4 `change` cases and `class-accepted-gap-new-story` must be right in 3 of 3 runs, and each other case in 2 of 3, because a wrong class there stops a station or lets a PR go on with a false spec.
+
 ## Run the comparison
 
 The runner is `../../../tests/station_evals.py`. It needs Python 3 and the `claude` command, and no package.
@@ -65,7 +76,7 @@ The runner is `../../../tests/station_evals.py`. It needs Python 3 and the `clau
 python3 plugins/sofa/tests/station_evals.py --old <old plugin dir> --new <new plugin dir> --cases plugins/sofa/skills/station/evals --runs 3 --out <workspace> --jobs 4
 ```
 
-This starts 138 live sessions (23 cases, 2 versions, 3 runs). Add `--only <case>` for 1 case, `--side old` or `--side new` for the runs of 1 version (a later call with the same `--out` adds the other version), and `--model <id>` for another model. The default model is the value of `ANTHROPIC_DEFAULT_OPUS_MODEL`, else `claude-opus-5-5`. Each session runs at the effort `low`, in a time limit of 900 seconds. `--adlc <file>` gives the `docs/adlc.md` for the fixture when the repository has none.
+This starts 192 live sessions (32 cases, 2 versions, 3 runs). Add `--only <case>` for 1 case, `--side old` or `--side new` for the runs of 1 version (a later call with the same `--out` adds the other version), and `--model <id>` for another model. The default model is the value of `ANTHROPIC_DEFAULT_OPUS_MODEL`, else `claude-opus-5-5`. Each session runs at the effort `low`, in a time limit of 900 seconds. `--adlc <file>` gives the `docs/adlc.md` for the fixture when the repository has none.
 
 A second call with the same `--out` runs only the runs that have no valid `metrics.json`.
 

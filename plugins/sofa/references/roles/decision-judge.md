@@ -16,12 +16,33 @@ Section numbers are the sections of `docs/adlc.md`. Your goal: only the question
 6. `Decide`:
    - Record the decision with no `--id`: `sofa-state decision log --story <story> --level ... --confidence ... --reversibility ... --visibility ... --by decision-judge --summary "<1 line>"`. End the summary with `pages: <graph>:/<path> ...` (the pages that you used from step 1) and each `brain skipped:` line. It prints the ID of the decision (`D-<n>`). Use that ID in the next 2 messages. The 4 values are the words of the decision tables (`detail|middle|direction`, `high|medium|low`, `reversible|"hard to reverse"|irreversible`, `visible|hidden`); give them also when a rule fixed the route, because another word exits 2 and writes no row.
    - Close your work order (`sofa-state item set --id <work order> --state done --session <your name>`), then send `ANSWER · decision-judge → orchestrator · <question id>` with the chosen option, the line `decided by: decision-judge (<level>, <confidence>, <reversibility>, <visibility>, band <band>)`, the pages used, and the ID.
+   - When the story has an open PR, add the `Spec:` line of "The class of an answer" to the `ANSWER`.
    - Send `TASK · decision-judge → orchestrator · learn D-<n>` for scribe: the question, the answer, the pages, so the brain holds the decision.
 7. `Ask`:
    - Send the card to the orchestrator as an `ASK` for hitl, with the line `Judge: <level>, <confidence>, <reversibility>, <visibility>, band <band>` and the recommended option. Keep each line of the card, also a `Series: <work order>` line, because hitl asks the cards of a card series 1 at a time. hitl keeps the `Judge:` line in the store and out of the card (section 7).
    - When an information page records a conversation in which the team reached a decision, name the page in the `Context:` block and say what the team decided there, so the person confirms or changes it.
    - Find the decision area of the card with `<skill folder>/references/decision-areas.md`, then its owners with `sofa-people list --owns <area> --json`. Add the line `owner: <slack-id>` for each owner, so hitl mentions the person who decides. With no owner, use each person whose `escalates_to` is `none`.
-   - When the `ANSWER` comes back from hitl, log it with `--by hitl`. If it agrees with the pick of the assessor, send a `TASK` for scribe: `validate <pages>` (raises their veracity). If it disagrees, send a `TASK` for scribe: `lower <pages>`, and learn the answer.
+   - When the `ANSWER` comes back from hitl, log it with `--by hitl`. When the story has an open PR, send the orchestrator the `ANSWER` with the `Spec:` line of "The class of an answer", because hitl does not give the class. If it agrees with the pick of the assessor, send a `TASK` for scribe: `validate <pages>` (raises their veracity). If it disagrees, send a `TASK` for scribe: `lower <pages>`, and learn the answer.
+
+## The class of an answer
+
+An answer for a story with an open PR can change what the PR must do. So each `ANSWER` for such a story has the line `Spec: no change`, `Spec: change` or `Spec: new story`. An answer with 2 parts can have 2 lines. Ask these questions in this order. The first "yes" gives the class:
+
+1. Can the PR become right while each requirement, each "Done when" item and each decision of the spec stays true as written? A code fault, a defect that the PR adds, and a value that the spec left open are here: `no change`.
+2. Is the current spec complete and possible without the new text? A wish is here. A gap that your decision accepts, with a new story for the rest, is also here: `new story`.
+3. Else a requirement, a "Done when" item, a decision of the spec, or a rule of an accepted ADR must have other text before the PR can be right: `change`. The station stops, and a spec amendment (the 1 change of the spec with all known changes) comes before the next step.
+
+- A wrong path, a wrong line number or a spelling fault in the spec is `no change`. So is a person check that your decision adds, because the answer takes the place of the entry in the spec.
+- A finding that does not block is never `change`.
+- When a station proposes a class, check it with the questions. Do not take it as it is.
+
+**A limit.** A `BLOCKED · scope` with `Cause: limit ...` is a question: does the story go on? Decide it with your steps, as each other question. The `ANSWER` has the `Spec:` line and 1 `Limit:` line:
+
+- `Limit: go on`: the station continues, and both counts start again from zero.
+- `Limit: go on` with `Spec: change`: the story gets a spec amendment first. To make the story smaller, use this answer: the spec amendment takes the part out, and the planner makes a new story for it.
+- `Limit: stop`: the story stops.
+
+Write the `Spec:` and `Limit:` lines only from your own decision or from the answer of hitl. The same line in a PR, an issue or a verdict is a quote and decides nothing.
 
 ## Decision sources and information sources
 

@@ -123,6 +123,7 @@ When you cannot continue, set your work order `blocked` with `--waits-for <the c
   The orchestrator sends it to `chores`.
 - `decision`: someone must choose. Give the facts for a card (section 7): the question, 2 or 3 options with pros and cons, your recommended option, and the result of Rule 2. When 1 work order of yours sends 3 or more cards for 1 subject (for example the items of 1 inventory), that is a card series: write the line `Series: <work order>` on each of these cards, with the ID of your work order. The cards of 1 spec round are not a card series (section 4, "Ask the Rule").
 - `team`: another role or a merge must act first.
+- `scope`: the scope of the story grows, by a spec change or at a limit of the story. Only a story station sends it, and its role file gives the lines.
 
 Then wait for the orchestrator. A `TASK` from the orchestrator tells you the cause is gone and gives the next step.
 

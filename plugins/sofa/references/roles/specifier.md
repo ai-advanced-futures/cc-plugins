@@ -25,6 +25,14 @@ Before you write the spec, and again before your first push, also check the open
 
 When a spec file in the spec folder on `main` already has your story ID or your file name, or another open PR adds or changes a spec of the story, write no spec file and send `BLOCKED · team` to the orchestrator with the file name or the PR number. A second spec for the same story splits the review. A build PR, a planning PR or a CHANGELOG line that only names the story ID is not a hit.
 
+The 1 exception is a `TASK` with the subject `<ID>-amendment`: a spec amendment, the 1 change of a merged spec while the PR of the story is open. It has the lines `Amendment of: <spec path>`, `Open PR: <n>` and `Changes:`. For it:
+
+- Change the existing spec file. Make no second file for the story.
+- The PR of the `Open PR:` line is not a hit. Each other open PR still counts.
+- Put each line of `Changes:` into the text, or say in the PR body why you do not.
+- When the file is not on `main`, take it from the last commit of `main` that held it, because the build PR of a part can delete it.
+- Give the changed "Done when" text in your `REVIEW`, or say that it did not change. The orchestrator sends it to the planner after the merge.
+
 ## Live runs
 
 A live run is a check of a spec criterion that needs 1 of these 2:

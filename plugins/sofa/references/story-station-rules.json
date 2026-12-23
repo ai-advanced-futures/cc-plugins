@@ -26,6 +26,9 @@
     "sofa_state_merge_deny": [
       "^(?:sofa-state|sofa_state\\.py)(?:\\s+--(?:db|at)(?:=\\S+|\\s+\\S+))*\\s+(?:lease|gate|merge)(?=\\s|$)"
     ],
+    "sofa_state_step_deny": [
+      "^(?:sofa-state|sofa_state\\.py)(?:\\s+--[a-z]+(?:=\\S+|\\s+\\S+))*\\s+story\\s+step(?=\\s|$)"
+    ],
     "verdict_post": [
       "(?:^|[\\s;&|(])gh\\s+(?:pr|issue)\\s+comment\\b[\\s\\S]*VERDICT:",
       "(?:^|[\\s;&|(])gh\\s+api\\b(?=[\\s\\S]*\\s(?:-(?!-)[A-Za-z]*[fF]\\S*|--field\\S*|--raw-field\\S*|--input\\S*)(?=\\s|$))[\\s\\S]*VERDICT:",
@@ -281,6 +284,7 @@
         "deny": [
           "@builder_deny",
           "@sofa_state_merge_deny",
+          "@sofa_state_step_deny",
           "@verdict_post",
           "@builder_comment_deny"
         ],

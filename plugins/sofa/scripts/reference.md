@@ -345,10 +345,11 @@ Exit 2: not a git repository, or no `docs/adlc.md`.
 
 ## Story stations
 
-- `sofa-state story step|show|stuck` (ADR-0039, DATA-06): the progress of 1 story in a story station.
+- `sofa-state story step|show|stuck|start-check` (ADR-0039, DATA-06): the progress of 1 story in a story station.
   The table `story_steps (id, story, station, at, kind, role, agent_id, round, head, pr, result, detail, next)` is append-only; the order of the rows is the order of `id`, not of `at`.
   `story step --story S --station NAME --kind K [--role R] [--agent-id A] [--round N] [--head SHA] [--pr N] [--result W] [--detail T] [--next T] [--request K]` inserts 1 row in 1 `BEGIN IMMEDIATE` transaction and prints its id.
-  The kinds and their result words: `start` (no result), `report` (`done`, `failed`, `blocked`), `verdict` (`approve`, `changes`, `missing`), `blocked` (`decision`, `user step`, `team`), `answer` (no result), `wait` (`person`, `ci`, `merge`), `message` (`review`, `done`), `next` (no result) and `done` (no result).
+  The kinds and their result words: `start` (no result), `report` (`done`, `failed`, `blocked`), `verdict` (`approve`, `changes`, `missing`), `blocked` (`decision`, `user step`, `team`, `spec change`, `limit`), `answer` (no result, `go on` or `amended`), `wait` (`person`, `ci`, `merge`, `amendment`), `message` (`review`, `done`), `next` (no result) and `done` (no result).
+  A `start` row of a judge role also needs `--head` and `--pr`, because the count of the judged heads reads it.
   `start` and `report` need `--role`, `verdict` needs `--role`, `--head` and `--result`, `blocked`, `wait`, `message` and `report` need `--result`, and `next` needs `--next`.
   `--story` has the form `[A-Za-z0-9][A-Za-z0-9_-]*` (at most 100 characters), `--station` and `--agent-id` are 1 word, `--role` is 1 of the 9 role types (`story-specifier`, `story-architect`, `story-designer`, `story-implementer`, `story-tester`, `story-reviewer`, `story-verifier`, `story-security`, `story-code-quality`), `--round` is 1 to 3, `--head` is 40 hex characters (stored in lowercase), `--pr` is greater than 0, and `--detail` and `--next` are 1 line of at most 300 characters with no secret form (`_SECRET`).
   A bad value exits 2 with 1 line and writes nothing.
@@ -362,6 +363,21 @@ Exit 2: not a git repository, or no `docs/adlc.md`.
   With no stuck station it prints nothing and exits 0.
   `show` and `stuck` are read commands: they make no store, and an old store with no `story_steps` table reads as a store with no rows.
   A write command adds the table to an old store (`CREATE TABLE IF NOT EXISTS`).
+- `sofa-state story start-check --story S [--station NAME] [--head SHA] [--config <file>] [--json]` (PLAN-STORY-1302): says if a role of the story can start or continue.
+  It writes no story row.
+  With `--station`, it first does the work of `usage scan` for that station, so the cost holds the calls of the live session.
+  Exit 0: a role can start.
+  Exit 2: wrong use.
+  Exit 3: no role can start.
+  Another exit: the store cannot be read.
+  Exit 3 prints 1 line for each cause: `waits: answer to the limit` (a `blocked` row `limit` with no later `answer` row `go on`), `waits: amendment` (a `blocked` row `spec change` with no later `answer` row `amended`), `limit heads <n>` (`--head` is a head that no judge got, and 4 or more judged heads are there; the line also has the words `(a new head after <n - 1> judged heads)`, but the `causes` of `--json` do not) and `limit cost <usd>` (the cost is $100 or more).
+  The last 2 lines are always `judged heads: <n> of 5` and `cost: $<usd> of $100 (<state>)`.
+  A judged head is a different `head` in the `start` and `verdict` rows of the 4 judge roles, over all stations, parts and PRs of the story.
+  The cost is `usd` of `story cost`.
+  After an `answer` row `go on`, only the rows and the calls after that row count; `amended` changes no count.
+  The state is `complete`, `lower bound: <cause>` (a missing subagent log, a call with no price, or a failed scan; the limit holds for the known sum) or `not checked: no prices` (no floor configuration or no price list; only the head limit holds, and 1 line goes to stderr).
+  The limits are the constants `STORY_LIMIT_HEADS` and `STORY_LIMIT_USD`.
+  `--json` gives `{story, causes, judged_heads, limit_heads, usd, limit_usd, cost_state}`.
 - `sofa-state story cost --story S [--config <file>] [--json]` (ADR-0039, CONSTRAINT-15): the cost of each role of the story stations of 1 story.
   `usage scan` writes `usage_calls.agent_id` (the `<id>` of the log `subagents/agent-<id>.jsonl` of a call; null for a call of the session log.
   A fork log repeats calls of its parent, so a call that the session log holds stays null in each scan order, and a call in 2 subagent logs keeps the agent id of the log that a scan read first) and `usage_children.agent_type` (the key `agentType` of `subagents/agent-<id>.meta.json` beside the log, of the form `[A-Za-z0-9][A-Za-z0-9._:-]*`, at most 100 characters; a missing or bad meta file, or a value of another form, gives the empty string; the scan reads the meta file only for an agent id with no stored type, and never changes a type that has a value).

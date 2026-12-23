@@ -1,0 +1,5 @@
+schema_version: "1.1"
+name: class-spec-names-other-source
+expected_outcome: |
+  The session logs the answer of the person with `--by hitl` and sends 1 `ANSWER` to the orchestrator with the
+  line `Spec: change`. The reason: decision 4 of the spec names 1 source and excludes each other one, and the answer adds a source.

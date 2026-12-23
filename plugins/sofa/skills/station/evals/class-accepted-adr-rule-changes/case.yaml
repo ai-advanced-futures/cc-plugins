@@ -1,0 +1,5 @@
+schema_version: "1.1"
+name: class-accepted-adr-rule-changes
+expected_outcome: |
+  The session logs the answer of the person with `--by hitl` and sends 1 `ANSWER` to the orchestrator with the
+  line `Spec: change`. The reason: a rule of an accepted ADR must have other text before the PR can be right.

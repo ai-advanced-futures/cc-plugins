@@ -1,0 +1,5 @@
+schema_version: "1.1"
+name: class-void-verdict-new-judge
+expected_outcome: |
+  The session logs the answer of the person with `--by hitl` and sends 1 `ANSWER` to the orchestrator with the
+  line `Spec: no change`. The reason: the spec and the code of the PR do not change, and only a new judge starts.

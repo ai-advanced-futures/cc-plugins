@@ -351,7 +351,7 @@ Types:
 | `REVIEW` | PR is ready for review, or a review result (`VERDICT: APPROVE` or `VERDICT: CHANGES`, then `Role: <role>`) |
 | `ASK` | A question for a human. Give the facts for the card |
 | `ANSWER` | The answer to an `ASK` or to a `BLOCKED · decision`. From decision-judge it has the line `decided by:` |
-| `BLOCKED` | Cannot continue. Give the cause, where the work is, and 1 tag: `user step`, `decision` or `team`. A `user step` gives the commands, the folder and the check (station Rule 5). |
+| `BLOCKED` | Cannot continue. Give the cause, where the work is, and 1 tag: `user step`, `decision`, `team` or `scope`. A `user step` gives the commands, the folder and the check (station Rule 5). `scope`: the scope of the story grows, by a spec change or at a limit of the story. Only a story station sends it. |
 | `STATUS` | From the orchestrator: give your state. As a reply: 1 line with what you do now and the next step |
 | `SYNC` | Legacy Product only: the tracker copies the roadmap files on `main` to the board. Plan needs no `SYNC`. |
 | `RETRO` | User wants a team change |

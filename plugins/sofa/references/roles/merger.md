@@ -59,13 +59,21 @@ A later `TASK` for the PR writes the text again. Keep the part `workflow permiss
 - GitHub refused the merge: `refused <commit>` replaces the mark (step 4).
 - A GraphQL refusal, or another answer that is not a refusal of the merge: write `--waits-for "not merged <commit>: <cause>"` at once, before each wait.
 
-**A hold.** A hold is an order of a person, in a message or in a recorded decision, not to merge 1 PR or all PRs. Before your next command, write it on each open `PR-<n>-merge` row that it covers: `sofa-state item set --id PR-<n>-merge --state blocked --waits-for "hold: <decision ID, or the message and its date>; was <old state>: <old waits_for>" --session <your name>`. For example: `hold: D-<n>; was in progress: merge sent <commit>`.
+**A hold.** A hold is an order not to merge. It has 1 of 2 sources: a person, in a message or in a recorded decision, for 1 PR or all PRs; or the orchestrator, for the 1 PR of its `TASK · orchestrator → merger · PR-<n> hold`, because a spec amendment (the 1 change of the spec of a story with an open PR, or of its criteria when it has no spec) comes before the merge ("A hold for a spec amendment", below). A merge `TASK` that did not come yet is not a hold. Before your next command, write it on each open `PR-<n>-merge` row that it covers: `sofa-state item set --id PR-<n>-merge --state blocked --waits-for "hold: <decision ID, or the message and its date>; was <old state>: <old waits_for>" --session <your name>`. For example: `hold: D-<n>; was in progress: merge sent <commit>`.
 
 - A hold that is on the row already, with the same ID, changes nothing. Another hold adds its ID to the first one (`hold: <ID>, <ID>; was ...`) and does not change the part after `; was `.
 - The row stays `blocked` after a wake, a resume and a fresh restart. Only a new `TASK` that names the end of the hold ends it. The row opens only when the last hold ends: then write the old state and the old `waits_for` back.
   - The old state is `in progress`, or `waiting` with `ci-wait pending since`: the row is an interrupted merge, so do the section below before each other step of the `TASK`.
   - Each other old state, for example `blocked` with `unclear <head>: <cause>` or `refused <commit>`: the row keeps that cause. The end of a hold does not answer the card of the row, and it permits no merge command.
 - When a merge command ran before the hold arrived, send no second one. Read the PR, record a merge that is complete, and name it in your message.
+
+**A hold for a spec amendment.** Its ID on the row is `amendment <ID>`, with the story ID of the `TASK`. It starts and ends only itself, and never a hold of a person: only the line `Hold ended: amendment <ID>` of a merge `TASK` ends it, and that line ends no other hold. When a decision dropped the amendment, the `TASK` also has the line `Dropped: <decision ID>`, and the hold ends in the same way. When no other hold stays, start again at the check of the approvals. When another hold stays on the row, remove only `amendment <ID>` from it, keep the row `blocked`, and run no merge command. On the `TASK` `PR-<n> hold`:
+
+1. When a merge command ran for the PR, read the PR first. When it is merged, do step 5 of the merge, answer `STATUS · merger → orchestrator · PR-<n> hold` with `merged <sha>`, and write no hold. Do not open a `merged` row again. When no merge command ran, stop the check of the PR.
+2. When you hold the merge lease for this PR, run `sofa-state lease release`.
+3. Write `hold: amendment <ID>; was <old state>: <old waits_for>` on the row `PR-<n>-merge`, with the command above. Add `--reopen` when the row is `done`, because the command refuses a closed row without it.
+4. When the PR has no row, make it, because a hold with no record is lost at a restart: `sofa-state item set --id PR-<n>-merge --state blocked --pr <n> --waits-for "hold: amendment <ID>; was none" --session <your name>`. When this hold ends, the `TASK` sets the row `in progress`, with an empty `waits_for`.
+5. Answer `STATUS · merger → orchestrator · PR-<n> hold` with `held`.
 
 ## An interrupted merge
 

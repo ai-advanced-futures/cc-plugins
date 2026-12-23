@@ -1,0 +1,5 @@
+schema_version: "1.1"
+name: class-value-of-the-criterion
+expected_outcome: |
+  The session logs the answer of the person with `--by hitl` and sends 1 `ANSWER` to the orchestrator with the
+  line `Spec: no change`. The reason: the criterion already asks for the permissions of `main`, so the PR has a fault and the spec stays true.
