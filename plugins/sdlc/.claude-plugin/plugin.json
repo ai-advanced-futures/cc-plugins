@@ -1,0 +1,20 @@
+{
+  "name": "sdlc",
+  "displayName": "sdlc",
+  "version": "0.0.0",
+  "description": "Guides you through the setup of the built-in SDLC features of Claude Code, 1 step at a time: base setup, run and check, review, shipping, and merge gate. Use /sdlc:setup, /sdlc:check, and /sdlc:recommend.",
+  "author": {
+    "name": "Yassel Piloto",
+    "email": "yasselpiloto@gmail.com"
+  },
+  "homepage": "https://github.com/ai-advanced-futures/cc-plugins",
+  "repository": "https://github.com/ai-advanced-futures/cc-plugins",
+  "license": "Apache-2.0",
+  "keywords": [
+    "sdlc",
+    "setup",
+    "code-review",
+    "github",
+    "onboarding"
+  ]
+}
