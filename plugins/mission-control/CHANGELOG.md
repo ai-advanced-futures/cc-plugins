@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.35.4
+
+- Security: the mission hook no longer runs a program of your project. Before, a `.venv` in the session folder or in a parent folder could select the Python that `uv` starts for the hook. The hook now starts `uv` in the folder of the plugin (PLAN-SECURITY-78).
+  
+  - The hook now checks a page on Windows when Claude Code gives the path as `C:\...`, and when `PATH` has no `jq` and no `python3` that works. Before, the hook said nothing in these cases (PLAN-STORY-937).
+  - The hook finds the knowledge plugin with the new script `scripts/plugin_finder.py`, which needs no `bash` and no `python3` on `PATH`. When the plugin is not installed, the SKIP line names each place that the hook read. When a place cannot be read, the line says that the search is not complete.
+
 ## 3.35.3
 
 - The back-stop hook no longer watches the agents of `jtbd-market-discovery`, because that plugin ships no agent now: its helpers are forked skills. The hook reads agent starts only, so it gives no warning or stop for these skills. With an older `jtbd-market-discovery` that still has agents, the hook no longer warns about, or stops, a start of one of them outside the mission plan.
