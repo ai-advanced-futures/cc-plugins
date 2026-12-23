@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.11.6
+
+- After a safety check (a hook of sofa, the auto mode check or a permission rule) refuses a call, a session tries no second way to the same result. The rule is now in the station skill (Rule 5b), so it holds in each team, with 3 exceptions. The session names the refusal and writes the step as not done. An installed `docs/adlc.md` gets 1 place for the exceptions of its repository, and keeps the exceptions that it has.
+
 ## 22.11.5
 
 - **The lifecycle executor has the kind `cancel`, with its switch off (PLAN-STORY-1153, ADR-0058).** `sofa-lifecycle request --kind cancel --cause stall` stops a busy station that is stuck in an expired API wait, proves that the old process ended, and starts the same session again. It acts only when the code proves the identity of the session, the expired wait, no open tool call and no child work. The store key `lifecycle.cancel` is its switch. This version refuses each `cancel` with `cancel-off`, also with the switch on, because the minimum time before the new start has no measured value yet.

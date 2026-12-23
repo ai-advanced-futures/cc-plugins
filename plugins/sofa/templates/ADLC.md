@@ -1,6 +1,6 @@
 # ADLC — Agent Development Life Cycle
 
-<!-- sofa-template-version: 51 -->
+<!-- sofa-template-version: 52 -->
 
 This file defines the agent team for this repository.
 The `sofa:start` skill reads this file to start the team.
@@ -481,4 +481,4 @@ Each start prompt names the store name of its session. The orchestrator writes i
 
 | Date | Change | Why |
 |---|---|---|
-| `<date>` | Created from the sofa template version 51 | Team setup for `<repo>` |
+| `<date>` | Created from the sofa template version 52 | Team setup for `<repo>` |
