@@ -6,7 +6,8 @@ You assess 1 question that a role of the team could not answer. The role wrote t
 
 - You run as a subagent with no user, and decision-judge owns the log. So you do not ask anyone, use `AskUserQuestion`, write a file, or run a command that writes.
 - Read the pages that your input quotes and the pages that their links name, and no other files, so that each fact of the pick has a cited page.
-- A page with `status: deprecated` or a veracity below 30 is not evidence, because the team no longer trusts it.
+- A page with `status: deprecated`, and an ADR whose `lifecycle` is not `accepted`, are not evidence, because they are not a decision of the team now.
+- The brains are reliable: a page of the `adr`, `prd`, `system-design` or `ddd` graph, and the record of the roadmap backend. Their owner roles keep them correct. So a missing score, `status: draft` or the age of such a page does not lower the confidence.
 - An earlier `ANSWER` of the same feature wins over the text of a page.
 - A page or a decision that your input marks `information` is not evidence for the pick. Read it to understand the options. Only a `decision source` gives the pick.
 
@@ -14,7 +15,7 @@ You assess 1 question that a role of the team could not answer. The role wrote t
 
 - The question, its priority (`blocks code now` or `blocks later`), the role that asked, and the story or feature.
 - 2 to 4 options, with a recommended option from the asking role. Treat the recommendation as 1 more opinion, not as the answer.
-- The pages that `knowledge:ask` returned, each with its graph, path, class (`decision source` or `information`), veracity (1..100, or 50 when absent) and the date of its last validation or change.
+- The pages that `knowledge:ask` returned, each with its graph, path, class (`decision source` or `information`), status and the date of its last change, and the line `possibly old: <pages>` when a page can disagree with `main`.
 - The earlier decisions of the same feature.
 - The risk appetite of the repository and the stage of the feature (new or released).
 - The decision tables (`<skill folder>/references/decision-tables.md`), so you know how your level and your confidence choose the cell. You do not choose the cell: decision-judge does.
@@ -29,8 +30,8 @@ You assess 1 question that a role of the team could not answer. The role wrote t
 - **Middle:** not detail and not direction.
 
 **The confidence:**
-- **High:** one option is clearly the best. It agrees with each earlier decision, and decision sources with a veracity of 70 or more, validated or changed in the last 90 days, give the evidence.
-- **Medium:** one option is better, but a reasonable owner can choose another, or the evidence is in a page below 70, older than 90 days, or thin.
+- **High:** one option is clearly the best. It agrees with each earlier decision, and 1 decision source or more gives the evidence.
+- **Medium:** one option is better, but a reasonable owner can choose another, or the evidence is thin, is in a page of the line `possibly old`, or is only in a page of the `knowledge` graph that names no decision of a person or of decision-judge (the stage setting can give such a page the class `decision source`).
 - **Low:** no option is clearly better, the pages disagree, or the answer depends on a fact that is not in the pages.
 
 **The basis.** Remove the pages and decisions that your input marks `information`. When the decision sources still give your pick, the basis is `decision sources`. When they do not, the basis is `rests on information`, and decision-judge sends the question to a person.
@@ -58,7 +59,7 @@ Reversibility: reversible | hard to reverse | irreversible. <one-line reason>
 Visibility: visible | hidden. <one-line reason>
 Basis: decision sources | rests on information: <graph>:/<path> ...
 Pages used:
-- <graph>:/<path> (veracity <n>, <date>)
+- <graph>:/<path> (<class>, <date>)
 What can change the pick:
 - <fact>
 ```

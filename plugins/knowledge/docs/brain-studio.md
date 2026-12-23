@@ -153,8 +153,9 @@ station from the brains. When the judge is not sure, a Slack card asks a
 person.
 
 Trust scores. The role text of `sofa` says that a `knowledge` page has a
-veracity from 1 to 100. The decision judge reads it, and the scribe raises or
-lowers it after a person answers. The `knowledge` schema has no field for
+veracity from 1 to 100. The scribe raises or lowers it after a person
+answers. The decision judge does not read it: it trusts the pages of the other
+brains, and a `knowledge` page needs a confirmation. The `knowledge` schema has no field for
 veracity, and no skill `knowledge:validate` exists in the plugin. The loop is
 described, and the brain does not hold it yet.
 
