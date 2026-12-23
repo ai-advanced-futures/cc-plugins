@@ -1,5 +1,10 @@
 # Changelog
 
+## 22.12.7
+
+- A generic chat adapter can give the link of a message. `sofa-chat link` then prints the http or https URL that the script gives, and a reminder of an open question holds that link. A team turns it on with `sofa-chat adapter set --can-link`, after its script answers the new `link` entry (`references/chat-adapter.md`). Nothing changes for a team that does not.
+- The auto mode rule "Team chat posts through the generic adapter" also covers `sofa-chat link`. A team with that rule applies the auto mode rules again.
+
 ## 22.12.6
 
 - When you type a request for the work of another role in the session of a station, the station now tells you which role gets it and sends your exact words to the orchestrator. The orchestrator gives them to that role with no card, and new product work goes to requests. The words are never an approval: give an approval on the card or in the user step.
