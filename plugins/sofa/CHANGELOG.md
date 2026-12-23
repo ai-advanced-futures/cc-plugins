@@ -1,5 +1,10 @@
 # Changelog
 
+## 22.11.3
+
+- The child-work check of `sofa-lifecycle` reads the store key `lifecycle.standing.<role>`: 1 full command on each line, for example `python3 <path of the script> <arguments>`. Such a command does not hold a restart of a station of that role, as a child process or as a background command. The script path and each argument must be the same. The default is no key, and then nothing changes.
+- `sofa-state kv set` refuses a `lifecycle.standing.` key from each team session other than the orchestrator (exit 2). decision-judge approves each program before the orchestrator writes it.
+
 ## 22.11.2
 
 - `/sofa:readiness` and `/sofa:setup` no longer ask for the advisor of Claude Code. The readiness item `advisor` is gone from the table, from `--json` and from `--pending`. A script that reads this item finds nothing (PLAN-STORY-1370).
