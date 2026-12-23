@@ -248,6 +248,10 @@ def build_parser() -> argparse.ArgumentParser:
     for name, add, run, help_text, writes in COMMANDS:
         command = sub.add_parser(name, help=help_text)
         add(command)
+        if name in ("pages", "results", "view"):
+            # Also after the command, so that a skill can grant 1 rule for each read command (PLAN-STORY-1368).
+            # SUPPRESS keeps the value that `--root` before the command gave.
+            command.add_argument("--root", type=Path, default=argparse.SUPPRESS, help="the project root")
         command.set_defaults(run_command=run, writes=writes)
     return parser
 

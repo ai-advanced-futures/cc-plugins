@@ -1,7 +1,7 @@
 ---
 description: Answers a question about the market discovery runs from the jtbd graph - which outcomes are most underserved, which segment values an outcome most, what a segment will pay, how a job changed between runs, and which result rests on a default. Use for "/jtbd-market-discovery:ask" and "which needs are underserved".
 argument-hint: "<question>"
-allowed-tools: Read, Grep, Glob, Skill(knowledge:ask), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/jtbd_graph.py *), Bash(git rev-parse *)
+allowed-tools: Read, Grep, Glob, Skill(knowledge:ask), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/jtbd_graph.py pages *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/jtbd_graph.py results *), Bash(git rev-parse --show-toplevel)
 ---
 
 # Ask the jtbd graph
@@ -35,11 +35,11 @@ Also, do not add an `echo` of the exit code, because the Bash tool shows a faile
 
 | Question | Exact check |
 |---|---|
-| Which outcomes are most underserved? | `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/jtbd_graph.py --root '<git root>' results --latest`. Keep `opportunity_score` results and read the Outcome source named by each `detail` path. |
-| Which segment values outcome X most? | `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/jtbd_graph.py --root '<git root>' pages Segment --outcome '<X>'`. The query keeps Segment pages with X in `top_outcomes`. Compare recorded values for that outcome in the returned sources; segment size is not an outcome valuation. If no comparable values are recorded, say so. |
-| What will segment S pay? | `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/jtbd_graph.py --root '<git root>' pages WtpValidation --segment '<S>'`. The query keeps only WtpValidation pages whose `segment` targets S. Check `run`, units, sample size, confidence, and verdict before using a value. |
-| How did job J change between runs? | `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/jtbd_graph.py --root '<git root>' pages Run`. Keep runs with the same `subject`, then `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/jtbd_graph.py --root '<git root>' pages Job --run '<RUN ID>'` for each selected run. Name the runs and their dates. |
-| Which result rests on a default? | `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/jtbd_graph.py --root '<git root>' results --latest`. Keep each entry with `rests_on_default: true` and report its `defaults`. |
+| Which outcomes are most underserved? | `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/jtbd_graph.py results --latest --root '<git root>'`. Keep `opportunity_score` results and read the Outcome source named by each `detail` path. |
+| Which segment values outcome X most? | `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/jtbd_graph.py pages Segment --outcome '<X>' --root '<git root>'`. The query keeps Segment pages with X in `top_outcomes`. Compare recorded values for that outcome in the returned sources; segment size is not an outcome valuation. If no comparable values are recorded, say so. |
+| What will segment S pay? | `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/jtbd_graph.py pages WtpValidation --segment '<S>' --root '<git root>'`. The query keeps only WtpValidation pages whose `segment` targets S. Check `run`, units, sample size, confidence, and verdict before using a value. |
+| How did job J change between runs? | `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/jtbd_graph.py pages Run --root '<git root>'`. Keep runs with the same `subject`, then `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/jtbd_graph.py pages Job --run '<RUN ID>' --root '<git root>'` for each selected run. Name the runs and their dates. |
+| Which result rests on a default? | `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/jtbd_graph.py results --latest --root '<git root>'`. Keep each entry with `rests_on_default: true` and report its `defaults`. |
 
 Add `--run '<RUN ID>'` to the typed page queries when the question names a run. For
 `results --latest`, add the supported `--command` or `--case` filter when the question

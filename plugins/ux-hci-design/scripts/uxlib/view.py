@@ -12,7 +12,7 @@ from pathlib import Path
 
 from uxlib import DataError, UsageError, regen
 from uxlib import read as reading
-from uxlib.bundle import read
+from uxlib.bundle import bundle_dir, inside, read
 from uxlib.ingest import DIAGRAMS, MARK, OUTPUT_FILES
 
 
@@ -73,9 +73,12 @@ def find(bundle, run_key, name):
 
 
 def inputs_path(root, run_page, out) -> Path:
-    base = (Path(root).resolve() / str(run_page.frontmatter.get("output_dir") or "") / "inputs").resolve()
+    # A person can edit the page, so its output_dir gets the limit of ingest again.
+    base = (inside(Path(root).resolve(), run_page.frontmatter.get("output_dir") or "") / "inputs").resolve()
     target = Path(out)
     target = (target if target.is_absolute() else Path(root) / target).resolve()
+    if Path(root).resolve() not in base.parents or bundle_dir(root).resolve() in target.parents:
+        raise UsageError(f"--out must stay inside the project and outside the graph: {out!r}")
     if base not in target.parents:
         raise UsageError(f"--out must name a file under {base.relative_to(Path(root).resolve()).as_posix()}/ "
                          f"(the folder of the run for the inputs of the agents): {out!r}")
