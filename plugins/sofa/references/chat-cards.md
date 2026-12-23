@@ -58,7 +58,7 @@ The same command can run 2 times: the second run changes nothing.
 | `card todo` | Prints 1 JSON line for each piece of open work: `undo`, `answer`, `question`, `post` or `close`. `by.slug` is the page slug of the person. It is `null` for a person who is not on the human team now, also when the card names this person |
 | `card todo --key KEY` | Prints the state of 1 card, also with no work. Exit 3 means that the question has no button card |
 | `card record --key KEY --answer ID` | Takes the answer of a press. It refuses the answer of a person who is not on the human team now (`answer-changed`) |
-| `card record --key KEY --by SLUG` | Brings the answer that a person gave in another place, with `--option N`, `--text-file FILE`, or both. It counts only on an open card, and only for a closer when the card has a list of closers. In the line of both forms, `again` `true` means that the record was there already, and `done` `true` that the `ANSWER` is sent already |
+| `card record --key KEY --by SLUG` | Brings the answer that a person gave in another place, with `--option N`, `--text-file FILE` (1000 characters at most, and a summary for longer words), or both. It counts only on an open card, and only for a closer when the card has a list of closers. In the line of both forms, `again` `true` means that the record was there already, and `done` `true` that the `ANSWER` is sent already |
 | `card done --key KEY --answer ID` | Says that the `ANSWER` is sent, and closes the ask |
 | `card done --key KEY --undo ID` | Says that the team knows the undo, and opens the ask again |
 | `card reopen --key KEY --answer ID --note-file FILE` | Takes the answer away and shows the note |
