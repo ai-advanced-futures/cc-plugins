@@ -1,5 +1,10 @@
 # Changelog
 
+## 22.11.4
+
+- New stop: a judge of a story station can no longer run `patch` outside its scratch folder. Run it alone in 1 call, as `patch -p1 -d <folder> -i <diff file>`, on your own folder `/tmp/<story id>-<role>-...` or on your scratch worktree with a name that starts with `<story id>-<role>-`. The diff changes only files that exist there (PLAN-STORY-1338).
+- The hook of a story station permits a builder or a judge a search pattern with `|` and the word `sed` after the pipe of a program such as `python3`: `python3 m.py | grep -E 'a|sed'` (PLAN-STORY-1341).
+
 ## 22.11.3
 
 - The child-work check of `sofa-lifecycle` reads the store key `lifecycle.standing.<role>`: 1 full command on each line, for example `python3 <path of the script> <arguments>`. Such a command does not hold a restart of a station of that role, as a child process or as a background command. The script path and each argument must be the same. The default is no key, and then nothing changes.
