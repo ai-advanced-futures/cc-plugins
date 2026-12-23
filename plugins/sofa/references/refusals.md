@@ -5,6 +5,7 @@ The action names the text that owns the rule; that text wins.
 A row adds no retry.
 
 Station Rule 5 tells a station to read this file before it runs a refused command again or takes another route.
+When a safety check refused the call, station Rule 5b holds, and the action of a row is its first exception.
 A message of sofa or Plan is copied from the code, and `<name>` is a variable part.
 A message of gh or Claude Code is a short form of the output, with the command.
 A new message gets a row through a normal pull request.
@@ -53,7 +54,7 @@ A new message gets a row through a normal pull request.
 |---|---|---|---|---|---|
 | `claude respawn` ignores `--help` and restarts sessions | Claude Code | The command reads no `--help` option, so it runs. | Do not give `--help` to `claude respawn`; read the help of `claude --help`. | operator | No `respawn --all` to read help. |
 | `AskUserQuestion` is not in a headless session (`claude -p`) | Claude Code | No person answers in a headless session. | Send the question out of your session, as station Rule 4 says. | the session | Do not wait for an answer in the session. |
-| a permission refusal of a tool call (auto mode, a deny rule or a hook) | Claude Code | A rule of the machine stops the action. | You cannot continue: set your work order `blocked` and send `BLOCKED` with the refusal text, as station Rule 5 says. | operator | No other route to do the same action. |
+| a permission refusal of a tool call (auto mode, a deny rule or a hook) | Claude Code | A rule of the machine stops the action. | Follow station Rule 5b. When no exception of that rule holds and your work needs the step, set your work order `blocked` and send `BLOCKED · team` with the refused command and the refusal text. | operator | No other route to do the same action, except an exception of station Rule 5b. |
 
 ## Do-not rules with no message
 

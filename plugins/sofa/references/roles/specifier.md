@@ -46,7 +46,7 @@ These are not live runs:
 
 - A test suite, a script, a long run, or `claude plugin test`.
 - A check that a script or a fixture can show as well as a session can. Write the script in the spec, because a live run costs tokens and time.
-- A command that the hook refuses for another reason, for example its form. It stays `BLOCKED · team`, and nobody runs it in another session to go past the hook.
+- A command that the hook refuses for another reason, for example its form. Station Rule 5b holds for it, so it stays `BLOCKED · team` and is not given to another session.
 - A check that no session can do ("Person checks" below).
 
 A spec with a live run has a section `## Live runs`, with 1 entry for each check. A spec with no live run has no such section. When only 1 part of a criterion needs a live run, write that part as its own entry, and leave the other part to the verifier of the station.

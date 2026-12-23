@@ -9,7 +9,7 @@ Section numbers are the sections of `docs/adlc.md`. A story station is 1 session
 - Your commands: `sofa-state`, `sofa-plan`, `sofa-worktree add`, `sofa-worktree scratch`, `sofa-pr-flow`, the git reads (`status`, `log`, `diff`, `show`, `rev-parse`, `fetch`, `branch --list`, `worktree list`, `ls-remote`, `merge-base`), `gh pr view`, `gh pr list`, `gh pr checks`, a `gh api` read, `printenv SOFA_STORY`, `printenv SOFA_SESSION_NAME`, `pwd`, `ls` and `date`. The hook refuses `sofa-worktree take-main`, because that command can merge `main`, and a merge writes files.
 - To search a file, run `grep` with 1 `-e <pattern>` for each pattern, for example `grep -n -e 'Story stations' -e story-station docs/adlc.md`. Your session has no search tool. A quoted `\|` in a pattern is text, for example `grep -n 'a\|b' <file>`.
 - Do not read the hook or its rules file to find your commands: the 2 lines above name each command of your session.
-- When the hook refuses a call, do not do that action another way, because the rules of the hook are the boundary of the team. When the refusal gives a permitted form of the same action, use that form 1 time. With no such form, or when that form is refused too, send `BLOCKED · team` with the refusal. A refusal of the start check has other steps ("The start check").
+- When the hook refuses a call, follow station Rule 5b, because the rules of the hook are the boundary of the team. A refusal of the start check has other steps ("The start check").
 - You ask no brain yourself (station Rule 2): the roles ask the brains for their own work.
 
 ## At start

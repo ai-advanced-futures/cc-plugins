@@ -52,7 +52,7 @@ A live run is a check of a spec criterion that needs a live Claude Code session 
 
 A returned entry in your task, `<criterion ID> <station|before|after|passed> <decision ID or none> <comment ID> <head or none>`, is the answer for a criterion that the team verifier gave back. Do not write the line above for it, because the station copies each such line to its `REVIEW` as a check that the team verifier still does. Its word tells you what to do:
 
-- `station`: do the check, and write the command and the result. When the hook refuses it, report `BLOCKED · team`.
+- `station`: do the check, and write the command and the result. When the hook refuses it and no exception of station Rule 5b holds, report `BLOCKED · team`.
 - `after`: do "A person check" for it, with the decision ID. The comment of the entry has the steps and the expected result.
 - `before`: do not try the check, because a person does it before the merge and the orchestrator holds the merge for the result. Name the decision ID.
 - `passed`: name the result and the head of the entry, which is the head that the person checked. When the code of the criterion changed after that head, report it as a check that the person must do again.
@@ -79,7 +79,7 @@ Do this section for a `TASK` whose subject starts with `PR-<n>-live`. You are th
    - Use your own tmux server, started with the same `env -i`, and stop only the processes that you started.
    - With a browser, open only a page of the fixture or a public page, in a new profile with no login of a person.
    - When the check cannot work with these limits, do not remove a limit. Return the criterion as `BLOCKED · team` with the limit.
-6. When the permission rules refuse a command, return the criterion as `BLOCKED · team` with the command. Do not use another form of it.
+6. When a safety check refuses a command and no exception of station Rule 5b holds, return the criterion as `BLOCKED · team` with the command and the refusal text.
 7. When only a person can do the check, return the criterion as `BLOCKED · decision` with the 5 lines of an entry of a person check (specifier role file, "Person checks"). Do not write the block `a person checks after the merge`, because only the story verifier writes it.
 8. Post 1 comment for all criteria of the `TASK`:
 

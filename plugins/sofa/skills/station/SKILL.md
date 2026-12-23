@@ -129,7 +129,19 @@ Then wait for the orchestrator. A `TASK` from the orchestrator tells you the cau
 
 Give each `ASK` or `BLOCKED · decision` a priority line: `priority: blocks code now` or `priority: blocks later`.
 
-A known refusal. When a command refuses, or gives a result that does not match what it says it did, find its row in `<skill folder>/references/refusals.md` before you run it again or take another route. Do the action of the row, and keep its limit. When no row matches, do what your role file says: the map adds no retry and no stop.
+A known refusal. When a command refuses, or gives a result that does not match what it says it did, find its row in `<skill folder>/references/refusals.md` before you run it again or take another route. Do the action of the row, and keep its limit. When no row matches, do what your role file says: the map adds no retry and no stop. When a safety check refused the call, Rule 5b holds.
+
+## Rule 5b — After a safety check refuses a call
+
+After a safety check refuses a call, do not try a second way to the same result, because the check is the boundary of the team, also when it looks wrong. A safety check is a hook of sofa that refuses a call, the auto mode check, or a permission rule. A second way is another command, another form of the command (a shell wrapper, an alias, a full path), another tool, a script, a helper, or another session. A refusal of the command itself (`sofa-state`, Plan, git, GitHub) is not a refusal of a safety check: "A known refusal" of Rule 5 holds for it.
+
+- Name the refused command and the refusal text in your `VERDICT` comment, your report or your `BLOCKED`. Write the step as not done, and do not report its result as checked, because the reader takes a result as proof.
+- When your work or your verdict needs the step and no exception below holds, send `BLOCKED · team`. A role of a story station puts that line in its report.
+- Only these 3 exceptions hold. Use the first one that holds for that refusal:
+  1. A route that this skill, `<skill folder>/references/refusals.md` or your role file names for that refusal.
+  2. A permitted form that the refusal text gives, 1 time.
+  3. An exception that `docs/adlc.md` of the repository names for that refusal.
+- Name the refusal also when you use an exception. When the call of an exception is refused too, no other exception holds.
 
 ## Rule 6 — The state store
 
@@ -165,7 +177,7 @@ A station has rules for attempts and effects only when `sofa-state attempt show 
 - `sofa-lifecycle request`: only the orchestrator runs it. Another role asks the orchestrator, with a `TASK` suggestion, for the lifecycle operation of the station.
 - The keys `lifecycle.executor` and `lifecycle.cancel`: a team session can write only `off`, and a person writes `on`. When you write `off` to 1 of them, send the cause to the orchestrator at once, because an open operation goes on and the orchestrator must settle it.
 
-When a deny rule refuses a command, use the safe route above, because the same command in another form (a shell wrapper, an alias, a full path) goes past the boundary that the rule keeps.
+When a deny rule refuses a command, Rule 5b holds, and the safe route above is its first exception.
 
 ## Rule 7 — The Proofs block of each PR
 
