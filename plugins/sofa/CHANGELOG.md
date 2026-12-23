@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.12.4
+
+- decision-judge trusts the brains with no score. Before, high confidence needed a page with a veracity of 70 or more. No brain can store a veracity, so a question that followed from an accepted ADR could go to a person as `medium`. Now a page of the `adr`, `prd`, `system-design` or `ddd` graph, or the roadmap record, can give high confidence, also when the page is a draft or is old. A page that is deprecated, an ADR that is not accepted, and a page that can disagree with `main` cannot. A page of the `knowledge` graph that names no decision gives `medium` at most. As a result, decision-judge can decide more questions that change the text of an ADR. The daily digest shows them, and a person can veto each one.
+
 ## 22.12.3
 
 - Sofa no longer counts advisor calls. This also holds for you if you still have the advisor on: the cost of its calls is then in no figure of sofa, and no line shows it. It holds before Claude Code turns the advisor off, and after it with `CLAUDE_CODE_ENABLE_DEPRECATED_ADVISOR=1`. The advisor calls that sofa counted before this version keep their cost.
