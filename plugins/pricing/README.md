@@ -48,7 +48,7 @@ An agent runs as a subagent. It cannot ask the person. It takes each answer from
 | Agent | Required dispatch fields |
 |---|---|
 | `agentic-pricing-strategist` | `portco_arr_band`, `archetype_hints`, `current_pricing_model` |
-| `new-offering-pricer` | `offering` |
+| `new-offering-pricer` | `offering`; for Path B also `bargain_price` and `expensive_price`; for an `autonomous` offering also `hours_per_task`, `hourly_cost` and `wtp_max`; for a `fully_agentic` offering also `annual_salary`, `automation_rate` and `wtp_max`, and with an `automation_rate` below 0.8 also `hours_per_task` and `hourly_cost` |
 | `pricing-auditor` | `feature_list` |
 
 A dispatch with no `plugin-run` block can give `jtbd_result`: the path of the jtbd result to use, a file under `.pricing/`. The caller writes it with `uv run "${CLAUDE_PLUGIN_ROOT}/scripts/brain_read.py" wtp --root <git root> --out <run folder>/upstream`.
@@ -56,7 +56,7 @@ A dispatch with no `plugin-run` block can give `jtbd_result`: the path of the jt
 The file has this shape:
 
 ```json
-{"agent": "new-offering-pricer", "questions": [{"input": "offering", "question": "What does the offering do?"}]}
+{"agent": "new-offering-pricer", "questions": [{"input": "offering", "question": "What feature or offering are you pricing, and what job does it do for customers?"}]}
 ```
 
 The `price-runner` agent keeps its halt: when an input is missing, it stops and writes the gap in the result file.

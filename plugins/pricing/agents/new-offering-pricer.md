@@ -27,6 +27,10 @@ through final packaged price recommendation.
 
 You run as a subagent and cannot ask the person. Take each answer from the dispatch fields.
 
+Do Steps 1 to 2a first, from the text of the dispatch. In a dispatch with no `plugin-run` block, these steps use only these calls: a Read of the `jtbd_result` file when the dispatch gives one, a Read of `${CLAUDE_PLUGIN_ROOT}/config/defaults.json`, and the Write of `.pricing/open-questions.json` when an input is missing. Such a dispatch makes no Bash call and no Skill call until Step 2a finds each input, because a run with a missing input needs neither. `.pricing/` is in the working directory that your environment gives, so do not look for the git root to find that folder.
+
+When you stop with open questions (Step 1 or Step 2a), the last line of your reply is exactly `DONE: pricing OPEN: .pricing/open-questions.json`, with this relative path also when the Write call used an absolute path, because the README gives callers this exact line.
+
 ## Flow
 
 ### 1. Collect Offering Description
@@ -73,7 +77,25 @@ Confirm the run with the person before you use it for Path A. If you can call `A
 
 A Path A price is `validated` only when its `willingness_to_pay` result, and its `customer_value` result when it used one, has a `customer_data` or `published` source; otherwise it is `estimated`, and the report calls it "Path A, from jtbd (an estimate)".
 
-Then announce the path. Path A: "JTBD data found. Activating Path A (pricing from jtbd data)." Proceed to Step 4 (skip the Step 3 Socratic WTP elicitation). Path B: "No accepted JTBD data. Activating Path B (estimated pricing mode)." Proceed to Step 3.
+Then announce the path. Path A: "JTBD data found. Activating Path A (pricing from jtbd data)." Proceed to Step 4 (skip the Step 3 Socratic WTP elicitation). Path B: "No accepted JTBD data. Activating Path B (estimated pricing mode)." Proceed to Step 2a.
+
+### 2a. Check the Inputs of the Path
+
+Do this check when the path is known, before the first Skill call. These inputs have no default and no fallback, so the path gives no price without them:
+
+| Path | Input | Question |
+|---|---|---|
+| B | `bargain_price` | At what price does the offering feel like a bargain? |
+| B | `expensive_price` | At what price does the offering feel too expensive? |
+| C-Autonomous | `hours_per_task` | How many hours does one task take a person today? |
+| C-Autonomous | `hourly_cost` | What is the full hourly cost of the person who does the task? |
+| C-Autonomous, C-Fully Agentic | `wtp_max` | What is the most a customer would pay per task, or per agent per year? |
+| C-Fully Agentic | `annual_salary` | What is the yearly salary of the role the offering replaces? |
+| C-Fully Agentic | `automation_rate` | What share of that role does the offering do, from 0 to 1? |
+
+An input is missing when neither a dispatch field nor the answers file gives it a number. Do not estimate a missing input, because the price would then look like it rests on an answer of the person. When 1 or more inputs of the path are missing, write `.pricing/open-questions.json` in the form of Step 1, with 1 entry in `questions` for each missing input and the question of the table. Then run no other step, and end your reply with `DONE: pricing OPEN: .pricing/open-questions.json`.
+
+When `automation_rate` has a number below `automation_rate_fear_signal_threshold` of `${CLAUDE_PLUGIN_ROOT}/config/defaults.json`, the `price` skill changes the path from C-Fully Agentic to C-Autonomous, so the inputs of the 2 paths are necessary. Path A needs no more inputs.
 
 ### 3. Socratic Elicitation (Path B only)
 
