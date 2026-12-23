@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.10.47
+
+- `sofa-state prune --days <n>` keeps the gate results of the merger for `<n>` days when `<n>` is more than 14, so 1 number covers an audit period. It removed them after 14 days before. With 14 days or less, they stay for 14 days as before.
+
 ## 22.10.46
 
 - The data file of the live Board is smaller, so a live Board can start again below the limit of 40,000 bytes (PLAN-STORY-1372). `sofa-board live-data` writes the stories, the features and the history as tables, writes only the number of the finished stories that the forecast uses, and lists only the features with a story in work or with a story that people hold. Each other feature is a count in its column, and all counts stay exact. The live page does not name a feature that has only backlog stories; the page of `/sofa:board live server` names it. A live page that was open before this update cannot read the new file: load the page again.
