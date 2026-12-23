@@ -18,14 +18,16 @@ A spool line is 1 JSON object with a "type":
   reaction_removed  the same fields
   gap               from, to: the adapter did not listen in this time
   result            entry (the file name of the outbox entry), state (sent, not-sent or uncertain), id (the id of
-                    the new message, for a sent post), error (1 line), items (the lines of a read)
+                    the new message, for a sent post), error (1 line), items (the lines of a read), url (the
+                    http or https URL of the message, for a sent link)
 
 The reader gives each line its number: the number of the first line of the file, plus the lines before it. It
 accepts only a whole line (it ends with a new line) that is valid. A bad line keeps its number and is skipped.
 
 An outbox entry is 1 JSON object with an "op": post (text, and thread for a reply), react and unreact (target,
-reaction), read (target: the id of the first message of a thread), and card (key: post the card of this file). The
-text uses the Slack mark form. read and card are optional: sofa-chat adapter set says which ones the script has.
+reaction), read (target: the id of the first message of a thread), link (target: the id of the message), and card
+(key: post the card of this file). The text uses the Slack mark form. read, link and card are optional: sofa-chat
+adapter set says which ones the script has.
 
 An adapter script uses the class Adapter (Python), or the commands of this file:
 
@@ -34,6 +36,7 @@ An adapter script uses the class Adapter (Python), or the commands of this file:
   python3 chat_contract.py take          Print {"entry": NAME, ...the entry} of the next send, or nothing. A card
                                          has its "view", which the script draws.
   python3 chat_contract.py result --entry NAME --state sent|not-sent|uncertain [--id ID] [--error WORDS]
+          [--url URL]
   python3 chat_contract.py beat
 
 A script that has cards uses Adapter.cards(), or these commands. An exit code is the code of chat_cards.CardError:
@@ -58,20 +61,24 @@ import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urlsplit
 
 ADAPTERS = ("slack", "generic")      # teams is a reserved name: the Teams mailbox path is outside the contract
 EVENT_TYPES = ("message", "reaction_added", "reaction_removed", "gap")
 RESULT = "result"
 STATES = ("sent", "not-sent", "uncertain")
-OPS = ("post", "react", "unreact", "read", "card")
+OPS = ("post", "react", "unreact", "read", "link", "card")
 LINE_MAX_BYTES = 256 * 1024
 SPOOL_MAX_BYTES = 1024 * 1024
 TEXT_MAX_BYTES = 40000
 ID_MAX = 256
+URL_MAX = 2048
 TIME_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 ENTRY_RE = re.compile(r"[0-9]{10,20}-[0-9a-f]{8}\.json")
 REACTION_RE = re.compile(r"[a-z0-9_+-]{1,64}")
 KEY_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,79}")      # the key of a card: its question ID
+# Each character that is not visible ASCII, and each one that breaks a Slack link.
+URL_BAD_RE = re.compile(r"""[^!-~]|[<>|"\\]""")
 SPOOL_FILE_RE = re.compile(r"spool\.([0-9]{1,18})\.jsonl")
 ENV_SPOOL, ENV_OUTBOX, ENV_HEARTBEAT, ENV_ADAPTER = ("SOFA_CHAT_SPOOL", "SOFA_CHAT_OUTBOX", "SOFA_CHAT_HEARTBEAT",
                                                      "SOFA_CHAT_ADAPTER")
@@ -103,6 +110,24 @@ def secret_problem(text):
         for rule, pattern in SECRET_SHAPES:
             if pattern.search(line):
                 return rule, number
+    return None
+
+
+def url_problem(value):
+    """Why VALUE is not a plain http or https URL of a message, or None for a good one. The reason never holds VALUE."""
+    if not isinstance(value, str) or not value:
+        return "the result has no url"
+    try:
+        parts = urlsplit(value)
+        # A port out of its range raises. Python 3.9 also takes 8_0 as a port, so the digits are checked here.
+        plain = (parts.scheme in ("http", "https") and parts.hostname
+                 and (parts.port is None or re.search(r":[0-9]+$", parts.netloc)))
+    except ValueError:
+        plain = False
+    if not plain or len(value) > URL_MAX or URL_BAD_RE.search(value):
+        return "the url is not an http or https URL"
+    if "@" in parts.netloc or secret_problem(value):
+        return "the url holds a login or a secret"
     return None
 
 
@@ -207,8 +232,8 @@ def entry_problem(obj):
         if not isinstance(obj.get("reaction"), str) or not REACTION_RE.fullmatch(obj["reaction"]):
             return "the reaction is not a reaction name"
         return None
-    if op == "read":
-        return None if is_id(obj.get("target")) else "a read needs a target"
+    if op in ("read", "link"):
+        return None if is_id(obj.get("target")) else f"a {op} needs a target"
     if op == "card":
         return None if is_key(obj.get("key")) else "a card needs a key"
     return "no known op"
@@ -536,7 +561,7 @@ class Adapter:
                 return name, entry
             self.result(name, "not-sent", error=why)
 
-    def result(self, entry, state, id=None, error=None, items=None):
+    def result(self, entry, state, id=None, error=None, items=None, url=None):
         """The result of the send ENTRY. For a card, the ID of its message goes to the card file first, so the edits find
         the message also after the door stopped its wait."""
         key, version = self._drawn.pop(entry, (None, 0))
@@ -552,6 +577,8 @@ class Adapter:
             obj["error"] = " ".join(str(error).split())[:300]
         if items is not None:
             obj["items"] = items
+        if url is not None:
+            obj["url"] = url
         self._append(obj)
 
     def cards(self):
@@ -596,6 +623,7 @@ def main(argv=None):
     p.add_argument("--state", required=True, choices=STATES)
     p.add_argument("--id")
     p.add_argument("--error")
+    p.add_argument("--url")
     sub.add_parser("beat")
     sub.add_parser("card-stale")
     for name in ("card-shown", "card-press"):
@@ -627,7 +655,7 @@ def main(argv=None):
             if got is not None:
                 print(json.dumps(dict(got[1], entry=got[0]), ensure_ascii=False))
         elif args.command == "result":
-            adapter.result(args.entry, args.state, args.id, args.error)
+            adapter.result(args.entry, args.state, args.id, args.error, url=args.url)
         else:
             adapter.beat()
     except (ContractError, OSError) as e:

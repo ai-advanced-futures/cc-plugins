@@ -138,7 +138,7 @@ This section is the card flow of both adapters of the chat contract: `slack` and
 
 - People: the user ID of a person in the generic chat is in the state store, not on the person page. A person is on the human team when `sofa-chat user find --id '<user>'` exits 0. It prints the slug of the person page. Exit 1 means that the user is not on the human team. Put the value in single quotes. A value that holds a single quote is not on the human team: run no command for it.
 - Mention: get the user ID of a person with `sofa-chat user find --slug <slug>`, and write `<@user-id>`. Slack keeps its rule: the `slack-id` of the person page.
-- No link: `sofa-chat link` exits 3, because the generic adapter gives no link of a message. Write `no link`.
+- No link: `sofa-chat link` exits 3 when the generic adapter gives no link of a message. On each code that is not 0, write `no link`.
 - Read only when the script has it: `sofa-chat read` exits 3 when the script has no read. Then you cannot read the current replies and reactions of a card. After a `gap`, post 1 reply in the thread of each open card that asks the person to confirm the answer again. For a card with buttons, do "After a restart or a `gap`" of "Cards with buttons".
 - No poll before the handover: the generic adapter works only after the handover of the chat-connector. Keep no 3-minute poll and no `last seen` for it, and take its events only as `TASK`s of the chat-connector.
 

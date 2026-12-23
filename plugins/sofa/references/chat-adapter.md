@@ -9,7 +9,7 @@ The plugin holds no code of that chat tool. The script holds its own configurati
 ## Register, test and start
 
 ```bash
-sofa-chat adapter set [--can-read] [--can-card] [--env NAME]... -- COMMAND [ARG]...
+sofa-chat adapter set [--can-read] [--can-link] [--can-card] [--env NAME]... -- COMMAND [ARG]...
 sofa-chat adapter check
 sofa-chat use generic
 sofa-chat adapter start
@@ -17,6 +17,7 @@ sofa-chat adapter start
 
 - `adapter set` keeps the start command in the state store. The command holds no secret.
 - Give `--can-read` only when the script has the read operation.
+- Give `--can-link` only when the script has the link operation. `adapter check` then also asks for the link of its test post.
 - Give `--can-card` only when the script has cards with buttons (`references/chat-cards.md`). `adapter check` then also tests a card.
   The cards turn on at the next `adapter start`, because a script that runs already can be an older one. `card_on` of `adapter status` is `true` from that start.
   Before that start, a person must look at a card with `sofa-chat adapter try-card`. Run it directly after `adapter set`: the chat-connector starts a script that stopped or hangs, and that start also turns the cards on.
@@ -83,7 +84,7 @@ Each line is 1 JSON object. The helper adds `adapter` and `at`.
 | `message` | `id`, `user`, `text`, and `thread` (the id of the first message of the thread) for a reply |
 | `reaction_added`, `reaction_removed` | `target` (the id of the message), `user`, `reaction` |
 | `gap` | `from`, `to`: the script did not listen in this time. The start command writes this line. |
-| `result` | `entry` (the file name of the outbox entry), `state`, and `id`, `error` or `items` |
+| `result` | `entry` (the file name of the outbox entry), `state`, and `id`, `error`, `items` or `url` |
 
 - An id is a text of 1 to 256 characters with no control character.
 - `user` is the user ID of the chat tool. A user ID is linked to a person page by the answer of a linked person on a link card ("The link of a user" below), or by a person with `sofa-chat user set --slug <person> --id <user ID>`.
@@ -99,17 +100,22 @@ Each file of `outbox/new/` is 1 JSON object.
 | `post` | `text`, and `thread` for a reply in a thread | `sent` with the `id` of the new message |
 | `react`, `unreact` | `target`, `reaction` | `sent` |
 | `read` | `target` (a message id) | `sent` with `items` |
+| `link` | `target` (a message id) | `sent` with `url`, the http or https URL of the message. Give no `id` |
 | `card` | `key` (the key of a card file) | `sent` with the `id` of the new message |
 
 The items of a read are the messages of the thread (`type: message`, `id`, `thread`, `user`, `text`, and `own` true for a post of the script)
 and the reactions of the message `target` (`type: reaction`, `target`, `reaction`, `users`).
 A script with no read operation is set with no `--can-read`, and it gets no `read` entry.
 After a gap, a person then confirms each open question again.
+A script that can give the URL of a message is set with `--can-link`. With no `--can-link` it gets no `link` entry,
+and a reminder of an open question says `no link`. The URL has no user name, no password and no token, because
+sofa writes it into cards. For a message with no URL, give `not-sent` with an `error`. Give `not-sent` also for an
+`op` that the script does not know, and send nothing.
 A script with no cards is set with no `--can-card`, and it gets no `card` entry. `references/chat-cards.md` gives the rules of the cards.
 
 ## What the plugin does
 
-- `sofa-chat post`, `react`, `unreact` and `read` write the entry and wait for the result line (30 seconds, or `--wait`).
+- `sofa-chat post`, `react`, `unreact`, `read` and `link` write the entry and wait for the result line (30 seconds, or `--wait`).
   When no script took the entry in that time, `sofa-chat` takes it back, and the result is `not-sent`.
   When the script took it and gave no result, the result is `uncertain`, and nothing sends the entry again.
 - The chat watch reads the spool, gives each line its number, and routes each event to a role.

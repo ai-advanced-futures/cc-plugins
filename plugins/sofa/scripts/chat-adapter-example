@@ -48,6 +48,24 @@ def do_send(sent, entry):
     return done["id"]
 
 
+def do_entry(adapter, sent, name, entry):
+    """Do 1 entry of the outbox and write its result."""
+    if entry["op"] == "read":
+        items = [{"type": "message", "id": s["id"], "thread": s.get("thread"), "user": "", "text": s["text"],
+                  "own": True} for s in read_sent(sent)
+                 if s["op"] == "post" and entry["target"] in (s["id"], s.get("thread"))]
+        adapter.result(name, "sent", items=items)
+    elif entry["op"] == "link":
+        if any(s["op"] in ("post", "card") and s["id"] == entry["target"] for s in read_sent(sent)):
+            adapter.result(name, "sent", url=f"https://chat.example/m/{entry['target']}")
+        else:
+            adapter.result(name, "not-sent", error="no message with this id")
+    elif entry["op"] in ("post", "react", "unreact", "card"):
+        adapter.result(name, "sent", id=do_send(sent, entry))
+    else:
+        adapter.result(name, "not-sent", error="no known op")
+
+
 def do_press(replies, cards, press):
     """Give 1 press to its card. The reply shows the card to the person at once, and the edit of the main loop shows it
     to everybody. A real script first checks that the person can use this chat."""
@@ -102,13 +120,7 @@ def main():
         while got is not None:
             name, entry = got
             try:
-                if entry["op"] == "read":
-                    items = [{"type": "message", "id": s["id"], "thread": s.get("thread"), "user": "", "text": s["text"],
-                              "own": True} for s in read_sent(sent)
-                             if s["op"] == "post" and entry["target"] in (s["id"], s.get("thread"))]
-                    adapter.result(name, "sent", items=items)
-                else:
-                    adapter.result(name, "sent", id=do_send(sent, entry))
+                do_entry(adapter, sent, name, entry)
             except OSError as e:
                 # The chat tool gave a clear refusal: not-sent. A real script gives uncertain after a timeout of the
                 # send call, because the message can be in the chat.
