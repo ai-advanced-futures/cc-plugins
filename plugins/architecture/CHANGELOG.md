@@ -13,7 +13,7 @@
   
   **A new stop: `scripts/adr/adr_new.py --id` refuses a value that is not a number from 1 to 9999, and each value in a corpus with the id scheme `date`.** Give a valid number, or leave `--id` out.
   
-  A repository with a copy of the scripts in `scripts/adr/` gets the `vendored-drift` warning, and `adr.py check --strict` fails, until you run `/architecture:setup --refresh`.
+  In gate mode `plugin+repo`, the copy of the scripts in `scripts/adr/` gets the `vendored-drift` warning, and `adr.py check --strict` fails, until you run `/architecture:setup --refresh --force`. `--refresh` alone shows the diff and does not write a file that differs.
 
 ## 1.4.15
 
