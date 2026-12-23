@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.10.46
+
+- The data file of the live Board is smaller, so a live Board can start again below the limit of 40,000 bytes (PLAN-STORY-1372). `sofa-board live-data` writes the stories, the features and the history as tables, writes only the number of the finished stories that the forecast uses, and lists only the features with a story in work or with a story that people hold. Each other feature is a count in its column, and all counts stay exact. The live page does not name a feature that has only backlog stories; the page of `/sofa:board live server` names it. A live page that was open before this update cannot read the new file: load the page again.
+
 ## 22.10.45
 
 - A story station stops when its spec must change after the PR opened, and when the story grows past a limit.
