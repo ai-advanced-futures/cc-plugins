@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.35.6
+
+- The ask skill can now run only the read commands of its graph script with no question. Before, it could also run a command that writes to the graph.
+
 ## 3.35.5
 
 - ### Security

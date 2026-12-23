@@ -2,6 +2,10 @@
 
 This file records the changes of the ux-hci-design plugin. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/). The version numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 1.10.16 - 2026-12-23
+
+- The ask skill can now run only the read commands of its graph script with no question. Before, it could also run a command that writes to the graph. 1 exception stays: `view --out` can save 1 file in the `inputs` folder of a run. `view --out` now stops with exit 2 when the `output_dir` of the Run page is outside the project, is empty or is in the graph. To continue, correct `output_dir` in that page.
+
 ## 1.10.15 - 2026-12-23
 
 - Security: the ux-hci-design hook no longer runs a program of your project. Before, a `.venv` in the session folder or in a parent folder could select the Python that `uv` starts for the hook. The hook now starts `uv` in the folder of the plugin (PLAN-SECURITY-78).

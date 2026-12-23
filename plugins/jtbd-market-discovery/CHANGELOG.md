@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.12.38
+
+- The ask skill can now run only the read commands of its graph script with no question. Before, it could also run a command that writes to the graph. It can run only 1 `git rev-parse` command, the one that finds the root of the project.
+
 ## 1.12.37
 
 - Security: the jtbd hook no longer runs a program of your project. Before, a `.venv` in the session folder or in a parent folder could select the Python that `uv` starts for the hook. The hook now starts `uv` in the folder of the plugin (PLAN-SECURITY-78).
