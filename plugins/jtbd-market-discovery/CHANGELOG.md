@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.12.36
+
+- When no person can answer, `jtbd-market-discovery:learn` asks no question about a GitHub issue and opens no issue. When the run wrote a Report entry, the skill ends its last message with the title and the full body of the issue, so that the caller can give them to a person. The 2 questions for a person do not change.
+
 ## 1.12.35
 
 - A survey file with a rating below 1 or above 10 (for example `0`, `11` or `1e308`) now stops `run_phase_6.py --input` with exit 1 and 1 line. The line names the column, the need, the value and the range 1 to 10. Before, phase 6 gave a wrong or empty score with no message. A refused run writes no `--out` file, and a file that is already there keeps its bytes. This stop is for a survey file that you give to `--input` with no adapter. A survey that goes through `survey_adapter.py` stops there first. To use the survey, correct the named rating, or change the scale of the column, in the survey file, and answer refine. A rating that is not a whole number, such as 7.5, is in range.

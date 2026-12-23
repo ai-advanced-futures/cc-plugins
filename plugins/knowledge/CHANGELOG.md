@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.3.4
+
+- When no person can answer, `knowledge:learn` and `knowledge:forget` ask no question about a GitHub issue and open no issue. When the run wrote a Report entry, the skills end their last message with the title and the full body of the issue, so that the caller can give them to a person. The 2 questions for a person do not change. The brain standard (section 10) states the rule.
+
 ## 2.3.3
 
 - New skill `/knowledge:judging-altitude <decision or fact>`. It decides the altitude of 1 decision: the level where it is recorded (PRD, domain model, ADR, system design, spec, code, or general knowledge), and gives the scope, the reach and the weight behind the verdict. A technical choice is an ADR only when it has reach (parts outside its owner must obey it or depend on it) and weight (it is expensive to undo, or a stated goal fails without it). The skill writes nothing, and no other skill calls it yet.

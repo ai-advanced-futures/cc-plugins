@@ -1,7 +1,7 @@
 {
   "name": "system-design",
   "displayName": "system-design",
-  "version": "0.4.25",
+  "version": "0.4.26",
   "description": "The architecture of a repository as one OKF graph on the brain standard: system-design:setup makes the graph, system-design:explore guides design choices, system-design:learn saves supplied findings without an interview, system-design:ask answers from the graphs, and system-design:derive moves the design facts of a folder of old specs into the graph. It replaces /product:system-design.",
   "author": {
     "name": "Yassel Piloto",

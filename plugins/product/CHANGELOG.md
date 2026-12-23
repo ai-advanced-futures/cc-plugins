@@ -1,5 +1,9 @@
 # Changelog
 
+## 6.13.2
+
+- When no person can answer, `product:learn` asks no question about a GitHub issue and opens no issue. When the run wrote a Report entry, the skill ends its last message with the title and the full body of the issue, so that the caller can give them to a person. The 2 questions for a person do not change.
+
 ## 6.13.1
 
 - Fix the PostToolUse hook on a machine where `uv` is not on the `PATH` of the session. The hook now also finds `uv` in its usual install folders, and uses `python3` only when it is 3.11 or newer and has `pyyaml` and `jsonschema`. Before, a `python3` 3.9, or a `python3` with no `pyyaml`, gave a Python error after each edit of a page.

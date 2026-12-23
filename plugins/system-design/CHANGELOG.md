@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.26
+
+- When no person can answer, `system-design:learn` asks no question about a GitHub issue and opens no issue. When the run wrote a Report entry, the skill ends its last message with the title and the full body of the issue, so that the caller can give them to a person. The 2 questions for a person do not change.
+
 ## 0.4.25
 
 - Add the skill `/system-design:derive <specs folder>`. It reads a folder of old specs, newest first, and has an adversarial judge test each design fact against the code of today and the bar of the plugin. It saves the facts that pass through `system-design:learn`, and writes a ledger with the place of each spec and a loss check of that ledger. The skill gives its workflow script 6 batches or less in 1 call, with 2 agents for each batch.

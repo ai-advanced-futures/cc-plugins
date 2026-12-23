@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.12
+
+- When no person can answer, `value-ip:learn` asks no question about a GitHub issue and opens no issue. When the run wrote a Report entry, the skill ends its last message with the title and the full body of the issue, so that the caller can give them to a person. The 2 questions for a person do not change.
+
 ## 1.5.11
 
 - The 4 framework lenses now load as skills: `value-ip:helmer-7-powers`, `value-ip:blue-ocean-errc`, `value-ip:christensen-disruption` and `value-ip:moore-core-context`.
