@@ -1,5 +1,16 @@
 # Changelog
 
+## 22.10.48
+
+- The chat contract gets decision cards with buttons, for an instance with a generic chat adapter. A card is 1 message: a person chooses an option with 1 press, with or with no condition, asks a question, or takes the answer back. The message shows the answer to everybody.
+  
+  - `sofa-chat card post`, `todo`, `record`, `done`, `reopen`, `reply`, `close` and `change` are the commands for hitl. Each card has 1 file in `.sofa/chat/<adapter>/cards/`, which is the only record of its answer. `references/chat-cards.md` gives the card data and the part of a script.
+  - `sofa-chat adapter set --can-card` says that the script has cards, and they turn on at the next `adapter start` (`card_on` of `adapter status`). `adapter check` then tests 1 card and 1 edit, and `adapter try-card` posts a sample card to the test place for a person.
+  - The chat watch prints a `card-work` line when a card has new work for hitl.
+  - `sofa-state ask reopen` opens a closed ask again. `ask approve` and `recommend decide` accept the same record a second time and change nothing, so a stop between 2 steps does not block the answer.
+  
+  Nothing changes for a team with no `--can-card`. No role uses the cards yet.
+
 ## 22.10.47
 
 - `sofa-state prune --days <n>` keeps the gate results of the merger for `<n>` days when `<n>` is more than 14, so 1 number covers an audit period. It removed them after 14 days before. With 14 days or less, they stay for 14 days as before.
