@@ -557,7 +557,7 @@ The sessions of hitl, requests and monitoring keep their open work only in their
 
 #### With the executor on
 
-These rules apply only when `sofa-state kv get lifecycle.executor` prints `on` (PLAN-STORY-1001, ADR-0047). When it prints another value, do the steps above.
+These rules apply only when `sofa-state kv get lifecycle.executor` prints `on` (PLAN-STORY-1001, ADR-0047). When it prints another value, do the steps above, but first do the steps of "After the executor goes off" below.
 - Do not run steps 1, 3 and 5 yourself. For each restart of this section, of "Colour check", of the timer roles, of the chat-connector and of the floor, run from the main folder: `<skill folder>/scripts/sofa-lifecycle request --station <name> --kind restart --cause <cause> --expect-session <full session id> --expect-generation <generation> --request <new UUID> --prompt-file <file>`. Use `--cause stopped` for a session that Claude Code stopped, else `--cause planned`. Write the prompt file as step 2 says. `sofa-state attempt show --station <name>` gives the generation of the open attempt.
 - A colour restart is 1 `planned` request. `colour.restart.<name>` stays the limit of 1 colour restart.
 - Exit 0: the fresh session is confirmed; do step 4 from `sofa-state kv set ready.restart.<name>`. Exit 6: the session started and is not confirmed yet; the executor confirms it at its next run. Exit 3 or 4: send the output to the troubleshooter, except for `at-count`, `stopped-at-count`, `busy-copy`, `child-work`, `child-unknown` and `launch-unknown` below, and do not run the dispatch script yourself. Exit 5: the executor cannot run; send `BLOCKED · decision` to decision-judge with the output, and do no lifecycle step yourself.
@@ -573,6 +573,21 @@ These rules apply only when `sofa-state kv get lifecycle.executor` prints `on` (
   - `unaccounted:` (exit 4): make no request, start nothing and stop nothing. Send the output to the troubleshooter. When its `DONE` says that a job is not a session of the station, run the command again with `--checked <job id>` for that job. When the `DONE` says that a job is a session of the station, send chores its stop as a user step, with the session name, the folder and the start time that it gives. Then run the command again after the stop. `--checked` does not clear a `shared` job. Run the command again when 1 of the 2 stations wrote its own session ID, or when the session ended.
   - Exit 2: the last operation of the station is not a held `launch-unknown`. Read it with `show`. Exit 5: the sessions cannot be read. Make no request, and run the command again at the next status check.
 - The dispatch script refuses a start of a name that has a store row with exit 7 when the start has no executor operation.
+- A `cancel` stops a station that is stuck in an API wait, and starts the same session again (PLAN-STORY-1153, ADR-0058). Its switch is `lifecycle.cancel`, and only a person turns it on. When `sofa-state kv get lifecycle.cancel` prints another value than `on`, request no `cancel`.
+  - Request it only for a `busy` session with no heartbeat, from the main folder: `<skill folder>/scripts/sofa-lifecycle request --station <name> --kind cancel --cause stall --expect-session <full session id> --expect-generation <generation> --request <new UUID>`. Give no prompt file. Your look at the session is only the reason for the request: the proof in the code decides, because a long tool call looks the same as a stuck wait.
+  - Exit 6 with the state `reconciling`: the session is live again, and it has no turn. Send the message `retry` to the station 1 time. Do this also when `sofa-lifecycle reconcile` gives the row this state after a crash. Then run `sofa-lifecycle reconcile` at each status check until it exits 0. The row is `confirmed` when the station has a new attempt and an outcome for each effect of the turn that was cut.
+  - Exit 6 with another state: the operation is not at its end. Run `sofa-lifecycle reconcile` at the next status check.
+  - Exit 3, or exit 4 with `acted` 0 in the output of `sofa-lifecycle show --station <name>`: the executor stopped nothing, because a check or a part of the proof failed. For `no-api-wait`, `proof-changed`, `tool-active` and `wait-unknown`, send nothing to the troubleshooter: the station works, or the code cannot prove that it is stuck.
+  - Exit 4 with `acted` 1, or a `cancel` row that `reconcile` holds: send 1 `BLOCKED · team` with the `op`, the result and the evidence. Make no new lifecycle request for that station before a decision or a PR answers it, because no code stops a second request.
+
+##### After the executor goes off
+
+The value `off` of `lifecycle.executor` stops only new requests. An open operation goes on, and the dispatch script no longer refuses a start, so a start by hand can make a second worker for 1 station. No code checks these steps. Do them from the main folder, with the commands of `<skill folder>/scripts/`. A store with no lifecycle row passes each read.
+
+1. Run `sofa-lifecycle reconcile`, then `sofa-lifecycle show --open`. Do this again, at most 1 time in 60 seconds, until `ops` is empty. A restart or a rescue settles in about 5 minutes. A `cancel` row in `reconciling` can stay for 30 minutes. Exit 5 of `reconcile` changed nothing: run it again.
+2. While `ops` is not empty, start no station that has an open row.
+3. Before each later start, read `sofa-lifecycle show --station <name>`. The station waits while it has a `held` row with no `confirmed` row after it.
+4. Send 1 `BLOCKED · team` for each such station, with the `op`, the result and the evidence. After the decision, run `sofa-lifecycle release-hold --station <name> --approved-by <decision>`.
 
 #### Dispatch gate
 

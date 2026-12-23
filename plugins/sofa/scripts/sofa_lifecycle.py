@@ -7,12 +7,15 @@ done again. A restart counts the sessions of the role before the stop (PLAN-STOR
 and when the count cannot be read, the station is not stopped. A busy copy of the name also holds a restart before
 the stop (PLAN-STORY-1002). Child work of the session holds each kind of request: K15 reads it, and what K15 cannot
 prove is also held (PLAN-STORY-1152). The executor is off until `kv lifecycle.executor` is
-`on`; the build turns it on for no team.
+`on`; the build turns it on for no team. The kind `cancel` is the only one that acts on a busy session, and only with
+the proof of an expired API wait (PLAN-STORY-1153, ADR-0058). It has its own switch, `kv lifecycle.cancel`, and it is
+refused while `CANCEL_MIN_DOWN` has no value.
 
 Commands: request, reconcile, show, release-hold, guard (the check of `dispatch.sh`), jobs. `request` is the first
 argument and has its own `--db`; the other commands have `--db` before their name.
 `jobs` reads who owns each session after `held launch-unknown`: 0 clear, 4 unaccounted, 6 wait (PLAN-STORY-1193).
-Exit codes: 0 confirmed, 2 bad argument, 3 refused, 4 held or failed, 5 unavailable, 6 launched, 7 guard refusal.
+Exit codes: 0 confirmed, 2 bad argument, 3 refused, 4 held or failed, 5 unavailable, 6 launched (also
+a `cancel` that is not at its end), 7 guard refusal.
 
 Test hooks (environment): SOFA_LIFECYCLE_CLAUDE (the claude command), SOFA_LIFECYCLE_DISPATCH (the dispatch
 command), SOFA_LIFECYCLE_CONFIRM_WAIT (seconds a run waits for a confirm, 60), SOFA_LIFECYCLE_CONFIRM_LIMIT (seconds
@@ -20,8 +23,10 @@ after which a launched row is held, 300), SOFA_LIFECYCLE_LOCK_WAIT (seconds to w
 SOFA_LIFECYCLE_POLL (seconds between 2 reads, 2).
 """
 import argparse
+import collections
 import functools
 import importlib.util
+import itertools
 import json
 import os
 import re
@@ -67,10 +72,10 @@ CREATE TABLE IF NOT EXISTS lifecycle_lock (
   holder_pid INTEGER, holder_start TEXT, op TEXT, expires_at TEXT);
 """
 
-KINDS = ("rescue", "restart", "fallback")
+KINDS = ("rescue", "restart", "fallback", "cancel")
 CAUSES = ("stall", "auth", "permission", "usage", "planned", "stopped")
 FINAL = ("confirmed", "refused", "held", "failed")
-OPEN = ("checked", "stopping", "stopped", "launching", "launched")
+OPEN = ("checked", "stopping", "stopped", "launching", "launched", "reconciling")
 RELOAD_ROLES = ("hitl", "requests", "monitoring")
 NO_RESTART = ("auth", "permission", "usage")
 BUDGET = 2
@@ -79,7 +84,15 @@ NO_START = 5  # the exit code of dispatch.sh: it started no session (a live copy
 TIMED_OUT = 124  # the code of run_ext: the command did not end in time, or it could not run
 NO_RETRY = (3, 4, NO_START, 6, AT_COUNT)  # the exit codes of dispatch.sh after which no second launch runs
 EVIDENCE = 200  # the maximum length of the evidence of an operation
-EXIT = {"confirmed": 0, "refused": 3, "held": 4, "failed": 4, "launched": 6}
+EXIT = {"confirmed": 0, "refused": 3, "held": 4, "failed": 4, "launched": 6, "reconciling": 6}
+# The times of a `cancel`, in seconds. No variable of the environment changes them, because a session could then skip the
+# wait that protects the cut (D-13337). PLAN-STORY-1004 gives the final values of the first 2.
+CANCEL_MIN_DOWN = None  # from the end of the old process to the respawn; with no value, each `cancel` is refused
+WAIT_MARGIN = 60        # an API wait is expired when it is older than `detect.RETRY_LIMIT` and this margin
+PROOF_WAIT = 5          # between the 2 reads of the proof
+STEP_LIMIT = 60         # for the end of the old process, and for the start of the new one
+START_LIMIT = 300       # a `launched` row with no live process is held after this time
+RECONCILE_LIMIT = 1800  # a `reconciling` row that is not confirmed is held after this time
 _APPROVED = re.compile(r"D-[0-9]{1,9}|PR [0-9]{1,9}|#[0-9]{1,9}")
 _SHORT = re.compile(r"[0-9a-f]{8}")
 
@@ -387,18 +400,22 @@ def settle_launched(con, op, rows):
 
 
 def reconcile(con):
+    """Settle each open row. Return the line of each `cancel` row that is not at its end."""
     ops = con.execute("SELECT * FROM lifecycle_ops WHERE state IN (%s)" % ",".join("?" * len(OPEN)), OPEN).fetchall()
-    if not ops:
-        return
-    rows = None
-    if any(o["state"] in ("stopping", "launching", "launched") for o in ops):
+    rows, pending = None, []
+    # `reconcile_cancel` does its own read, because a step of another row can take minutes.
+    if any(o["kind"] != "cancel" and o["state"] in ("stopping", "launching", "launched") for o in ops):
         try:
             rows = agents()
         except Unread:
             raise Stop(5, "unavailable: claude agents cannot be read; no row changed") from None
     for o in ops:
         s = o["state"]
-        if s == "checked":
+        if o["kind"] == "cancel":
+            row = reconcile_cancel(con, o)
+            if row["state"] in OPEN:
+                pending.append(line(row))
+        elif s == "checked":
             put(con, o["op"], state="refused", result="crash-before-act")
         elif s == "stopping":
             if live(row_of(rows, o["expect_session"])):
@@ -418,6 +435,7 @@ def reconcile(con):
                 put(con, o["op"], state="held", result="launch-unknown")
         elif s == "launched":
             settle_launched(con, o, rows)
+    return pending
 
 
 # --- the steps of an operation ---
@@ -738,12 +756,359 @@ def child_work(con, station, target):
     return None
 
 
+# --- the cancel of a busy session (PLAN-STORY-1153, ADR-0058) ---
+
+# The finder: the commands that look like an external action of 1 kind of `ss.EFFECT_KINDS`. `gh api` counts only with
+# a write option. docs/proofs/plan-story-1153-cancel-kind has the measures of the patterns.
+_WRITE = r"(?=[^\n]*\s(?:-(?!-)[A-Za-z]*[XfF]|--method|--field|--raw-field|--input))"
+FINDER = {kind: re.compile(pattern) for kind, pattern in {
+    "push": r"\bgit\b[^\n;|&]*\spush\b",
+    "pr-open": r"\bgh\s+pr\s+(?:create|new)\b|\bgh\s+api\b" + _WRITE + r"[^\n]*/pulls(?=[\s'\"?]|$)",
+    "pr-comment": r"\bgh\s+pr\s+comment\b|\bsofa-post-verdict\b|\bgh\s+api\b" + _WRITE +
+                  r"[^\n]*/pulls/[^/\s]+/comments\b",
+    "pr-review": r"\bgh\s+pr\s+review\b|\bgh\s+api\b" + _WRITE + r"[^\n]*/pulls/[^/\s]+/reviews\b",
+    "merge": r"\bgh\s+pr\s+merge\b|\bgh\s+api\b[^\n]*/pulls/[^/\s]+/merge\b",
+    "issue-open": r"\bgh\s+issue\s+(?:create|new)\b|\bgh\s+api\b" + _WRITE + r"[^\n]*/issues(?=[\s'\"?]|$)",
+    "issue-comment": r"\bgh\s+issue\s+comment\b|\bsofa-post\s|\bgh\s+api\b" + _WRITE +
+                     r"[^\n]*/issues/[^/\s]+/comments\b",
+    "slack-post": r"\bsofa-(?:slack|chat)\s+(?:post|send|say|close)\b",
+}.items()}
+
+
+# 1 read of the proof. `failed` is the (state, result, evidence) of the first part that fails, or None. The row and the
+# compare of the transaction need the other values: the transcript, its `file_mark` before the read (so a write during the
+# read is a change too), the uuid of the last retry record, and the uuid of the last record that has one.
+Cut = collections.namedtuple("Cut", "failed path mark wait last", defaults=(None, None, None, None))
+
+
+def file_mark(path):
+    """The size and the time of the file PATH, or None when it cannot be read."""
+    try:
+        stat = os.stat(path)
+    except OSError:
+        return None
+    return stat.st_size, stat.st_mtime_ns
+
+
+def attempt_row(con, station, generation):
+    return con.execute("SELECT * FROM attempts WHERE station = ? AND generation = ?", (station, generation)).fetchone()
+
+
+def transcript_path(session):
+    return detect.transcript_of(str(ss.logs_root()), session)
+
+
+def last_uuid(path):
+    """The uuid of the last record of PATH that has one, or None. Unread when the file cannot be read."""
+    last = None
+    for rec in detect.records(path):
+        last = rec["uuid"] if detect.is_uuid(rec.get("uuid")) else last
+    return last
+
+
+def starts_turn(rec):
+    """REC is a user record that a person or another session wrote (D-13335). A compaction, an `isMeta` record and a
+    task notification come in the middle of a turn."""
+    msg = rec.get("message")
+    text = msg.get("content") if isinstance(msg, dict) else None
+    return (rec.get("type") == "user" and not rec.get("isMeta") and not rec.get("isCompactSummary")
+            and not (isinstance(text, str) and text.startswith("<task-notification>"))
+            and not any(isinstance(b, dict) and b.get("type") == "tool_result" for b in detect.content(rec)))
+
+
+def last_turn(recs, opened):
+    """The records of the last turn of RECS that are not older than OPENED, the start of the attempt."""
+    turn = []
+    for rec in recs:
+        if starts_turn(rec):
+            turn = []
+        turn.append(rec)
+    return [r for r in turn if (detect.parse_time(r.get("timestamp")) or opened) >= opened]
+
+
+def turn_calls(turn):
+    """({call ID: tool_use block}, {call ID: time of its result}) of the records TURN."""
+    calls, results = {}, {}
+    for rec in turn:
+        for block in detect.content(rec):
+            if not isinstance(block, dict):
+                continue
+            if rec.get("type") == "assistant" and block.get("type") == "tool_use":
+                calls[str(block.get("id"))] = block
+            elif rec.get("type") == "user" and block.get("type") == "tool_result":
+                results[str(block.get("tool_use_id"))] = detect.parse_time(rec.get("timestamp"))
+    return calls, results
+
+
+def cancel_identity(con, a, rows):
+    """P1: the 1 busy row of the session is the process of the open attempt."""
+    hits = [r for r in rows if r.get("sessionId") == a.expect_session]
+    att = ss.open_attempt(con, a.station)
+    if len(hits) != 1 or not live(hits[0]) or hits[0].get("status") != "busy" or att is None or \
+            att["generation"] != a.expect_generation or not same_id(att["session_id"], a.expect_session) or \
+            att["holder_pid"] != hits[0]["pid"]:
+        return False
+    state = ss.process_state(att["holder_pid"], att["holder_start"], att["opened_at"])
+    if state == ss.UNKNOWN:
+        raise Stop(5, "unavailable: agents-unread: ps gives no answer for the process of the station; nothing written")
+    return state == ss.RUNS
+
+
+def api_wait(path, watchdog):
+    """P2: (result, uuid of the last retry record). The result is None when the API wait is past the limit at which the
+    client ends it."""
+    _, last, retries = detect.read_transcript(path)
+    if watchdog != "proven" or last is not None:
+        return "wait-unknown", None
+    if not retries:
+        return "no-api-wait", None
+    if any(r["at"] is None or not detect.is_uuid(r["uuid"]) for r in retries):
+        return "wait-unknown", None
+    age = (datetime.now(timezone.utc) - retries[0]["at"]).total_seconds()
+    return None if age > detect.RETRY_LIMIT + WAIT_MARGIN else "no-api-wait", retries[-1]["uuid"]
+
+
+def cancel_proof(con, a, rows):
+    """1 read of the proof, in the order P1, P2, P3, K15 (D-13334). K15 gives `child-unknown` for each open call, so P3
+    comes before it."""
+    if not cancel_identity(con, a, rows):
+        return Cut(("refused", "identity", None))                                              # P1
+    path = transcript_path(a.expect_session)
+    if path is None:
+        return Cut(("held", "wait-unknown", None))
+    mark = file_mark(path)
+    try:
+        result, wait = api_wait(path, watchdog_values(con, rows, a.station, a.expect_session))
+        if result:
+            return Cut(("refused" if result == "no-api-wait" else "held", result, None))       # P2
+        opened = ss.parse_iso(ss.open_attempt(con, a.station)["opened_at"])
+        calls, results = turn_calls(last_turn(detect.records(path), opened))
+        if calls.keys() - results.keys():
+            return Cut(("held", "tool-active", None))                                          # P3
+        last = last_uuid(path)
+    except detect.Unread:
+        return Cut(("held", "wait-unknown", None))
+    return Cut(child_work(con, a.station, row_of(rows, a.expect_session)), path, mark, wait, last)   # K15
+
+
+def age_of(op):
+    return (ss.parse_iso(ss.now_iso()) - ss.parse_iso(op["updated_at"])).total_seconds()
+
+
+def facts(op):
+    """The words `<key>:<value>` of the evidence of a `cancel` row."""
+    return dict(word.split(":", 1) for word in op["evidence"].split())
+
+
+def settle(con, op, state, result=None, *words, **values):
+    """Write the row of a `cancel`, and keep the evidence of the writes before it. Return the row."""
+    put(con, op["op"], state=state, result=result, evidence=" ".join([op["evidence"], *words]), **values)
+    return get(con, op["op"])
+
+
+def old_process(con, op, rows):
+    """GONE, RUNS or UNKNOWN for the old process of a `cancel`: its pid with its start time, and ROWS."""
+    att = attempt_row(con, op["station"], op["expect_generation"])
+    state = ss.process_state(att["holder_pid"], att["holder_start"], att["opened_at"])
+    if state == ss.GONE and any(r.get("sessionId") == op["expect_session"] and live(r) for r in rows):
+        return ss.RUNS
+    return state
+
+
+def do_cancel(con, opid, target, cut):
+    """Stop the session, prove the end of its process, then respawn the same job (D-12116). The exit code of the stop is
+    no proof, and a read that fails counts as a live process."""
+    job = target["id"]
+    put(con, opid, state="stopping", acted=1,
+        evidence=" ".join([f"job:{job}", f"pid:{target['pid']}", f"wait:{cut.wait}", f"tx:{cut.last}"]))
+    op = get(con, opid)
+    run_ext([claude_cmd(), "stop", job])
+    deadline = time.monotonic() + STEP_LIMIT
+    while True:
+        try:
+            rows = agents()
+            if old_process(con, op, rows) == ss.GONE:
+                return after_stop(con, op, rows)
+        except Unread:
+            pass
+        if time.monotonic() >= deadline:
+            return settle(con, op, "held", "stop-unknown")
+        time.sleep(env_seconds("SOFA_LIFECYCLE_POLL", 2))
+
+
+def after_stop(con, op, rows):
+    """The old process is gone: write the last record that it left, then respawn."""
+    path = transcript_path(op["expect_session"])
+    try:
+        end = last_uuid(path) if path else None
+    except detect.Unread:
+        end = None
+    return respawn(con, settle(con, op, "stopped", None, *([f"end:{end}"] if end else [])), rows)
+
+
+def respawn(con, op, rows):
+    """The checks before the respawn, then the 1 respawn of a `cancel`. It reads no switch and no hold of the dispatch
+    gate, because the station is down (D-12118)."""
+    if kv(con, TEAM_STATE) == "paused":
+        return settle(con, op, "held", "paused")
+    srow = session_row(con, op["station"])
+    if srow is None or not same_id(srow["id"], op["expect_session"]) or old_process(con, op, rows) != ss.GONE or \
+            new_process(rows, op["station"], op["expect_session"]):
+        return settle(con, op, "held", "launch-unknown")
+    if CANCEL_MIN_DOWN is None:
+        return op
+    # The store keeps whole seconds, so the end can be 1 second later than `updated_at`.
+    time.sleep(max(0, ss.parse_iso(op["updated_at"]).timestamp() + 1 + CANCEL_MIN_DOWN - time.time()))
+    op = settle(con, op, "launching", launches=1)
+    rc = run_ext([claude_cmd(), "respawn", facts(op)["job"]])
+    if rc == TIMED_OUT:
+        return settle(con, op, "held", "launch-unknown")      # the command can still start the session
+    if rc != 0:
+        return settle(con, op, "failed", "respawn-failed", f"exit:{rc}")
+    return after_respawn(con, settle(con, op, "launched"))
+
+
+def after_respawn(con, op):
+    """Wait for the live session, then do the raced check and the finder 1 time. They run before the station gets a
+    message, because a new `effect begin` can write over the row of the cut turn."""
+    deadline = time.monotonic() + STEP_LIMIT
+    while True:
+        try:
+            rows = agents()
+        except Unread:
+            rows = None
+        if rows is not None and new_process(rows, op["station"], op["expect_session"]):
+            return settle(con, op, "held", "unconfirmed")
+        if rows is not None and live(row_of(rows, op["expect_session"])):
+            break
+        if time.monotonic() >= deadline:
+            if rows is not None and age_of(op) >= START_LIMIT:
+                return settle(con, op, "held", "unconfirmed")
+            return op
+        time.sleep(env_seconds("SOFA_LIFECYCLE_POLL", 2))
+    path = transcript_path(op["expect_session"])
+    count = cut_records(path, facts(op)) if path else None
+    if count is None:
+        return settle(con, op, "held", "cancel-raced")
+    missing = unrecorded(con, op, itertools.islice(detect.records(path), count))
+    if missing:
+        return settle(con, op, "held", "effect-unrecorded", "effect:" + ",".join(missing))
+    return settle(con, op, "reconciling")
+
+
+def cut_records(path, words):
+    """The number of records up to `end:`, or None when "no progress of the old process after `tx:`" is not proven. A
+    record can be there 2 times, so the last `end:` counts. A bad line after it can be a write of the new process."""
+    tx, end = words.get("tx"), words.get("end")
+    seen, late, found = False, False, None
+    try:
+        for count, rec in enumerate(detect.records(path), 1):
+            late = late or (seen and detect.is_progress(rec))
+            seen = seen or rec.get("uuid") == tx
+            if end and rec.get("uuid") == end:
+                found = count if seen and not late else None
+    except detect.Unread:
+        pass
+    return found
+
+
+def unrecorded(con, op, recs):
+    """The finder: the kinds of the external actions of the cut turn that have no effect row (D-13336). Each call takes 1
+    row of its kind that began between the start of the turn and the result of the call."""
+    att = attempt_row(con, op["station"], op["expect_generation"])
+    opened = ss.parse_iso(att["opened_at"])
+    turn = last_turn(recs, opened)
+    calls, results = turn_calls(turn)
+    times = [t for t in (detect.parse_time(r.get("timestamp")) for r in turn) if t]
+    start = min(times, default=opened).replace(microsecond=0)     # the store keeps whole seconds
+    free = sorted((e["kind"], ss.parse_iso(e["begun_at"])) for e in con.execute(
+        "SELECT kind, begun_at FROM effects WHERE station = ? AND generation = ?",
+        (op["station"], op["expect_generation"])))
+    never = datetime.max.replace(tzinfo=timezone.utc)             # a result with no time
+    missing = set()
+    for ident, block in sorted(calls.items(), key=lambda c: results.get(c[0]) or never):
+        given = block.get("input")
+        if block.get("name") != "Bash" or not isinstance(given, dict):
+            continue
+        for kind, pattern in FINDER.items():
+            if not pattern.search(str(given.get("command") or "")):
+                continue
+            mine = [e for e in free if e[0] == kind and start <= e[1] <= (results.get(ident) or never)]
+            if mine:
+                free.remove(mine[-1])
+            else:
+                missing.add(kind)
+    return sorted(missing)
+
+
+def settle_effects(con, op):
+    """Confirm a `reconciling` row by the effects (ADR-0058, decision 8): the station checks each effect, and the
+    executor writes no outcome."""
+    effects = [r["outcome"] for r in con.execute(
+        "SELECT outcome FROM effects WHERE station = ? AND generation <= ? AND (outcome IS NULL OR outcome = 'uncertain')",
+        (op["station"], op["expect_generation"]))]
+    att = ss.open_attempt(con, op["station"])
+    if "uncertain" in effects:
+        return settle(con, op, "held", "effect-uncertain")
+    if not effects and att is not None and att["generation"] > op["expect_generation"]:
+        return settle(con, op, "confirmed", "confirmed", new_session=att["session_id"], new_generation=att["generation"])
+    return settle(con, op, "held", "reconcile-timeout") if age_of(op) >= RECONCILE_LIMIT else op
+
+
+def reconcile_cancel(con, op):
+    """1 step of an open `cancel` row after a crash or after its request. It reads no switch, and it never runs
+    `claude stop`. A row in `launching` gets no second respawn. A read that fails changes no row (exit 5)."""
+    state = op["state"]
+    if state == "checked":
+        put(con, op["op"], state="refused", result="crash-before-act")
+        return get(con, op["op"])
+    if state == "reconciling":
+        return settle_effects(con, op)
+    try:
+        rows = agents()
+    except Unread:
+        raise Stop(5, "unavailable: claude agents cannot be read; the row does not change") from None
+    if state == "stopping":
+        old = old_process(con, op, rows)
+        if old == ss.UNKNOWN:
+            raise Stop(5, "unavailable: ps gives no answer for the old process; the row does not change")
+        if old == ss.GONE:
+            return after_stop(con, op, rows)
+        return settle(con, op, "held", "stop-unknown") if age_of(op) >= STEP_LIMIT else op
+    if state == "stopped":
+        return respawn(con, op, rows)
+    if state == "launching":
+        if live(row_of(rows, op["expect_session"])):
+            return after_respawn(con, settle(con, op, "launched"))
+        return settle(con, op, "held", "launch-unknown") if age_of(op) >= STEP_LIMIT else op
+    return after_respawn(con, op)
+
+
 # --- the checks of a request (K2 to K13; `fallback-unsafe` of K12 comes after K15) ---
+
+def may_request(requester, kind):
+    return requester == "orchestrator" or (requester == "controller" and kind == "rescue")
+
+
+def check_cancel(con, a, requester):
+    """K11c to K11e: (state, result) of the first check of a `cancel` that fails, or None."""
+    if kv(con, "lifecycle.cancel") != "on" or CANCEL_MIN_DOWN is None:
+        return "refused", "cancel-off"                                                         # K11c
+    if a.cause != "stall":
+        return "refused", "cancel-cause"                                                       # K11d
+    if requester != "orchestrator":
+        return "refused", "requester"                                                          # K11d
+    if not ss.gate_on(con, a.station):
+        return "refused", "gate-off"                                                           # K11e
+    if ss.open_attempt(con, a.station) is None:
+        return "refused", "no-attempt"                                                         # K11e
+    return None
+
 
 def check_request(con, a, caller, rows, unread):
     """Return (state, result) of the first check that fails, or (None, target row) when each check passes."""
     requester = requester_of(con, caller)
-    if requester is None or (requester == "controller" and a.kind != "rescue"):
+    if not may_request(requester, a.kind):
         return "refused", "authority"                                                          # K2
     if caller[1] and caller[1] == a.expect_session:
         return "refused", "own-session"                                                        # K3
@@ -768,7 +1133,11 @@ def check_request(con, a, caller, rows, unread):
     target = row_of(rows, a.expect_session)
     if target is None:
         return "refused", "identity"                                                           # K10
-    if target.get("status") == "busy":
+    if a.kind == "cancel":
+        failed = check_cancel(con, a, requester)
+        if failed:
+            return failed
+    elif target.get("status") == "busy":
         return "refused", "busy"                                                               # K11
     if a.kind == "rescue" and (target.get("status") != "idle" or not live(target)):
         return "refused", "not-idle"                                                           # K12
@@ -794,6 +1163,8 @@ def cmd_request(con, a):
         raise Stop(2, str(e)) from None
     if a.kind == "restart" and not a.prompt_file:
         raise Stop(2, "a restart needs --prompt-file")
+    if a.kind == "cancel" and a.prompt_file:
+        raise Stop(2, "a cancel takes no --prompt-file")
     old = con.execute("SELECT * FROM lifecycle_ops WHERE request = ?", (a.request,)).fetchone()
     if old is not None:                                                                         # E7 replay
         return old
@@ -828,13 +1199,13 @@ def k14(con, a):
     """K14 (PLAN-STORY-1003), the last check, in the transaction of the checks: the dispatch gate. Paused gives
     `shared-hold`; an admitted probe goes on. A request that K1 to K13 or K15 refuse never reaches K14.
     The gate compares the next start (PLAN-STORY-1169). A respawn can have the route and the host of its launch
-    record or of this environment, so a rescue gives the 2 profiles; its account label is the one of the store now
+    record or of this environment, so a rescue and a cancel give the 2 profiles; its account label is the one of the store now
     (D-12183)."""
     if not gate.gate_on(con):
         return None
     coming = gate.next_start(con, a.station)
     saved = None
-    if a.kind == "rescue" and coming is not None:
+    if a.kind in ("rescue", "cancel") and coming is not None:
         saved = dict(gate.last_profile(con, a.station), account=coming["account"])
     verdict, _hold, _scope = gate.check(con, a.station, "lifecycle", coming, request=a.request,
                                         generation=a.expect_generation, coming=saved)
@@ -859,6 +1230,7 @@ def request_steps(con, a, caller):
             rows, unread = [], True
         adlc = role = n = None
         child = None      # the result of K15 (PLAN-STORY-1152)
+        cut = None        # the second read of the proof of a `cancel` (PLAN-STORY-1153)
         state, target = check_request(con, a, caller, rows, unread)
         early = (state, target, None) if state else None   # (state, result, evidence) that must not go to the stop
         if a.kind == "restart" and early is None:
@@ -868,7 +1240,17 @@ def request_steps(con, a, caller):
             else:
                 adlc = a.adlc or default_adlc()
                 early = count_restart(adlc, role, n)
-        if early is None:
+        if early is None and a.kind == "cancel":
+            cut = cancel_proof(con, a, rows)
+            if cut.failed is None:
+                time.sleep(PROOF_WAIT)
+                try:
+                    rows = agents()
+                except Unread:
+                    raise Stop(5, "unavailable: claude agents cannot be read; nothing written") from None
+                cut = cancel_proof(con, a, rows)
+            early = cut.failed
+        elif early is None:
             child = child_work(con, a.station, target)                                          # K15
             # The Count check and K15 take time: read the sessions again (PLAN-STORY-1164). This read is the last
             # step before BEGIN IMMEDIATE, so a new check before the stop goes before it.
@@ -879,11 +1261,18 @@ def request_steps(con, a, caller):
         now = ss.now_iso()
         con.execute("BEGIN IMMEDIATE")
         try:
+            if not executor_on(con):                                                            # K1
+                con.rollback()
+                raise Stop(3, "off: the executor is off")
+            # The compare is before the other checks. With a failed proof, the failed part is the result.
+            changed = cut is not None and cut.failed is None and file_mark(cut.path) != cut.mark
             state, result = check_request(con, a, caller, rows, unread)
             proof = None
             if state == "unavailable":
                 con.rollback()
                 raise Stop(5, "unavailable: claude agents cannot be read; nothing written")
+            if changed:
+                state, result = "refused", "proof-changed"
             if state is None and early:
                 state, result, proof = early
             if state is None and a.kind == "restart":
@@ -915,6 +1304,8 @@ def request_steps(con, a, caller):
         target = result
         if a.kind == "rescue":
             return do_rescue(con, opid, target)
+        if a.kind == "cancel":
+            return do_cancel(con, opid, target, cut)
         return do_restart(con, opid, target, a.prompt_file, adlc, role, n)
     finally:
         drop_lock(con)
@@ -929,7 +1320,7 @@ def cmd_reconcile(con, a):
     try:
         take_lock(con)
         try:
-            reconcile(con)
+            pending = reconcile(con)
         finally:
             drop_lock(con)
     except Stop:
@@ -938,7 +1329,11 @@ def cmd_reconcile(con, a):
         raise
     if probe:
         probe_result(con, probe, "ok")
+    if pending:
+        print("\n".join(pending))
+        return EXIT["reconciling"]
     print("reconciled")
+    return 0
 
 
 def executor_probe(con):
@@ -1073,7 +1468,8 @@ def cmd_guard(con, a):
         row = get(con, op) if op else None
     except sqlite3.OperationalError:                     # no lifecycle table: no operation
         row = None
-    if row is not None and row["state"] == "launching" and row["station"] == a.name:
+    # A `cancel` never uses dispatch.sh, so its row permits no start (PLAN-STORY-1153).
+    if row is not None and row["kind"] != "cancel" and row["state"] == "launching" and row["station"] == a.name:
         return
     raise Stop(7, "the lifecycle executor is on: request the start with sofa-lifecycle")
 

@@ -163,6 +163,7 @@ A station has rules for attempts and effects only when `sofa-state attempt show 
 - The store: the `sofa-state` CLI, also for a read, not `sqlite3`, because a raw write goes past the checks of `sofa-state`.
 - `claude rm`: only the orchestrator runs it. Another role sends a `TASK` suggestion to the orchestrator.
 - `sofa-lifecycle request`: only the orchestrator runs it. Another role asks the orchestrator, with a `TASK` suggestion, for the lifecycle operation of the station.
+- The keys `lifecycle.executor` and `lifecycle.cancel`: a team session can write only `off`, and a person writes `on`. When you write `off` to 1 of them, send the cause to the orchestrator at once, because an open operation goes on and the orchestrator must settle it.
 
 When a deny rule refuses a command, use the safe route above, because the same command in another form (a shell wrapper, an alias, a full path) goes past the boundary that the rule keeps.
 

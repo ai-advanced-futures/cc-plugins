@@ -21,7 +21,7 @@
 # `--from-tags` is gone (exit 2); a store of sofa 11 sets its floor with `--set N`.
 # A floor that is no number stops `decision log` (exit 1).
 # A store that holds `D-999999999` exits 1 with `the store holds D-999999999, so no decision id is free; no decision written.` The command `decision block` is gone (exit 2).
-# `kv set` refuses the key `line.label` with a value that is not in the form `[a-z0-9][a-z0-9-]{0,31}` (exit 2, the line gives the form and not the value, nothing written; PLAN-STORY-732), a key that starts with `floor.viewer.` when the caller is a team session (`caller_names`; exit 2, PLAN-STORY-779), a key that starts with `lifecycle.standing.` when the caller is a team session with no `orchestrator` row (exit 2, PLAN-STORY-1156), and a key that starts with `decision.` (the store id `decision.store`) or `rows.retired.` (exit 2; the second prefix is for the 4 row leaves of STORY-503, see below).
+# `kv set` refuses the key `line.label` with a value that is not in the form `[a-z0-9][a-z0-9-]{0,31}` (exit 2, the line gives the form and not the value, nothing written; PLAN-STORY-732), a key that starts with `floor.viewer.` when the caller is a team session (`caller_names`; exit 2, PLAN-STORY-779), a key that starts with `lifecycle.standing.` when the caller is a team session with no `orchestrator` row (exit 2, PLAN-STORY-1156), a value other than `off` for `lifecycle.cancel` or `lifecycle.executor` when the caller is a team session (exit 2, PLAN-STORY-1153), and a key that starts with `decision.` (the store id `decision.store`) or `rows.retired.` (exit 2; the second prefix is for the 4 row leaves of STORY-503, see below).
 # The git calls of the script (the roadmap read of `snapshot take`, the private values of the row leaves, the main folder) run with a copy of the environment that has no repository key (`REPO_ENV_KEYS`: the 13 keys of `git rev-parse --local-env-vars` other than `GIT_CONFIG_PARAMETERS` and `GIT_CONFIG_COUNT`, and `GIT_NAMESPACE`; issues 1845 and 1865), plus `GIT_TERMINAL_PROMPT=0` and an empty `GIT_ASKPASS`, each in its own process group with a time limit of 60 seconds (`SOFA_GIT_TIMEOUT`, a number greater than 0, a test setting; a bad value exits 2).
 # `git_reason` gives the detail of a failed git step: the first `! ` line of its stderr, then `, ` and the first `remote:` line; else the first line; else `git exited <rc>`.
 # `snapshot take` refuses a store id that is not 16 hex digits (`store_id` checks the value that it returns, STORY-536).
@@ -341,7 +341,8 @@ Database path: --db PATH, else $SOFA_STATE_DB, else <main folder>/.sofa/state.db
 Exit code: 0 on success; 2 on a bad argument (argparse), when `decision log` refuses
 its arguments (also a `--basis` that is not a decision source), when `decision check` cannot run (1 when it has a
 finding), when `kv set` gets a key that starts with `decision.` or `rows.retired.`
-(or `floor.viewer.` from a team session, or `lifecycle.standing.` from a team session that is not the orchestrator) or the key `line.label` with a value that is not in the form
+(or `floor.viewer.` from a team session, or `lifecycle.standing.` from a team session that is not the orchestrator, or a value other than
+`off` for `lifecycle.cancel` or `lifecycle.executor` from a team session) or the key `line.label` with a value that is not in the form
 `[a-z0-9][a-z0-9-]{0,31}`, when `item set` refuses
 its input (an id that is not in the form of an item id, a state that is not in the list, a new row with no
 `--state`, a closed row that opens again with no `--reopen`, a `--session` that is not a name of the caller,
@@ -3786,6 +3787,7 @@ def cmd_queue_list(con, a):
         print(row["item"])
 
 
+SWITCH_KEYS = ("lifecycle.cancel", "lifecycle.executor")  # a person writes `on` (D-12062, D-12103, PLAN-STORY-1153)
 STANDING_PREFIX = "lifecycle.standing."  # `lifecycle.standing.<role>`: 1 full command on each line (PLAN-STORY-1156)
 
 
@@ -3794,7 +3796,7 @@ def cmd_kv_set(con, a):
     with `rows.retired.` only by `item remove`, `item rename`, `session remove` and `session rename`. A team session
     does not write a key that starts with `floor.viewer.` (PLAN-STORY-779 decision 15): a person of the human team
     writes it at the factory machine. Of the team sessions, only the orchestrator writes a key that starts with
-    `STANDING_PREFIX` (D-12106). A value of the key `line.label` must be in the label form `_LABEL`
+    `STANDING_PREFIX` (D-12106). A team session writes only the value `off` to a key of `SWITCH_KEYS`. A value of the key `line.label` must be in the label form `_LABEL`
     (PLAN-STORY-732): an other value exits 2 and writes nothing. This is a consistency guard, not a security
     boundary."""
     if a.key.startswith("decision."):
@@ -3811,6 +3813,9 @@ def cmd_kv_set(con, a):
     if a.key.startswith("floor.viewer.") and caller_names(con):
         raise UsageError("a team session does not write a floor.viewer. key; a person of the human team writes it at "
                          "the factory machine, in their own terminal", code=2)
+    if a.key in SWITCH_KEYS and a.value != "off" and caller_names(con):
+        raise UsageError(f"a team session can write only off to {a.key}; a person writes on at the factory machine, in "
+                         "their own terminal; nothing written", code=2)
     if a.key.startswith(STANDING_PREFIX):
         # D-12106: decision-judge approves each program, and only the orchestrator writes it.
         names = caller_names(con)

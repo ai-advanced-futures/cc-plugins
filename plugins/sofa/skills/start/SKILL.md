@@ -78,7 +78,9 @@ When the state store has the GitHub App values, `dispatch.sh` gives each new ses
 
 1. Pull `main` in the main folder. Read `docs/adlc.md`. Make sure `.git/info/exclude` has the line `.sofa/`. Run `<skill folder>/scripts/sofa-state init` from the main folder.
 2. If `ListAgents` shows a live session with the orchestrator name, tell the user that the team runs, and how to open it (item 6). Stop, because a second orchestrator starts a second team.
-3. Write this start prompt to a temporary file, with the machine values of this step, and start the orchestrator from the main folder with `<skill folder>/scripts/dispatch.sh --adlc docs/adlc.md --role orchestrator --prompt-file <file>`:
+3. Look for an operation of the lifecycle executor on the orchestrator that is not at its end, because a start can then make a second orchestrator. From the main folder, run `<skill folder>/scripts/sofa-lifecycle reconcile`, then `<skill folder>/scripts/sofa-lifecycle show --station <prefix>-orchestrator`. When `ops` has an open row (a state other than `confirmed`, `refused`, `held` and `failed`), or a `held` row with no `confirmed` row after it, show the row to the user, and do not start. A team that never used the executor has no row.
+
+   Then write this start prompt to a temporary file, with the machine values of this step, and start the orchestrator from the main folder with `<skill folder>/scripts/dispatch.sh --adlc docs/adlc.md --role orchestrator --prompt-file <file>`:
 
    ```
    You are the orchestrator of the <prefix> team. Load the skill sofa:station.
