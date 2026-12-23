@@ -74,9 +74,10 @@ def shell_page():
 # ---------------------------------------------------------------- the small data form (PLAN-STORY-794, D-12614)
 
 # The Plan states of a story that is listed. The page puts each other story that is not done or released in Backlog (its
-# function `tally`), so a new cut that leaves out 1 of these states must also change the page.
+# function `tally`), so a new cut that leaves out 1 of these states must also change the page. A feature is listed when 1 of
+# its stories is listed or when people hold 1 of them (`held_ids`), so the size follows the work and not the backlog (D-13351).
 LISTED_STATES = ("ready", "claimed", "in_progress", "in_review", "blocked")
-CLOSED_STATES = ("done", "released", "cancelled")  # a feature with only these stories is not listed
+DONE = sofa_board.sofa_board_forecast.DONE  # the columns of a finished story
 TIMELINE_DAYS = 60
 STORY_KEYS = ("id", "title", "feature", "milestone", "state", "col", "owner", "blockedBy", "openPrs")
 REF_KEYS = ("id", "feature", "milestone", "state", "col")  # no title: the page shows the id
@@ -87,9 +88,16 @@ def _pick(record, keys):
     return {k: record.get(k) for k in keys}
 
 
-def closed_column(n):
-    """The column of a feature whose stories are all closed, from N (its stories by Plan state), as the page gives it."""
-    if n.get("cancelled"):
+def rows(records):
+    """RECORDS as a table (D-13349): the first row is the field names, in the order in which they first occur, and each other
+    row is the values of 1 record. A field that a record does not have is None. The page makes the records again."""
+    names = list(dict.fromkeys(k for r in records for k in r))
+    return [names] + [[r.get(k) for k in names] for r in records] if records else []
+
+
+def unlisted_column(n):
+    """The column of a feature that is not listed, from N (its stories by Plan state), as the page gives it."""
+    if any(state not in DONE for state in n):
         return "backlog"
     return "done" if n.get("done") else "released"
 
@@ -114,31 +122,40 @@ def bucket(chance):
 
 def small_forecast(forecast, stories, listed, features):
     """FORECAST with only the default scenario, and in it only the LISTED stories and FEATURES (sets of ids). `cut` of the
-    scenario counts the open STORIES that are not listed, by the group of the page. A forecast that is off stays as it is."""
+    scenario counts the open STORIES that are not listed, by the group of the page. `durationsHours` is the number of the
+    durations, because the page shows only that (D-13350). A forecast that is off stays as it is."""
     if not forecast.get("scenarios"):
         return forecast
     key = default_choice(forecast)
     full = forecast["scenarios"][key]
     cut = collections.Counter(bucket(full["stories"].get(s["id"], (0, 0))) for s in stories
-                              if s["id"] not in listed and s["col"] not in sofa_board.sofa_board_forecast.DONE)
+                              if s["id"] not in listed and s["col"] not in DONE)
     scenario = dict(full, stories={k: v for k, v in full["stories"].items() if k in listed},
                     features={k: v for k, v in full["features"].items() if k in features}, cut=dict(sorted(cut.items())))
-    return dict(forecast, scenarios={key: scenario}, totals={key: forecast["totals"][key]})
+    inputs = dict(forecast["inputs"], durationsHours=len(forecast["inputs"]["durationsHours"]))
+    return dict(forecast, scenarios={key: scenario}, totals={key: forecast["totals"][key]}, inputs=inputs)
 
 
-def named_ids(data, stories):
-    """The ids of the stories that the page needs to name or to count as held: the blockers of STORIES, the stories that an
-    open waiting row or the `outside` of the forecast holds, and the road to the focus story."""
-    ids = {b for s in stories for b in s["blockedBy"]} | set(data["forecast"].get("outside") or {}) | set(data["demo"]["path"])
+def held_ids(data):
+    """The ids of the stories that people hold: an open waiting row or the `outside` of the forecast names them."""
+    ids = set(data["forecast"].get("outside") or {})
     for row in data["waiting"]:
         if row.get("status") == "open":
             ids.update(row.get("blocks") or [])
     return ids
 
 
+def named_ids(data, stories):
+    """The ids of the stories that the page needs to name or to count as held: the blockers of STORIES, the held stories, and
+    the road to the focus story."""
+    return {b for s in stories for b in s["blockedBy"]} | held_ids(data) | set(data["demo"]["path"])
+
+
 def small_data(data, items):
     """The small form of DATA (`sofa_board.build_data`) for the live artifact. ITEMS are the Plan items that DATA comes from:
-    DATA does not list an old done story, and `n` counts it. Each count of the page stays exact, only the lists get shorter:
+    DATA does not list an old done story, and `n` counts it. Each count of the page stays exact, only the lists get shorter.
+    `stories` are the stories in LISTED_STATES. `features` are the features with a listed story, or with a held story that is
+    not done. `stories`, `features`, `refs` and `timeline` have the form of a table (`rows`).
 
     - `n` of `counts`, of a milestone and of a feature: all its stories by Plan state;
     - `at` of a feature with a story in another milestone: its `n` by milestone, for the feature filter of the page;
@@ -162,28 +179,30 @@ def small_data(data, items):
     def all_of(groups):
         return counts(sum(groups.values(), collections.Counter()))
     stories = [_pick(s, STORY_KEYS) for s in data["stories"] if s["state"] in LISTED_STATES]
-    listed = {s["id"] for s in stories}
+    listed, held = {s["id"] for s in stories}, held_ids(data)
+    keep = {s["feature"] for s in data["stories"] if s["id"] in listed
+            or (s["id"] in held and s["col"] not in DONE)}
     features, cut_of = [], collections.defaultdict(collections.Counter)
     for f in data["features"]:
         n = by_feature.get(f["id"])
         if not n:
             continue  # the page shows no feature with no story
-        if any(state not in CLOSED_STATES for state in n):
+        if f["id"] in keep:
             features.append(dict(_pick(f, FEATURE_KEYS), n=counts(n)))
             at = by_both[f["id"]]
             if set(at) != {f["milestone"]}:
                 features[-1]["at"] = {m: counts(at[m]) for m in sorted(m for m in at if m)}
         else:
-            cut_of[f["milestone"]][closed_column(n)] += 1
+            cut_of[f["milestone"]][unlisted_column(n)] += 1
     names = named_ids(data, stories) - listed
     timeline = data["timeline"]
     small = {k: v for k, v in data.items() if k != "rates"}
     small.update(
         counts=dict(data["counts"], n=all_of(by_milestone)),
         milestones=[dict(m, n=counts(by_milestone[m["id"]]), cut=counts(cut_of[m["id"]])) for m in data["milestones"]],
-        features=features, stories=stories, timeline=timeline[-TIMELINE_DAYS:],
+        features=rows(features), stories=rows(stories), timeline=rows(timeline[-TIMELINE_DAYS:]),
         forecast=small_forecast(data["forecast"], data["stories"], listed, {f["id"] for f in features}),
-        refs=[_pick(s, REF_KEYS) for s in data["stories"] if s["id"] in names],
+        refs=rows([_pick(s, REF_KEYS) for s in data["stories"] if s["id"] in names]),
         cut={"features": all_of(cut_of), "days": max(0, len(timeline) - TIMELINE_DAYS)})
     return small
 

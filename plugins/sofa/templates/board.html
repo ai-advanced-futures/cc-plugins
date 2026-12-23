@@ -390,6 +390,7 @@ footer { margin-top: 22px; font-size: 12px; color: var(--muted); max-width: 110c
 
   /* ---------- attention ---------- */
   function openWaits() { return D.waiting.filter(function (w) { return w.status === "open"; }); }
+  /* `held_ids` of sofa_board_live.py has the same 2 sources of a story that people hold: a new source goes in both. */
   function attention(s) {
     if (isDone(s)) return null;
     var why = [], lvl = null;
@@ -499,18 +500,13 @@ footer { margin-top: 22px; font-size: 12px; color: var(--muted); max-width: 110c
     return by.map(function (arr) { return '<div class="cell">' + arr.map(card).join("") + "</div>"; }).join("");
   }
   /* The items of a milestone that the small data does not list and that pass the filters, by column. A search cannot read
-     them, so `searchLine` counts them 1 time for the whole board. "Needs attention" shows each held story (`refs` has them). */
+     them, so `searchLine` counts them 1 time for the whole board. "Needs attention" shows each held story (`refs` has them)
+     and its feature, which the small data lists. */
   function unlisted(by) { return ST.q || ST.attn ? {} : ST.hideDone ? { backlog: (by || {}).backlog || 0 } : by || {}; }
   /* The tally of the stories that the feature filter shows in milestone M. `at` is set when a story of F is in another milestone. */
   function focusTally(f, m) {
     var n = f.at ? f.at[m.id] : f.milestone === m.id ? f.n : null;
     return tally(msStories(m).filter(function (s) { return s.feature === f.id; }), n);
-  }
-  /* The closed features with a held story in milestone M, which the small data does not list: a cancelled story is in Backlog. */
-  function heldFeatures(m) {
-    var ids = {};
-    (D.refs || []).forEach(function (r) { if (r.milestone === m.id && r.feature && !F[r.feature] && attention(r)) ids[r.feature] = 1; });
-    return { backlog: sum(ids) };
   }
   function moreHtml(open, text) { return text ? open + esc(text) + "</div>" : ""; }
   function moreSpan(n, one, many) { return moreHtml(SPAN, moreText([[n, one, many]], true)); }
@@ -572,12 +568,13 @@ footer { margin-top: 22px; font-size: 12px; color: var(--muted); max-width: 110c
         if (open && !ST.q && !ST.attn) h += moreSpan(t.more, "story", "stories");
       } else {
         var fs2 = D.features.filter(function (f) { return f.milestone === m.id; }).map(function (f) { return [f, featureOf(f)]; }).filter(function (p) { return featMatch(p[0], p[1]); });
-        var rest2 = ST.attn && !ST.q ? heldFeatures(m) : unlisted(m.cut);
+        var rest2 = unlisted(m.cut);
         if (!fs2.length && !sum(rest2) && (ST.q || ST.attn || ST.hideDone)) return;
         anyShown = true;
         var open2 = ST.open[m.id] !== undefined ? ST.open[m.id] : true;
         h += msHeader(m, fs2, function (p) { return p[1].col; }, open2, rest2);
-        if (open2) h += '<div class="lane muted small">' + (fs2.length + sum(rest2)) + " features</div>" + cells(fs2, function (p) { return p[1].col; }, function (p) { return featCard(p[0], p[1]); }) + moreSpan(sum(ST.q || ST.attn ? rest2 : m.cut), "feature", "features");
+        if (open2) h += '<div class="lane muted small">' + (fs2.length + sum(rest2)) + " features</div>" + cells(fs2, function (p) { return p[1].col; }, function (p) { return featCard(p[0], p[1]); });
+        if (open2 && !ST.q && !ST.attn) h += moreSpan(sum(m.cut), "feature", "features");
       }
     });
     if (!anyShown) h += SPAN + (unread ? "No listed item matches." : "Nothing matches these filters.") + "</div>";
@@ -788,10 +785,11 @@ footer { margin-top: 22px; font-size: 12px; color: var(--muted); max-width: 110c
     }).join("") + "</table></div>";
   }
   function method() {
-    var hrs = FC.inputs.durationsHours, title = function (id) { return esc(M[id] ? M[id].title : id); };
+    /* The small data has the number of the durations, not the list. */
+    var hrs = FC.inputs.durationsHours, drawn = Array.isArray(hrs) ? hrs.length : hrs, title = function (id) { return esc(M[id] ? M[id].title : id); };
     var gated = Object.keys(FC.gatedMilestones || {}), after = Object.keys(FC.afterMilestone || {}), outside = Object.keys(FC.outside || {});
     return '<ul class="small" style="color:var(--ink-2);padding-left:18px;margin:0">' +
-      "<li>Implementers take one story at a time; each story takes a time drawn from real stories (" + hrs.length + " stories" + (D.lead && D.lead.claimToDoneHours != null ? ", median " + D.lead.claimToDoneHours + " h" : "") + ").</li>" +
+      "<li>Implementers take one story at a time; each story takes a time drawn from real stories (" + drawn + " stories" + (D.lead && D.lead.claimToDoneHours != null ? ", median " + D.lead.claimToDoneHours + " h" : "") + ").</li>" +
       "<li>A story starts only when its spec is merged, its blockers are done, and its feature is not blocked. Specs merge at the pace seen so far.</li>" +
       "<li>Order: the road to the focus story, if the file names one, then milestone order." +
       gated.map(function (id) { return " " + title(id) + " waits for: " + esc(FC.gatedMilestones[id]) + "."; }).join("") +
@@ -997,9 +995,12 @@ footer { margin-top: 22px; font-size: 12px; color: var(--muted); max-width: 110c
   function tabShown(x) {
     return !(x === "done" && !D.gates) && !(x === "waiting" && !D.waiting.length) && !(x === "requests" && !(D.requests || []).length && !D.requestForm);
   }
+  function fromRows(t) { return t.slice(1).map(function (row) { var r = {}; t[0].forEach(function (k, i) { r[k] = row[i]; }); return r; }); }
   /* The data of the page arrives from an adapter: a file, the events of the local server, or the files beside the live artifact page. */
   function setData(data) {
     D = data;
+    /* The small data has these lists as tables (`rows` of sofa_board_live.py): the first row is the field names. */
+    ["stories", "features", "refs", "timeline"].forEach(function (k) { if (D[k] && Array.isArray(D[k][0])) D[k] = fromRows(D[k]); });
     D.waiting = D.waiting || [];
     S = {}; F = {}; M = {}; W = {};
     /* The small data of the live artifact has shorter records, and `refs`: the stories that it names but does not list. */
