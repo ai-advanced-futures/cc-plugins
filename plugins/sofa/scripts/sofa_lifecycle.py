@@ -574,26 +574,37 @@ _TASK_TEXT = re.compile(r"<(?:summary|event|note|result)>")    # the text of a t
 WORK, UNKNOWN = "child-work", "child-unknown"
 
 
-def standing(words):
-    """WORDS is the command of 1 monitor of STANDING. The folder of the plugin is not compared, because a session can
-    run an older version. Each argument is compared: `sofa-publish --repo . run` is work."""
-    script = _SCRIPT.fullmatch(words[1]) if len(words) > 1 and _PYTHON.fullmatch(words[0]) else None
-    return script is not None and (script[1], *words[2:]) in STANDING
+def stored_standing(con, station):
+    """The commands of the key `lifecycle.standing.<role>` for the role of STATION, each as its words after the
+    interpreter. No key, an empty value and a line that does not start with Python give no command."""
+    value = kv(con, f"{ss.STANDING_PREFIX}{role_and_n(con, station)[0]}") or ""
+    lines = [line.split() for line in value.splitlines()]
+    return {tuple(words[1:]) for words in lines if len(words) > 1 and _PYTHON.fullmatch(words[0])}
 
 
-def standing_command(text):
+def standing(words, stored=frozenset()):
+    """WORDS is the command of 1 monitor of STANDING, or 1 command of STORED (`stored_standing`). The folder of the
+    plugin is not compared, because a session can run an older version. The script path of STORED is compared. Each
+    argument is compared: `sofa-publish --repo . run` is work."""
+    if len(words) < 2 or not _PYTHON.fullmatch(words[0]):
+        return False
+    script = _SCRIPT.fullmatch(words[1])
+    return tuple(words[1:]) in stored or (script is not None and (script[1], *words[2:]) in STANDING)
+
+
+def standing_command(text, stored=frozenset()):
     """`standing` for the command of a Bash call. A command of 2 lines or with a shell operator is not standing."""
     try:
-        return isinstance(text, str) and "\n" not in text.strip() and standing(shlex.split(text))
+        return isinstance(text, str) and "\n" not in text.strip() and standing(shlex.split(text), stored)
     except ValueError:
         return False
 
 
-def standing_process(line):
+def standing_process(line, stored=frozenset()):
     """LINE of `ps` is no child work: a standing child, also in the shell of Claude Code, or a process of CLAUDE_OWN.
     The shell alone proves nothing, because each Bash call has the same one."""
     shell = _SHELL.fullmatch(line)
-    return line in CLAUDE_OWN or (standing_command(shell[1]) if shell else standing(line.split()))
+    return line in CLAUDE_OWN or (standing_command(shell[1], stored) if shell else standing(line.split(), stored))
 
 
 def ended_task(rec):
@@ -613,7 +624,7 @@ def ended_task(rec):
     return task[1] if task and _ENDED.search(head) else None
 
 
-def started_task(call, result):
+def started_task(call, result, stored=frozenset()):
     """What the good RESULT (`toolUseResult`) of CALL (a tool_use block, {} when it is not known) started:
     (finding, kind, id) or None. The ID is None when the result gives none: such a start can never be proven ended."""
     r = result if isinstance(result, dict) else {}
@@ -622,7 +633,7 @@ def started_task(call, result):
     launched = r.get("status") == "async_launched"
     rows = (    # (condition, start): the first row with a true condition applies
         (resumed, (WORK, "agent", resumed)),            # SendMessage starts a finished subagent again
-        (shell and standing_command(given.get("command")), None),
+        (shell and standing_command(given.get("command"), stored), None),
         (shell, (WORK, "shell", shell)),                # also with no `run_in_background` in the call
         (name == "Workflow", None),                     # its `tool_use` is already a finding
         (agent and (launched or "background" in r), (WORK, "agent", agent)),
@@ -633,7 +644,7 @@ def started_task(call, result):
     return next((start for condition, start in rows if condition), None)
 
 
-def transcript_signals(path):
+def transcript_signals(path, stored=frozenset()):
     """The findings (result, evidence) of the transcript PATH, and the time of its last progress record (the epoch
     when it has none)."""
     found, calls, answered, running = [], {}, set(), {}
@@ -659,7 +670,7 @@ def transcript_signals(path):
                     if isinstance(result, dict):
                         running.pop(str(result.get("task_id")), None)
                     continue
-                start = started_task(call, result)
+                start = started_task(call, result, stored)
                 if start is None:
                     continue
                 finding, kind, task = start
@@ -674,7 +685,7 @@ def transcript_signals(path):
     return found + list(running.values()), progress
 
 
-def process_signals(pid):
+def process_signals(pid, stored=frozenset()):
     """A finding for each child process of PID that can be child work. `ps` gets no option that prints the
     environment of a process. The evidence names the pid only, because a command line can hold a secret."""
     try:
@@ -687,7 +698,7 @@ def process_signals(pid):
     if run.returncode != 0 or pid not in [p for p, _, _ in table]:
         raise Unread()
     return [(UNKNOWN, f"pid:{child}") for child, parent, command in table
-            if parent == pid and not standing_process(command)]
+            if parent == pid and not standing_process(command, stored)]
 
 
 def checkpoint_signals(con, station):
@@ -704,12 +715,12 @@ def child_work(con, station, target):
     """K15: (state, result, evidence) when TARGET (its row of `claude agents`) has child work or when 1 signal cannot
     be read, else None. A failed read is `child-unknown`, never a `Stop`, because exit 5 writes a record of the
     dispatch gate. `child-work` goes before `child-unknown`, because it names work that is there."""
-    found = checkpoint_signals(con, station)
+    found, stored = checkpoint_signals(con, station), stored_standing(con, station)
     try:
         path = detect.transcript_of(str(ss.logs_root()), target["sessionId"])
         if path is None:
             raise Unread()
-        signals, progress = transcript_signals(path)
+        signals, progress = transcript_signals(path, stored)
         found += signals
         if detect.newer_work(path[:-len(".jsonl")], progress, strict=True):
             found.append((WORK, "files"))
@@ -717,7 +728,7 @@ def child_work(con, station, target):
         found.append((UNKNOWN, "transcript"))
     if live(target):
         try:
-            found += process_signals(target["pid"])
+            found += process_signals(target["pid"], stored)
         except Unread:
             found.append((UNKNOWN, "processes"))
     for result in (WORK, UNKNOWN):
