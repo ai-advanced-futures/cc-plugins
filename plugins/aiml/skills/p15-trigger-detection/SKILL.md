@@ -32,6 +32,10 @@ Detects Pattern P15 trigger events from telemetry.
    - `DONE: aiml`: show the path of `.aiml/p15-trigger-event.json` and the one-line summary from `.aiml/handoff.json`.
    - Any other last line: show the reply to the person, and stop.
 
+## A reply in a later turn
+
+When a later message is not a typed command, and it gives the missing path or asks to run this skill again, reply only with this line, with each value that the person gave in its place: "Type `/aiml:p15-trigger-detection --input <path>` to continue." Start no script and no helper, and write no file, because the grants of this skill end with the turn of its typed command.
+
 ## What it does
 
 Reads an `amplifier-telemetry-input.json` v1.1.0 file (cost amplifiers, optional `quality_metrics[]`, and `contractual_thresholds`). Optionally reads a history file (an array of v1.1.0 inputs for the cost-rate baseline). Resolves each threshold in this order: the command line, the input top level, the entry itself, then an error. Writes `.aiml/p15-trigger-event.json`. The schemas are `schemas/amplifier-telemetry-input.schema.json` and `schemas/p15-trigger-event.schema.json` in the plugin folder.

@@ -27,6 +27,10 @@ Turns raw cost-per-interaction samples into a baseline for each archetype.
    - `DONE: aiml`: show the path of `.aiml/archetype-baseline-telemetry.json` and the one-line summary from `.aiml/handoff.json`.
    - Any other last line: show the reply to the person, and stop.
 
+## A reply in a later turn
+
+When a later message is not a typed command, and it gives the missing path or asks to run this skill again, reply only with this line, with each value that the person gave in its place: "Type `/aiml:archetype-baseline-telemetry --input <path>` to continue." Start no script and no helper, and write no file, because the grants of this skill end with the turn of its typed command.
+
 ## What it does
 
 Reads an `archetype-cost-samples.json` v1.0.0 file (raw `cost_samples[]` for each archetype, the measurement window, and the telemetry source). Computes the median baseline cost-per-interaction for each archetype. Writes `.aiml/archetype-baseline-telemetry.json`. The schemas are in the folder `schemas/` of the plugin: `archetype-cost-samples.schema.json` (input) and `archetype-baseline-telemetry.schema.json` (output).

@@ -31,6 +31,10 @@ Use it when you have **measured** per-amplifier P75 and P95 multipliers from you
    - `DONE: aiml`: show the path of `.aiml/cost-amplifier-readout.json` and the one-line summary from `.aiml/handoff.json`.
    - Any other last line: show the reply to the person, and stop.
 
+## A reply in a later turn
+
+When a later message is not a typed command, and it gives the missing path or asks to run this skill again, reply only with this line, with each value that the person gave in its place: "Type `/aiml:cost-amplifier-readout <path>` to continue." Start no script and no helper, and write no file, because the grants of this skill end with the turn of its typed command.
+
 ## Input format
 
 See `schemas/amplifier-telemetry-input.schema.json` in the plugin folder. A small sample is `tests/fixtures/agentic-pricing/sample-input.json` in the same folder.
