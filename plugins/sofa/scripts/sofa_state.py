@@ -42,7 +42,7 @@
 # `gate start` needs `lease check` (exit 3 else) and writes a `started` row with the holder and the generation.
 # `gate end --result pass|fail|uncertain [--detail]` ends a started row of the caller only (exit 3 for no row, a row of another holder, or an ended row); `--detail` is 1 line of at most 300 characters with no token form (exit 2 else).
 # `gate get [--json]` prints `pass`, `fail`, `uncertain`, `running` (a started row of the live holder of the merge lease, of its generation), `unfinished` (any other started row) or `none`, and exits 0 only for `pass`.
-# `prune` also removes gate results whose `started_at` is older than 14 days.
+# `prune` also removes gate results whose `started_at` is older than 14 days or than `--days`, the longer of the 2.
 # The request ledger (PLAN-STORY-680, ADR-0043): the table `request_keys (key, command, fingerprint, at)`.
 # `message log --request K`, `item trip --request K` and `item close` write 1 time for each key.
 # The key is the first 16 hex digits of the sha256 of the command, a zero byte and K.
@@ -5019,9 +5019,9 @@ def differences(con, a, read_rows, words):
 
 
 def cmd_prune(con, a):
-    """Remove heartbeats, messages and request keys older than N days, and gate results older than 14 days."""
+    """Remove heartbeats, messages and request keys older than N days, and gate results older than the longer of 14 and N days."""
     limit = (parse_iso(a.at) - timedelta(days=a.days)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    gate_limit = (parse_iso(a.at) - timedelta(days=GATE_KEEP_DAYS)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    gate_limit = (parse_iso(a.at) - timedelta(days=max(a.days, GATE_KEEP_DAYS))).strftime("%Y-%m-%dT%H:%M:%SZ")
     with con:
         con.execute("DELETE FROM heartbeats WHERE at < ?", (limit,))
         con.execute("DELETE FROM messages WHERE at < ?", (limit,))
@@ -10438,7 +10438,7 @@ def build_parser():
     sp.add_argument("--json", action="store_true")
 
     sp = leaf(top, "prune", cmd_prune, "remove heartbeats, messages and request keys older than N days, gate results older "
-              "than 14 days, and the checkpoints, the ended effects and the closed attempts of closed work orders "
+              "than the longer of 14 and N days, and the checkpoints, the ended effects and the closed attempts of closed work orders "
               "older than N days")
     sp.add_argument("--days", required=True, type=int)
     return p
