@@ -122,7 +122,7 @@
 # Rule of change: a new key, section or field keeps `schema_version`; a removed or renamed key or a changed type adds 1; a reader ignores an unknown key.
 # A story that adds a key, a section or a field to `build_snapshot` adds its place to `SNAPSHOT_LAYOUT` in the same change (a missing place only makes the guard search that key).
 #
-# `sofa-state usage scan --name <station> [--id <session id>]` (STORY-445, spec `docs/superpowers/specs/2026-11-25-STORY-445-the-team-store-records-the-token-usage-of-each-session-and-each-work-order-design.md`): writes each priced API call of the Claude Code session logs of a station to `usage_calls`, 1 row for each message id, and 1 row for each advisor entry of a message (the largest count of each kind wins), with the model, the 4 token counts, the time and the work order of the station (its started work order that was updated last, when the call is not older than it; else no work order, the overhead of the line).
+# `sofa-state usage scan --name <station> [--id <session id>]` (STORY-445, spec `docs/superpowers/specs/2026-11-25-STORY-445-the-team-store-records-the-token-usage-of-each-session-and-each-work-order-design.md`): writes each priced API call of the Claude Code session logs of a station to `usage_calls`, 1 row for each message id (the largest count of each kind wins), with the model, the 4 token counts, the time and the work order of the station (its started work order that was updated last, when the call is not older than it; else no work order, the overhead of the line).
 # The logs are `<CLAUDE_CONFIG_DIR or ~/.claude>/projects/*/<id>.jsonl` and `<id>/subagents/*.jsonl` for each id of `usage_logs` (`SOFA_LOGS_DIR` in the tests).
 # `session upsert` and `--id` add the ids, so a restart keeps the earlier logs.
 # `usage_files` keeps the read offset of each log by the sha256 of its path, so a scan reads only new full lines, and a shorter log is read again.
@@ -137,15 +137,9 @@
 # While such logs wait, the scan prints a second line, `usage scan: <k> logs wait for the back-fill`.
 # Operator step, before a reader uses the sides of a story whose work ran before the update: for each station of the story, run `sofa-state usage scan --name <station>` until it prints no second line.
 # The rename of a row also changes `usage_children.item`, `usage_children.job` and `usage_children.session`.
-# PLAN-STORY-822 (spec `docs/superpowers/specs/2026-12-05-PLAN-STORY-822-the-usage-scan-records-each-advisor-call-design.md`): an advisor call is an entry of `message.usage.iterations` with the `type` `advisor_message`; the top-level usage of the line leaves it out.
-# The scan writes 1 row of `usage_calls` for each such entry, with the key `<message id>#advisor-<n>` (`<n>` counts only the advisor entries of the list, from 1), the `model` of the entry (null when it has none), and the `session`, `item`, `job` and `at` of the parent row of the message id when the store has it, else the values that the scan gives the parent call.
-# All the input tokens of the entry (`input_tokens`, `cache_read_input_tokens`, `cache_creation_input_tokens`) go into `input`, the `output_tokens` into `output`, and the cache columns are 0, so the cost is the full input price of the advisor model.
-# A `<synthetic>` line, a line with no message id or usage, and an `iterations` value that is not a list give no advisor row.
-# The column `usage_files.advisor` is 1 when the advisor rows of the log are written; a new log row gets 1.
-# The back-fill reads a log with `children` or `advisor` with no value 1 time, and writes the missing starts and the missing advisor rows, never a plain call.
-# The line `usage scan: <n> new calls ...` counts the new advisor rows of the live scan, and not the back-filled rows.
-# Limit: a log that is deleted before its back-fill cannot give its advisor calls, and nothing shows it.
-# Operator step after the update: for each name of `sofa-state session list --json`, run `SOFA_BACKFILL_SECONDS=600 sofa-state usage scan --name <name>` until it prints no second line.
+# PLAN-STORY-1371: the scan records no advisor call (D-13457). The rows that a scan of an earlier version wrote (PLAN-STORY-822) stay in `usage_calls`: the key is `<message id>#advisor-<n>`, `input` has all the input tokens, and the cache columns are 0.
+# The cost of the advisor calls of a session that still uses the advisor is in no row, and nothing shows it.
+# An older store has the column `usage_files.advisor`. No code reads or writes it.
 #
 # `sofa-state merge scan|events|report` (PLAN-STORY-972, spec `docs/superpowers/specs/2026-12-08-PLAN-STORY-972-merger-events-design.md`): telemetry of the merger only; no command of this group changes `merge_lease`, `gate_results` or the merge flow.
 # `merge_events` is append-only: each write is `INSERT OR IGNORE` by `key`, and `prune` keeps it.
@@ -202,7 +196,7 @@
 # `sofa-state walk --id <id> [--messages] [--config <file>] [--json]` and `walk --summary --id <id> ...` (PLAN-STORY-1096): the read of `/sofa:review`, read-only (`run_read_only`). A step is 1 work order: the `<story>-*` rows and the `PR-<n>-*` and audit rows of their PRs, matched by ID; the roadmap row is the header. A hand-over is a `trips` row. The kind `work` is only for a `<story>-` row that is no build work order. The cost uses the attribution of `--sides` (`call_order`), and an unpriced call is never 0 USD. `--messages` adds the headers of a text match of the subject.
 # `usage scan` writes the key `usage.scanned.<station>` (the `--name`, a session name, not a role) with `--at` in its last transaction; `walk` shows it next to each cost, else `no scan time recorded`.
 # The text form prints `  missing_child_logs: <n>` and, when `<n>` is above 0, `  usd and tokens are a lower bound (missing subagent logs: <n>)`.
-# An advisor row (PLAN-STORY-822) is a call of its side, at the full input price of its model; an advisor model with no price is unpriced, never 0.
+# An advisor row that is in the store (PLAN-STORY-822; the scan writes no new one) is a call of its side, at the full input price of its model; an advisor model with no price is unpriced, never 0.
 # The end of a side (`ended_at`, PLAN-STORY-771) is the largest close time of its `build` and `review` work orders, and only when each of them is closed: the close time of 1 work order is the `at` of its last `item_history` row that goes to a closed state from an open state (`close_times`); a change from 1 closed state to another is not a close, and a closed work order with no such row keeps its `updated_at`.
 # The `audit` of a side (PLAN-STORY-772) has 1 entry for each key `audit.PR-<n>.<role>` of each PR of the side, with the JSON key `PR-<n>.<role>` and the text line `  audit PR-<n> <role>: <b> blocking, <nb> non-blocking`.
 # The `defects` of a side, `review_defects` and `hitl_wait_hours` also count the rows whose `story` is exactly `PR-<n>` for a build PR of the story (`build_prs`), with `NOT_VOIDED`.
@@ -706,8 +700,6 @@ def open_db(path):
     add_column(con, "usage_calls", "inference_geo", "TEXT")
     # 1 when the subagent starts of the log are in usage_children (PLAN-STORY-823, the back-fill).
     add_column(con, "usage_files", "children", "INTEGER")
-    # 1 when the advisor rows of the log are in usage_calls (PLAN-STORY-822, the back-fill).
-    add_column(con, "usage_files", "advisor", "INTEGER")
     # The agent id of a call of a subagent log, and the agent type of a subagent (ADR-0039, CONSTRAINT-15): the
     # cost of each role of a story station (`story cost`).
     add_column(con, "usage_calls", "agent_id", "TEXT")
@@ -3520,35 +3512,20 @@ def log_start(d, default_at):
     return agent, log_time(d.get("timestamp"), default_at)
 
 
-def line_calls(d, default_at):
-    """The calls of the log line D: its plain call, then 1 call for each advisor entry (PLAN-STORY-822, design 1).
-
-    Each call is (message id, model, {column: count}, at, parent message id or None). A line with no message id or
-    usage, or with the model <synthetic>, gives no call. An advisor entry is an object of usage.iterations with the
-    type advisor_message; its key is <message id>#advisor-<n>, and all its input tokens go into input (design 2)."""
+def line_call(d, default_at):
+    """The call (message id, model, {column: count}, at) of the log line D, or None. A line with no message id or
+    usage, or with the model <synthetic>, gives no call."""
     m = d.get("message") if isinstance(d, dict) else None
     usage = m.get("usage") if isinstance(m, dict) else None
     mid, model = (m.get("id"), m.get("model")) if isinstance(m, dict) else (None, None)
     if not isinstance(usage, dict) or not isinstance(mid, str) or not mid or model == NO_CALL_MODEL:
-        return []
-    at = log_time(d.get("timestamp"), default_at)
+        return None
     counts = usage_counts(usage)
     hour = (usage.get("cache_creation") or {}).get("ephemeral_1h_input_tokens") \
         if isinstance(usage.get("cache_creation"), dict) else None
     counts["cache_write_1h"] = min(hour, counts["cache_write"]) if type(hour) is int and hour >= 0 else 0
-    geo = premium(usage.get("inference_geo"))
-    counts["speed"], counts["inference_geo"] = premium(usage.get("speed")), geo
-    calls = [(mid, model if isinstance(model, str) else None, counts, at, None)]
-    iterations = usage.get("iterations")
-    entries = [e for e in iterations if isinstance(e, dict)] if isinstance(iterations, list) else []
-    for n, entry in enumerate((e for e in entries if e.get("type") == "advisor_message"), 1):
-        c = usage_counts(entry)
-        advisor = entry.get("model")
-        calls.append((f"{mid}#advisor-{n}", advisor if isinstance(advisor, str) and advisor else None,
-                      {"input": c["input"] + c["cache_read"] + c["cache_write"], "output": c["output"],
-                       "cache_read": 0, "cache_write": 0, "cache_write_1h": 0, "speed": None,
-                       "inference_geo": geo}, at, mid))
-    return calls
+    counts["speed"], counts["inference_geo"] = premium(usage.get("speed")), premium(usage.get("inference_geo"))
+    return mid, model if isinstance(model, str) else None, counts, log_time(d.get("timestamp"), default_at)
 
 
 def usage_counts(usage):
@@ -3556,28 +3533,23 @@ def usage_counts(usage):
     return {col: (v if type(v) is int and v >= 0 else 0) for col, key in USAGE_COUNTS.items() for v in [usage.get(key)]}
 
 
-def read_old(path, end, default_at, starts, advisors):
-    """The subagent starts (when STARTS) and the advisor calls (when ADVISORS) in the full lines of the log PATH from
-    byte 0 to END, in 1 read of the file (the back-fill of PLAN-STORY-823 and PLAN-STORY-822, design 3)."""
+def read_old(path, end, default_at):
+    """The subagent starts in the full lines of the log PATH from byte 0 to END (the back-fill of PLAN-STORY-823)."""
     with open(path, "rb") as f:
         data = f.read(end)
     data = data[:data.rfind(b"\n") + 1]
-    found, calls = [], []
+    found = []
     for line in data.splitlines():
-        want_start = starts and b'"agentId"' in line
-        want_advisor = advisors and b'"advisor_message"' in line
-        if not (want_start or want_advisor):
+        if b'"agentId"' not in line:
             continue
         try:
             d = json.loads(line)
         except ValueError:
             continue
-        start = log_start(d, default_at) if want_start else None
+        start = log_start(d, default_at)
         if start:
             found.append(start)
-        if want_advisor:
-            calls += [c for c in line_calls(d, default_at) if c[4] is not None]
-    return found, calls
+    return found
 
 
 def read_calls(path, offset, default_at, starts=None):
@@ -3585,7 +3557,7 @@ def read_calls(path, offset, default_at, starts=None):
 
     A half-written last line stays for the next scan. A file that is shorter than OFFSET was cut or replaced, so it is
     read again from 0 (the message id keeps each call 1 time). A line that is not JSON, or has no message id or usage,
-    is skipped. Return (calls, offset); each call is a call of line_calls."""
+    is skipped. Return (calls, offset); each call is a call of line_call."""
     with open(path, "rb") as f:
         size = os.fstat(f.fileno()).st_size
         if size < offset:
@@ -3602,7 +3574,9 @@ def read_calls(path, offset, default_at, starts=None):
         start = log_start(d, default_at) if starts is not None else None
         if start:
             starts.append(start)
-        calls += line_calls(d, default_at)
+        call = line_call(d, default_at)
+        if call:
+            calls.append(call)
     return calls, offset + end
 
 
@@ -3669,10 +3643,8 @@ def cmd_usage_scan(con, a):
         for key, calls, end, starts, path in found:
             write_starts(con, a.name, starts, agents, item_job, types)
             agent = log_agent(path)
-            for mid, model, counts, at, parent in calls:
-                session, (item, job) = a.name, item_job(at)
-                if parent is not None:
-                    session, item, job, at = parent_values(con, parent, session, item, job, at)
+            for mid, model, counts, at in calls:
+                item, job = item_job(at)
                 new += con.execute("SELECT 1 FROM usage_calls WHERE message_id = ?", (mid,)).fetchone() is None
                 con.execute("""
                     INSERT INTO usage_calls (message_id, session, item, model, input, output, cache_read, cache_write, at,
@@ -3688,8 +3660,8 @@ def cmd_usage_scan(con, a):
                         speed = COALESCE(excluded.speed, usage_calls.speed),
                         inference_geo = COALESCE(excluded.inference_geo, usage_calls.inference_geo),
                         agent_id = CASE WHEN excluded.agent_id IS NULL THEN NULL ELSE usage_calls.agent_id END
-                """, dict(mid=mid, session=session, item=item, model=model, at=at, job=job, agent=agent, **counts))
-            con.execute("INSERT INTO usage_files (file, offset, children, advisor) VALUES (?, ?, 1, 1) "
+                """, dict(mid=mid, session=a.name, item=item, model=model, at=at, job=job, agent=agent, **counts))
+            con.execute("INSERT INTO usage_files (file, offset, children) VALUES (?, ?, 1) "
                         "ON CONFLICT(file) DO UPDATE SET offset = MAX(usage_files.offset, excluded.offset)", (key, end))
         con.executemany("UPDATE usage_children SET found = 1 WHERE agent_id = ? AND found = 0",
                         [(agent,) for agent in sorted(agents)])
@@ -3704,41 +3676,26 @@ def cmd_usage_scan(con, a):
         con.rollback()
         raise
     print(f"usage scan: {new} new calls from {len(found)} logs")
-    # The back-fill (PLAN-STORY-823 and PLAN-STORY-822, design 3): the starts and the advisor rows in the part of a log
-    # that a scan read before usage_children or the advisor rows were there. 1 read of the file does both.
+    # The back-fill (PLAN-STORY-823, design 3): the starts in the part of a log that a scan read before usage_children
+    # was there.
     limit = backfill_seconds()
     waiting, done = 0, 0
     for key, _, _, _, path in found:
-        row = con.execute("SELECT offset, children, advisor FROM usage_files WHERE file = ?", (key,)).fetchone()
-        if row is None or (row["children"] is not None and row["advisor"] is not None) or not row["offset"]:
+        row = con.execute("SELECT offset, children FROM usage_files WHERE file = ?", (key,)).fetchone()
+        if row is None or row["children"] is not None or not row["offset"]:
             continue
         if done and time.monotonic() - began >= limit:
             waiting += 1
             continue
         try:
-            starts, advisors = read_old(path, row["offset"], a.at, row["children"] is None, row["advisor"] is None)
+            starts = read_old(path, row["offset"], a.at)
         except OSError:
             waiting += 1
             continue
         con.execute("BEGIN IMMEDIATE")
         try:
             write_starts(con, a.name, starts, agents, item_job, types)
-            for mid, model, counts, at, parent in advisors:
-                item, job = item_job(at)
-                session, item, job, at = parent_values(con, parent, a.name, item, job, at)
-                con.execute("""
-                    INSERT INTO usage_calls (message_id, session, item, model, input, output, cache_read, cache_write, at,
-                                             job, cache_write_1h, speed, inference_geo, agent_id)
-                    VALUES (:mid, :session, :item, :model, :input, :output, :cache_read, :cache_write, :at, :job,
-                            :cache_write_1h, :speed, :inference_geo, :agent)
-                    ON CONFLICT(message_id) DO UPDATE SET
-                        input = MAX(usage_calls.input, excluded.input),
-                        output = MAX(usage_calls.output, excluded.output),
-                        inference_geo = COALESCE(excluded.inference_geo, usage_calls.inference_geo),
-                        agent_id = CASE WHEN excluded.agent_id IS NULL THEN NULL ELSE usage_calls.agent_id END
-                """, dict(mid=mid, session=session, item=item, model=model, at=at, job=job, agent=log_agent(path),
-                          **counts))
-            con.execute("UPDATE usage_files SET children = 1, advisor = 1 WHERE file = ?", (key,))
+            con.execute("UPDATE usage_files SET children = 1 WHERE file = ?", (key,))
             con.commit()
         except BaseException:
             con.rollback()
@@ -3746,13 +3703,6 @@ def cmd_usage_scan(con, a):
         done += 1
     if waiting:
         print(f"usage scan: {waiting} logs wait for the back-fill")
-
-
-def parent_values(con, parent, session, item, job, at):
-    """The session, item, job and time of an advisor row: those of the usage_calls row of its PARENT message id when
-    the store has it, else the given values of the scan (PLAN-STORY-822, design 1 and 3, and the build note)."""
-    row = con.execute("SELECT session, item, job, at FROM usage_calls WHERE message_id = ?", (parent,)).fetchone()
-    return (row["session"], row["item"], row["job"], row["at"]) if row is not None else (session, item, job, at)
 
 
 def backfill_seconds():

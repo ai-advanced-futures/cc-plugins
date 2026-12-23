@@ -62,7 +62,10 @@ A bullet is the spec of one script or of one area of `sofa-state`.
   The key `usage` gets `streams`, `roles` (the calls of the role rule), `charges` (the calls of each rule and stream), `not_tied` and `state` (`measured` or `not measured`).
   No job subject goes into the snapshot.
   An item rename changes `usage_calls.job` too.
-  An advisor row (PLAN-STORY-822) is a call, and goes to the stream of its work order as each call.
+  The usage scan records no advisor call (PLAN-STORY-1371).
+  An advisor row that an earlier version of sofa wrote (its key is `<message id>#advisor-<n>`) stays a call, and goes to the stream of its work order as each call.
+  The advisor calls of a session that still uses the advisor are in no row and no figure, and nothing shows it (D-13457).
+  This holds before Claude Code turns the advisor off, and after it with `CLAUDE_CODE_ENABLE_DEPRECATED_ADVISOR=1`.
 - `sofa-floor`: (notes: the NOTES block at the top of the file)
 - The history of each work order (STORY-446, spec `docs/superpowers/specs/2026-11-26-STORY-446-the-team-store-keeps-the-history-of-each-work-order-and-a-bug-work-type-design.md`): `item set` adds 1 row of `item_history` (item, old state, new state, time, role) when it makes a row or changes its state, in its write transaction; the role is the role of the caller, else of the holder.
   `item set --type` sets `items.work_type` (`feature`, `bug`, `issue`, `operations`; another word exits 2, an empty value gives the work type of the id, STORY-461).
