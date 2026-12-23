@@ -31,21 +31,29 @@
 # $XDG_DATA_HOME/../bin, ~/.local/bin, $CARGO_HOME/bin or ~/.cargo/bin,
 # /opt/homebrew/bin, /usr/local/bin), then a python3 that is 3.11 or newer and
 # has pyyaml and jsonschema.
+#
+# The hook reads and writes JSON with jq, then python3, then the runner above.
+# With none of them, it says nothing.
 set -uo pipefail
+# UTF-8 in each step: bash keeps the bytes of the input in the locale C, and a
+# script of the hook writes UTF-8 also on Windows, where the code page is not
+# UTF-8. Python with -I ignores PYTHONUTF8, so json_get uses bytes.
+export LC_ALL=C PYTHONUTF8=1
 
+# json_get JQ_PATH PYTHON_CODE: a value of the JSON on stdin, or nothing. It
+# uses jq, or the Python command of the array json_python when that is not
+# empty, and it fails when that program fails. It removes each CR, because a
+# jq on Windows writes CRLF.
 json_get() {
-  if command -v jq >/dev/null 2>&1; then
-    jq -r "$1 // empty" 2>/dev/null
+  local out
+  if [ "${#json_python[@]}" = 0 ]; then
+    out="$(jq -r "$1 // empty" 2>/dev/null)" || return 1
   else
-    python3 -I -c "
-import json, sys
-try:
-    d = json.load(sys.stdin)
-    print($2 or '')
-except Exception:
-    print('')
-" 2>/dev/null
+    out="$("${json_python[@]}" -I -c "import json, sys
+d = json.load(sys.stdin.buffer)
+sys.stdout.buffer.write(str($2 or '').encode())" 2>/dev/null)" || return 1
   fi
+  printf '%s' "${out//$'\r'/}"
 }
 
 # pick_runner PYTHON: fill the array runner with the command that starts a
@@ -77,9 +85,32 @@ pick_runner() {
   return 1
 }
 
-input="$(cat)"
-tool="$(printf '%s' "$input" | json_get '.tool_name' 'd.get("tool_name")')"
+# hook_runner: pick_runner, and uv starts in the folder of the plugin. In the
+# folder of the session, uv takes the interpreter of a .venv, a
+# .python-version or a uv setting there or in a parent, so a repository could
+# run its own program (PLAN-SECURITY-77).
+hook_runner() {
+  pick_runner "${KNOWLEDGE_PYTHON:-}" || return 1
+  if [ "${runner[1]:-}" = run ]; then runner+=(--directory "$plugin_root"); fi
+}
+
 plugin_root="${CLAUDE_PLUGIN_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
+
+# The first read finds the program for JSON: jq, then python3, then the runner.
+# A program counts only when it exits 0, because the python3 of the Microsoft
+# Store is on PATH and fails.
+input="$(cat)"
+json_python=()
+read_tool() { tool="$(json_get '.tool_name' 'd.get("tool_name")' <<<"$input")"; }
+if ! read_tool; then
+  json_python=(python3)
+  if ! read_tool; then
+    hook_runner || exit 0
+    json_python=("${runner[@]}")
+    if [ "${runner[1]:-}" = run ]; then json_python+=(--no-project python); fi
+    read_tool || exit 0
+  fi
+fi
 save="$plugin_root/scripts/knowledge_graph.py"
 general="$plugin_root/scripts/knowledge.py"
 
@@ -87,9 +118,12 @@ case "$tool" in
   Write|Edit)
     path="$(printf '%s' "$input" | json_get '.tool_input.file_path' 'd.get("tool_input", {}).get("file_path")')"
     [ -n "$path" ] || exit 0
-    case "$path" in /*) ;; *) path="$PWD/$path" ;; esac
+    # Claude Code on Windows gives C:\a\b, also in Git Bash.
+    case "$path" in [A-Za-z]:[\\/]*) path="${path//\\//}" ;; /*) ;; *) path="$PWD/$path" ;; esac
     dir="$(cd "$(dirname "$path")" 2>/dev/null && pwd -P)" || exit 0
     root="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)" || exit 0
+    # On Windows, git prints C:/a and pwd prints /c/a. The 2 paths need 1 form.
+    root="$(cd "$root" 2>/dev/null && pwd -P)" || exit 0
     [ -f "$root/.claude/knowledge.json" ] || exit 0
     ;;
   *) exit 0 ;;
@@ -101,7 +135,7 @@ case "$dir/" in "$bundle_dir/"*) ;; *) exit 0 ;; esac
 changed="${dir#"$root"}/$(basename "$path")"
 changed="${changed#/}"
 
-if ! pick_runner "${KNOWLEDGE_PYTHON:-}"; then
+if ! hook_runner; then
   printf '{"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": "%s"}}\n' \
     "knowledge hook: the regen and the checks did not run, because no uv and no python3 3.11 or newer with pyyaml and jsonschema was found. Install uv, or put its folder on PATH (for example /opt/homebrew/bin or ~/.local/bin), then run knowledge_graph.py regen and knowledge_graph.py check."
   exit 0
@@ -197,12 +231,13 @@ fi
 [ -n "$notes" ] || exit 0
 context="The knowledge checks gave notes after the change:
 $notes"
-if command -v jq >/dev/null 2>&1; then
+if [ "${#json_python[@]}" = 0 ]; then
   jq -cn --arg c "$context" '{hookSpecificOutput: {hookEventName: "PostToolUse", additionalContext: $c}}'
 else
-  python3 -I -c '
+  printf '%s' "$context" | "${json_python[@]}" -I -c '
 import json, sys
-print(json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": sys.argv[1]}}))
-' "$context"
+text = sys.stdin.buffer.read().decode("utf-8", "replace")
+print(json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": text}}))
+'
 fi
 exit 0

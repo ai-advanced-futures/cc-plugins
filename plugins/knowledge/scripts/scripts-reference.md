@@ -6,7 +6,7 @@ This file holds the detail of each script in this folder. `CLAUDE.md` of this fo
 
 The code that works across graphs: the registry, links, the remote cache, navigation, the general check, forget, and remote writes. Each module in `knowledgelib/` adds its commands with a `register(sub)` function.
 
-- `brain-root --graph NAME` prints the plugin root of the brain of a graph, after the checks of `knowledgelib/probe.py`: a name and a path of the right form, a pair of `BRAINS`, an install place.
+- `brain-root --graph NAME` prints the plugin root of the brain of a graph, after the search of `plugin_finder.py` and the checks of `knowledgelib/probe.py`: a name and a path of the right form, a pair of `BRAINS`, an install place.
 - `brain-check --graph NAME` runs the `check` of the save code of each named graph after the same checks.
   - For a graph with no brain check, it gives one `SKIP: brain-check` line and exit 1.
   - It does the same for a graph whose manifest has a `plugin` or a `save_code` that is not text. The line names the graph and the field.
@@ -45,9 +45,13 @@ The local search of the `ask` and `ponder` skills. Standard library only, so the
 
 ## Other scripts
 
+- `plugin_finder.py <name> <probe path> [--project <folder>]... [--no-cache]` finds the root of another plugin, with no `bash` and no `python3` on `PATH`. Its header gives the order of the places.
+  - Exit 0: stdout has the root. Exit 1: stdout has 1 line with each place and why it gave no plugin.
+  - Exit 2: the use is not valid. Exit 3: no place gave the plugin, and the script could not read 1 or more of the places (for example, it has no permission). In these 2 cases, stderr has the cause and the plugin can be installed.
+  - A place that it cannot read does not stop the search: a later place can give the plugin (exit 0).
 - `scaffold.py` writes the files of a new knowledge graph and the router block in CLAUDE.md.
 - `knowledge_branch.py` keeps the generic graph on its own branch (the registry key `branch`), standard library only. The hooks run `session`, `sync --hook-input` and `stop`. `learn` and `forget` run `begin` first and `save` last. `setup` runs `migrate` or `keep`. Its NOTES block gives each command and exit code.
-- `claude_md_router.py` is the router writer, `probe-plugin.sh` is the plugin finder, and `gen-schema.sh` is the schema generator.
+- `claude_md_router.py` is the router writer, `probe-plugin.sh` is the plugin finder that needs `bash` and `python3`, and `gen-schema.sh` is the schema generator.
 
 ## Callers
 
