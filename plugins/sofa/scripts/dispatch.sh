@@ -90,6 +90,14 @@
 # start. A failure of one of the 2 gives a warning and stops no start. A resume and a dry run write no mark.
 # DISPATCH_SOFA_STATE names another command in tests.
 #
+# The station brief (PLAN-STORY-1307, and for each role since 2026-12-22): on a fresh start, the script runs
+# `story-station brief`, and puts the brief of docs/adlc.md between the lines <adlc_brief> and </adlc_brief> before the
+# prompt of the caller. The session then does not read the full file at start. With --write, the same command writes the
+# folder <main folder>/.sofa/briefs/<hash>; a dry run writes no file. A brief that cannot be made or written (exit 3, or
+# each other exit for a role that is not story-station) gives 1 warning line and a start with no brief: the session
+# reads the full file. A fault of the brief must not stop the restarts of a team. A resume gets no brief, because the
+# conversation of the session has it. DISPATCH_STORY_STATION names another command in tests.
+#
 # A story station (ADR-0039): --story <story id> is valid only with --role
 # story-station, and not with --resume or --free-name. --role story-station with
 # --resume exits 2 and starts no session (issue 4506). A fresh start of
@@ -98,9 +106,9 @@
 # PreToolUse hook entry, env.SOFA_STORY_STATION and env.SOFA_STORY, the plugins
 # of the row `Story station plugins off`, autoMemoryEnabled false and
 # skillListingBudgetFraction 0.002 to the --settings value), then
-# `story-station brief` with no --write (PLAN-STORY-1307: the station brief of
-# docs/adlc.md; exit 3 gives 1 warning line and a start with no brief, each other
-# exit that is not 0 starts no session), then `story-station agents` (the
+# `story-station brief` with no --write (exit 3 gives 1 warning line and a start
+# with no brief, each other exit that is not 0 starts no session, because the
+# roles of the story need the folder), then `story-station agents` (the
 # --agents JSON of the 9 role subagents; with --main-folder <main folder>, so a
 # role prompt names the shared skills of its role in the main folder and the
 # title of each team rule), then `story-station check --main-folder <main
@@ -114,8 +122,7 @@
 # <main folder>/.sofa/briefs/<hash>, before the stop of an older session: a
 # failure, or a brief that is not the brief of the prompt (docs/adlc.md changed
 # during the start), starts no session and stops no session (exit 2). Each other
-# role gets no --agents value, no brief and no hook entry.
-# DISPATCH_STORY_STATION names another command in tests.
+# role gets no --agents value and no hook entry.
 # A stopped story station gets a fresh start with the same --story: the new
 # session continues from the store rows of the story.
 #
@@ -679,19 +686,22 @@ print(json.dumps(s, separators=(",", ":")))' "$settings" "$name")" || fail "coul
   # A story station (ADR-0039): the hook entry and the env values in --settings, the
   # --agents JSON of the 9 role subagents, and a check of both before the start.
   agents_json=''
+  story_cmd="${DISPATCH_STORY_STATION:-$(cd "$(dirname "$0")" && pwd)/story-station}"
   if [ -n "$story" ]; then
-    story_cmd="${DISPATCH_STORY_STATION:-$(cd "$(dirname "$0")" && pwd)/story-station}"
     settings="$("$story_cmd" settings --settings "$settings" --story="$story" --adlc "$adlc")" || fail "story-station settings failed for story $story; no session started"
-    # PLAN-STORY-1307: the station brief. Exit 3: docs/adlc.md has no form that the code can use; 1 warning
-    # line, and the station starts with no brief and reads the full file. Each other exit that is not 0 starts
-    # no session. The folder is written after the dry-run exit, below.
-    brief_rc=0
-    brief="$("$story_cmd" brief --adlc "$adlc" --main-folder "$top")" || brief_rc=$?
-    case "$brief_rc" in
-      0) ;;
-      3) brief=''; echo "dispatch.sh: warning: story-station brief exit 3 (the line above gives the cause); the station starts with no brief and reads the full file" >&2 ;;
-      *) fail "story-station brief failed for $adlc (exit $brief_rc); no session started" ;;
-    esac
+  fi
+  # The station brief of each role. A story station writes the folder after the dry-run exit, below: `agents` names the
+  # same folder, so the write there proves that docs/adlc.md did not change between the 2 commands.
+  brief_write=()
+  [ -n "$story" ] || [ "$dry_run" -eq 1 ] || brief_write=(--write)
+  if brief="$("$story_cmd" brief --adlc "$adlc" --main-folder "$top" ${brief_write[@]+"${brief_write[@]}"})"; then
+    prompt="<adlc_brief>"$'\n'"$brief"$'\n'"</adlc_brief>"$'\n'"$prompt"
+  else
+    brief_rc=$?
+    [ -z "$story" ] || [ "$brief_rc" -eq 3 ] || fail "story-station brief failed for $adlc (exit $brief_rc); no session started"
+    echo "dispatch.sh: warning: story-station brief exit $brief_rc (the line above gives the cause); the session starts with no brief and reads the full file" >&2
+  fi
+  if [ -n "$story" ]; then
     agents_json="$("$story_cmd" agents --adlc "$adlc" --main-folder "$top")" || fail "story-station agents failed for $adlc; no session started"
     "$story_cmd" check --settings "$settings" --agents "$agents_json" --main-folder "$top" >&2 || fail "story-station check found a fault in the settings or the agents of story $story; no session started"
     # The first line of the prompt of a story station: the path of its role file. In the live run of 2026-12-14 the
@@ -700,7 +710,6 @@ print(json.dumps(s, separators=(",", ":")))' "$settings" "$name")" || fail "coul
     # is a file of the main folder.
     story_role="$(cd "$(dirname "$0")/.." && pwd)/references/roles/story-station.md"
     [ ! -f "$top/docs/adlc/roles/story-station.md" ] || story_role="$story_role, then $top/docs/adlc/roles/story-station.md"
-    [ -z "$brief" ] || prompt="<adlc_brief>"$'\n'"$brief"$'\n'"</adlc_brief>"$'\n'"$prompt"
     prompt="A hook checks each tool call of this session. Before your first Bash call, read your role file with the Read tool: $story_role. It lists your commands."$'\n'"$prompt"
   fi
   cmd+=(--settings "$settings")

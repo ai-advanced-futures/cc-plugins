@@ -15,6 +15,7 @@ This session is the launcher. It checks that the repository is ready, makes sure
 The skill folder is the root of the `sofa` plugin: two folders up from this file (`${CLAUDE_SKILL_DIR}/../..`). Find its absolute path once and use it as `<skill folder>`.
 
 - `templates/ADLC.md` — the current team definition. Each repository has its own copy in `docs/adlc.md`.
+- `templates/rules/` — the rule files of the team definition: the full text of the rules, 1 file for each type of action. Each repository has its own copy in `docs/adlc/rules/`.
 - `templates/MIGRATION.md` — how an older `docs/adlc.md` maps to the current template.
 - `references/roles/<role>.md` — the work of each role. Sessions read these files from the installed plugin, so a fix here reaches each repository.
 - `references/planning.md` — backend selection, Plan calls and claims, board publication, backup and restore, and legacy conversion.
@@ -26,9 +27,10 @@ The skill folder is the root of the `sofa` plugin: two folders up from this file
 - `commands/` — `/sofa:status`, `/sofa:floor`, `/sofa:request`, `/sofa:pause`, `/sofa:resume`, `/sofa:handoff`, `/sofa:stop`.
 - `scripts/dispatch.sh` — starts 1 session of 1 role from the roles table.
 - `scripts/sofa-state` — the state store CLI (`.sofa/state.db`).
-- `scripts/sofa-migration-check` — checks each changed line of a migrated `docs/adlc.md` against its step.
+- `scripts/sofa-migration-check` — checks each changed line of a migrated `docs/adlc.md` and its rule files against its step.
+- `scripts/sofa_rules_split.py` — moves the full text of the rules of an older `docs/adlc.md` into `docs/adlc/rules/`. A migration step runs it.
 - `hooks/register.tsx` — the mod: role colours, state store hooks, and the dashboard pane.
-- `<repo>/docs/adlc.md` and `<repo>/docs/adlc/roles/<role>.md` — the team of 1 repository. The retro changes them.
+- `<repo>/docs/adlc.md`, `<repo>/docs/adlc/rules/<file>.md` and `<repo>/docs/adlc/roles/<role>.md` — the team of 1 repository. The retro changes them.
 
 A change that all repositories need goes to `ai-advanced-futures/cc-plugins` as an issue, which the retro offers.
 
@@ -48,10 +50,10 @@ Read `<skill folder>/references/planning.md` and section 1 of `docs/adlc.md`. An
 
 ## Step 2 — Make `docs/adlc.md` meet the current template
 
-The result: `docs/adlc.md` and `docs/adlc/roles/` on `main` meet the current `templates/ADLC.md` and role files, and hold the values of this repository. `docs/adlc.md` meets the template when it has each migration step up to the version of the template. Its lines can differ from the lines of the template.
+The result: `docs/adlc.md`, `docs/adlc/rules/` and `docs/adlc/roles/` on `main` meet the current `templates/ADLC.md`, `templates/rules/` and role files, and hold the values of this repository. `docs/adlc.md` meets the template when it has each migration step up to the version of the template. Its lines can differ from the lines of the template.
 
 - If `docs/adlc.md` does not exist: tell the user to run `/sofa:setup`, which asks the setup questions and writes it. Stop.
-- If its `sofa-template-version` is lower than the template: update it with `templates/MIGRATION.md`. This preserves the selected backend; version 12 → 13 makes an absent backend explicitly `product`, not `plan`. The file already holds the setup answers; ask only for values marked `ask`. Tell the user what changes, and continue only after agreement, because the file is on `main` and each session reads it. Before the commit, run `<skill folder>/scripts/sofa-migration-check --repo <worktree> --map <file outside the repository>`, because a script that copies template lines also copies lines that no step names. It writes each change of `docs/adlc.md` to the map. For each change in the map, find the step of this update that names it, and write the step in `step` and the exact words of the step in `quote`. A step names a change when it gives the new text, or when it tells you to change, move, replace or remove the line or the section, table, paragraph or block that holds it. A step can name the line by its words, its title, a pattern or a description. When the quote does not show the text of the change, write in `why` how the step names it. When no step names the change, put back the old text in `docs/adlc.md`, and never write a `why` to keep it. Run the script again, and commit only when it exits 0. Copy the lines that it prints into the PR description. Tell the user which lines you put back, and ask no second agreement for them. Land it on `main` with a worktree, a PR and a squash merge. If live sessions of an older team exist (`ListAgents`), stop them before step 3. Do not run a Plan import or activation as part of this template update, because a template update preserves the selected backend.
+- If its `sofa-template-version` is lower than the template: update it with `templates/MIGRATION.md`. This preserves the selected backend; version 12 → 13 makes an absent backend explicitly `product`, not `plan`. The file already holds the setup answers; ask only for values marked `ask`. Tell the user what changes, and continue only after agreement, because the file is on `main` and each session reads it. Before the commit, run `<skill folder>/scripts/sofa-migration-check --repo <worktree> --map <file outside the repository>`, because a script that copies template lines also copies lines that no step names. It writes each change of `docs/adlc.md` and of the files of `docs/adlc/rules/` to the map. A line that only moved to another of these files is no change. For each change in the map, find the step of this update that names it, and write the step in `step` and the exact words of the step in `quote`. A step names a change when it gives the new text, or when it tells you to change, move, replace or remove the line or the section, table, paragraph or block that holds it. A step can name the line by its words, its title, a pattern or a description. When the quote does not show the text of the change, write in `why` how the step names it. When no step names the change, put back the old text in the file, and never write a `why` to keep it. Run the script again, and commit only when it exits 0. Copy the lines that it prints into the PR description. Tell the user which lines you put back, and ask no second agreement for them. Land it on `main` with a worktree, a PR and a squash merge. If live sessions of an older team exist (`ListAgents`), stop them before step 3. Do not run a Plan import or activation as part of this template update, because a template update preserves the selected backend.
 - If it meets the template: go to step 2.5.
 
 This update is the first change that the start makes. After it lands, pull `main` in the main folder, run the `sofa:readiness` skill again, and do the stop check of step 1 again, because the update can change an item.
@@ -83,9 +85,9 @@ When the state store has the GitHub App values, `dispatch.sh` gives each new ses
    Then write this start prompt to a temporary file, with the machine values of this step, and start the orchestrator from the main folder with `<skill folder>/scripts/dispatch.sh --adlc docs/adlc.md --role orchestrator --prompt-file <file>`:
 
    ```
-   You are the orchestrator of the <prefix> team. Load the skill sofa:station.
-   Then read docs/adlc.md on main, and your role files: <skill folder>/references/roles/orchestrator.md,
-   and docs/adlc/roles/orchestrator.md if it exists. Where they differ, the repository file wins.
+   You are the orchestrator of the <prefix> team. Load the skill sofa:station and do what it says at start.
+   Your role files: <skill folder>/references/roles/orchestrator.md, and docs/adlc/roles/orchestrator.md
+   if it exists. Where they differ, the repository file wins.
    Do the role "orchestrator" as written there. Start with "At start".
    Machine values: main folder <main folder>, skill folder <skill folder>, GitHub account <gh account>.
    Your store name is <prefix>-orchestrator. Use it in session upsert and in each --session and --from.

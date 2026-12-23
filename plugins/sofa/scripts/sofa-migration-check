@@ -1,16 +1,20 @@
 #!/usr/bin/env python3
 # NOTES
 # `sofa-migration-check --repo <worktree> --map <file> [--base <ref>] [--migration <file>]` (PLAN-STORY-1133, D-13199): the check of a migration of `docs/adlc.md` before its commit.
-# It compares `docs/adlc.md` of the ref (default `origin/main`) with the file of the worktree, and splits the difference into changes: 1 removed line, 1 added line, or 1 changed part of the words of a line. An empty line is no change.
-# The map file is JSON: 1 entry for each change, with `n`, `kind`, `line`, `to`, `old` and `new`, which the script writes, and `step`, `quote` and `why`, which the session writes. Each run writes the map again: it keeps the answers of a change that is still there, and drops the entry of a change that is gone. Keep the map outside the repository.
+# It compares `docs/adlc.md` and the files of `docs/adlc/rules/` of the ref (default `origin/main`) with the files of the worktree, and splits the difference into changes: 1 removed line, 1 added line, or 1 changed part of the words of a line. A line with no letter and no digit is no change.
+# A line that is the same in another of these files only moved: no word is lost, so it is no change. A line that moved and also changed is 1 changed line.
+# The lines that `sofa_rules_split.py` writes are no change either, but only when a step of this update names that script and the old file has no rule file.
+# The map file is JSON: 1 entry for each change, with `n`, `file`, `kind`, `line`, `to`, `old` and `new`, which the script writes, and `step`, `quote` and `why`, which the session writes. Each run writes the map again: it keeps the answers of a change that is still there, and drops the entry of a change that is gone. Keep the map outside the repository.
 # A change is open when it has no step, when its step is not a step of this update, when its quote is not in 1 numbered item of that step, or when the quote does not show the change and `why` is empty.
 # A quote shows an added or removed line when 1 of its texts in backticks or double quotation marks is in the line, or when the line is in the quote. It shows a changed part when the text is in the part, or when the text holds the part and is in the full old or new line.
 # The script cannot decide that a step names a change: it checks that the session gave a real quote for each one, and it prints each `why` for the pull request.
-# Exit 0: no change is open. Exit 1: 1 or more are open, or the file is not at the version of the last step. Exit 2: usage, or a file that cannot be read. It writes only the map file.
+# A rule of a rule file needs 1 line in section 2 with its number and the name of the file: no word is lost without it, but no session then knows the rule.
+# When a step of this update names `sofa_rules_split.py`, the new file must be split: after the update the version is higher, so no later update runs that step.
+# Exit 0: no change is open. Exit 1: 1 or more are open, the script of a step did not run, `docs/adlc.md` names a rule file that is not there, a rule of a rule file has no line in section 2, or the file is not at the version of the last step. Exit 2: usage, or a file that cannot be read. It writes only the map file.
 # END NOTES
-"""Check a migration of docs/adlc.md: each changed line has a migration step and a quote of that step.
+"""Check a migration of docs/adlc.md and its rule files: each changed line has a migration step and a quote of that step.
 
---repo DIR        the worktree with the migrated docs/adlc.md
+--repo DIR        the worktree with the migrated docs/adlc.md and docs/adlc/rules/
 --map FILE        the JSON map, outside the repository; the first run makes it
 --base REF        the ref with the old file (default: origin/main)
 --migration FILE  the migration steps (default: templates/MIGRATION.md of this plugin)
@@ -27,17 +31,17 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-ADLC = "docs/adlc.md"
+import sofa_rules_split
+from sofa_rules_split import ADLC, CHANGED, FOLDER, Bad, no_line, read_template, shape, written
+from story_station import rule_files
+
+SPLIT = "sofa_rules_split.py"
 MIN_QUOTE = 15   # characters of a quote: a shorter text is in many items
 MIN_SPAN = 5     # characters of a text in backticks that can show a change
 SAME_LINE = 0.5  # share of equal words that makes an old and a new line 1 changed line
 SHOWN = 40       # open changes that 1 run prints; the map holds all
 GAP = 3          # equal words between 2 changed parts that join them into 1 part
 ANSWERS = ("step", "quote", "why")
-
-
-class Bad(Exception):
-    """A usage error or a file that cannot be read (exit 2)."""
 
 
 def plain(text):
@@ -94,9 +98,9 @@ def pairs(old, new):
     return found
 
 
-def changes(old_text, new_text):
-    """Each change, in the order of the file: a dict with `kind`, `line` (the full line), `old`, `new` and, for words, `to` (the full new line)."""
-    old, new, found = old_text.splitlines(), new_text.splitlines(), []
+def changes(old, new):
+    """Each change between the lines of 1 file, in the order of the file: a dict with `kind`, `line` (the full line), `old`, `new` and, for words, `to` (the full new line)."""
+    found = []
     for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, old, new, autojunk=False).get_opcodes():
         if tag == "equal":
             continue
@@ -106,12 +110,60 @@ def changes(old_text, new_text):
             if i in same:
                 for before, after in word_parts(line, b[same[i]]):
                     found.append({"kind": "words", "line": line, "to": b[same[i]], "old": before, "new": after})
-            elif line.strip():
+            else:
                 found.append({"kind": "removed", "line": line, "old": line, "new": ""})
         for j, line in enumerate(b):
-            if j not in same.values() and line.strip():
+            if j not in same.values():
                 found.append({"kind": "added", "line": line, "old": "", "new": line})
     return found
+
+
+def less(a, b):
+    """The lines of A that B does not have, each one as many times as A has it more."""
+    return Counter(a) - Counter(b)
+
+
+def drop(lines, some):
+    """The lines without the lines of SOME (a list or a Counter), each one as many times as SOME has it."""
+    some, rest = Counter(some), []
+    for line in lines:
+        some[line] -= 1
+        if some[line] < 0:
+            rest.append(line)
+    return rest
+
+
+def all_changes(old, new, split):
+    """(each change of all files, {file: lines that moved there}). OLD and NEW are {path: text}. With SPLIT, the lines
+    that the split of the rules writes are no change."""
+    names = [ADLC, *sorted((set(old) | set(new)) - {ADLC})]
+    # Only the lines with a letter or a digit: an empty line that moved must not pull the lines next to it out of their order.
+    old, new = ({name: [line for line in files.get(name, "").splitlines() if re.search(r"\w", line)] for name in names} for files in (old, new))
+    moves = Counter()
+    for source in names:
+        for target in names:
+            # Empty for 1 file: it has more of a line, or less of it, not both.
+            moved = less(old[source], new[source]) & less(new[target], old[target])
+            moves[target] += sum(moved.values())
+            old[source], new[target] = drop(old[source], moved), drop(new[target], moved)
+    if split:
+        known, here = written(*read_template()), [line for name in names for line in new[name]]
+        gained = {name: less(new[name], old[name]) for name in names}
+        lost = less(old[ADLC], new[ADLC])
+        old[ADLC] = drop(old[ADLC], [line for line, start in CHANGED.items() if lost[line] and any(text.startswith(start) for text in here)])
+        for name in names:
+            new[name] = drop(new[name], {line: n for line, n in gained[name].items() if shape(line) in known})
+    found = [{"file": name, **entry} for name in names for entry in changes(old[name], new[name])]
+    # A line that moved to another file and changed there: its changed parts, in place of the removed and the added line.
+    gone, come = ([entry for entry in found if entry["kind"] == kind] for kind in ("removed", "added"))
+    for i, j in pairs([entry["line"] for entry in gone], [entry["line"] for entry in come]).items():
+        before, after = gone[i], come[j]
+        if before["file"] != after["file"]:
+            found.remove(before)
+            at = found.index(after)
+            found[at:at + 1] = [{"file": after["file"], "kind": "words", "line": before["line"], "to": after["line"], "old": a, "new": b}
+                                      for a, b in word_parts(before["line"], after["line"])]
+    return found, +moves  # `+` leaves out each 0
 
 
 def shows(quote, pairs):
@@ -164,10 +216,10 @@ def merge_answers(found, saved):
     """The changes with the answers of the saved map. Equal changes take the saved answers in their order."""
     answers = {}
     for entry in saved:
-        answers.setdefault((entry.get("line"), entry.get("old"), entry.get("new")), []).append(entry)
+        answers.setdefault((entry.get("file", ADLC), entry.get("line"), entry.get("old"), entry.get("new")), []).append(entry)
     for number, entry in enumerate(found, 1):
         entry["n"] = number
-        rest = answers.get((entry["line"], entry["old"], entry["new"]))
+        rest = answers.get((entry["file"], entry["line"], entry["old"], entry["new"]))
         before = rest.pop(0) if rest else {}
         entry.update({key: before.get(key, "") for key in ANSWERS})
     return found
@@ -189,23 +241,46 @@ def short(text, size=160):
     return text if len(text) <= size else text[:size] + " …"
 
 
-def report(found, faults):
+def place(entry):
+    """The rule file of a change, for the output; empty for docs/adlc.md."""
+    return "" if entry["file"] == ADLC else f" · {entry['file']}"
+
+
+def report(found, faults, moves):
     """Print the open changes, or the lines for the pull request. Return the number of open changes."""
     opened = [(entry, cause) for entry, cause in zip(found, faults) if cause]
     for entry, cause in opened[:SHOWN]:
-        print(f"OPEN {entry['n']} · {entry['kind']} · {cause}\n  line: {short(entry['line'], 80)}")
+        print(f"OPEN {entry['n']} · {entry['kind']}{place(entry)} · {cause}\n  line: {short(entry['line'], 80)}")
         print("".join(f"  {side}: {short(entry[side])}\n" for side in ("old", "new") if entry[side]), end="")
     if len(opened) > SHOWN:
         print(f"… {len(opened) - SHOWN} more open changes: read the map")
     if opened:
         return len(opened)
     print("Lines for the pull request:")
+    for name, lines in moves.items():
+        print(f"- {name} · {lines} lines moved there with no change")
     for entry in found:
         step = step_of(entry)
         why = f" · why: {answer(entry, 'why')}" if answer(entry, "why") else ""
         if entry["old"] or why:
-            print(f"- {short(entry['line'].strip(), 60)} · {entry['kind']} · step {step - 1} → {step}{why}")
+            print(f"- {short(entry['line'].strip(), 60)}{place(entry)} · {entry['kind']} · step {step - 1} → {step}{why}")
     return 0
+
+
+def git(repo, *args):
+    """The output of a git command that reads the ref."""
+    done = subprocess.run(["git", "-C", str(repo), *args], check=False, capture_output=True)
+    if done.returncode:
+        raise Bad(f"cannot read {args[-1]}: {done.stderr.decode(errors='replace').strip()}")
+    return done.stdout.decode("utf-8")
+
+
+def read_files(repo, base):
+    """({path: text} of docs/adlc.md and its rule files at the ref, the same of the worktree)."""
+    rules = [path for path in git(repo, "ls-tree", "--full-tree", "--name-only", base, FOLDER).splitlines() if path.endswith(".md")]
+    old = {path: git(repo, "show", f"{base}:{path}") for path in [ADLC, *rules]}
+    paths = [repo / ADLC, *sorted((repo / FOLDER).glob("*.md"))]
+    return old, {path.relative_to(repo).as_posix(): path.read_text(encoding="utf-8") for path in paths}
 
 
 def main(argv=None):
@@ -218,24 +293,29 @@ def main(argv=None):
     try:
         if args.map.resolve().is_relative_to(args.repo.resolve()):
             raise Bad("--map is in the repository: give a path outside it")
-        show = subprocess.run(["git", "-C", str(args.repo), "show", f"{args.base}:{ADLC}"], check=False, capture_output=True)
-        if show.returncode:
-            raise Bad(f"cannot read {args.base}:{ADLC}: {show.stderr.decode(errors='replace').strip()}")
-        old, new = show.stdout.decode("utf-8"), (args.repo / ADLC).read_text(encoding="utf-8")
+        old, new = read_files(args.repo, args.base)
         steps = read_steps(args.migration.read_text(encoding="utf-8"))
         if not steps:
             raise Bad(f"{args.migration} has no step")
-        first, last, now = version(old), max(steps), version(new)
-        found = merge_answers(changes(old, new), read_map(args.map))
+        first, last, now = version(old[ADLC]), max(steps), version(new[ADLC])
+        split = len(old) == 1 and any(SPLIT in item for step, items in steps.items() if step > first for item in items)
+        unsplit = split and not rule_files(new[ADLC]) and len(sofa_rules_split.split(new[ADLC], *read_template())) > 1
+        found, moves = all_changes(old, new, split)
+        found = merge_answers(found, read_map(args.map))
         args.map.write_text(json.dumps(found, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+        more = [f"a step of this update runs {SPLIT}, and {ADLC} is not split: run the script"] if unsplit else []
+        more += [f"{ADLC} names {path}, and that file is not there" for path in rule_files(new[ADLC]) if path not in new]
+        more += [f"{path} has {heading}, and section 2 of {ADLC} does not have 1 line with this number that names this file"
+                 for path, heading in no_line(new)]
+        more += [f"the file is at template version {now}, not {last}"] if now != last else []
     except (Bad, OSError, UnicodeDecodeError) as error:
         print(f"sofa-migration-check: {error}", file=sys.stderr)
         return 2
-    opened = report(found, [fault(entry, steps, first, last) for entry in found])
-    if now != last:
-        print(f"OPEN · the file is at template version {now}, not {last}")
-    print(f"{len(found)} changes, {opened} open. Map: {args.map}")
-    return 1 if opened or now != last else 0
+    opened = report(found, [fault(entry, steps, first, last) for entry in found], moves)
+    for text in more:
+        print(f"OPEN · {text}")
+    print(f"{len(found)} changes, {opened + len(more)} open. Map: {args.map}")
+    return 1 if opened or more else 0
 
 
 if __name__ == "__main__":

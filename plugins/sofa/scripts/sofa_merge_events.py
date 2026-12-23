@@ -74,7 +74,7 @@ def sofa_version(*texts):
     return "unavailable"
 
 
-def _text(content):
+def text_of(content):
     """The text of a message content or of a tool_result content (a string or a list of text blocks)."""
     if isinstance(content, str):
         return content
@@ -83,19 +83,19 @@ def _text(content):
     return ""
 
 
-_HEREDOC = re.compile(r"<<-?\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1")
+_HEREDOC = re.compile(r"(?<!<)<<-?\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1")
 
 
 def strip_heredocs(command):
-    """COMMAND with the body of each heredoc removed, so a body line is never read as a command."""
-    out, delims = [], []
-    for line in command.split("\n"):
-        if delims:
-            if line.strip() == delims[0]:
-                delims.pop(0)
-            continue
-        out.append(line)
-        delims.extend(m.group(2) for m in _HEREDOC.finditer(line))
+    """COMMAND with the body of each heredoc removed, so a body line is never read as a command. A `<<<` is a string. A
+    `<<WORD` with no closing line is a text in quotes or a number (`$((1 << n))`), so the lines after it stay."""
+    out, rest = [], command.split("\n")
+    while rest:
+        out.append(rest.pop(0))
+        for mark in _HEREDOC.finditer(out[-1]):
+            end = next((i for i, line in enumerate(rest) if line.strip() == mark.group(2)), None)
+            if end is not None:
+                del rest[:end + 1]
     return "\n".join(out)
 
 
@@ -308,7 +308,7 @@ def scan_log(path, offset, line_no, session, station, helper_of=None, known_agen
         elif d.get("type") != "user":
             continue
         if helper_of is None:
-            for note in _NOTE.findall(_text(content)):
+            for note in _NOTE.findall(text_of(content)):
                 tid, status = _TASK_ID.search(note), _STATUS.search(note)
                 if tid and tid.group(1) in agents:
                     events.append(dict(base, key=f"log:{session}:end:{tid.group(1)}", kind="helper-end", at="",
@@ -321,7 +321,7 @@ def scan_log(path, offset, line_no, session, station, helper_of=None, known_agen
                 continue
             un, upos, uat, use, kind = uses.pop(b["tool_use_id"])
             pending.pop(b["tool_use_id"], None)
-            text = _text(b.get("content"))
+            text = text_of(b.get("content"))
             ev = _event(kind, use, d, text, b.get("is_error") is True, at, uat, dict(base, log_line=un), session,
                         helper_of)
             for e in ev:

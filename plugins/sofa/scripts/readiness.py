@@ -66,6 +66,7 @@ from pathlib import Path, PurePosixPath
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from sofa_plan import STILL_SHARED, Plan, PlanFailure, legacy_roadmap, selection, still_shared, validation_environment
 from sofa_store import open_read
+from story_station import rule_files
 
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 CODE_SUFFIXES = {".py", ".ts", ".tsx", ".js", ".go", ".rs", ".java", ".rb", ".sh"}
@@ -503,7 +504,12 @@ def check_team(repo):
     if not repo.adlc.exists():
         items.append(item("adlc", "team", "missing", "no docs/adlc.md", "/sofa:setup", True))
     else:
-        items.append(item("adlc", "team", "ok", "docs/adlc.md exists"))
+        absent = [path for path in rule_files(repo.adlc_text()) if not (repo.root / path).is_file()]
+        if absent:
+            items.append(item("adlc", "team", "wrong", "docs/adlc.md names a rule file that is not there: " + ", ".join(absent),
+                              "/sofa:setup gets it from the git history, or copies it from templates/rules of the plugin when the history has no such file", True))
+        else:
+            items.append(item("adlc", "team", "ok", "docs/adlc.md exists"))
         want = template_version(read_text(repo.template)) if repo.template.exists() else None
         have = template_version(repo.adlc_text())
         if want is None:

@@ -2,6 +2,8 @@
 
 The `sofa:start` skill reads this file when `docs/adlc.md` has a lower `sofa-template-version` than `templates/ADLC.md`. Apply each step from the version of the file to the current version, in order. Keep each value and each repository rule of the file. Do each step in place in `docs/adlc.md`, and keep each custom line. Change only the text that a step names. When a line of the file differs from the template and no step names the difference, keep the line and tell the user. Do not write `docs/adlc.md` again from `templates/ADLC.md`, with a script or by hand, because that loses the custom lines of the repository. Ask the user only for the values that a step marks `ask`.
 
+The template is `templates/ADLC.md` and the files of `templates/rules/`. `ADLC.md` has 1 line for each rule. The files of `templates/rules/` have the full text of the rules, the flows, the card and the start commands. When a step names a text of the template, and `ADLC.md` has only the name of a file in its place, take the text from that file. When section 2 of `docs/adlc.md` names files of `docs/adlc/rules/`, the full text of the repository is in these files: do a step on such a text in the file that has it.
+
 When a step adds a row to section 9, write the date of today in the column `Date`, in the form `YYYY-MM-DD`. Never write `<date>` there, also when another row has it.
 
 The floor configuration `.claude/sofa-floor.json` has its own revision, not a step of this file. To move it from revision 1 to revision 2 (sofa 22.6.131, PLAN-STORY-667): first update the sofa plugin on each station of the factory, because an older plugin stops on a revision 2 file. Then run `sofa-state floor migrate --write` in a worktree, and merge the file in a PR.

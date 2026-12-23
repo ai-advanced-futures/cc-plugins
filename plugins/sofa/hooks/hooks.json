@@ -9,6 +9,12 @@
         ]
       },
       {
+        "matcher": "Bash",
+        "hooks": [
+          {"type": "command", "if": "Bash(git *)", "command": "[ \"${CC_PLUGINS_SOFA_PUSH_RULE_GUARD_ENABLED:-1}\" = 0 ] || python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/push-rule-guard.py\"", "timeout": 30}
+        ]
+      },
+      {
         "matcher": "EnterWorktree|ExitWorktree",
         "hooks": [
           {"type": "command", "command": "[ \"${CC_PLUGINS_SOFA_ENTERWORKTREE_GUARD_ENABLED:-1}\" = 0 ] || python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/enterworktree-guard.py\"", "timeout": 30}

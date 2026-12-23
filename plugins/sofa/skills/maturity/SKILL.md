@@ -54,7 +54,7 @@ The document-fix route (ADR-0031) says if a document PR can merge after a review
 - From the state store (`<skill folder>/scripts/sofa-state report --json`, and `metrics --story <id> --json` for each story of the roadmap in `done` or `released`).
 - From the roadmap: the story and feature metrics fields, or `docs/adlc/metrics/*.json`.
 - From the brains: for each brain of `.claude/knowledge.json`, the number of pages, the mean `veracity` (50 when absent), and the share of pages not validated or changed in 180 days.
-- From the repository: each prompt file — `CLAUDE.md` files at each level, `AGENTS.md`, `.claude/rules/*.md`, `.claude/skills/*/SKILL.md`, `.claude/agents/*.md`, `docs/adlc/roles/*.md`.
+- From the repository: each prompt file — `CLAUDE.md` files at each level, `AGENTS.md`, `.claude/rules/*.md`, `.claude/skills/*/SKILL.md`, `.claude/agents/*.md`, `docs/adlc.md`, `docs/adlc/rules/*.md`, `docs/adlc/roles/*.md`.
 
 ## Step 2 — Score
 

@@ -16,7 +16,7 @@ For each problem (from monitoring, the operator, a failed test, or a human throu
 Find the station that started the session. Never stop it. Get its `sessionId` from `claude agents --json --all`, then run this command. It prints 1 line of the start prompt. Do not read the transcript in another way, because it can hold a secret.
 
 ```bash
-jq -rn 'first(inputs | select(.type == "user" and (.isMeta | not)) | .message.content | if type == "string" then . else (map(.text // empty) | join("\n")) end | select(test("\\S"))) | (capture("(^|\n)(?<a>Your store name is [A-Za-z0-9._-]+)\\.( |\n|$)").a // capture("^(?<a>You are the [A-Za-z-]+ of the [A-Za-z0-9-]+ team)\\.").a // "other")' ~/.claude/projects/*/<sessionId>.jsonl 2>/dev/null
+jq -rn 'first(inputs | select(.type == "user" and (.isMeta | not)) | .message.content | if type == "string" then . else (map(.text // empty) | join("\n")) end | select(test("\\S"))) | (capture("(^|\n)(?<a>Your store name is [A-Za-z0-9._-]+)\\.( |\n|$)").a // capture("(^|\n)(?<a>You are the [A-Za-z-]+ of the [A-Za-z0-9-]+ team)\\.").a // "other")' ~/.claude/projects/*/<sessionId>.jsonl 2>/dev/null
 ```
 
 For a `shared` job, send `BLOCKED · team` with the output of `jobs` and of this command. 2 store rows have the session ID, and 1 of them is wrong. Change no row.

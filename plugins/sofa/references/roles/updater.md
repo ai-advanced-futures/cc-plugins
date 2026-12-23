@@ -10,11 +10,19 @@ The steps of each run:
 2. Update: `claude plugin marketplace update`, then `claude plugin update <plugin>` for each plugin with a new version. Refresh factory skills only through setup step 2.5 at the commits in `references/factory-skills.txt`; do not run an unpinned bulk skill update over them.
 3. For each plugin or skill whose version changed, find the roles that use it (the Skills column of section 3; `station` and `sofa` mean all roles).
 4. If the `sofa` plugin changed, compare the scheduler line with `references/roles/scheduler.md`, including its launcher, not only the plugin root. Preserve the old line, show the replacement, and change only that line after the user agrees (setup, step 4). Never keep a direct watcher launch with bypass mode. Run readiness and request the pinned refresh through setup step 2.5 if `skill-bg-watch` is not `ok`, before enabling the scheduler.
-5. If the `sofa` plugin itself changed its `sofa-template-version`, send a `TASK` for the retro: migrate `docs/adlc.md` (`templates/MIGRATION.md`).
+5. If the `sofa` plugin itself changed its `sofa-template-version`, send a `TASK` for the retro: migrate `docs/adlc.md` (`templates/MIGRATION.md`). On each run, also with no new version, do "The count of the rule files", below.
 6. Run `<skill folder>/scripts/sofa-resume-probe --repo <main folder> --name <prefix>-resume-probe --if-new` (PLAN-STORY-1110, D-11870). It starts a probe session only on a new Claude Code version. When it prints `hold: met`, send `TASK · updater → orchestrator · auto mode hold` with the line: the hold of issue 3217 can end (`references/auto-mode.md`). Run no `sofa-automode apply`. Then run `sofa-state kv set timer.updater "$(date -u +%Y-%m-%dT%H:%M:%SZ)"`.
 7. Close your work order (`sofa-state item set --id <work order> --state done --session <your name>`), then send `TASK · updater → orchestrator · reload` with the list of roles. If the `sofa` plugin changed, also give its new plugin root (step 4) as the new skill folder. The orchestrator restarts each live session of those roles when the session is free (see The reload). Send it last, because the reload can restart this session, and a fresh session does not have the steps of this run.
 
-A tick with no new version sends nothing.
+A tick with no new version, and with no message of step 5 or step 6, sends nothing.
+
+## The count of the rule files
+
+A session gets 1 line for each rule at start, and it must read a file of `docs/adlc/rules/` just before the action of that file. This count shows if the sessions do that. Skip it when section 2 of `docs/adlc.md` names no file of that folder. Read the last count: `sofa-state kv get updater.rule-reads`. Skip the count when its date `at` is less than 7 days old. Exit 1 with `no key` means that there is no last count.
+
+1. Run `python3 <skill folder>/scripts/sofa_rule_reads.py --repo <main folder> --days 7 --json`. It reads the logs of the sessions and writes nothing. When it fails, send `BLOCKED · team` with its output, and do not write the key.
+2. For each file with the `state` `below` that is not in the list `below` of the key, send `TASK · updater → orchestrator · rule reads <file>` for the retro, with the row of the file. Less than 90% of the contexts read the file before their first action, so the pointer to the file is not sufficient (retro role file, "Where a change goes"). A file with the `state` `few` or `no pattern` gets no message.
+3. Write the key: `sofa-state kv set updater.rule-reads '{"at": "<date and time>", "below": [<the name of each file with the state below>]}'`.
 
 ## The reload
 

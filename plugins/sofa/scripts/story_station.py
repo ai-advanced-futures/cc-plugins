@@ -9,7 +9,7 @@ Usage: story-station agents --adlc <docs/adlc.md> [--main-folder <dir>] [--plugi
 `tools` key, so the role gets each tool and the hook limits it. A judge entry has the tools of the judge rule set.
 `model` is the Model cell of the row of the role in the roles table of the ADLC file; with no row, no `model`.
 With `--main-folder`, the prompt of a role also names the shared skills of the role (see `shared_skills`) and holds
-the title of each rule of section 2 of the ADLC file (see `rule_list`).
+the title of each rule of section 2 of the ADLC file, with the table of the rule files (see `rule_list`).
 `settings`: prints the settings JSON with the hook entry in `hooks.PreToolUse` and the env values
 `SOFA_STORY_STATION=1` and `SOFA_STORY=<id>`. Each other key stays. With `--adlc`, it also turns off the plugins of
 the row `Story station plugins off` and the memory, and makes the skill listing small: see `lean`.
@@ -18,8 +18,8 @@ the row `Story station plugins off` and the memory, and makes the skill listing 
 `SOFA_STORY_STATION_RULES`, else `<plugin root>/references/story-station-rules.json`. It also refuses an agents JSON
 that is too long for 1 argument. With `--main-folder`, it refuses a row `Story station plugins off` that turns off a
 plugin that a story role needs: see `plugin_faults`.
-`brief`: prints the station brief, the parts of the ADLC file that a story station gets in place of the full file: see
-`Brief`. With `--write` it also writes the folder `<main folder>/.sofa/briefs/<hash>` with 1 file for each rule.
+`brief`: prints the station brief, the parts of the ADLC file that each session of the team gets in its start prompt in
+place of the full file: see `Brief`. With `--write` it also writes the folder `<main folder>/.sofa/briefs/<hash>`.
 
 Exit 0: done. Exit 1: `check` found a fault (1 line on stderr for each fault), or `brief --write` cannot use the folder.
 Exit 2: bad input (1 line on stderr). Exit 3: `brief` cannot make a station brief from this ADLC file (1 line on stderr).
@@ -61,11 +61,21 @@ DESCRIPTIONS = {
 
 # The limits of the station brief, in characters.
 RULE_FULL = 1000   # a rule of at most this length is in the brief in full
+ROW_FULL = 600     # a row of section 1 of at most this length is in the brief in full
+SECTION_FULL = 400  # a section of at most this length is in the brief in full
 TITLE_SHORT = 60   # a title that is shorter gets the next sentence of the rule too
 TITLE_LONG = 160   # the longest title, with its ` ...`
 # The `--agents` value, in bytes. Linux permits 131,072 bytes for 1 argument.
 AGENTS_LIST = 120000  # above it, the role prompts name `rules.md` in place of the titles
 AGENTS_LIMIT = 125000  # above it, `check` gives a fault
+
+# The rule files of a split ADLC file: 1 file for each action, with the full text of the rules of that action. Section 2
+# then has 1 line for each rule, and a table that gives the file of each action.
+RULES_FOLDER = "docs/adlc/rules"
+RULE_FILE = re.compile(r"`%s/([A-Za-z0-9._-]+\.md)`" % re.escape(RULES_FOLDER))
+ROLE_ROW = re.compile(r"\| [^|]*\(([a-z-]+(?:, [a-z-]+)*)\) *\|")  # a row of that table that is only for these roles
+LAST_CELL = re.compile(r"(`[^`]+\.md`) *\|$")  # the file of a row of that table
+CHOICE = re.compile(r"^\{if ([a-z ]+)\}(.*\n?)", re.M)
 
 PLUGINS_ROW = "Story station plugins off"
 PLUGIN_NAME = re.compile(r"[A-Za-z0-9._-]+@[A-Za-z0-9._-]+")
@@ -203,6 +213,28 @@ def open_lines(lines):
             yield i, line
 
 
+def section_lines(text, number):
+    """Yield each line of the section NUMBER of an ADLC file that is not in a code block."""
+    inside = False
+    for _, line in open_lines(text.split("\n")):
+        if line.startswith("## "):
+            inside = line.startswith("## %d. " % number)
+        if inside:
+            yield line
+
+
+def blocks_of(plain, start, first, end):
+    """[(first line, end)] of each block of PLAIN ({index: line}) that starts with a line that matches START."""
+    starts = [i for i in range(first, end) if re.match(start, plain.get(i, ""))]
+    return list(zip(starts, starts[1:] + [end]))
+
+
+def rule_files(text):
+    """The path of each rule file that section 2 of an ADLC file names. A file that is not split names none."""
+    names = [name for line in section_lines(text, 2) for name in RULE_FILE.findall(line)]
+    return ["%s/%s" % (RULES_FOLDER, name) for name in dict.fromkeys(names)]
+
+
 def rule_title(text):
     """The title of a rule: its first sentence, and the next ones while it is shorter than TITLE_SHORT. A colon or a
     semicolon also ends a sentence. A longer title is cut at a word, so it has at most TITLE_LONG characters."""
@@ -222,81 +254,152 @@ def is_folder(path):
     return True
 
 
+def chosen(text, names):
+    """TEXT, with each line that starts with a mark `{if <name>}` only when the name is in NAMES, and with no mark."""
+    return CHOICE.sub(lambda mark: mark.group(2) if mark.group(1) in names else "", text)
+
+
+def bare(text):
+    """TEXT with the name of a rule file with no folder, because the table of the rule files gives the folder 1 time."""
+    return RULE_FILE.sub(r"`\1`", text)
+
+
 class Brief:
     """The station brief of 1 ADLC file (PLAN-FEATURE-111).
 
-    A story station gets the brief in its start prompt in place of the read of the full file. Each rule of section 2 is
-    in the brief: a rule of at most RULE_FULL characters in full, a longer rule as its title. No code and no person
-    picks the rules, so a new rule is in the brief with no change here. `files` holds the folder of the brief: 1 file for
-    each rule, the title list, section 1, and the sections 3 and 4. The name of the folder is a hash of each input, so a
-    folder never changes after it is written, and a live station keeps its own version.
+    A session of the team gets the brief in its start prompt in place of the read of the full file. Each rule of section 2
+    is in the brief: a rule of at most RULE_FULL characters in full, a longer rule as its title. No code and no person
+    picks the rules, so a new rule is in the brief with no change here.
+    A split ADLC file has 1 line for each rule, the full text in the files of RULES_FOLDER, and a table that gives the file
+    of each action. The brief then gives the folder of these files 1 time, at the table, and names each file with no folder.
+    The start copies no rule file: a session reads the file of the main folder just before the action, so it gets the text
+    of today. A rule file that section 2 names and that is not there raises NoBrief, because a rule would have no text.
+    `files` holds the folder of the brief: the brief, the title list, 1 file for each rule, and 1 file for each other
+    section. A row of section 1 that is longer than ROW_FULL is only a pointer to its file, and a section of at most
+    SECTION_FULL characters is in the brief in full. The name of the folder is a hash of each input, so a folder never
+    changes after it is written, and a live session keeps its own version.
     A file with no sections 1 to 5, with no rule, or with 1 number 2 times raises NoBrief. A heading or a numbered line
     inside a code block does not count.
     """
 
     def __init__(self, text, main_folder, plugin_root):
-        head, self.list_text = (story_text(plugin_root, n) for n in ("brief-head.md", "role-rules.md"))
+        head, role_list = (story_text(plugin_root, n) for n in ("brief-head.md", "role-rules.md"))
         code = read_text(os.path.realpath(__file__), "the script")
-        inputs = "".join(hashlib.sha256(x.encode("utf-8")).hexdigest() for x in (text, code, head, self.list_text))
+        inputs = "".join(hashlib.sha256(x.encode("utf-8")).hexdigest() for x in (text, code, head, role_list))
         name = hashlib.sha256(inputs.encode("ascii")).hexdigest()[:12]
         self.main_folder = os.path.realpath(main_folder)
         self.folder = os.path.join(self.main_folder, ".sofa", "briefs", name)
-        lines = text.split("\n")
-        plain = dict(open_lines(lines))
-        starts = [i for i, line in plain.items() if line.startswith("## ")] + [len(lines)]
+        self.lines = text.split("\n")
+        self.plain = dict(open_lines(self.lines))  # {index: line} of each line that is not in a code block
+        self.sections, others = self.find_sections()
+        self.roles = set(roles_table(text))
+        places = blocks_of(self.plain, r"\d+\. ", *self.sections[2])
+        if not places:
+            raise NoBrief("section 2 has no rule (a line `<number>. <text>`)")
+        split = self.is_split(text)
+        self.table, intro = self.find_table(places[0][0], split)
+        name_of = bare if self.table else str
+        self.titles, self.rules, rules, self.files = [], [], [], {}  # the titles and the rules, both as the brief names files
+        on, on_roles = {"rule files"} if split else set(), {"rule files"} if self.table else set()
+        for first, end in places:
+            rule = "\n".join(self.lines[first:end]).rstrip()
+            number = int(rule.split(".", 1)[0])
+            if "rule-%d.md" % number in self.files:
+                raise NoBrief("section 2 has the rule number %d 2 times" % number)
+            self.files["rule-%d.md" % number] = rule + "\n"
+            title = rule_title(name_of(rule))
+            self.titles.append("%d. %s" % (number, title))
+            self.rules.append(name_of(rule))
+            if not RULE_FILE.search(rule) and self.titles[-1] != " ".join(rule.split()):
+                on_roles.add("cut titles")
+            if len(rule) > RULE_FULL:
+                on.add("long rules")
+                rule = "%d. [long rule] %s" % (number, title)
+            rules.append(rule)
+        self.files.update(("section-%d.md" % number, self.section(number) + "\n") for number in self.sections if number != 2)
+        short = [number for number, _ in others if number and len(self.section(number)) <= SECTION_FULL]
+        parts = [chosen(head, on).replace("{folder}", self.folder), self.values(), intro, "\n".join(rules)]
+        parts += [self.section(number) for number in [5] + short]
+        rest = ["- " + title + ("" if number else " (only in `docs/adlc.md`)") for number, title in others if number not in short]
+        if rest:
+            parts.append("These parts of `docs/adlc.md` are not in this brief. When a text names one of them, read `%s`:\n%s"
+                         % (os.path.join(self.folder, "section-<number>.md"), "\n".join(rest)))
+        self.text = "\n\n".join(name_of(part).rstrip() for part in parts) + "\n"
+        self.files.update({"brief.md": self.text, "rules.md": "\n".join(self.titles) + "\n"})
+        self.list_text = chosen(role_list, on_roles)
+
+    def find_sections(self):
+        """({number: (first line, end)} of the sections, [(number or None, heading)] of each part but 1, 2 and 5)."""
         sections, others = {}, []
-        for i, end in zip(starts, starts[1:]):
-            found = re.match(r"## (\d+)\. ", lines[i])
+        for i, end in blocks_of(self.plain, "## ", 0, len(self.lines)):
+            found = re.match(r"## (\d+)\. ", self.lines[i])
             number = int(found.group(1)) if found else None
             if number in sections:
                 raise NoBrief("section %d occurs 2 times" % number)
             if found:
                 sections[number] = (i, end)
             if number not in (1, 2, 5):
-                others.append("- " + lines[i][3:])
+                others.append((number, self.lines[i][3:]))
         for number in range(1, 6):
             if number not in sections:
                 raise NoBrief("it has no section %d (a line `## %d. <name>`)" % (number, number))
+        return sections, others
 
-        def section(number):
-            first, end = sections[number]
-            return "\n".join(lines[first:end]).rstrip()
+    def section(self, number):
+        first, end = self.sections[number]
+        return "\n".join(self.lines[first:end]).rstrip()
 
-        first, end = sections[2]
-        rule_lines = [i for i in range(first, end) if i in plain and re.match(r"\d+\. ", lines[i])]
-        if not rule_lines:
-            raise NoBrief("section 2 has no rule (a line `<number>. <text>`)")
-        intro = "\n".join(lines[first:rule_lines[0]]).rstrip()
-        self.titles, rules, self.files = [], [], {}
-        for i, stop in zip(rule_lines, rule_lines[1:] + [end]):
-            rule = "\n".join(lines[i:stop]).rstrip()
-            number = int(rule.split(".", 1)[0])
-            name, title = "rule-%d.md" % number, rule_title(rule)
-            if name in self.files:
-                raise NoBrief("section 2 has the rule number %d 2 times" % number)
-            self.files[name] = rule + "\n"
-            self.titles.append("%d. %s" % (number, title))
-            rules.append(rule if len(rule) <= RULE_FULL else "%d. [long rule] %s" % (number, title))
-        first, end = sections[1]
-        last = next((i for i in range(first, end) if i in plain and lines[i].startswith("Repository rules:")), end)
-        values = [lines[first]] + [plain[i] for i in range(first, last) if plain.get(i, "").startswith("|")]
-        if last < end:
-            values += [""] + lines[last:end]
-        self.text = "\n\n".join([
-            head.replace("{folder}", self.folder).rstrip(), "\n".join(values).rstrip(), intro, "\n".join(rules),
-            section(5), "The other parts of `docs/adlc.md`, not in this brief. The full sections 3 and 4 are in `%s`:\n%s"
-            % (os.path.join(self.folder, "section-3-4.md"), "\n".join(others))]) + "\n"
-        self.files.update({"brief.md": self.text, "rules.md": "\n".join(self.titles) + "\n",
-                           "section-1.md": section(1) + "\n",
-                           "section-3-4.md": section(3) + "\n\n" + section(4) + "\n"})
+    def is_split(self, text):
+        """True when section 2 names rule files. Each one must be a file of the main folder."""
+        names = rule_files(text)
+        for name in names:
+            if not os.path.isfile(os.path.join(self.main_folder, name)):
+                raise NoBrief("section 2 names `%s`, and that is not a file of the main folder" % name)
+        return bool(names)
 
-    def rule_list(self, short=False):
-        """The section of a role prompt with the title of each rule. SHORT names the file `rules.md` in place of the
-        titles, for a list that makes the `--agents` value too long."""
-        titles = "\n".join(self.titles)
+    def find_table(self, first_rule, split):
+        """(the lines of the table of the rule files, the text of section 2 before its first rule). The table starts with
+        the line of its folder, also in the text. A file that is not SPLIT has no such table: ([], the text)."""
+        first = self.sections[2][0]
+        rows = [i for i in range(first, first_rule) if self.plain.get(i, "").startswith("|")]
+        intro = self.lines[first:first_rule]
+        if not split or not rows:
+            return [], "\n".join(intro)
+        folder = ["The files of this table are in `%s/`." % os.path.join(self.main_folder, RULES_FOLDER), ""]
+        intro[rows[0] - first:rows[0] - first] = folder
+        return folder + [bare(self.lines[i]) for i in rows], "\n".join(intro)
+
+    def values(self):
+        """Section 1, with a pointer in the place of each long row. Each other text is there in full, because a team can write
+        a limit in any paragraph, and no session of the team reads the file itself at start."""
+        out = self.lines[slice(*self.sections[1])]
+        for i, line in enumerate(out, self.sections[1][0]):
+            if len(line) > ROW_FULL and self.plain.get(i, "").startswith("|"):
+                pointer = "|%s| [long row] Read `%s`. |" % (line.split("|")[1], os.path.join(self.folder, "section-1.md"))
+                out[i - self.sections[1][0]] = pointer
+        return "\n".join(out)
+
+    def rule_list(self, role, short=False):
+        """The section of the prompt of ROLE with the title of each rule, and with the table of the rule files. A row of the
+        table that ends with role names in parentheses is only in the prompt of these roles. A row also gets the numbers of
+        the rules of its file, and the parentheses at the end of these titles then do not name the file again: 9 prompts
+        repeat each title, and their size has a limit. SHORT names the file `rules.md` in place of the titles, for a list
+        that makes the `--agents` value too long."""
+        titles, rows, ends = self.titles, [], ["", "", " Its rules |", "---|"]  # the ends of the lines before the first row
+        for i, row in enumerate(self.table):
+            only, file, numbers = ROLE_ROW.match(row), LAST_CELL.search(row), []
+            names = set(only.group(1).split(", ")) if only else set()
+            if names and names <= self.roles and role not in names:
+                continue
+            if file:
+                numbers = [title.split(".", 1)[0] for title, rule in zip(self.titles, self.rules) if file.group(1) in rule]
+                again = re.compile(r" \(%s\)|, (?:and )?%s(?=\))" % ((re.escape(file.group(1)),) * 2))
+                titles = [again.sub("", title) for title in titles]
+            rows.append(row + (ends[i] if i < len(ends) else " %s |" % (", ".join(numbers) or "none")))
         if short:
-            titles = "Read `%s` first: it has the title of each rule." % os.path.join(self.folder, "rules.md")
-        return self.list_text.replace("{folder}", self.folder).replace("{rules}", titles).rstrip() + "\n"
+            titles = ["Read `%s` first: it has the title of each rule." % os.path.join(self.folder, "rules.md")]
+        text = self.list_text.replace("{folder}", self.folder).replace("{table}", "\n".join(rows))
+        return text.replace("{rules}", "\n".join(titles)).rstrip() + "\n"
 
     def same(self):
         """True when the folder is there with each file. A folder that is there with another file raises BadFolder."""
@@ -367,12 +470,11 @@ def agents(adlc, plugin_root, main_folder=None):
             brief = Brief(text, main_folder, plugin_root)
         except NoBrief:
             pass  # `brief` gives the cause, and the start prints it
-    rules = brief.rule_list() if brief else ""
+    rules = {role_type: brief.rule_list(role_of(role_type)) if brief else "" for role_type in ROLE_TYPES}
     out = agent_map(text, plugin_root, main_folder, rules)
     if brief and len(json.dumps(out)) > AGENTS_LIST:
-        short = brief.rule_list(short=True)
-        for entry in out.values():
-            entry["prompt"] = entry["prompt"].replace(rules, short)
+        for role_type, entry in out.items():
+            entry["prompt"] = entry["prompt"].replace(rules[role_type], brief.rule_list(role_of(role_type), short=True))
     return out
 
 
@@ -402,7 +504,7 @@ def agent_map(text, plugin_root, main_folder, rules):
         role = role_of(role_type)
         model, cell = rows.get(role, ("", ""))
         line = shared_skills(cell, main_folder, role) if main_folder is not None else ""
-        prompt = fill(templates[class_of(role_type)], role_type, plugin_root, line, rules)
+        prompt = fill(templates[class_of(role_type)], role_type, plugin_root, line, rules[role_type])
         entry = {"description": DESCRIPTIONS[role], "prompt": prompt}
         if role_type in JUDGES:
             entry["tools"] = list(JUDGE_TOOLS)
@@ -435,12 +537,9 @@ def has_hook(entries, command):
 def plugins_off(text):
     """The plugins of the row `Story station plugins off` of section 1. `none`, an empty value and no row give no plugin.
     The value ends at the first ` (`, as in the other rows."""
-    inside = False
-    for _, line in open_lines(text.split("\n")):
-        if line.startswith("## "):
-            inside = line.startswith("## 1. ")
+    for line in section_lines(text, 1):
         cells = [c.strip() for c in line.split("|")]
-        if inside and len(cells) > 3 and not cells[0] and cells[1] == PLUGINS_ROW:
+        if len(cells) > 3 and not cells[0] and cells[1] == PLUGINS_ROW:
             value = re.split(r"(?:^|\s)\(", cells[2].replace("`", ""), maxsplit=1)[0].strip()
             names = [] if value == "none" else [n.strip() for n in value.split(",") if n.strip()]
             for name in names:

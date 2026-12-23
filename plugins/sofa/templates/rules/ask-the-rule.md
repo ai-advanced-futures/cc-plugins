@@ -1,0 +1,17 @@
+# Before you send a rule card (specifier)
+
+This file has the full text of the part "Ask the Rule" of section 4 of `docs/adlc.md`. Read it in full before you send a rule card of a spec. A section number, and a rule number with no other name, is one of `docs/adlc.md`. When the section or the line there names a file, that file has the text.
+
+## Ask the Rule
+
+The specifier asks for the rule, not for the value. A spec meets these conditions:
+
+1. A rule card asks about 1 rule. Its answer decides 2 or more open rows, changes a PRD decision or an ADR, or decides a thing that is hard to undo. Hard to undo: a done feature, a public option, released behavior, public data, money. The answer of a card does not depend on another card in the same batch. No card asks about a row that `main` decides at the time that you send the card.
+2. Each rule card has the block `This answer decides:` with at most 5 lines, in plain words. 1 line can name a group of rows. The lines name each PRD decision and each ADR that changes, each done feature that changes, and each public option that goes away or changes.
+3. Round 1: at most 2 rule cards. A priority question that changes the order of features or a `blocked_by` link goes in the same batch, with the line `owner: planner`. The batch has at most 4 cards. Round 2: at most 2 cards, only for rows that stay open. There is no round 3. After round 2, each open row gets the recommended option with the source `default after round cap`, and the PR body names the row. If that row is hard to undo, send `BLOCKED` with the cause.
+4. A rule answer is 1 row with the source `human:<login>, <date>` or `decision-judge:<D-id>, <date>`. Each row that follows from it has the confidence `inferred`, the source `derived from row <n>`, and a place in the Assumptions list.
+5. Each other inferred row has the option that you would mark `[recommended]` and 1 source that a reviewer can open. The sources, from strong to weak: an accepted ADR, a PRD decision page, a `decided` area of the system design, a page of the `ddd` brain, a decision of a person or of decision-judge in the decision log, the behavior of the reference program of section 1 at its pinned version, a line of the current code. A weak source does not count if a stronger source disagrees. An information source of the role file of decision-judge ("Decision sources and information sources": a page of the `knowledge` graph that names no such decision, a row of the spec of another story) is not a source for a row. Send such a row as `BLOCKED · decision`: decision-judge applies the row `Information sources decide` of section 1. A row with no source stays open.
+6. The body of the spec PR lists the inferred rows with their sources, the stories that need no build, and the spec groups.
+7. The owner of the page decides a change to an accepted ADR or a PRD decision that no card named. Send a `BLOCKED · decision` with the line `revisit: <page>`, the row, and the change that you recommend. A `revisit:` of an ADR goes to the architect; a `revisit:` of a PRD decision goes to the planner.
+
+The ADR of a rule: for selected Plan, send the architect the rule and its `ANSWER` when it binds code outside the feature. The architect owns the ADR; no Plan specification helper writes it. For legacy Product, `product:specifying-stories` writes 1 ADR with `status: proposed` for each such rule row, and none for a derived row. The rule card's `ANSWER` is the acceptance evidence (see the architect).
