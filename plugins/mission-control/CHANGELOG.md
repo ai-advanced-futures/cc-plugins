@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.35.5
+
+- ### Security
+  
+  - The hooks run no program of the project. Before, a hook could run the Python of a `.venv`, a `.python-version` or a `uv.toml` of the session folder or of a folder above it, or import a `json.py` of the session folder. Now each hook starts Python in the plugin folder, also with `MISSION_CONTROL_PYTHON` and with `python3`.
+  - A relative path in a hook input still names a file of the session folder.
+
 ## 3.35.4
 
 - Security: the mission hook no longer runs a program of your project. Before, a `.venv` in the session folder or in a parent folder could select the Python that `uv` starts for the hook. The hook now starts `uv` in the folder of the plugin (PLAN-SECURITY-78).
