@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.11.8
+
+- Station Rule 7 (`references/station/proofs.md`) now says what to do when the `process` line of the Proofs block leaves out a role that reviews. The author adds the role before the first `APPROVE` of the pull request. After that `APPROVE`, nobody edits the line, also not the merger, and a missing role name is no finding and stops no merge.
+
 ## 22.11.7
 
 - After a pause, a timer role that got an overdue `TASK` has 60 minutes from `RESUME` before the orchestrator reports it to the troubleshooter.
