@@ -1,7 +1,7 @@
 {
   "name": "sdlc",
   "displayName": "sdlc",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Guides you through the setup of the built-in SDLC features of Claude Code, 1 step at a time: base setup, run and check, review, shipping, and merge gate. Use /sdlc:setup, /sdlc:check, and /sdlc:recommend.",
   "author": {
     "name": "Yassel Piloto",
