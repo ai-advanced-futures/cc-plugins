@@ -58,7 +58,21 @@ while it returns `CHECKS: FAILED`, because the user must see the failure.
 ## Step 5: report
 
 Report each page that you made or changed, each Report entry, and each ERROR,
-WARN, and SKIP line of the checks. When a Report entry exists, offer to open a
+WARN, and SKIP line of the checks.
+
+No person can answer when the session has no `AskUserQuestion` tool, when the
+tool gives an error, or when the caller says that the run is unattended. When
+no person can answer, skip the 2 questions about the issue. Open no issue.
+This rule changes only the issue offer: each other step of this skill, and
+each yes that a step needs, stays as it is. When this run wrote a Report
+entry, end your last message with these 3 parts, so that the caller can give
+them to a person:
+
+1. The line `Issue text, not opened: no person can answer. A person must read it and remove each private path and value before it goes to the public repository.`
+2. The line `Title: business-domain:learn report`
+3. The full issue body, in a fenced block. Make its fence longer than each fence in the body.
+
+When a Report entry exists, offer to open a
 GitHub issue in `ai-advanced-futures/cc-plugins`. After a yes, show the person
 the full issue body, in a fenced block, as the issue will hold it. Then ask a
 second question: "Open the issue with this body?

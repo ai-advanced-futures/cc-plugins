@@ -291,6 +291,9 @@ They offer to open a GitHub issue with the report in
 `ai-advanced-futures/cc-plugins`. After a yes, they show the full issue body
 and ask a second question, which says that the repository is public. They open
 the issue only after a yes to the second question.
+When no person can answer, they ask neither question and open no issue. Each
+other step, and each yes that a step needs, stays as it is. They end the last
+message with the title and the full body of the issue.
 
 ## 11. Forget
 

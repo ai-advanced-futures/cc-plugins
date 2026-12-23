@@ -86,6 +86,18 @@ Write no graph page directly, because the save code owns its IDs and generated
 links. An unsupported operation leaves its finding unsaved and records
 `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py --root "<git root>" log Report "<operation> failed: <error>. Unsaved: <finding>."`.
 
+No person can answer when the session has no `AskUserQuestion` tool, when the
+tool gives an error, or when the caller says that the run is unattended.
+When no person can answer, skip the 2 questions about the issue. Open no issue.
+This rule changes only the issue offer: each other step of this skill, and
+each yes that a step needs, stays as it is. When this run wrote a Report
+entry, end your last message with these 3 parts, so that the caller can give
+them to a person:
+
+1. The line `Issue text, not opened: no person can answer. A person must read it and remove each private path and value before it goes to the public repository.`
+2. The line `Title: system-design:learn report`
+3. The full issue body, in a fenced block. Make its fence longer than each fence in the body.
+
 In an interactive session, a Report entry permits an offer to open a GitHub issue
 in `ai-advanced-futures/cc-plugins`. After a yes, show the person the full issue body
 in a fenced block. Then ask a second question: "Open the issue with this body?
@@ -102,9 +114,6 @@ gh issue create --repo ai-advanced-futures/cc-plugins --title "system-design:lea
 <the body that the person accepted>
 CC_PLUGINS_ISSUE_BODY_END
 ```
-
-For an unattended caller, return the Report entry without waiting for an issue
-decision.
 
 ## Save-code reference
 
