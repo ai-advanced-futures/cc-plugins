@@ -8,6 +8,17 @@ When a step adds a row to section 9, write the date of today in the column `Date
 
 The floor configuration `.claude/sofa-floor.json` has its own revision, not a step of this file. To move it from revision 1 to revision 2 (sofa 22.6.131, PLAN-STORY-667): first update the sofa plugin on each station of the factory, because an older plugin stops on a revision 2 file. Then run `sofa-state floor migrate --write` in a worktree, and merge the file in a PR.
 
+## 54 → 55
+<!-- step: link-card -->
+
+In the generic chat, a linked person confirms each new user on a link card `LINK-<n>`. The chat-connector sends the number of the card directly to hitl, and hitl posts the card with no `Judge:` line. This step changes 2 rules and section 9. It starts no session. A team with no generic chat adapter does it too, because the rules name the adapter.
+
+1. The rule that starts with `Cards go through decision-judge.` (`docs/adlc/rules/cards.md`, or section 2 when the rule is still there): find it by that text, not by its number. Add this sentence after the words `and does not post it.`: `` A link card `LINK-<n>` of the generic chat does not take this route: the chat-connector sends its number to hitl in a `TASK`, and hitl writes and posts the card with no `Judge:` line. `` Skip this item when the rule names `LINK-<n>`. When another rule or card line of the repository says that `REC-<n>` is the only card with no `Judge:` line, add the link card there as the second exception.
+2. The rule that starts with `Posts in the team chat.` (`docs/adlc/rules/chat.md`, or section 2): add this sentence after the words `so the chat-connector routes each reply.`: `` In the generic chat, a message of a user with no link to a person page goes to no role: the chat-connector keeps it (`sofa-chat user hold`) until a linked person answers the link card of that user. `` Skip this item when the rule names `sofa-chat user hold`.
+3. Check `docs/adlc/roles/hitl.md`, `chat-connector.md` and `requests.md`, when present, because a repository role wins over the plugin role. When a line says that each card needs a `Judge:` line, add the link card as an exception. When a line sends a user of the generic chat with no link to requests, or runs `sofa-chat user set` in a session, remove that part.
+4. Section 9: add the row `Migrated to sofa template version 55; a link card of the generic chat goes from the chat-connector to hitl`.
+5. Set `<!-- sofa-template-version: 55 -->`.
+
 ## 53 → 54
 <!-- step: answer-to-each-station-that-waits -->
 

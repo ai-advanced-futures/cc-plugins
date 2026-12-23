@@ -1,5 +1,15 @@
 # Changelog
 
+## 22.12.2
+
+- In the generic chat, a person who is already linked confirms each new user on a link card. The team keeps the messages of the new user and marks the first one with an hourglass. After the answer, it handles them in order, or it drops them after a refusal. The interview of requests no longer starts for such a user. Slack and Teams do not change.
+- A new answer, or `sofa-chat user set`, replaces a stored link at once. Before a person loses the link, a post in the chat names that person. `user set` now also moves a user ID that is on another page. It refused that before.
+- When a person loses the link, each open card with buttons loses the user ID of that person too, so the old user cannot answer in their place.
+- `sofa-people sync` also removes the generic chat link of a person who left the team.
+- New stop: `sofa-chat user set` and the new `sofa-chat user unset` stop in a session of the team. A person runs them in their own terminal.
+- New stop: `sofa-chat user set` stops when it takes a link away and the generic adapter does not run, because the warning cannot go out. Run `sofa-chat adapter start` first.
+- A new migration step adds the link card to the rules of an installed `docs/adlc.md`.
+
 ## 22.12.1
 
 - The orchestrator now sends each `ANSWER` to each station that waits for the decision, not only to the station that asked. It finds the open work orders whose `waits_for` text names or describes the question, and it sends 1 message to each station. Before, a station that relayed the question or waited for the same decision stayed stopped. A migration step changes the same line in the decision flow of an installed `docs/adlc.md`, or of `docs/adlc/rules/flows.md`.
