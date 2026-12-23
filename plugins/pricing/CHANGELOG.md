@@ -4,6 +4,10 @@ All notable changes to the pricing plugin will be documented in this file.
 
 The first heading is the version in `.claude-plugin/plugin.json`. A test checks that they agree.
 
+## 1.13.16
+
+The `new-offering-pricer` agent checks the numbers of its price path before it starts a skill. A dispatch with a missing number now stops with `.pricing/open-questions.json`, which has 1 question for each missing number, and ends with `DONE: pricing OPEN: .pricing/open-questions.json`. Before, such a dispatch could give a recommendation with an empty price. Add the missing numbers to the dispatch: `bargain_price` and `expensive_price` for Path B; `hours_per_task`, `hourly_cost` and `wtp_max` for an `autonomous` offering; `annual_salary`, `automation_rate` and `wtp_max` for a `fully_agentic` offering, and with an `automation_rate` below 0.8 also `hours_per_task` and `hourly_cost`.
+
 ## 1.13.15
 
 ### Fixed
