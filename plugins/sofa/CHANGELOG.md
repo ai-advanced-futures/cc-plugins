@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.11.1
+
+- `readiness.py --pending` prints no setup step that is already done. The item `operator-page`, and the row `person-page` of `onboarding_check.py`, read the branch that the key `branch` of the graph `knowledge` in `.claude/knowledge.json` names, else the default branch. A branch that git cannot read, or a `branch` value that is not a name, gives `unknown` with a fix, and does not block the start. The item `adlc-placeholders` reports a row only when its value starts with a placeholder, so an example in the explanation of a filled value does not count. When the registry names a branch, step 6 of `/sofa:setup` saves the person pages to it. Before it adds them, it asks to keep or to drop older changes that nobody saved.
+
 ## 22.11.0
 
 - hitl posts a decision card with buttons in the generic chat, when a person turned these cards on with `sofa-chat adapter set --can-card`. A person answers with 1 press and needs no second confirmation. The card shows the answer to everybody, and **Undo** takes it back for 24 hours.

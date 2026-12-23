@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.3.5
+
+- The README and the texts of the session-start hook and the stop hook say that a step that adds a batch of person pages that a person confirmed, for example step 6 of `/sofa:setup`, can also save to the branch of the knowledge graph. The step first runs `knowledge_branch.py begin` and asks to keep or to drop older changes. Only the texts change: the hooks still save nothing.
+
 ## 2.3.4
 
 - When no person can answer, `knowledge:learn` and `knowledge:forget` ask no question about a GitHub issue and open no issue. When the run wrote a Report entry, the skills end their last message with the title and the full body of the issue, so that the caller can give them to a person. The 2 questions for a person do not change. The brain standard (section 10) states the rule.
