@@ -12,7 +12,7 @@ This file has the full text of rules 4, 6, 7 and 11 of section 2 of `docs/adlc.m
 
 ## Rule 7
 
-7. Posts in the team chat. Only hitl, requests and the chat-connector post in the team chat. A post is a message or a card that the team sends to the chat; a reaction is not a post. A user step never goes to the chat: it goes to chores as `BLOCKED · user step`. Each post writes the route key of its thread or card, unless that thread or card has a key already. The key names the role that owns the replies: `chat.route.<adapter>.<id>` in Slack or the generic chat, with the `id` of the thread, and the card key of the role in Teams. A reply in a thread or on a card with a key uses that key, so the chat-connector routes each reply.
+7. Posts in the team chat. Only hitl, requests and the chat-connector post in the team chat. A post is a message or a card that the team sends to the chat; a reaction is not a post. A user step never goes to the chat: it goes to chores as `BLOCKED · user step`. Each post writes the route key of its thread or card, unless that thread or card has a key already. The key names the role that owns the replies: `chat.route.<adapter>.<id>` in Slack or the generic chat, with the `id` of the thread, and the card key of the role in Teams. A reply in a thread or on a card with a key uses that key, so the chat-connector routes each reply. In the generic chat, a message of a user with no link to a person page goes to no role: the chat-connector keeps it (`sofa-chat user hold`) until a linked person answers the link card of that user.
 
 ## Rule 11
 

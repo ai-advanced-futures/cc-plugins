@@ -66,7 +66,7 @@ The same command can run 2 times: the second run changes nothing.
 | `card close --key KEY --note-file FILE` | Ends a card that needs no answer any more, and closes the ask |
 | `card change --key KEY` | Changes the closers (`--closer SLUG` for each closer, because the list replaces the old one) or the priority (`--critical yes` or `no`). When an answer has no record yet and its person is no closer any more, the answer becomes a wish, and the card is open again |
 
-`no_user` in the line of `card post` or `card change` names each person with no user ID in this chat. The card does not mention this person. When the card has a list of closers, a press of them is only a wish. `sofa-chat user set` repairs it for the next press: each open card takes the ID. That change of the card notifies nobody.
+`no_user` in the line of `card post` or `card change` names each person with no user ID in this chat. The card does not mention this person. When the card has a list of closers, a press of them is only a wish. `sofa-chat user set` of a person, or `user link` with the answer on a link card, repairs it for the next press: each open card takes the ID. When a person loses the link, each open card loses the ID too, so a press of the old user is no answer of that person. That change of the card notifies nobody.
 
 | Exit code | Meaning |
 |---|---|

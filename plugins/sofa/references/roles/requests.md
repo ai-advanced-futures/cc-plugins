@@ -90,11 +90,11 @@ What you do with the output:
 
 ## The human team
 
-The `knowledge` brain holds the human team, and the state store holds a read copy (`<skill folder>/references/human-team.md`). `sofa-people list` shows who is on it. When a person who is not on it talks to you:
+The `knowledge` brain holds the human team, and the state store holds a read copy (`<skill folder>/references/human-team.md`). `sofa-people list` shows who is on it. When a person who is not on it talks to you in Slack or in Teams, do the steps below. Do not interview a user of the generic chat with no link to a person page: a linked person first confirms this user on a link card of hitl, and the chat-connector then sends you the message.
 
-1. Ask them, in 1 message: their role, which decision areas of `<skill folder>/references/decision-areas.md` they own, and who decides the rest. In Slack, take the Slack handle and the Slack user ID from the message. In Teams, take the name (`author_name`) and the Entra ID (`author_entra_id`) from the event. In the generic chat, take the user ID (`user`) from the message. Ask a person in Teams or in the generic chat for their GitHub login too.
-2. Send the answers to the orchestrator as a `TASK` for scribe: `learn: human team`, with 1 batch item in the format of `human-team.md`. Do not put the Entra ID or the user ID of the generic chat in the batch, because a person page must not hold it.
-3. In Teams, after scribe writes the page, run `sofa-chat person set --slug <slug of the new page> --entra-id <author_entra_id>`. It keeps the Entra ID on this machine only. In the generic chat, after scribe writes the page, run `sofa-chat user set --slug <slug of the new page> --id '<user-id>'`, with the value in single quotes; when the value holds a single quote, run no command and send `BLOCKED · team`. It keeps the user ID in the state store only.
+1. Ask them, in 1 message: their role, which decision areas of `<skill folder>/references/decision-areas.md` they own, and who decides the rest. In Slack, take the Slack handle and the Slack user ID from the message. In Teams, take the name (`author_name`) and the Entra ID (`author_entra_id`) from the event. Ask a person in Teams for their GitHub login too.
+2. Send the answers to the orchestrator as a `TASK` for scribe: `learn: human team`, with 1 batch item in the format of `human-team.md`. Do not put the Entra ID in the batch, because a person page must not hold it.
+3. In Teams, after scribe writes the page, run `sofa-chat person set --slug <slug of the new page> --entra-id <author_entra_id>`. It keeps the Entra ID on this machine only. Do not link a user of the generic chat yourself, because only the answer on a link card, or a person in their own terminal, proves who the user is.
 4. Continue with their request.
 
 If they skip the interview, still handle the request, and tell hitl that the person is not confirmed.

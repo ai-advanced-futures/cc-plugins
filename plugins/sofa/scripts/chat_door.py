@@ -34,8 +34,15 @@
       The conformance test of the script, in a temporary folder, with SOFA_CHAT_CHECK=1: 1 line for each check
       (ok or FAIL). The script sends 1 test post and 1 test reaction to its chat tool, and with --can-card 1 sample
       card and 1 edit of it. Exit 1 for a FAIL.
-  user set --slug S --id ID | user find (--slug S | --id ID) | user list
-      The user ID of a person in the generic chat tool, only in the state store (never on a person page).
+  user set --slug S --id ID [--wait S] | user unset --slug S [--wait S] | user find (--slug S | --id ID) | user list
+      The user ID of a person in the generic chat tool, only in the state store (never on a person page). A team
+      session cannot run set and unset: it has no proof of the answer of a person.
+  user hold --seq N | user show --card LINK-N
+  user link --card LINK-N --slug S --by-seq N [--wait S] | user refuse --card LINK-N --by-seq N [--wait S]
+      The link card of a user with no stored user ID (the section "the link card" below). The last answer counts.
+      Before set, unset, link or refuse takes the link of a person away, it sends a warning post that names the person.
+      Exit 1: the warning is not sent, or a check failed, and nothing changed. When a card with buttons did not take
+      the change, the line says so: run the command again.
 """
 
 import contextlib
@@ -67,6 +74,12 @@ ENV_KEY = KV_CHAT + "adapter.generic.env"
 CHECK_KEY = KV_CHAT + "adapter.generic.check"   # the last result of `adapter check`: {"at", "passed"}; "" after a set
 BUILD_DIR = "chat-adapter"                      # below .sofa: the script of the instance, its brief and its result
 USER_KEY = KV_CHAT + "user.generic."
+LINK_KEY = KV_CHAT + "link.generic."            # chat.link.generic.<n>: the record of the link card LINK-<n>
+ROUTE_KEY = KV_CHAT + "route.generic."          # chat.route.generic.<id of a post>: the role that gets a reply (chat_watch.py)
+PAGE_KEY = KV_CHAT + "page.generic."            # chat.page.generic.<slug>: the number of the last change of a person page
+CARD_OK = cc.re.compile(r"LINK-([1-9][0-9]{0,8})")
+YES = ("white_check_mark", "heavy_check_mark", "ballot_box_with_check")  # a ✅: the reactions that answer a card (hitl.md)
+OPTION_KEY = "hitl.option."                     # hitl.option.<id of an option message> holds <question ID>:<option>
 DEFAULT_WAIT = 30.0
 START_WAIT = 20.0
 STOP_WAIT = 10.0
@@ -92,15 +105,18 @@ MARKS_FILE, MARKS_LOCK = "marks.json", "marks.lock"
 class Door:
     """What sofa-chat gives: fail(message, code) makes its Fail, kv_get and kv_set use the state store, sofa() is the
     folder of the store (.sofa), root() the folder of --root, target() the chat target, and open_asks() and
-    kv_list(prefix) read the open asks and the keys with a prefix. people() gives the person pages, and
-    ask(action, id) closes or reopens an ask (chat_card_door.py)."""
+    kv_list(prefix) read the open asks and the keys with a prefix. people() gives the person pages,
+    ask(action, id) closes or reopens an ask (chat_card_door.py), and team_session() tells if a session of the team
+    runs this command."""
 
-    def __init__(self, fail, kv_get, kv_set, sofa, root, target, open_asks=None, kv_list=None, people=None, ask=None):
+    def __init__(self, fail, kv_get, kv_set, sofa, root, target, open_asks=None, kv_list=None, people=None, ask=None,
+                 team_session=None):
         self.fail, self.kv_get, self.kv_set, self.sofa, self.root, self.target = fail, kv_get, kv_set, sofa, root, target
         self.people, self.ask = people, ask
         # For the marks of the door. Each gives None when the store gave no answer.
         self.open_asks = open_asks or (lambda: None)        # {question ID: its row in the store} of the open asks
         self.kv_list = kv_list or (lambda prefix: None)     # {key: value} of the keys with the prefix
+        self.team_session = team_session or (lambda: False)
 
     def command(self):
         value = self.kv_get(COMMAND_KEY)
@@ -812,23 +828,98 @@ def users(door, slugs):
     return {slug: value for slug in slugs for value in [door.kv_get(USER_KEY + slug)] if value}
 
 
+def change_link(door, known, slug, user, by, seq, wait, card=None):
+    """Give USER the page SLUG, or no page (SLUG is None). Return what the command prints of the change: {} when no
+    person loses a link, else lost (the slugs) and warning (sent or uncertain). The warning goes out first, so no person
+    loses a link with no post. The caller holds link_lock. SEQ is the number of the first chat event that counts: an
+    older answer of a card changes nothing. Each page and each user of the change keeps it, because the next old answer
+    can come from the card of another user."""
+    if slug is not None and slug not in known:
+        raise door.fail(f"no person page with the slug {slug}. Add the page first, through a pull request", 1)
+    lost = [(name, value) for name, value in sorted(users(door, known).items()) if (name == slug) != (value == user)]
+    shown = {}
+    if lost:
+        shown = {"lost": [name for name, _ in lost], "warning": warn(door, lost, slug, by, wait, card)}
+    for name in sorted({name for name, _ in lost} | ({slug} if slug is not None else set())):
+        door.kv_set(PAGE_KEY + name, str(max(seq, page_number(door, name))))
+    for name, value in lost:
+        link_cards(door, name, None)
+        door.kv_set(USER_KEY + name, "")  # first, so a stop between 2 writes gives no user 2 pages
+        number, record = record_of(door, value)
+        if record and value != user:
+            write_record(door, number, record, record["state"], seq)
+    if slug is not None:
+        if door.kv_get(USER_KEY + slug) != user:
+            door.kv_set(USER_KEY + slug, user)
+        link_cards(door, slug, user)
+    return shown
+
+
+def link_cards(door, slug, user):
+    """Each card with buttons that a press of the person SLUG can still change takes USER (None: no user), so the old
+    user of a page is no closer of its cards."""
+    try:
+        cards_of(door).link(slug, user)
+    except (OSError, CardError) as e:
+        raise door.fail(f"the change is not complete: a card with buttons did not take it ({type(e).__name__}). "
+                        "Run this command again", 1) from None
+
+
+def page_number(door, slug):
+    """The number of the first chat event that counts for the page SLUG (0 with no change)."""
+    value = door.kv_get(PAGE_KEY + slug) or "0"
+    if not value.isdecimal():
+        raise door.fail(f"the number of the last change of the page {slug} is not valid; nothing changed", 1)
+    return int(value)
+
+
+def warn(door, lost, slug, by, wait, card):
+    """Post who lost the link, at the top level of the generic chat. A reply goes to hitl. A Fail when it is not sent."""
+    lines = [f"{name} (<@{value}>) lost the link to this chat." for name, value in lost]
+    if slug is not None:
+        lines.append(f"The person page {slug} now has another chat user.")
+    lines.append(f"Changed by {by}{f' with the card {card}' if card else ''}. Is this wrong? Reply in this thread.")
+    _, result = send(door, {"op": "post", "text": "\n".join(lines)}, wait, "generic")
+    if result["state"] == "not-sent":
+        raise door.fail(f"the warning post is not sent ({result.get('error', 'no reason given')}); nothing changed. "
+                        "Fix: sofa-chat adapter start, then run this command again", 1)
+    if result.get("id"):
+        door.kv_set(ROUTE_KEY + result["id"], f"hitl:link:{card or lost[0][0]}")
+    return result["state"]
+
+
 def cmd_user(door, args, slugs):
     known = slugs()
+    if args.action in ("set", "unset"):
+        if door.team_session():
+            raise door.fail("a team session does not link a chat user by hand; nothing changed. Fix: hitl runs sofa-chat "
+                            "user link with the answer of a linked person, or a person of the human team runs this command "
+                            "at the factory machine, in their own terminal", 1)
+        # + 1: a hand change comes after each event of the spool, so the last answer does not count a second time.
+        by, last = "a person at the factory machine", cc.last_number(door.folder("generic").dir) + 1
     if args.action == "set":
-        if args.slug not in known:
-            raise door.fail(f"no person page with the slug {args.slug}. Fix: sofa-people list", 1)
         if not cc.is_id(args.id):
             raise door.fail("--id is not a user id", 2)
-        other = [slug for slug, value in users(door, known).items() if value == args.id and slug != args.slug]
-        if other:
-            raise door.fail(f"the person {other[0]} has this user id already", 1)
-        door.kv_set(USER_KEY + args.slug, args.id)
-        try:
-            cards_of(door).link(args.slug, args.id)
-        except (OSError, CardError) as e:
-            raise door.fail(f"the ID is saved, but a card with buttons did not take it ({type(e).__name__}). "
-                            "Run this command again", 1) from None
-        print(json.dumps({"slug": args.slug, "id": args.id}))
+        with link_lock(door):
+            shown = change_link(door, known, args.slug, args.id, by, last, args.wait)
+            number, record = record_of(door, args.id)
+            if record:  # the held messages of the user are free, and hitl closes an open card
+                write_record(door, number, record, "linked", last)
+                if record["state"] != "linked":
+                    shown["card"] = f"LINK-{number}"
+        print(json.dumps({"slug": args.slug, "id": args.id, **shown}))
+        return 0
+    if args.action == "unset":
+        with link_lock(door):
+            user = door.kv_get(USER_KEY + args.slug) if SLUG_OK.fullmatch(args.slug) else None
+            if not user:
+                raise door.fail(f"the person {args.slug} has no user id", 1)
+            # With no check of the page: the key of a person who left can go too.
+            shown = change_link(door, {*known, args.slug}, None, user, by, last, args.wait)
+            number, record = record_of(door, user)
+            if record:
+                write_record(door, number, record, record["state"], last)
+        print(json.dumps({"slug": args.slug, "id": None, **shown}))
         return 0
     found = users(door, known)
     if args.action == "list":
@@ -840,6 +931,163 @@ def cmd_user(door, args, slugs):
             print(json.dumps({"slug": slug, "id": value}))
             return 0
     return 1
+
+
+# ---------------------------------------------------------------- the link card (PLAN-STORY-1327)
+# A record is 1 key chat.link.generic.<n>: {"user", "state": open|refused|linked, "at", "seq"}. The question ID of its card
+# is LINK-<n>, so no card title and no route key holds the user ID. Only the newest record of a user counts. The receipt
+# action `hold` with the card keeps a message for the time after the answer; chat_watch.py prints it again.
+# The last answer of a linked person counts, also on a card that has an answer. seq is the number of the first chat event
+# that counts: the answer itself, or the next event after a change by hand. A page has the same number in
+# chat.page.generic.<slug>, because a change by hand can name a user with no record. An answer that is older than one of the
+# 2 numbers is refused, so it does not undo a later change. No number goes down.
+
+@contextlib.contextmanager
+def link_lock(door):
+    """1 writer of the records at a time, so 2 calls give 1 card to a user, and a refusal misses no held message."""
+    fd = os.open(Path(door.sofa()) / "chat-link.lock", os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
+def records(door):
+    """{number: record} of each link record, or a Fail when the store gives no list."""
+    values = door.kv_list(LINK_KEY)
+    if values is None:
+        raise door.fail("the state store gives no list of the link records; nothing changed", 1)
+    found = {}
+    for key, value in values.items():
+        try:
+            record = json.loads(value)
+            if isinstance(record["user"], str) and isinstance(record["state"], str):
+                found[int(key[len(LINK_KEY):])] = record
+        except (ValueError, KeyError, TypeError):
+            raise door.fail(f"the link record {key} is not valid; nothing changed", 1) from None
+    return found
+
+
+def record_of(door, user):
+    """(number, record) of the newest record of USER, or (None, None)."""
+    return max(((n, r) for n, r in records(door).items() if r["user"] == user), default=(None, None), key=lambda x: x[0])
+
+
+def write_record(door, number, record, state, seq=0):
+    door.kv_set(LINK_KEY + str(number), json.dumps({"user": record["user"], "state": state, "at": sl.iso(time.time()),
+                                                    "seq": max(seq, record.get("seq", 0))}))
+
+
+def card_record(door, card):
+    match = CARD_OK.fullmatch(card)
+    if not match:
+        raise door.fail("--card is not in the form LINK-<n>", 2)
+    record = records(door).get(int(match.group(1)))
+    if record is None:
+        raise door.fail(f"there is no link card {card}", 1)
+    return int(match.group(1)), record
+
+
+def generic_event(door, seq):
+    import chat_watch as cw  # here, because only the commands of a link card need it
+    line = cw.spool_line(door.root(), seq, "generic")
+    if line is None:
+        raise door.fail(f"no generic spool line with seq {seq}", 2)
+    return line
+
+
+def held(door, card):
+    """The seqs whose last receipt is a hold for CARD, in order."""
+    import chat_watch as cw
+    return sorted(seq for seq, its_card in cw.held_cards(door.root()).items() if its_card == card)
+
+
+def confirmer(door, known, card, record, seq, option):
+    """The slug of the person who gave the answer of CARD in the event SEQ. The event itself is the proof: a message in
+    the thread of the card, or a ✅ on 1 of its option messages, from a user who is linked and is not the user of the
+    card. The ✅ must be on the message of OPTION: the slug of the page for a link, else `refuse`."""
+    line = generic_event(door, seq)
+    if line["type"] == "message":
+        mine = bool(line.get("thread")) and door.kv_get(CARD_KEY + line["thread"]) == card
+    elif line["type"] == "reaction_added":
+        mine = line["reaction"] in YES and door.kv_get(OPTION_KEY + line["target"]) == f"{card}:{option}"
+    else:
+        mine = False
+    if not mine:
+        raise door.fail(f"the event {seq} is no answer of the card {card}; nothing changed", 1)
+    if line["user"] == record["user"]:
+        raise door.fail("a user cannot answer the card of their own user id; nothing changed", 1)
+    by = [name for name, value in users(door, known).items() if value == line["user"]]
+    if not by:
+        raise door.fail(f"the author of the event {seq} is not linked to a person page; nothing changed", 1)
+    return by[0]
+
+
+def cmd_user_hold(door, args, slugs):
+    import chat_watch as cw
+    line = generic_event(door, args.seq)
+    if line["type"] != "message":
+        raise door.fail(f"the event {args.seq} is not a message", 2)
+    user, known = line["user"], slugs()
+    with link_lock(door):
+        slug = next((name for name, value in users(door, known).items() if value == user), None)
+        if slug:
+            print(json.dumps({"seq": args.seq, "result": "linked", "slug": slug}))
+            return 0
+        if not cc.is_id(user):  # a fault of the adapter script, so the receipt does not say that a person refused
+            cw.write_receipt(door.root(), "drop", seq=args.seq, reason="user-not-valid", adapter="generic")
+            print(json.dumps({"seq": args.seq, "result": "not-valid"}))
+            return 0
+        number, record = record_of(door, user)
+        if record and record["state"] == "refused":
+            cw.write_receipt(door.root(), "drop", seq=args.seq, reason="user-refused", adapter="generic")
+            print(json.dumps({"seq": args.seq, "result": "refused"}))
+            return 0
+        if not record or record["state"] != "open":
+            number, record = max(records(door), default=0) + 1, {"user": user}
+            write_record(door, number, record, "open")
+        card = f"LINK-{number}"
+        first = not [seq for seq in held(door, card) if seq < args.seq]
+        cw.write_receipt(door.root(), "hold", seq=args.seq, adapter="generic", card=card)
+    asks = door.open_asks()
+    print(json.dumps({"seq": args.seq, "result": "held", "card": card, "first": first,
+                      "ask": "open" if asks and card in asks else "needed"}))
+    return 0
+
+
+def cmd_user_show(door, args, slugs):
+    import chat_watch as cw
+    _, record = card_record(door, args.card)
+    seqs = held(door, args.card)
+    lines = sl.spool_lines(door.root(), seqs[0] - 1, "generic") if seqs else []
+    messages = [{**{k: line[k] for k in ("seq", "id", "at", "thread") if k in line}, "text": line["text"][:cw.TEXT_CUT]}
+                for line in lines if line["seq"] in seqs]
+    print(json.dumps({"card": args.card, **record, "held": messages}))
+    return 0
+
+
+def cmd_user_answer(door, args, slugs):
+    """user link and user refuse."""
+    import chat_watch as cw
+    known, link = slugs(), args.action == "link"
+    with link_lock(door):
+        number, record = card_record(door, args.card)
+        newest, _ = record_of(door, record["user"])
+        if newest != number:
+            raise door.fail(f"the user of the card {args.card} has the newer card LINK-{newest}; nothing changed", 1)
+        by = confirmer(door, known, args.card, record, args.by_seq, args.slug if link else "refuse")
+        if args.by_seq < max(record.get("seq", 0), page_number(door, args.slug) if link else 0):
+            raise door.fail(f"the event {args.by_seq} is older than the last change of the card {args.card}"
+                            f"{f' or of the page {args.slug}' if link else ''}; nothing changed", 1)
+        seqs = held(door, args.card)
+        shown = change_link(door, known, args.slug if link else None, record["user"], by, args.by_seq, args.wait, args.card)
+        write_record(door, number, record, "linked" if link else "refused", args.by_seq)
+        for seq in [] if link else seqs:
+            cw.write_receipt(door.root(), "drop", seq=seq, reason="user-refused", adapter="generic")
+    print(json.dumps({"card": args.card, "result": "linked" if link else "refused", "by": by, "messages": len(seqs),
+                      **shown}))
+    return 0
 
 
 def register(sub, common, door, slugs):
@@ -882,12 +1130,26 @@ def register(sub, common, door, slugs):
     p.add_argument("--can-card", action="store_true", help="the script gets the card operation")
     p.add_argument("--test-place", help="where the conformance test posts (1 line, no secret)")
     user = sub.add_parser("user").add_subparsers(dest="action", required=True)
-    for name in ("set", "find", "list"):
+    for name, run in (("hold", cmd_user_hold), ("show", cmd_user_show), ("link", cmd_user_answer),
+                      ("refuse", cmd_user_answer)):
+        p = user.add_parser(name, parents=[common])
+        p.set_defaults(run=lambda args, run=run: run(door, args, slugs))
+        if name == "hold":
+            p.add_argument("--seq", type=int, required=True, help="the seq of a generic message")
+            continue
+        p.add_argument("--card", required=True, help="LINK-<n>")
+        if name == "link":
+            p.add_argument("--slug", required=True, help="the person page that the answer names")
+        if name in ("link", "refuse"):
+            wait(p).add_argument("--by-seq", type=int, required=True, help="the seq of the event that gives the answer")
+    for name in ("set", "unset", "find", "list"):
         p = user.add_parser(name, parents=[common])
         p.set_defaults(run=lambda args: cmd_user(door, args, slugs))
         if name == "set":
-            p.add_argument("--slug", required=True)
+            wait(p).add_argument("--slug", required=True)
             p.add_argument("--id", required=True)
+        elif name == "unset":
+            wait(p).add_argument("--slug", required=True)
         elif name == "find":
             group = p.add_mutually_exclusive_group(required=True)
             group.add_argument("--slug")

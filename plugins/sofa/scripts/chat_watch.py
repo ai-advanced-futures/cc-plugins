@@ -62,6 +62,7 @@ PAUSED_KEY = KV_CHAT + "connector.paused"
 HANDOVER_KEY = KV_CHAT + "connector.handover"
 GENERIC_KEY = KV_CHAT + "adapter.generic.command"
 ROUTE_KEY = KV_CHAT + "route."  # chat.route.<adapter>.<message id>
+LINK_KEY = KV_CHAT + "link.generic."  # chat.link.generic.<n>: the record of the link card LINK-<n> (chat_door.py)
 KEEP_DONE = sl.KEEP_DONE
 
 INBOX_FOLDERS = ("sofa-hitl", "sofa-requests")
@@ -72,6 +73,7 @@ HEARTBEAT_SECONDS = 60
 POLLER_SECONDS = 180
 PRUNE_SECONDS = 3600
 REWRITE_SECONDS = 3600
+RELEASE_SECONDS = 10  # the time between 2 looks at the held messages of the link cards
 KEEP_TAKEN = 30 * 86400
 CHAT_TIMEOUT = 30
 KILL_GRACE = 5
@@ -119,13 +121,15 @@ def receipts_lock(root):
 
 # ---------------------------------------------------------------- receipts
 
-def write_receipt(root, action, seq=None, key=None, reason=None, adapter="slack"):
+def write_receipt(root, action, seq=None, key=None, reason=None, adapter="slack", card=None):
     line = {"seq": seq} if key is None else {"key": key}
     if key is None and adapter != "slack":  # a receipt with no adapter is a receipt of slack, as before ADR-0055
         line["adapter"] = adapter
     line["action"] = action
     if reason is not None:
         line["reason"] = reason
+    if card is not None:  # the link card that a `hold` waits for (PLAN-STORY-1327)
+        line["card"] = card
     line["at"] = sl.iso(time.time())
     try:
         with receipts_lock(root):  # append_private opens the file after the lock: the rewrite can make a new file
@@ -335,18 +339,27 @@ def prune_taken(root, now):
                 continue
 
 
+def held_cards(root):
+    """{seq: card} of each generic message whose last receipt is a hold."""
+    return {seq: line.get("card") for seq, line in sl.receipts(root, "generic").items() if line.get("action") == "hold"}
+
+
 def prune_generic(root, now):
     """The generic spool: delete a file that is not the live one, that the position has passed and that is
-    RETAIN_DAYS old, and each such file MAX_AGE_DAYS old. Delete each old file of outbox/done and each old card."""
+    RETAIN_DAYS old, and each such file MAX_AGE_DAYS old. Delete each old file of outbox/done and each old card.
+    A file with a held message (PLAN-STORY-1327) stays until MAX_AGE_DAYS, because its text is still necessary after
+    the answer."""
     folder = sl.chat_dir(root, "generic")
     files = cc.spool_files(folder)
     at = sl.position(root, "generic") if len(files) > 1 else 0
-    for (_, path), (nxt, _) in zip(files, files[1:]):
+    held = held_cards(root) if len(files) > 1 else {}
+    for (first, path), (nxt, _) in zip(files, files[1:]):
         try:
             age = now - path.stat().st_mtime
         except OSError:
             continue
-        if age >= sl.MAX_AGE_DAYS * 86400 or (age >= sl.RETAIN_DAYS * 86400 and at >= nxt - 1):
+        if age >= sl.MAX_AGE_DAYS * 86400 or (
+                age >= sl.RETAIN_DAYS * 86400 and at >= nxt - 1 and not any(first <= seq < nxt for seq in held)):
             path.unlink(missing_ok=True)
     cc.prune_done(folder / "outbox", now, KEEP_DONE)
     Cards(folder, clock=lambda: now).prune(KEEP_DONE)
@@ -423,6 +436,7 @@ class Watcher:
         self.teams_printed = set()
         self.last_states = self.last_heartbeat = self.last_ensure = self.last_prune = self.last_rewrite = None
         self.stale_at = None
+        self.released, self.last_release = set(), None  # (seq, card) of each held message that this process printed again
         self.error = None  # the text of the Fail that stopped the last step, for stderr
         # The marks of the files at the last full read: a step with the same marks reads no file again.
         self.spool_mark = {adapter: None for adapter in cc.ADAPTERS}
@@ -517,6 +531,7 @@ class Watcher:
                 self.adapter_lines("slack", out)
                 out.extend(self.stale(now))
             if self.generic:
+                self.held_lines(now, out)  # first, so an older held message goes before a new one
                 self.adapter_lines("generic", out)
                 out.extend(self.adapter_stale(now))
                 out.extend(self.card_lines(now))
@@ -574,6 +589,46 @@ class Watcher:
                 late.update({k: found[k] for k in ("id", "error") if found.get(k)})
                 out.append(late)
 
+    @staticmethod
+    def shown(adapter, line, route):
+        shown = {"chat": adapter, **line, "route": route}
+        if len(shown.get("text") or "") > TEXT_CUT:
+            shown["text"], shown["text_cut"] = shown["text"][:TEXT_CUT], True
+        return shown
+
+    def held_lines(self, now, out):
+        """Print each held message again, in order, when its link card is not open any more (PLAN-STORY-1327). It runs
+        each RELEASE_SECONDS, and at once when the spool changed. The chat-connector runs `sofa-chat user hold` on the
+        line again, and that call says if the user is linked or refused. After a restart, a held message can come after
+        a message with no receipt: adapter_lines prints that one in this same step, so it is not printed here."""
+        files = cc.spool_files(sl.chat_dir(self.root, "generic"))
+        mark = (tuple(files), file_mark(files[-1][1]) if files else None)
+        seen = self.spool_mark["generic"]
+        if (self.last_release is not None and now - self.last_release < RELEASE_SECONDS and seen and seen[0] == mark):
+            return
+        self.last_release = now
+        held = held_cards(self.root)
+        self.released &= set(held.items())
+        waiting = set(held.items()) - self.released
+        closed = {card for card in {card for _, card in waiting} if not self.card_open(card)}
+        free = {seq: card for seq, card in waiting if card in closed}
+        if not free:
+            return
+        for line in sl.spool_lines(self.root, min(free) - 1, "generic"):
+            if line["seq"] in free:
+                if line["seq"] <= self.printed["generic"]:
+                    out.append(self.shown("generic", line, self.route_of(line, "generic")))
+                self.released.add((line["seq"], free[line["seq"]]))
+
+    def card_open(self, card):
+        """True when the record of the link card CARD is open. A record that cannot be read counts as open: the message
+        stays held, and no message is lost."""
+        value = self.state_get(LINK_KEY + str(card).removeprefix("LINK-"))
+        try:
+            return json.loads(value)["state"] == "open"
+        except (TypeError, ValueError, KeyError):
+            return True
+
     def adapter_lines(self, adapter, out):
         """Add the new event lines of the spool of ADAPTER to OUT. The position moves only after the route read of a
         line. With no change of a spool file since the last read that ended, the step reads no file."""
@@ -602,10 +657,7 @@ class Watcher:
                 if route.startswith(REPORT):
                     write_receipt(self.root, "drop", seq=line["seq"], reason="report-read", adapter=adapter)
                     continue
-            shown = {"chat": adapter, **line, "route": route}
-            if len(shown.get("text") or "") > TEXT_CUT:
-                shown["text"], shown["text_cut"] = shown["text"][:TEXT_CUT], True
-            out.append(shown)
+            out.append(self.shown(adapter, line, route))
         seen = self.bad_seen.setdefault(adapter, set())
         for number, why in bad:
             if number not in seen:  # a bad line is skipped and logged 1 time (ADR-0055 item 4)

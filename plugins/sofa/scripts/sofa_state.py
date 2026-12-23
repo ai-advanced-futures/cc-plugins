@@ -2642,6 +2642,8 @@ PEOPLE_COLUMNS = ("slug", "name", *PEOPLE_TEXTS, *PEOPLE_LISTS)
 # write_people copies the key into the column. Only a sync (REPLACE) removes the key of a slug that is not on the team,
 # because another write can come from a folder that does not have each page yet. The key of a person stays, and `people teams-id --slug` changes it too, because a session of an earlier version reads only the key.
 TEAMS_ID_OLD = "chat.entra."
+# The user ID of a person in the generic chat (ADR-0055 item 12). The sync removes it too (PLAN-STORY-1327).
+GENERIC_USER = "chat." + "user.generic."
 # A slug is the file name of a person page with no `.md`: 1 to 200 characters, no /, no control character.
 _PERSON_SLUG = re.compile(r"[^/\x00-\x1f\x7f]{1,200}")
 _TEAMS_ID = re.compile(r"[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}")
@@ -2717,8 +2719,9 @@ def write_people(con, rows, at, replace=False, dry_run=False, base=()):
         con.execute("UPDATE people SET teams_id = (SELECT value FROM kv WHERE key = ? || slug) WHERE teams_id IS NULL",
                     (TEAMS_ID_OLD,))
         if replace:
-            con.execute("DELETE FROM kv WHERE substr(key, 1, ?) = ? AND substr(key, ?) NOT IN (SELECT slug FROM people)",
-                        (len(TEAMS_ID_OLD), TEAMS_ID_OLD, len(TEAMS_ID_OLD) + 1))
+            for lead in (TEAMS_ID_OLD, GENERIC_USER):
+                con.execute("DELETE FROM kv WHERE substr(key, 1, ?) = ? AND substr(key, ?) NOT IN (SELECT slug FROM people)",
+                            (len(lead), lead, len(lead) + 1))
         con.commit()
         return added, changed, len(gone), len(pages)
     except BaseException:

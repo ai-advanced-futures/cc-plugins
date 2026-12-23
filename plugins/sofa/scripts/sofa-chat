@@ -32,7 +32,8 @@
            bot token; Teams needs the 4 kv values chat.teams.channel, chat.teams.requests_repo,
            chat.teams.answers_repo and chat.teams.service_login (sofa-chat setup-teams); generic needs
            the start command of the adapter script (sofa-chat adapter set).
-  post, react, unreact, read, link, adapter set|start|stop|status|check|brief, user set|find|list
+  post, react, unreact, read, link, adapter set|start|stop|status|check|brief, user set|unset|find|list|
+  hold|show|link|refuse
            The commands of the chat contract (ADR-0055) for the adapters slack and generic. Their text
            is in chat_door.py, and the rules of an adapter script are in references/chat-adapter.md.
   card post|todo|record|done|reopen|reply|close|change, adapter try-card
@@ -315,6 +316,18 @@ def ask(action, question):
         raise Fail(f"sofa-state ask {action} failed: {done.stderr.strip()}", 1)
 
 
+def team_session():
+    """True when the session that runs this command ($CLAUDE_CODE_SESSION_ID) has a row in the sessions of the store."""
+    sid = os.environ.get("CLAUDE_CODE_SESSION_ID")
+    if not sid:
+        return False
+    done = state(["session", "list", "--json", "--read-only"])
+    try:
+        return any(row["id"] == sid for row in json.loads(done.stdout))
+    except (ValueError, KeyError, TypeError):
+        raise Fail(f"sofa-state session list failed: {done.stderr.strip()}", 1) from None
+
+
 def kv_list(prefix):
     """{key: value} of the kv keys of the store with PREFIX, or None when the store gives no list."""
     done = state(["kv", "list", "--prefix", prefix])
@@ -362,7 +375,7 @@ def show_line():
 def door():
     """The chat contract commands (chat_door.py) with the store and the folder of this call."""
     return chat_door.Door(Fail, kv_get, kv_set, lambda: store_path(ROOT).parent, lambda: ROOT, target, open_asks, kv_list,
-                          people, ask)
+                          people, ask, team_session)
 
 
 def subject():

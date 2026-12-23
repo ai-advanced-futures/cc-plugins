@@ -86,7 +86,7 @@ Each line is 1 JSON object. The helper adds `adapter` and `at`.
 | `result` | `entry` (the file name of the outbox entry), `state`, and `id`, `error` or `items` |
 
 - An id is a text of 1 to 256 characters with no control character.
-- `user` is the user ID of the chat tool. `sofa-chat user set --slug <person> --id <user ID>` links it to a person page.
+- `user` is the user ID of the chat tool. A user ID is linked to a person page by the answer of a linked person on a link card ("The link of a user" below), or by a person with `sofa-chat user set --slug <person> --id <user ID>`.
 - `reaction` is a Slack reaction name with no colons, such as `white_check_mark`. Convert the names of the chat tool to it.
 - `text` uses the Slack mark form. Convert the marks of the chat tool to it. A mention is `<@USER_ID>`.
 
@@ -114,3 +114,19 @@ A script with no cards is set with no `--can-card`, and it gets no `card` entry.
   When the script took it and gave no result, the result is `uncertain`, and nothing sends the entry again.
 - The chat watch reads the spool, gives each line its number, and routes each event to a role.
 - The start command starts a new spool file when the live file is above 1 MiB. The script appends only to the file that it got.
+
+## The link of a user
+
+The store keeps the link of a user ID to a person page. 1 user has 1 page, and 1 page has 1 user. The team keeps each message of a user with no link until a linked person answers a link card.
+
+| Command | Who runs it | What it does |
+|---|---|---|
+| `sofa-chat user hold --seq N` | chat-connector | Tells if the author of the message is linked, and keeps the message for the link card when not |
+| `sofa-chat user show --card LINK-n` | hitl, or a person | Prints the card and its held messages |
+| `sofa-chat user link --card LINK-n --slug S --by-seq N` | hitl | Links the user to the page. The event N is the proof of the answer |
+| `sofa-chat user refuse --card LINK-n --by-seq N` | hitl | Refuses the user, and drops the held messages |
+| `sofa-chat user set --slug S --id ID` | setup, or a person | Links the user to the page by hand |
+| `sofa-chat user unset --slug S` | a person | Removes the link of the page |
+
+- `user set` and `user unset` stop in a session of the team.
+- Before a command takes the link of a person away, it sends 1 post to the chat that names the person. When the script does not send it, nothing changes. So start the script first (`sofa-chat adapter start`).

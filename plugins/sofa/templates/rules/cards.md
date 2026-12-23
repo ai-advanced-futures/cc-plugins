@@ -4,7 +4,7 @@ This file has the full text of rule 10 of section 2 and of section 7 of `docs/ad
 
 ## Rule 10
 
-10. Cards go through decision-judge. The orchestrator sends each `ASK` of a role and each `BLOCKED · decision` to decision-judge, also an item of its own. Only decision-judge writes a card, with its `Judge:` line, and it sends the card to the orchestrator as an `ASK` for hitl. The orchestrator forwards it unchanged to hitl in the same turn. The orchestrator never writes a card itself, except the recommendation card `REC-<n>` of the queue fill. hitl sends a card with no `Judge:` line back to the orchestrator as `BLOCKED · team`, also a `TASK` that asks hitl to put a question to a person, and does not post it.
+10. Cards go through decision-judge. The orchestrator sends each `ASK` of a role and each `BLOCKED · decision` to decision-judge, also an item of its own. Only decision-judge writes a card, with its `Judge:` line, and it sends the card to the orchestrator as an `ASK` for hitl. The orchestrator forwards it unchanged to hitl in the same turn. The orchestrator never writes a card itself, except the recommendation card `REC-<n>` of the queue fill. hitl sends a card with no `Judge:` line back to the orchestrator as `BLOCKED · team`, also a `TASK` that asks hitl to put a question to a person, and does not post it. A link card `LINK-<n>` of the generic chat does not take this route: the chat-connector sends its number to hitl in a `TASK`, and hitl writes and posts the card with no `Judge:` line.
 
 ## HITL card (section 7)
 
