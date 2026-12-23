@@ -66,7 +66,7 @@ def create() -> int:
     parser.add_argument("--lifecycle", "--status", dest="lifecycle", default="accepted",
                         choices=list(adr_lib.LIFECYCLES))
     parser.add_argument("--date")
-    parser.add_argument("--id", help="override the allocated prefix")
+    parser.add_argument("--id", help="the number of the new ADR, 1 to 9999; default: the next number")
     parser.add_argument("--supersedes", action="append", default=[])
     parser.add_argument("--related", action="append", default=[])
     parser.add_argument("--amends", action="append", default=[])
@@ -98,9 +98,16 @@ def create() -> int:
         if refusal:
             print(refusal, file=sys.stderr)
             return 2
+    if args.id is not None:
+        if corpus.id_scheme == "date":
+            print("ERROR: --id needs the id scheme sequential; this corpus uses date", file=sys.stderr)
+            return 2
+        if not re.fullmatch(r"[0-9]{1,4}", args.id) or int(args.id) == 0:
+            print(f"ERROR: --id '{args.id}' is not a number from 1 to 9999", file=sys.stderr)
+            return 2
     today = args.date or _dt.date.today().isoformat()
     paths = list(adr_lib.discover(corpus)) + list(adr_lib.discover_archived(corpus))
-    prefix = args.id or next_id(corpus, today=today, paths=paths)
+    prefix = args.id.zfill(4) if args.id is not None else next_id(corpus, today=today, paths=paths)
 
     if corpus.id_scheme == "sequential":
         taken = {adr_lib.prefix_of(p.name, "sequential") for p in paths}

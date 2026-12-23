@@ -85,6 +85,8 @@ $ uv run ${CLAUDE_PLUGIN_ROOT}/scripts/adr.py --root ROOT new --title "<title>" 
 Add `--parent-spec <path>` only when a parent spec exists, and `--description "<line>"` when the
 active schema has a `description` property. `adr.py new` prints the path of the new file.
 
+Add `--id <number>` only when you know that another branch or an open pull request already has the next number, for example from the person, a review or a failed check. Give the first number above each number that you know. Do not give a much higher number, because the next ADR continues from the highest number. When you do not know of such a clash, leave `--id` out, and do not search for one.
+
 Pass no `--by`: the save code writes `adr/<version>`. Pass `--by human:<login>` only for a change that a person made. Let the save code write `generated`, because `adr.py check` gives an error for a hand-written value outside the 3 forms.
 
 When the input supplies `map_area: AREA`, add `--map-area AREA` to that same `new` call.

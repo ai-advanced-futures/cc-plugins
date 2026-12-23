@@ -683,6 +683,8 @@ def cmd_new(args) -> int:
             argv += [f"--{key.replace('_', '-')}", getattr(args, key)]
     for evidence in args.evidence:
         argv += ["--evidence", evidence]
+    if args.id is not None:
+        argv.append(f"--id={args.id}")  # 1 word, so a value that starts with `-` stays a value
     with redirect_stdout(io.StringIO()) as out:
         code = _run_main(adr_new, argv)
     if code:
@@ -1736,6 +1738,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--model-element")
     p.add_argument("--model-reason")
     p.add_argument("--evidence", action="append", default=[])
+    p.add_argument("--id", help="the number of the new ADR, 1 to 9999; default: the next number")
     p.add_argument("--by")
     p.set_defaults(run=cmd_new)
     p = sub.add_parser("set")
