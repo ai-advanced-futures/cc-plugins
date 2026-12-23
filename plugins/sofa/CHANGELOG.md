@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.12.6
+
+- When you type a request for the work of another role in the session of a station, the station now tells you which role gets it and sends your exact words to the orchestrator. The orchestrator gives them to that role with no card, and new product work goes to requests. The words are never an approval: give an approval on the card or in the user step.
+
 ## 22.12.5
 
 - A story station starts again in a repository that has the row of the template. The template gave the role `story-station` the Count `0–n`, and `dispatch.sh` refuses that value, so each start stopped with `bad Count value for role story-station`. The template now has `—` (no limit). The next `/sofa:start` updates `docs/adlc.md` and changes the cell `0–n`. A limit that the repository wrote itself stays.
