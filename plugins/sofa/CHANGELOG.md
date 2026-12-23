@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.12.1
+
+- The orchestrator now sends each `ANSWER` to each station that waits for the decision, not only to the station that asked. It finds the open work orders whose `waits_for` text names or describes the question, and it sends 1 message to each station. Before, a station that relayed the question or waited for the same decision stayed stopped. A migration step changes the same line in the decision flow of an installed `docs/adlc.md`, or of `docs/adlc/rules/flows.md`.
+
 ## 22.12.0
 
 - Each session of the team now reads much less text at its start. `docs/adlc.md` has 1 line for each rule, and the full text is in the files of `docs/adlc/rules/`, 1 file for each type of action, for example `push.md`. A session reads the file just before that action (ADR-0063).

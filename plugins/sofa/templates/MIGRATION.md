@@ -8,6 +8,15 @@ When a step adds a row to section 9, write the date of today in the column `Date
 
 The floor configuration `.claude/sofa-floor.json` has its own revision, not a step of this file. To move it from revision 1 to revision 2 (sofa 22.6.131, PLAN-STORY-667): first update the sofa plugin on each station of the factory, because an older plugin stops on a revision 2 file. Then run `sofa-state floor migrate --write` in a worktree, and merge the file in a PR.
 
+## 53 → 54
+<!-- step: answer-to-each-station-that-waits -->
+
+The orchestrator now sends an `ANSWER` to each station that waits for the decision, not only to the role that asked. The role file of the plugin has the rule, and this step makes the decision flow say the same. This step changes only the decision flow and section 9, and starts no session.
+
+1. Find the decision flow: section 4 of `docs/adlc.md`, or `docs/adlc/rules/flows.md` when section 4 names that file. Replace the line `→ orchestrator sends the ANSWER to the role that asked, and to the planner or the architect when a rule or an ADR changes` with `→ orchestrator sends the ANSWER to each station that asked, relayed or waits for it, and to the planner or the architect when a rule or an ADR changes`. Keep the spaces before the line. When the team changed the line, keep it as it is and tell the user. When the new line is already there, change nothing.
+2. Section 9: add the row `Migrated to sofa template version 54; an ANSWER goes to each station that waits for it`.
+3. Set `<!-- sofa-template-version: 54 -->`.
+
 ## 52 → 53
 <!-- step: rules-in-files -->
 
