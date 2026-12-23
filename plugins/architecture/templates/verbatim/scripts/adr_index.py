@@ -327,6 +327,8 @@ def render_links(rows) -> str:
 
 LINKS_START = "<!-- LINKS:START (generated, do not edit) -->"
 LINKS_END = "<!-- LINKS:END -->"
+# The label of a reverse link that is not "<relation> from" (PLAN-STORY-1339).
+REVERSE_LABELS = {"deviates_from": "deviated from by"}
 
 
 def strip_links(text: str) -> str:
@@ -352,8 +354,9 @@ def adr_link_files(context) -> dict:
             inverse = adr_lib.RELATIONS.get(relation, {}).get("inverse")
             if inverse is None and source in context.by_path:
                 src = context.by_path[source]
+                label = REVERSE_LABELS.get(relation, f"{relation.replace('_', ' ')} from")
                 in_lines.setdefault(target, []).append(
-                    f"- {relation.replace('_', ' ')} from: [{src.prefix}: {src.title}]"
+                    f"- {label}: [{src.prefix}: {src.title}]"
                     f"({posixpath.relpath(source, posixpath.dirname(target) or '.')})")
         elif state == "doc":
             # A document target is a path from the repository root. The link is relative to
