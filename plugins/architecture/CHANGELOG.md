@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.4.15
+
+- `adr.py upgrade` and `scaffold.py --adopt` check all pages before the first write, so a stop leaves no half-written corpus. After the repair, `--adopt` runs again.
+- `adr.py upgrade` keeps each value of a `parent_spec` list, and it writes no empty `description`. A `by hand:` line names each page that a person must repair.
+- `--adopt` in the gate mode `repo` accepts a page that only the ADR parser can read, for example with `title: A: B`.
+- New stop: `adr.py upgrade` names each page that it cannot read, and changes no file. Repair the frontmatter of the pages and run it again.
+- New stop: `scaffold.py --adopt` stops on a page that it cannot read, now also in the gate mode `repo`. Repair the page and run it again.
+- 3 stops of `adr.py upgrade` give exit 2 in place of exit 1: an `index.md` that the generator did not write, a page that is not UTF-8, and a `manifest.md` with no frontmatter. A script that reads exit 1 for them must read exit 2.
+- A project in the mode `plugin+repo` gets the new generator with `/architecture:setup --refresh --force`.
+
 ## 1.4.14
 
 - When no person can answer, `architecture:learn` asks no question about a GitHub issue and opens no issue. When the run wrote a Report entry, the skill ends its last message with the title and the full body of the issue, so that the caller can give them to a person. The 2 questions for a person do not change.
