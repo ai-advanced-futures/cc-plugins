@@ -1,5 +1,14 @@
 # Changelog
 
+## 22.12.0
+
+- Each session of the team now reads much less text at its start. `docs/adlc.md` has 1 line for each rule, and the full text is in the files of `docs/adlc/rules/`, 1 file for each type of action, for example `push.md`. A session reads the file just before that action (ADR-0063).
+- `dispatch.sh` puts the station brief into the start prompt of each role at a fresh start. Before, only a story station got it. The brief has section 1, section 2 and the message format of `docs/adlc.md`, so the session does not read the full file.
+- A new migration step moves the rules of an installed `docs/adlc.md` into these files with the new script `sofa_rules_split.py`. It keeps your words, your rule numbers and your own lines, and it changes no rule. A rule that only your team has stays in `docs/adlc.md` in full. When a rule that moves has other words than the template, the script names it, and the session corrects its new line to your limit. A team that does not migrate goes on as before, and its sessions get a brief of its file.
+- New stop: the hook `push-rule-guard` refuses a `git push` of a station that did not read `docs/adlc/rules/push.md` since its start or its last compaction. Read the file with the Read tool and `limit` 2000, then run the same command again. After 2 refusals the push passes. A team with no such file gets no refusal. To turn the hook off, set `CC_PLUGINS_SOFA_PUSH_RULE_GUARD_ENABLED=0`.
+- New stop: `/sofa:start` stops when `docs/adlc.md` names a rule file that is not there. Put the file back from the git history, or run `/sofa:setup`, which does it.
+- The updater counts each 7 days how often the sessions read a rule file before its action. It reports each file below 90% to the retro.
+
 ## 22.11.8
 
 - Station Rule 7 (`references/station/proofs.md`) now says what to do when the `process` line of the Proofs block leaves out a role that reviews. The author adds the role before the first `APPROVE` of the pull request. After that `APPROVE`, nobody edits the line, also not the merger, and a missing role name is no finding and stops no merge.

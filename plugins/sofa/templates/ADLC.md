@@ -1,6 +1,6 @@
 # ADLC — Agent Development Life Cycle
 
-<!-- sofa-template-version: 52 -->
+<!-- sofa-template-version: 53 -->
 
 This file defines the agent team for this repository.
 The `sofa:start` skill reads this file to start the team.
@@ -271,4 +271,4 @@ The dispatch command, the start prompt, "Exception, a fresh restart" and the val
 
 | Date | Change | Why |
 |---|---|---|
-| `<date>` | Created from the sofa template version 52 | Team setup for `<repo>` |
+| `<date>` | Created from the sofa template version 53 | Team setup for `<repo>` |

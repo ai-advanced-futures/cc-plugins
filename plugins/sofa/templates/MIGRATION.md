@@ -8,6 +8,18 @@ When a step adds a row to section 9, write the date of today in the column `Date
 
 The floor configuration `.claude/sofa-floor.json` has its own revision, not a step of this file. To move it from revision 1 to revision 2 (sofa 22.6.131, PLAN-STORY-667): first update the sofa plugin on each station of the factory, because an older plugin stops on a revision 2 file. Then run `sofa-state floor migrate --write` in a worktree, and merge the file in a PR.
 
+## 52 → 53
+<!-- step: rules-in-files -->
+
+The full text of the rules moves out of `docs/adlc.md` into the files of `docs/adlc/rules/`, 1 file for each type of action. `docs/adlc.md` keeps 1 line for each rule, and a table that gives the file to read before each type of action. So a session reads much less at its start, and it reads the full text of a rule just before it needs the rule. This step moves text. It changes no rule, and it starts no session.
+
+1. Do each step with a lower number first. Then run `python3 <skill folder>/scripts/sofa_rules_split.py --repo <worktree>`. It moves each rule, each flow, the card and the start commands into a file of `docs/adlc/rules/`, with the words and the rule numbers of the repository, and it keeps each custom line. In the old place it writes the line of the template that names the file. When its exit code is not 0, it changed nothing: tell the user its message, and stop. When section 2 already names `docs/adlc/rules/`, or when the file has no text that the template has in a rule file, it changes nothing.
+2. The script prints the numbers of the rules that stay in `docs/adlc.md` in full, and that the template does not keep there. Such a rule is only in this repository, or it has another title than in the template, or the line of the template for it names a rule that this repository does not have. Tell the user these numbers. The retro can move such a rule into a file later.
+3. The script also prints the numbers of the rules that moved with other words than the template has. The line of such a rule in section 2 is the line of the template. Read each of these rules in its file. When the rule gives another limit than its line, write the limit of the repository into the line, because a session that does not do the action of the rule reads only the line. When a text after the last rule of section 2 moved with that rule and is not a part of it, move the text back to the end of section 2.
+4. Put the new files in the same commit as `docs/adlc.md`, because a session gets no brief when `docs/adlc.md` names a file that is not there.
+5. Section 9: add the row `Migrated to sofa template version 53; the full text of the rules is in docs/adlc/rules/`. When the repository has no such folder, add only `Migrated to sofa template version 53`.
+6. Set `<!-- sofa-template-version: 53 -->`.
+
 ## 51 → 52
 <!-- step: second-way-exceptions -->
 
