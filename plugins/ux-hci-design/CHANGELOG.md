@@ -2,6 +2,10 @@
 
 This file records the changes of the ux-hci-design plugin. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/). The version numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 1.10.17 - 2026-12-24
+
+- `/ux-hci-design:setup` no longer needs `bash` or `python3` on `PATH` to find the knowledge plugin, and the save of the design tokens no longer needs `bash` or `python3` on `PATH` to find the system-design plugin. It uses `scripts/plugin_finder.py` in place of `probe-plugin.sh` (PLAN-STORY-937). The setup starts `uv` in the folder of the plugin, so it runs no Python of your project. When it finds no plugin, the message names each place that it read and why that place gave no plugin. When it cannot read a place, the message says that the search is not complete, not that the plugin is not installed.
+
 ## 1.10.16 - 2026-12-23
 
 - The ask skill can now run only the read commands of its graph script with no question. Before, it could also run a command that writes to the graph. 1 exception stays: `view --out` can save 1 file in the `inputs` folder of a run. `view --out` now stops with exit 2 when the `output_dir` of the Run page is outside the project, is empty or is in the graph. To continue, correct `output_dir` in that page.

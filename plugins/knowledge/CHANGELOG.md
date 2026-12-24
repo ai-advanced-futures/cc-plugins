@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.3.7
+
+- Section 9 of the brain standard names `scripts/plugin_finder.py` as the script that finds another plugin, and gives the meaning of its exit codes. Before, it named `probe-plugin.sh`, which no plugin runs now (PLAN-STORY-937).
+
 ## 2.3.6
 
 - The knowledge hook now checks a page on Windows when Claude Code gives the path as `C:\...`, and when `PATH` has no `jq` and no `python3` that works. Before, the hook said nothing in these cases (PLAN-STORY-937).

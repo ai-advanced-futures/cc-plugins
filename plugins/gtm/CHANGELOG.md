@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.12.16
+
+The plugin no longer needs `bash` or `python3` on `PATH` to find the plugins jtbd-market-discovery, competitive-intelligence and value-ip. It uses `scripts/plugin_finder.py` in place of `probe-plugin.sh` (PLAN-STORY-937). When it finds no plugin, the message names each place that it read and why that place gave no plugin. When it cannot read a place, the message says that the search is not complete, not that the plugin is not installed. That message is a `GRAPH-READ-FAILED:` line.
+
 ## 1.12.15
 
 The description of each of the 33 skills now says what the skill does and when to use it. The description of a skill that a user starts gives 2 to 4 phrases that a user says. Where 2 skills are near, the description names the other skill and its task. The 3 runner skills (`marketing-brand-runner`, `marketing-funnel-runner`, `marketing-launch-runner`) each name their command and its result, and say that only a coach plugin calls them. No skill name and no skill body changed. You do nothing.

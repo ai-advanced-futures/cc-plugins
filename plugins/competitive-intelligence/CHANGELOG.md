@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.12.32
+
+- Removed `scripts/cilib/knowledge_client.py`, because no code used it (PLAN-STORY-937). No command changes.
+
 ## 1.12.31
 
 - The ask skill can now run only the read commands of its graph script with no question. Before, it could also run a command that writes to the graph.

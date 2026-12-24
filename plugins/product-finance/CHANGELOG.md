@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.16.14
+
+- `scripts/jtbd_read.py` no longer needs `bash` or `python3` on `PATH` to find the plugin jtbd-market-discovery. It uses `scripts/plugin_finder.py` in place of `probe-plugin.sh` (PLAN-STORY-937). When it finds no plugin, the message names each place that it read and why that place gave no plugin. When it cannot read a place, the message says that the search is not complete, not that the plugin is not installed.
+
 ## 0.16.13
 
 - `/product-finance:health-check` and `/product-finance:unit-economics` start `financial-analyst` as a forked helper skill, and wait for its files. Before, `health-check` could end before `health-check.json` was there, and `unit-economics` did the work of the helper in its own session. The helper has no `Bash`. The agent file `agents/financial-analyst.md` is gone.

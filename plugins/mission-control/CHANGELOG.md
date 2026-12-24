@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.35.7
+
+- The plugin no longer needs `bash` or `python3` on `PATH` to find the plugins knowledge and architecture. It uses `scripts/plugin_finder.py` in place of `probe-plugin.sh` (PLAN-STORY-937). When it finds no plugin, the message names each place that it read and why that place gave no plugin. When it cannot read a place, the message says that the search is not complete, not that the plugin is not installed. The cause `no-bash` of `scripts/brain_read.py` is gone.
+
 ## 3.35.6
 
 - The ask skill can now run only the read commands of its graph script with no question. Before, it could also run a command that writes to the graph.

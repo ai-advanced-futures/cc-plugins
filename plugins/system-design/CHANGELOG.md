@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.28
+
+- The check of the graph no longer needs `bash` or `python3` on `PATH` to find the knowledge plugin. Before, with no `bash`, the hook stopped with a traceback on each change of a page. It uses `scripts/plugin_finder.py` in place of `probe-plugin.sh` (PLAN-STORY-937). When it finds no plugin, the message names each place that it read and why that place gave no plugin. When it cannot read a place, the message says that the search is not complete, not that the plugin is not installed.
+
 ## 0.4.27
 
 - Security: the system-design hook no longer runs a program of your project. Before, a `.venv` in the session folder or in a parent folder could select the Python that `uv` starts for the hook. The hook now starts `uv` in the folder of the plugin (PLAN-SECURITY-78).
