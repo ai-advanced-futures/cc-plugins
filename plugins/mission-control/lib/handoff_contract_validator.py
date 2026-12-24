@@ -44,6 +44,7 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
+import os
 import re
 import subprocess
 import sys
@@ -72,7 +73,14 @@ def _load_checker():
 
 
 PLUGIN_RESULT = _load_checker()
-RUNNER = ["uv", "run", "--quiet"]
+
+
+def save_command(script: Path) -> list:
+    """The command of a save script, with no arguments. uv starts in the plugin folder of the script, so it takes no
+    Python of the project."""
+    plugin = next((folder for folder in script.parents if (folder / ".claude-plugin" / "plugin.json").is_file()),
+                  script.parent)
+    return ["uv", "run", "--quiet", "--directory", str(plugin), str(script)]
 
 
 class HandoffVerdict(str, Enum):
@@ -122,7 +130,7 @@ def check_completion(
                              f"case of its plugin-run block")
     graph = plugin_map.graph(m, plugin)
     if graph:
-        return _check_graph_run(plugin, canonical, run_id, Path(root), plugin_dir, case, graph, runner or RUNNER)
+        return _check_graph_run(plugin, canonical, run_id, Path(root), plugin_dir, case, graph, runner)
     return _check_result_file(plugin, canonical, run_id, Path(root), case)
 
 
@@ -196,12 +204,13 @@ def _check_graph_run(plugin, command, run_id, root, plugin_dir, case, graph, run
     if plugin_dir is None:
         return _fail(plugin, f"the run is in the {graph['name']} graph, and no plugin folder was given to "
                              f"find {graph['save_script']}")
-    script = Path(plugin_dir) / graph["save_script"]
-    args = [*runner, str(script), "--root", str(root), "results", "--run-id", run_id]
+    script, root = Path(os.path.abspath(Path(plugin_dir) / graph["save_script"])), os.path.abspath(root)
+    start = [*runner, str(script)] if runner else save_command(script)
+    args = [*start, "--root", root, "results", "--run-id", run_id]
     if case:
         args += ["--case", case]
     try:
-        done = subprocess.run(args, capture_output=True, text=True)
+        done = subprocess.run(args, capture_output=True, text=True, env=dict(os.environ, PWD=root))
     except OSError as exc:
         return _fail(plugin, f"{graph['save_script']} did not start ({exc})")
     if done.returncode != 0:

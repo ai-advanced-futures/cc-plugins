@@ -265,8 +265,8 @@ it reports the problem and the reason (section 10).
   an earlier check.
 - Code that needs another plugin finds it with its copy of
   `scripts/plugin_finder.py <name> <probe path>`. A script starts it with
-  `sys.executable -I`, and a hook or a skill starts it with `uv run --directory
-  <own root>` or with the Python that the hook picked. The finder needs no
+  `sys.executable -I`, and a hook or a skill starts it with
+  `uv run --quiet --directory <own root> <own root>/scripts/plugin_finder.py` or with the Python that the hook picked. The finder needs no
   `bash`. The finder tries the sibling folder first (`<own root>/../<name>`),
   and uses it only when its `plugin.json` names the plugin. Then it tries the
   installed places. With `--project <dir>` (0 or more times), it first tries
@@ -275,8 +275,8 @@ it reports the problem and the reason (section 10).
   With `--no-cache`, it does not try the cache folders. K-fresh gives the
   project folders of its root and `--no-cache`. The finder prints the root and
   exits 0. On exit 1, no place gives the plugin, and it prints each place and
-  its cause. On exit 3, it could not read a place, so the plugin can be
-  installed, and stderr has the cause. The caller gives the cause to the
+  its cause. On exit 3, it could not read a place, or it could not go to the
+  folder of the caller, so the plugin can be installed, and stderr has the cause. The caller gives the cause to the
   person, and it says "not installed" only on exit 1. In a check, each exit
   that is not 0 gives one SKIP line for each rule that needs the other plugin.
   The finder never tries a folder of the project, because Claude Code installs

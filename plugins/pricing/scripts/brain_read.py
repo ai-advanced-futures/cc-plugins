@@ -109,8 +109,8 @@ class Reader:
         timeout = PROBE_TIMEOUT if self.deadline is None else max(1, min(PROBE_TIMEOUT, self.deadline - time.time()))
         try:
             done = subprocess.run([sys.executable, "-I", str(finder), plugin, self.info["script"], *project_options(self.root)],
-                                  cwd=str(PLUGIN_ROOT), capture_output=True, encoding="utf-8", errors="replace",
-                                  timeout=timeout, start_new_session=True)
+                                  cwd=str(PLUGIN_ROOT), env=dict(os.environ, PWD=str(PLUGIN_ROOT)), capture_output=True,
+                                  encoding="utf-8", errors="replace", timeout=timeout, start_new_session=True)
         except (OSError, subprocess.SubprocessError) as error:
             why = "the time limit passed" if isinstance(error, subprocess.TimeoutExpired) else error
             raise Failure("failed", "The search for the %s plugin is not complete, so pricing has no %s data: %s"
@@ -125,14 +125,19 @@ class Reader:
         self.plugin_root = Path(done.stdout.strip())
         return self.plugin_root
 
-    def interpreter(self):
+    def interpreter(self, script):
+        """The command of a save script, with no arguments. uv starts in the plugin folder of the script, so it takes no
+        Python of the project."""
         python = os.environ.get(PYTHON_VAR)
         if python:
-            return [python]
+            return [python, str(script)]
         if shutil.which("uv"):
-            return ["uv", "run", "--quiet"] + (["--offline"] if self.offline else [])
+            plugin = next((folder for folder in script.parents
+                           if (folder / ".claude-plugin" / "plugin.json").is_file()), script.parent)
+            return ["uv", "run", "--quiet", "--directory", str(plugin)] + (["--offline"] if self.offline else []) \
+                + [str(script)]
         if shutil.which("python3"):
-            return ["python3"]
+            return ["python3", str(script)]
         raise Failure("no-python", "Pricing cannot run the %s save script: uv and python3 are not on PATH."
                       % self.graph)
 
@@ -140,7 +145,7 @@ class Reader:
         """Run the save script with --root and `args`. Return the parsed JSON. With
         skip_exit_1, return None when the script exits 1 (a run with no result pages)."""
         plugin_root = self.find()
-        command = self.interpreter() + [str(plugin_root / self.info["script"]), "--root", str(self.root)] + list(args)
+        command = self.interpreter(plugin_root / self.info["script"]) + ["--root", str(self.root)] + list(args)
         timeout = CALL_TIMEOUT
         if self.deadline is not None:
             timeout = min(timeout, self.deadline - time.time())
@@ -148,7 +153,7 @@ class Reader:
                 raise Failure("failed", "Pricing cannot read the %s graph: the time limit passed." % self.graph)
         try:
             done = subprocess.run(command, cwd=str(plugin_root), capture_output=True, text=True, timeout=timeout,
-                                  start_new_session=True)
+                                  start_new_session=True, env=dict(os.environ, PWD=str(self.root)))
         except subprocess.TimeoutExpired:
             raise Failure("failed", "Pricing cannot read the %s graph: the time limit passed." % self.graph)
         except OSError as error:

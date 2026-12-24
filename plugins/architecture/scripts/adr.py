@@ -253,9 +253,9 @@ def run_vendored(root, name, *argv) -> subprocess.CompletedProcess:
     return run_bounded([sys.executable, str(path), *argv], root, f"scripts/adr/{name}")
 
 
-def run_bounded(args, cwd, name) -> subprocess.CompletedProcess:
-    """Run a command with a time limit. `name` is its name in the error text."""
-    env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
+def run_bounded(args, cwd, name, project=None) -> subprocess.CompletedProcess:
+    """Run a command with a time limit. `name` is its name in the error text. PWD is `project`, else `cwd`."""
+    env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "PWD": os.path.abspath(project or cwd)}
     # Rule 16: the child starts in its own process group, and the time limit stops the full group.
     with subprocess.Popen(args, cwd=str(cwd), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                           text=True, env=env, start_new_session=True) as child:
@@ -1257,7 +1257,7 @@ def page_rules(root, config, mode) -> list:
 def import_step(copy, name, command, check=False) -> list:
     """Run 1 step on the copy. Return its findings, and a finding for a step that failed."""
     try:
-        result = run_bounded(command, PLUGIN_ROOT, name)
+        result = run_bounded(command, PLUGIN_ROOT, name, project=copy)
     except DataError as error:
         return [adr_lint.Issue(adr_lint.ERROR, name, "step", str(error))]
     output = without_root(result.stderr + "\n" + result.stdout, copy)
@@ -1308,8 +1308,10 @@ def find_knowledge(root) -> Path:
 
 def knowledge_command(script, copy) -> list[str]:
     """knowledge.py needs jsonschema, which this process may not have, so it starts as in the hook."""
+    plugin = next((folder for folder in script.parents if (folder / ".claude-plugin" / "plugin.json").is_file()),
+                  script.parent)
     runner = [os.environ["ADR_PYTHON"]] if os.environ.get("ADR_PYTHON") else (
-        ["uv", "run", "--quiet"] if shutil.which("uv") else [sys.executable])
+        ["uv", "run", "--quiet", "--directory", str(plugin)] if shutil.which("uv") else [sys.executable])
     return [*runner, str(script), "--root", str(copy), "check", "--graph", GRAPH]
 
 

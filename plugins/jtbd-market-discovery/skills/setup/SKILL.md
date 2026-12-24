@@ -2,7 +2,7 @@
 description: Sets up the jtbd graph of this repository - the bundle at docs/jtbd/, the manifest, the registry entry, and the router block in CLAUDE.md. Use for "/jtbd-market-discovery:setup".
 argument-hint: "[bundle folder]"
 disable-model-invocation: true
-allowed-tools: Read, Skill, Bash(git rev-parse *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/jtbd_graph.py *), Bash(uv run --no-project ${CLAUDE_PLUGIN_ROOT}/scripts/claude_md_router.py *), Bash(sed -e "s|{{DIR}}|docs/jtbd|g"), Read(//**/jtbd-market-discovery/**/templates/claude-md-block.md)
+allowed-tools: Read, Skill, Bash(git rev-parse *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/jtbd_graph.py *), Bash(uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} --no-project ${CLAUDE_PLUGIN_ROOT}/scripts/claude_md_router.py *), Bash(sed -e "s|{{DIR}}|docs/jtbd|g"), Read(//**/jtbd-market-discovery/**/templates/claude-md-block.md)
 ---
 
 # Set up the jtbd graph
@@ -34,7 +34,7 @@ change. Write the 2 paths of the plugin with no quotes, because the grants of
 this skill name them with no quotes:
 
 ```bash
-sed -e "s|{{DIR}}|<folder>|g" < ${CLAUDE_PLUGIN_ROOT}/templates/claude-md-block.md | uv run --no-project ${CLAUDE_PLUGIN_ROOT}/scripts/claude_md_router.py --plugin jtbd-market-discovery --repo-root '<git root>'
+sed -e "s|{{DIR}}|<folder>|g" < ${CLAUDE_PLUGIN_ROOT}/templates/claude-md-block.md | uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} --no-project ${CLAUDE_PLUGIN_ROOT}/scripts/claude_md_router.py --plugin jtbd-market-discovery --repo-root '<git root>'
 ```
 
 ## Step 3: both checks

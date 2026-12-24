@@ -288,11 +288,13 @@ def owner_brains(root: str, names: list) -> list:
     module = brain_read()
     reader = module.Reader(root)
     plugin = reader.find_plugin()
-    command = reader.interpreter() + [str(plugin / KNOWLEDGE_SCRIPT), "--root", str(root), "show",
-                                      "--cache-only"] + ["%s:/manifest.md" % name for name in names]
+    root = os.path.abspath(root)
+    command = reader.interpreter(plugin / KNOWLEDGE_SCRIPT) + ["--root", root, "show", "--cache-only"]
+    command += ["%s:/manifest.md" % name for name in names]
     timeout = reader.left(module.CALL_TIMEOUT)
     try:
-        done = subprocess.run(command, cwd=str(plugin), capture_output=True, text=True, timeout=timeout)
+        done = subprocess.run(command, cwd=str(plugin), capture_output=True, text=True, timeout=timeout,
+                              env=dict(os.environ, PWD=root))
     except subprocess.TimeoutExpired:
         raise module.Failure("failed", "knowledge.py show did not answer in time")
     except OSError as error:

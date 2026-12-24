@@ -40,6 +40,7 @@ def run(args, *, cwd=None, capture=True, env=None, limit=None):
     """Run without a shell. Stop the process group at the time limit.
 
     With no `limit`, the time limit is SOFA_PLAN_TIMEOUT, else DEFAULT_TIMEOUT seconds.
+    With a `cwd`, PWD of the command is that folder, because the PWD of this process can be another one.
     """
     if limit is None:
         try:
@@ -55,6 +56,8 @@ def run(args, *, cwd=None, capture=True, env=None, limit=None):
                 "GIT_COMMON_DIR", "GIT_NAMESPACE"}
         env = {key: value for key, value in (os.environ if env is None else env).items() if key not in keys}
         env["LC_ALL"] = "C"
+    if cwd is not None:
+        env = dict(os.environ if env is None else env, PWD=os.path.abspath(cwd))
     try:
         child = subprocess.Popen(args, cwd=cwd, env=env, text=True, start_new_session=True,
                                  stdout=subprocess.PIPE if capture else None,
@@ -227,7 +230,12 @@ class Plan:
         self.root, self.profile, self.env = root, profile, env
         if not profile.is_file():
             raise PlanFailure("the Plan workspace profile is missing; no store was created")
-        self.command = ["uv", "run", str(plan_script(root)), "--workspace", str(profile)]
+        script = plan_script(root)
+        # uv starts in the plugin folder of the script, so it takes no Python of the project.
+        plugin = next((folder for folder in script.parents if (folder / ".claude-plugin" / "plugin.json").is_file()),
+                      script.parent)
+        self.command = ["uv", "run", "--quiet", "--directory", str(plugin), str(script), "--workspace",
+                        os.path.abspath(profile)]
 
     def read(self, command, *arguments, error_details=False):
         rc, out, err = run([*self.command, command, *arguments, "--json"], cwd=self.root, env=self.env)

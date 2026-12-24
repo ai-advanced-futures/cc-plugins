@@ -71,14 +71,17 @@ def _unsafe_upstream(root: Path) -> str:
     return ""
 
 
-def _python() -> list[str]:
-    """The Python that runs a save script: GTM_GRAPH_PYTHON, then uv, then python3."""
+def _python(script: Path) -> list[str]:
+    """The command of a save script, with no arguments: GTM_GRAPH_PYTHON, then uv, then python3 runs it.
+    uv starts in the plugin folder of the script, so it takes no Python of the project."""
     chosen = os.environ.get("GTM_GRAPH_PYTHON")
     if chosen:
-        return [chosen]
+        return [chosen, str(script)]
     if shutil.which("uv"):
-        return ["uv", "run", "--quiet"]
-    return ["python3"]
+        plugin = next((folder for folder in script.parents if (folder / ".claude-plugin" / "plugin.json").is_file()),
+                      script.parent)
+        return ["uv", "run", "--quiet", "--directory", str(plugin), str(script)]
+    return ["python3", str(script)]
 
 
 def project_options(root) -> list:
@@ -154,8 +157,8 @@ class _Graph:
         label = " ".join(args)
         script = self.plugin_root / "scripts" / self.script
         try:
-            result = subprocess.run([*_python(), str(script), "--root", str(self.root), *args],
-                                    capture_output=True, text=True)
+            result = subprocess.run([*_python(script), "--root", str(self.root), *args],
+                                    capture_output=True, text=True, env=dict(os.environ, PWD=str(self.root)))
         except OSError as error:
             raise _Stop(f"GRAPH-READ-FAILED: {self.graph}: {label} did not start: {error}. "
                         f"{self._continues()}") from error

@@ -174,11 +174,26 @@ def _is_bc_graph(script: str) -> bool:
     return os.path.isabs(script) and Path(script).resolve() == ROOT / "scripts" / "bc_graph.py"
 
 
+def script_call(command: str) -> tuple[str, list[str]] | None:
+    """(script, arguments) of `uv run <script> ...`, or of `uv run --quiet --directory <P> <script> ...` when `<P>` is the
+    plugin folder that holds the script (PLAN-STORY-1384). None for each other command."""
+    words = words_of(command) or []
+    if words[:2] != ["uv", "run"]:
+        return None
+    if words[2:4] != ["--quiet", "--directory"]:
+        return (words[2], words[3:]) if len(words) > 2 else None
+    if len(words) < 6 or not (os.path.isabs(words[4]) and os.path.isabs(words[5])):
+        return None
+    plugin = next((folder for folder in Path(words[5]).resolve().parents
+                   if (folder / ".claude-plugin" / "plugin.json").is_file()), None)
+    return (words[5], words[6:]) if plugin is not None and Path(words[4]).resolve() == plugin else None
+
+
 def exact_call(command: str, cwd: str) -> bool:
-    words = words_of(command)
-    if not words or len(words) < 3 or words[:2] != ["uv", "run"]:
+    call = script_call(command)
+    if call is None:
         return False
-    script, args = words[2], words[3:]
+    script, args = call
     if _is_bc(script):
         return bool(args) and args[0] in subcommands()
     if _is_bc_graph(script):
@@ -267,14 +282,14 @@ def session_cases(session: str) -> list:
 
 def post_bash(data: dict) -> None:
     session = data.get("session_id") or ""
-    words = words_of(data.get("tool_input", {}).get("command", "")) or []
+    script, args = script_call(data.get("tool_input", {}).get("command", "")) or ("", [])
     # STORY-417: bc.py records the session from CLAUDE_CODE_SESSION_ID, the `session_id` of this hook, so a call
     # that worked marks this session with no condition on a `--id` word.
-    if SESSION_NAME.match(session) and words[:2] == ["uv", "run"] and words[3:4] == ["session"] and _is_bc(words[2]):
-        given = words[words.index("--case") + 1:][:1] if "--case" in words else []
+    if SESSION_NAME.match(session) and args[:1] == ["session"] and _is_bc(script):
+        given = args[args.index("--case") + 1:][:1] if "--case" in args else []
         # bc.py takes the last of 2 `--case` words, and argparse takes an abbreviation: only 1 exact `--case` word and
         # no other word that starts with `--ca` names the case of this call, else the call adds no line.
-        if [w for w in words if w.startswith("--ca")] != ["--case"]:
+        if [w for w in args if w.startswith("--ca")] != ["--case"]:
             given = []
         case = (Path(data.get("cwd") or os.getcwd()) / given[0]).resolve() if given and given[0] else None
         # A control character in the case folder, typed or from a link or the `cwd`, would split 1 mark line: 1 call
@@ -346,7 +361,7 @@ def main(mode: str) -> None:
         post_bash(data)
     elif mode == "pre-bash":
         command = given.get("command", "")
-        if command.lstrip().startswith("uv run") and marked(data.get("session_id")) \
+        if script_call(command) and marked(data.get("session_id")) \
                 and exact_call(command, data.get("cwd") or os.getcwd()):
             allow("business-case: 1 exact call of a runner script in a build session")
     elif mode == "pre-write":

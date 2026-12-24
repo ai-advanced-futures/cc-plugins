@@ -12,7 +12,8 @@ names <name>, with / separators.
 Exit 1: no candidate passes. stdout has 1 line with each place that the script read, and why it gave no plugin.
 Exit 2: the use is not valid.
 Exit 3: no candidate passes, and the script could not read 1 or more of the places (for example, it has no
-permission), so the plugin can be installed. With exit 2 and exit 3, stderr has the cause and stdout is empty.
+permission), so the plugin can be installed. Exit 3 also when the script cannot go to the folder of the caller
+(caller_folder.py). With exit 2 and exit 3, stderr has the cause and stdout is empty.
 
 The order of the candidates:
   1. The sibling folder of this plugin, then the <name>-runtime skill of a skills install.
@@ -303,4 +304,12 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the import writes no cache file into the plugin folder
+    sys.path.append(str(Path(__file__).resolve().parent))  # Python with -I does not look in this folder
+    try:
+        import caller_folder
+    except Exception as error:  # Python exits 1 for an error that nothing catches, and 1 is a miss here
+        print(f"plugin_finder.py: the search did not start: {error}", file=sys.stderr)
+        sys.exit(3)
+    caller_folder.enter(3)
     sys.exit(main())

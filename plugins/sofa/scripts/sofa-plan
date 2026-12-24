@@ -27,6 +27,24 @@ from sofa_publication import (command_words, configure_publication, disable, dis
 REDACT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
 
 
+# The Plan options with a path. Plan starts in its plugin folder, so each path is a full path (PLAN-STORY-1384).
+PATH_OPTIONS = {"--beads-dir", "--source-root", "--body-file", "--file", "--source", "--claim-token-file", "--mapping",
+                "--credentials"}
+
+
+def full_paths(command, root):
+    """The Plan arguments, with each relative path joined to the main folder."""
+    out = []
+    for word in command:
+        option, equals, value = word.partition("=")
+        if option in PATH_OPTIONS and equals:
+            word = f"{option}={os.path.join(root, value)}"
+        elif out and out[-1] in PATH_OPTIONS:
+            word = os.path.join(root, word)
+        out.append(word)
+    return out
+
+
 def strip_claim_tokens(value):
     """Remove each key claim_token at each depth (a claim result, operation.result, events[].payload)."""
     if isinstance(value, dict):
@@ -155,6 +173,7 @@ def main():
                 return 0
         plan = Plan(root, profile)
         plan.check_source()
+        args.command = full_paths(args.command, root)
         words = command_words(args.command)
         if words and words[0] == "publication":
             if args.command[0] != "publication":

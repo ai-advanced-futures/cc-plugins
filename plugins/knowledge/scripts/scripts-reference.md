@@ -51,7 +51,7 @@ The local search of the `ask` and `ponder` skills. Standard library only, so the
 
 - `plugin_finder.py <name> <probe path> [--project <folder>]... [--no-cache]` finds the root of another plugin, with no `bash` and no `python3` on `PATH`. Its header gives the order of the places.
   - Exit 0: stdout has the root. Exit 1: stdout has 1 line with each place and why it gave no plugin.
-  - Exit 2: the use is not valid. Exit 3: no place gave the plugin, and the script could not read 1 or more of the places (for example, it has no permission). In these 2 cases, stderr has the cause and the plugin can be installed.
+  - Exit 2: the use is not valid. Exit 3: no place gave the plugin, and the script could not read 1 or more of the places (for example, it has no permission), or it could not go to the folder of the caller. In these 2 cases, stderr has the cause and the plugin can be installed.
   - A place that it cannot read does not stop the search: a later place can give the plugin (exit 0).
 - `scaffold.py` writes the files of a new knowledge graph and the router block in CLAUDE.md.
 - `knowledge_branch.py` keeps the generic graph on its own branch (the registry key `branch`), standard library only. The hooks run `session`, `sync --hook-input` and `stop`. `learn` and `forget` run `begin` first and `save` last. `setup` runs `migrate` or `keep`. Its NOTES block gives each command and exit code.

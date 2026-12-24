@@ -99,11 +99,14 @@ def probe(plugin: str, save_script: str, root=None):
                   f"{' '.join(done.stderr.split())}")
 
 
-def runner() -> list:
-    """The command that runs a save script. It is `uv run`, as for `bc.py`: the save script gives its own
-    Python version and packages in its PEP 723 block. No environment variable chooses the program, because
-    the settings of a project can set each variable."""
-    return ["uv", "run", "--quiet"]
+def runner(script: Path) -> list:
+    """The command that runs a save script, with no arguments. It is `uv run`, as for `bc.py`: the save script gives
+    its own Python version and packages in its PEP 723 block. uv starts in the plugin folder of the script, so it
+    takes no Python of the project. No environment variable chooses the program, because the settings of a project
+    can set each variable."""
+    plugin = next((folder for folder in script.parents if (folder / ".claude-plugin" / "plugin.json").is_file()),
+                  script.parent)
+    return ["uv", "run", "--quiet", "--directory", str(plugin), str(script)]
 
 
 def _first_line(text: str) -> str:
@@ -128,7 +131,7 @@ class _Graph:
     def __init__(self, case: Path, root: Path, plugin: str, graph: dict):
         self.case, self.root, self.plugin = case, root, plugin
         self.name, self.save_script = graph["name"], graph["save_script"]
-        self._script = None
+        self._script: Path | None = None
         self._bundle = None
         self._runs = None
         self._results = None
@@ -145,8 +148,8 @@ class _Graph:
             self._script = Path(found) / self.save_script
         label = " ".join(args)
         try:
-            done = subprocess.run([*runner(), str(self._script), "--root", str(self.root), *args],
-                                  capture_output=True, text=True)
+            done = subprocess.run([*runner(self._script), "--root", str(self.root), *args],
+                                  capture_output=True, text=True, env=dict(os.environ, PWD=str(self.root)))
         except OSError as exc:
             raise self.miss(f"{label} did not start ({exc})") from None
         if done.returncode != 0:

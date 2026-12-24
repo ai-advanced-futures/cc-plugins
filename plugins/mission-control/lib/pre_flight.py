@@ -74,13 +74,13 @@ BRAINS_STATUS_BY_CAUSE = {
 
 def reader_command() -> Optional[list]:
     """The command that runs the reader: MISSION_CONTROL_PYTHON when set, else
-    `uv run --quiet --no-project`, else python3 (hooks-handlers/python-runner.bash).
+    `uv run` in the plugin folder, else python3 (hooks-handlers/python-runner.bash).
     None when there is no Python."""
     python = os.environ.get("MISSION_CONTROL_PYTHON")
     if python:
         return [python, str(READER)]
     if shutil.which("uv"):
-        return ["uv", "run", "--quiet", "--no-project", str(READER)]
+        return ["uv", "run", "--quiet", "--directory", str(READER.parent.parent), str(READER)]
     if shutil.which("python3"):
         return ["python3", str(READER)]
     return None
@@ -93,12 +93,13 @@ def _brains_item(status: str, cause: Optional[str], why: str, graphs: Optional[l
             "why": why, "line": line}
 
 
-def _run_reader(command: list, timeout: float):
-    """(stdout, stderr) of the reader, or raise OSError or subprocess.TimeoutExpired. On a
+def _run_reader(command: list, root: str, timeout: float):
+    """(stdout, stderr) of the reader of the project `root`, or raise OSError or subprocess.TimeoutExpired. On a
     timeout it kills the whole process group, so no child keeps the pipes open, and reads
     for at most READ_AFTER_KILL seconds more."""
     process = subprocess.Popen(command, cwd=str(READER.parent.parent), stdout=subprocess.PIPE,
-                               stderr=subprocess.PIPE, text=True, start_new_session=True)
+                               stderr=subprocess.PIPE, text=True, start_new_session=True,
+                               env=dict(os.environ, PWD=root))
     try:
         return process.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
@@ -125,8 +126,9 @@ def check_brains(root, timeout: float = READER_TIMEOUT) -> Dict[str, Any]:
     if command is None:
         return _brains_item("wrong", "no-python", "Mission-control cannot read the brains: uv and python3 are not on PATH. "
                                      "Install uv.")
+    root = os.path.abspath(root)  # the reader starts in the plugin folder
     try:
-        out, err = _run_reader(command + ["status", "--root", str(root)], timeout)
+        out, err = _run_reader(command + ["status", "--root", root], root, timeout)
     except subprocess.TimeoutExpired:
         return _brains_item("wrong", "no-answer", "Mission-control cannot read the brains: the reader gave no answer "
                                      "in %s seconds." % timeout)

@@ -36,7 +36,7 @@ each plugin with `plugin_finder.py`. It turns the page cache of `kq.py` off, so 
 file behind. Standard library only.
 
 The scripts of the knowledge and architecture plugins run with `MISSION_CONTROL_GRAPH_PYTHON` when it is set, else
-`uv run --quiet --no-project`, else `python3`. Hooks of this plugin use `MISSION_CONTROL_PYTHON` to
+`uv run` in the plugin folder of the script, else `python3`. Hooks of this plugin use `MISSION_CONTROL_PYTHON` to
 run the scripts of this plugin: that is a different variable for a different plugin.
 """
 import argparse
@@ -128,18 +128,23 @@ def in_root(top, path):
 
 
 def interpreter(variable, script):
-    """The command that runs a Python script, in this order: the variable `variable` when it is
-    set, else `uv run --quiet --no-project`, else `python3`. `uv run` reads the PEP 723 header of
-    the script. `script` names the script in the message when none of the three exists.
+    """The command of a Python script, with no arguments. `script` is its full path. The program, in this order: the
+    variable `variable` when it is set, else uv, else `python3`. uv starts in the plugin folder of the script, so it
+    takes no Python of the project, and it reads the PEP 723 header of the script. `--no-project`: kq.py has no
+    header, and uv would else make a .venv in a plugin folder that has a pyproject.toml.
     lib/mission_to_graph.py uses it with MISSION_CONTROL_PYTHON for scripts/mission_graph.py."""
+    script = Path(script)
     python = os.environ.get(variable)
     if python:
-        return [python]
+        return [python, str(script)]
     if shutil.which("uv"):
-        return ["uv", "run", "--quiet", "--no-project"]
+        plugin = next((folder for folder in script.parents if (folder / ".claude-plugin" / "plugin.json").is_file()),
+                      script.parent)
+        return ["uv", "run", "--quiet", "--directory", str(plugin), "--no-project", str(script)]
     if shutil.which("python3"):
-        return ["python3"]
-    raise Failure("no-python", "Mission-control cannot run %s: uv and python3 are not on PATH. Install uv." % script)
+        return ["python3", str(script)]
+    raise Failure("no-python", "Mission-control cannot run %s: uv and python3 are not on PATH. Install uv."
+                  % script.name)
 
 
 INSTALL = {KNOWLEDGE: "The knowledge plugin is not installed, so a mission cannot read the brains of the project. "
@@ -171,6 +176,7 @@ class Reader:
             raise Failure("failed", "Mission-control cannot read the brains: the time limit passed.")
         try:
             done = subprocess.run([sys.executable, "-I", str(FINDER), name, probe], cwd=str(PLUGIN_ROOT),
+                                  env=dict(os.environ, PWD=str(PLUGIN_ROOT)),
                                   capture_output=True, encoding="utf-8", errors="replace", timeout=timeout)
         except subprocess.TimeoutExpired:
             raise Failure("failed", "Mission-control cannot read the brains: the time limit passed.")
@@ -183,20 +189,20 @@ class Reader:
         self.plugin_roots[name] = Path(done.stdout.strip())
         return self.plugin_roots[name]
 
-    def interpreter(self, script="kq.py"):
+    def interpreter(self, script):
         return interpreter(PYTHON_VAR, script)
 
     def call(self, name, probe, args, env):
         """Run `<probe> --root <root> <args>` of the plugin `name`. Return the finished process."""
         plugin_root = self.find_plugin(name, probe)
         script = probe.rsplit("/", 1)[-1]
-        command = self.interpreter(script) + [str(plugin_root / probe), "--root", str(self.root)] + list(args)
+        command = self.interpreter(plugin_root / probe) + ["--root", str(self.root)] + list(args)
         timeout = self.left(CALL_TIMEOUT)
         if timeout <= 0:
             raise Failure("failed", "Mission-control cannot read the brains: the time limit passed.")
         try:
-            return subprocess.run(command, cwd=str(plugin_root), env=dict(os.environ, **env), capture_output=True,
-                                  text=True, timeout=timeout)
+            return subprocess.run(command, cwd=str(plugin_root), env=dict(os.environ, PWD=str(self.root), **env),
+                                  capture_output=True, text=True, timeout=timeout)
         except subprocess.TimeoutExpired:
             raise Failure("failed", "Mission-control cannot read the brains: the time limit passed.")
         except OSError as error:

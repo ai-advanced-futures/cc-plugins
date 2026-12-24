@@ -319,21 +319,29 @@ def default_commands(root):
     """The regen and the 2 checks, as argument lists: no shell, so a Windows path stays whole."""
     script = os.path.join(SCRIPTS, "knowledge_graph.py")
     general = os.path.join(SCRIPTS, "knowledge.py")
-    return ([["uv", "run", "--quiet", script, "--root", root, "regen"]],
-            [["uv", "run", "--quiet", script, "--root", root, "check"],
-             ["uv", "run", "--quiet", general, "--root", root, "check", "--graph", GRAPH, "--cache-only"]])
+    # uv starts in the plugin folder, so it takes no Python of the project.
+    plugin = os.path.dirname(SCRIPTS)
+    root = os.path.abspath(root)
+    return ([["uv", "run", "--quiet", "--directory", plugin, script, "--root", root, "regen"]],
+            [["uv", "run", "--quiet", "--directory", plugin, script, "--root", root, "check"],
+             ["uv", "run", "--quiet", "--directory", plugin, general, "--root", root, "check", "--graph", GRAPH,
+              "--cache-only"]])
 
 
 def run_command(command, root):
     """A list runs with no shell; a text (--regen, --check) runs in the shell."""
     try:
-        return subprocess.run(command, shell=isinstance(command, str), cwd=root, capture_output=True, text=True)
+        return subprocess.run(command, shell=isinstance(command, str), cwd=root, capture_output=True, text=True,
+                              env=dict(os.environ, PWD=os.path.abspath(root)))
     except OSError as error:
         raise Fault(f"`{command if isinstance(command, str) else ' '.join(command)}` cannot start: {error}")
 
 
 def shown(command):
-    return command if isinstance(command, str) else " ".join(command[3:])
+    """A text as it is. A list from its script argument, with no start of uv."""
+    if isinstance(command, str):
+        return command
+    return " ".join(command[next(at for at, word in enumerate(command) if word.endswith(".py")):])
 
 
 def finding_path(root, path):

@@ -890,11 +890,14 @@ def cmd_start(args):
     began = iso(time.time())
     out = os.open(paths.log, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
     os.fchmod(out, 0o600)
-    command = [uv, "run", "--locked", "--no-build", "--script", str(HERE / "slack-listen"), "run", "--root", str(root)]
+    # uv starts in the plugin folder, so it takes no Python of the project. slack-listen goes to the main folder.
+    command = [uv, "run", "--quiet", "--directory", str(HERE.parent), "--locked", "--no-build", "--script",
+               str(HERE / "slack-listen"), "run", "--root", str(root)]
     if args.channel:
         command += ["--channel", args.channel]
     try:
-        proc = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=out, stderr=out, start_new_session=True, close_fds=True)
+        proc = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=out, stderr=out, start_new_session=True, close_fds=True,
+                                env=dict(os.environ, PWD=str(root)))
     finally:
         os.close(out)
     deadline = time.time() + START_WAIT_SECONDS

@@ -391,15 +391,16 @@ class Graph:
 
     def command(self, *args) -> list:
         try:
-            python = bp.brain_read().interpreter(PYTHON_VAR, GRAPH_SCRIPT.name)
+            start = bp.brain_read().interpreter(PYTHON_VAR, GRAPH_SCRIPT)
         except bp.brain_read().Failure as failure:
             raise GraphError(failure.why)
-        return python + [str(GRAPH_SCRIPT), "--root", str(self.root), *map(str, args)]
+        return start + ["--root", str(self.root), *map(str, args)]
 
     def run(self, *args):
         """Run one operation. Return the CompletedProcess, whatever its exit code."""
         try:
-            return subprocess.run(self.command(*args), capture_output=True, text=True, timeout=CALL_TIMEOUT)
+            return subprocess.run(self.command(*args), capture_output=True, text=True, timeout=CALL_TIMEOUT,
+                                  env=dict(os.environ, PWD=str(self.root)))
         except subprocess.TimeoutExpired:
             raise GraphError("mission_graph.py %s did not answer in time" % args[0])
         except OSError as error:
@@ -574,14 +575,15 @@ def checks_of(root, findings) -> dict:
     reader = module.Reader(str(root))
     try:
         plugin = reader.find_plugin()
-        command = reader.interpreter() + [str(plugin / KNOWLEDGE_SCRIPT), "--root", str(root), "check",
-                                          "--graph", GRAPH, "--cache-only"]
+        command = reader.interpreter(plugin / KNOWLEDGE_SCRIPT) + ["--root", str(root), "check", "--graph", GRAPH,
+                                                                   "--cache-only"]
     except module.Failure as failure:
         findings.append("SKIP: K-general (the general check did not run: %s)" % failure.why.rstrip("."))
         checks["general"] = "not run"
         return {"checks": checks, "findings": findings}
     try:
-        done = subprocess.run(command, cwd=str(plugin), capture_output=True, text=True, timeout=CALL_TIMEOUT)
+        done = subprocess.run(command, cwd=str(plugin), capture_output=True, text=True, timeout=CALL_TIMEOUT,
+                              env=dict(os.environ, PWD=str(root)))
     except (subprocess.TimeoutExpired, OSError) as error:
         findings.append("SKIP: K-general (the general check did not run: %s)" % type(error).__name__)
         checks["general"] = "not run"

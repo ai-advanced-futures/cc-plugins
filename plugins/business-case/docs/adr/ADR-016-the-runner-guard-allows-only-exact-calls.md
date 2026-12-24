@@ -1,6 +1,6 @@
 # ADR-016 — The runner guard allows only exact calls
 
-**Status:** Accepted · **Date:** 2026-11-09 · **Amended:** 2026-12-05 (v0.12.6, STORY-417: the mark needs no `--id` word)
+**Status:** Accepted · **Date:** 2026-11-09 · **Amended:** 2026-12-23 (PLAN-STORY-1384: the guard also permits the form with `--directory`)
 
 ## Context
 
@@ -35,8 +35,14 @@ a call. Each error gives no decision and exit code 0.
   `CLAUDE_CODE_SESSION_ID`, STORY-417). A mark older
   than 30 days goes when the next mark is written.
 - `pre-bash` gives an `allow` for a command only in a marked session, and only
-  when the command is exactly 1 call: `uv run <absolute script path> <words>`
-  with no shell feature. The script is `lib/bc.py` of this plugin with a
+  when the command is exactly 1 call: `uv run <absolute script path> <words>`,
+  or `uv run --quiet --directory <plugin folder> <absolute script path> <words>`,
+  with no shell feature. The second form gets an `allow` only when the plugin
+  folder is an absolute path and is the folder of the plugin that holds the
+  script. Each other `uv` option, order or folder gets no decision. The guard
+  permits both forms, because installed plugins can have different versions
+  (PLAN-STORY-1384, D-13539, D-13551). `post-bash` reads the same 2 forms.
+  The script is `lib/bc.py` of this plugin with a
   subcommand of `bc.py` as first word, or a script of the table `RUNNER_CALLS`
   in the install folder that `install_check.check` gives for that plugin, with a
   first word that the table allows, or `scripts/bc_graph.py` of this plugin with
@@ -129,7 +135,8 @@ corrects the command and uses the same file. The command text holds no
   (#1598).
 - The value of an argument: `uv run <script> <any text>` is allowed when the
   words match the table.
-- A `pyproject.toml` of the project that `uv run` reads.
+- A `pyproject.toml` of the project that `uv run` reads, for a call with no
+  `--directory`. This limit does not hold for the form with `--directory`.
 - A plugin that loads with `--plugin-dir` and has no install entry: its script
   calls ask, because the install check does not list it.
 - A plugin that comes from a marketplace with a directory source: Claude Code

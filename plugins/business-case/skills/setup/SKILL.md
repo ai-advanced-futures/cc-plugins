@@ -2,7 +2,7 @@
 description: Sets up the business-case graph of this repository - the bundle at docs/business-case/, the manifest, the registry entry, and the router block in CLAUDE.md - and writes the pages of each case folder that the repository has. Use for "/business-case:setup".
 argument-hint: "[bundle folder]"
 disable-model-invocation: true
-allowed-tools: Read, Skill, Bash(git rev-parse *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/bc_graph.py *), Bash(uv run --no-project ${CLAUDE_PLUGIN_ROOT}/scripts/claude_md_router.py *)
+allowed-tools: Read, Skill, Bash(git rev-parse *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/bc_graph.py *), Bash(uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} --no-project ${CLAUDE_PLUGIN_ROOT}/scripts/claude_md_router.py *)
 ---
 
 # Set up the business-case graph
@@ -30,7 +30,7 @@ standard input. Write the script path with no quotes, because the grant of this
 skill names the path with no quotes:
 
 ```bash
-uv run --no-project ${CLAUDE_PLUGIN_ROOT}/scripts/claude_md_router.py --plugin business-case --repo-root "<git root>" <<'EOF'
+uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} --no-project ${CLAUDE_PLUGIN_ROOT}/scripts/claude_md_router.py --plugin business-case --repo-root "<git root>" <<'EOF'
 <the text of the template, with the folder in place of each {{DIR}}>
 EOF
 ```

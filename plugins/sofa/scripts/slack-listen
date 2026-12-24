@@ -22,7 +22,7 @@
 
 The commands (start, run, status, stop), the files and the exit codes are in the docstring of slack_listen.py. The
 watch of the spool is chat-watch. Only the command run imports the package slack-sdk. `start` runs it with
-`uv run --locked --no-build --script`, from the lock file slack-listen.lock (made with `uv lock --script slack-listen`),
+`uv run --quiet --directory <P> --locked --no-build --script <P>/scripts/slack-listen`, from the lock file slack-listen.lock (made with `uv lock --script slack-listen`),
 so a changed release or index fails and no build step runs. The other commands use no package, so python3 runs them.
 """
 
@@ -34,4 +34,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from slack_listen import main  # noqa: E402
 
 if __name__ == "__main__":
+    import caller_folder
+    caller_folder.enter()
     sys.exit(main())

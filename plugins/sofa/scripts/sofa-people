@@ -122,11 +122,15 @@ def find_save_code(flag):
 
 class SaveCode:
     def __init__(self, script, root, by):
-        self.cmd = ["uv", "run", "--quiet", str(script), "--root", str(root)]
+        script, self.root = Path(os.path.abspath(script)), os.path.abspath(root)
+        # uv starts in the plugin folder of the script, so it takes no Python of the project.
+        plugin = next((folder for folder in script.parents if (folder / ".claude-plugin" / "plugin.json").is_file()),
+                      script.parent)
+        self.cmd = ["uv", "run", "--quiet", "--directory", str(plugin), str(script), "--root", self.root]
         self.by = by
 
     def run(self, *args, check=True):
-        out = subprocess.run(self.cmd + list(args), capture_output=True, text=True)
+        out = subprocess.run(self.cmd + list(args), capture_output=True, text=True, env=dict(os.environ, PWD=self.root))
         if check and out.returncode != 0:
             raise Fail(f"knowledge_graph.py {' '.join(args[:2])} failed: {(out.stderr or out.stdout).strip()}")
         return out

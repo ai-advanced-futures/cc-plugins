@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shlex
 import subprocess
 import sys
@@ -64,7 +65,11 @@ def load_pages(path: Path) -> tuple[list[dict], list[dict]]:
 
 
 def base_command(system_design: Path, root: Path) -> list[str]:
-    return ["uv", "run", str(system_design / "scripts" / "system_design.py"), "--root", str(root)]
+    """The start of each command. uv starts in the plugin folder of the script, so it takes no Python of the project."""
+    script = Path(os.path.abspath(system_design / "scripts" / "system_design.py"))
+    plugin = next((folder for folder in script.parents if (folder / ".claude-plugin" / "plugin.json").is_file()),
+                  script.parent)
+    return ["uv", "run", "--quiet", "--directory", str(plugin), str(script), "--root", str(root)]
 
 
 def new_command(base: list[str], entry: dict) -> list[str]:
@@ -99,7 +104,7 @@ def run_all(system_design: Path, root: Path, pages: Path, dry_run: bool) -> int:
         print(shlex.join(command))
         if dry_run:
             return ""
-        done = subprocess.run(command, capture_output=True, text=True)
+        done = subprocess.run(command, capture_output=True, text=True, env=dict(os.environ, PWD=str(root)))
         if done.returncode != 0:
             print(f"ERROR: the command above failed with exit {done.returncode}", file=sys.stderr)
             print(done.stderr.strip() or done.stdout.strip(), file=sys.stderr)

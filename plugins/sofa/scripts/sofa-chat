@@ -689,7 +689,7 @@ def start_poller(folder):
         pass
     log = os.open(folder / "poller.log", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
     try:
-        process = subprocess.Popen([sys.executable, "-c", WRAPPER, str(folder), *command],
+        process = subprocess.Popen([sys.executable, "-I", "-c", WRAPPER, str(folder), *command],
                                    start_new_session=True, stdin=subprocess.DEVNULL, stdout=log,
                                    stderr=subprocess.STDOUT, close_fds=True)
     except OSError:

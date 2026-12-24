@@ -313,14 +313,23 @@ def runs_command(head, words):
     return False
 
 
-PAGE_START = re.compile(r"python3|uv run(?: -q| --quiet| --with [\w.@=,-]+)*(?: python3?)?")
+PAGE_UV_OPTIONS = r"(?: -q| --quiet| --with [\w.@=,-]+)*"
+PAGE_START = re.compile(rf"python3|uv run{PAGE_UV_OPTIONS}(?: --directory (?P<folder>[\w./@+-]+){PAGE_UV_OPTIONS})?(?: python3?)?")
+
+
+def folder_holds(folder, script):
+    """True with no `--directory <folder>`, or when that folder holds the script and is no temporary folder: uv runs the
+    Python of the folder, and a role can write one in a temporary folder (PLAN-STORY-1384)."""
+    return folder is None or (os.path.isabs(folder) and script.startswith(folder.rstrip("/") + "/")
+                              and not {".", ".."} & set(folder.split("/")) and not under(folder, (*SCRATCH, "/private/var")))
 
 
 def page_script(words):
     """The path in `python3 <script>` or `uv run <script>` with a script of PAGE_SCRIPT, else None. A script below a
     temporary folder does not count, because a role can write one there. Each word up to the script is literal."""
     k = next((n for n, w in enumerate(words) if PAGE_SCRIPT.fullmatch(w)), 0)
-    if not PAGE_START.fullmatch(" ".join(words[:k])) or {".", ".."} & set(words[k].split("/")):
+    start = PAGE_START.fullmatch(" ".join(words[:k]))
+    if not start or {".", ".."} & set(words[k].split("/")) or not folder_holds(start["folder"], words[k]):
         return None
     temporary = os.path.isabs(words[k]) and under(words[k], (*SCRATCH, "/private/var"))
     return None if temporary else words[k]
@@ -920,7 +929,7 @@ DATA_PIECE = re.compile(r"""'([^']*)'|"((?:[^"\\]|\\.)*)"|([^'"]+)""")
 DATA_SET = re.compile(r"([A-Z])=([A-Za-z0-9_./-]+)")
 DATA_READERS = {"cat", "cd", "cut", "echo", "grep", "head", "ls", "tail", "wc"}
 DATA_UV_OPTIONS = r"(?:(?:-q|--quiet|--no-project|--with [A-Za-z0-9_-]+) )*"
-DATA_RUN = re.compile(rf"(?:uv run {DATA_UV_OPTIONS})?(?:python3? (?:-[Bu] )*)?(?P<py>[\w./][\w./-]*\.py)"
+DATA_RUN = re.compile(rf"(?:uv run {DATA_UV_OPTIONS}(?:--directory (?P<folder>[\w./-]+) {DATA_UV_OPTIONS})?)?(?:python3? (?:-[Bu] )*)?(?P<py>[\w./][\w./-]*\.py)"
                       r"|bash (?P<sh>[\w./][\w./-]*\.sh)"
                       rf"|(?:uvx {DATA_UV_OPTIONS}|python3 -m )pytest", re.ASCII)
 DATA_CODE = re.compile(r"python3 (?:-[Bu] )*(-c|-)")
@@ -1093,6 +1102,8 @@ class DataBodies:
             return not expands
         plain = list(itertools.takewhile(lambda w: not re.search(r"\s", w), words[:DATA_HEAD]))
         run = next(filter(None, (DATA_RUN.fullmatch(" ".join(plain[:k + 1])) for k in range(len(plain)))), None)
+        if run and run["py"] and not folder_holds(run["folder"], run["py"]):
+            return False
         if run and not (run["py"] or run["sh"]):
             self.pytest = True  # a test file that the call writes can run, as before this story
             return not expands
@@ -1178,7 +1189,8 @@ def data_form(words, body, names):
         m = DATA_RUN.fullmatch(head)
         if m:
             file = script_name(m["py"] or m["sh"] or "")
-            return "main" if body is None and file not in map(script_name, names) else ""
+            held = not m["py"] or folder_holds(m["folder"], m["py"])
+            return "main" if held and body is None and file not in map(script_name, names) else ""
     return ""
 
 

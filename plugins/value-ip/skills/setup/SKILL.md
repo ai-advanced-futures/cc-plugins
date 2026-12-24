@@ -2,7 +2,7 @@
 description: Sets up the value-ip graph of this repository - the bundle at docs/value-ip/, the manifest, the registry entry, and the router block in CLAUDE.md - and offers to save the result files that earlier runs of value-ip:analyze wrote. Use for "/value-ip:setup".
 argument-hint: "[bundle folder]"
 disable-model-invocation: true
-allowed-tools: Read, Skill, AskUserQuestion, Bash(git rev-parse *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/vip_graph.py *), Bash(uv run --no-project ${CLAUDE_PLUGIN_ROOT}/scripts/claude_md_router.py *)
+allowed-tools: Read, Skill, AskUserQuestion, Bash(git rev-parse *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/vip_graph.py *), Bash(uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} --no-project ${CLAUDE_PLUGIN_ROOT}/scripts/claude_md_router.py *)
 ---
 
 # Set up the value-ip graph
@@ -25,7 +25,7 @@ Read the bundle folder in `.claude/knowledge.json`. The rule of Step 1 holds for
 Else read `${CLAUDE_PLUGIN_ROOT}/templates/claude-md-block.md` with the Read tool, and not with a command, because Claude Code refuses a command that names a file of a loaded plugin as a file that the command can change. Put the folder in place of each `{{DIR}}`, and give that text to the router script on standard input. Write the script path with no quotes, because the grant of this skill names the path with no quotes:
 
 ```bash
-uv run --no-project ${CLAUDE_PLUGIN_ROOT}/scripts/claude_md_router.py --plugin value-ip --repo-root "<git root>" <<'EOF'
+uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} --no-project ${CLAUDE_PLUGIN_ROOT}/scripts/claude_md_router.py --plugin value-ip --repo-root "<git root>" <<'EOF'
 <the text of the template, with the folder in place of each {{DIR}}>
 EOF
 ```

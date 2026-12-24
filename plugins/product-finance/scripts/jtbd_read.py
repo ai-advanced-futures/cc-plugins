@@ -87,13 +87,16 @@ def find_jtbd_plugin(root=None):
 
 def save_command(jtbd_root, project_root, *args):
     """The argument list that runs the save code of the jtbd plugin."""
-    script = str(Path(jtbd_root) / SAVE_SCRIPT)
+    script = Path(jtbd_root) / SAVE_SCRIPT
     python = os.environ.get(PYTHON_VARIABLE)
     if python:
-        return [python, script, "--root", str(project_root), *args]
+        return [python, str(script), "--root", str(project_root), *args]
     if not shutil.which("uv"):
         raise NoInput("uv is not installed, so the jtbd save code cannot run. Install uv, or set %s." % PYTHON_VARIABLE)
-    return ["uv", "run", "--quiet", script, "--root", str(project_root), *args]
+    # uv starts in the plugin folder of the script, so it takes no Python of the project.
+    plugin = next((folder for folder in script.parents if (folder / ".claude-plugin" / "plugin.json").is_file()),
+                  script.parent)
+    return ["uv", "run", "--quiet", "--directory", str(plugin), str(script), "--root", str(project_root), *args]
 
 
 def first_error_line(text):
@@ -104,7 +107,8 @@ def first_error_line(text):
 def ask_save_code(jtbd_root, project_root, *args):
     """Run one operation of the save code. Return (exit code, parsed JSON or None, first error line)."""
     try:
-        done = subprocess.run(save_command(jtbd_root, project_root, *args), capture_output=True, text=True)
+        done = subprocess.run(save_command(jtbd_root, project_root, *args), capture_output=True, text=True,
+                              env=dict(os.environ, PWD=str(project_root)))
     except OSError as error:
         raise NoInput("the jtbd save script failed: %s" % error)
     data = None
