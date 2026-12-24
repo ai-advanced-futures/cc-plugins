@@ -8,6 +8,7 @@ from pathlib import Path, PurePosixPath
 
 import yaml
 
+from claude_md_router import is_link, shown
 from knowledgelib import DataError, FileError, UsageError, WriteRefused, graph_regen, links, logbook, manifest, okf, registry
 from knowledgelib.graph import (DEFAULT_DIR, GRAPH, LINK_FIELDS, MANIFEST_BODY, OPERATIONS, SLUG_RE, TYPES,
                                 bundle_dir, manifest_fields, plugin_actor, stamp, text_keys, validate)
@@ -55,8 +56,27 @@ def _log(bundle, operation, text, actor) -> Path:
     return logbook.append(bundle / "log.md", logbook.entry(operation, text, actor, when), when)
 
 
+def check_links(root, directory) -> None:
+    """Refuse a link that stops a new bundle: a dead link in the path of the folder, or a folder that holds only links."""
+    root = Path(root)
+    place = root
+    for part in PurePosixPath(directory).parts:
+        place /= part
+        if is_link(place) and not os.path.exists(place):
+            raise UsageError(f"{shown(place.relative_to(root))} is a symbolic link that leads to no file or folder, "
+                             "so nothing is written. Point it to a folder of the project, or remove it.")
+    if not place.is_dir() or root.resolve() not in place.resolve().parents:
+        return
+    entries = sorted(place.iterdir())
+    if entries and all(is_link(entry) for entry in entries):
+        names = ", ".join(shown(entry.relative_to(root)) for entry in entries)
+        raise UsageError(f"{shown(place.relative_to(root))} holds only symbolic links, so nothing is written. "
+                         f"Remove {names}.")
+
+
 def init(root, directory=DEFAULT_DIR, actor=None) -> Path:
     directory = registry.check_path(directory, GRAPH)
+    check_links(root, directory)
     bundle = Path(root) / directory
     if os.path.lexists(bundle) and not bundle.is_dir():
         raise UsageError(f"{directory} is not a folder. Put a folder there, or remove it.")

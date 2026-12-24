@@ -85,22 +85,29 @@ def check_place(target: Path, rel: str) -> None:
                             f"Put a {kind} there, or remove it.")
 
 
-def main() -> int:
+def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description="Scaffold the knowledge graph into a target repo")
     for flag in ("--target", "--container", "--subject", "--repo", "--human-actor", "--agent-actor", "--today"):
         ap.add_argument(flag, required=True)
     ap.add_argument("--dry-run", action="store_true", help="print the manifest, write nothing")
-    args = ap.parse_args()
+    return ap
+
+
+def main() -> int:
+    try:
+        return run(build_parser().parse_args())
+    except (ScaffoldError, UsageError, claude_md_router.LinkRefused) as error:
+        print(f"ERROR: {error}", file=sys.stderr)
+        return 1
+
+
+def run(args) -> int:
     target = Path(args.target).resolve()
     okf.confine(target)
     if not target.is_dir():
         print(f"ERROR: --target '{target}' is not a directory", file=sys.stderr)
         return 1
-    try:
-        container = normalize_container(args.container)
-    except ScaffoldError as error:
-        print(f"ERROR: {error}", file=sys.stderr)
-        return 1
+    container = normalize_container(args.container)
     tokens = {"CONTAINER": container, "SUBJECT": args.subject, "REPO": args.repo,
               "HUMAN_ACTOR": args.human_actor, "AGENT_ACTOR": args.agent_actor, "TODAY": args.today}
     full = [container + rel for rel in container_manifest()] + [".claude/knowledge.json"]
@@ -112,23 +119,16 @@ def main() -> int:
     # .claude/knowledge.json is shared with every other brain, so only the
     # bundle files and the registry's own "knowledge" entry refuse a rerun. [inferred]
     existing = [rel for rel in full if rel != ".claude/knowledge.json" and (target / rel).exists()]
-    try:
-        graphs = registry.read(target)
-    except UsageError as error:
-        print(f"ERROR: {error}", file=sys.stderr)
-        return 1
+    graphs = registry.read(target)
+    graph_ops.check_links(target, container + "bundle")
     if existing or "knowledge" in graphs:
         print("ERROR: refusing to overwrite existing files:", file=sys.stderr)
         for rel in existing or [".claude/knowledge.json (entry knowledge)"]:
             print(f"  {rel}{link_in(target, rel)}", file=sys.stderr)
         return 1
-    try:
-        claude_md = claude_md_router.check_target(target, "CLAUDE.md")
-        for rel in full:
-            check_place(target, rel)
-    except (claude_md_router.LinkRefused, ScaffoldError) as error:
-        print(f"ERROR: {error}", file=sys.stderr)
-        return 1
+    claude_md = claude_md_router.check_target(target, "CLAUDE.md")
+    for rel in full:
+        check_place(target, rel)
     texts = {rel: render((RENDERED / rel).read_text("utf-8"), tokens) for rel in RENDERED_FILES}
     block = claude_md_router.render("knowledge", render(CLAUDE_MD_BLOCK.read_text("utf-8"), tokens))
     leftover = [name for name, text in {**texts, "CLAUDE.md": block}.items() if "{{" in text]
@@ -139,14 +139,9 @@ def main() -> int:
         before = claude_md.read_text("utf-8") if claude_md.exists() else ""
         after = claude_md_router.merge(before, "knowledge", block)
     except ValueError as error:
-        print(f"ERROR: CLAUDE.md: {error}", file=sys.stderr)
-        return 1
+        raise ScaffoldError(f"CLAUDE.md: {error}") from error
     # init is the first write, because it refuses a bundle folder that is not empty before it writes.
-    try:
-        graph_ops.init(target, container + "bundle", actor=args.agent_actor)
-    except UsageError as error:
-        print(f"ERROR: {error}", file=sys.stderr)
-        return 1
+    graph_ops.init(target, container + "bundle", actor=args.agent_actor)
     for rel, text in texts.items():
         okf.write_text(target / container / rel, text)
     okf.write_text(target / container / "raw" / ".gitkeep", "")
