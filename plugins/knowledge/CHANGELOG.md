@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.3.9
+
+- `/knowledge:ask` and `/knowledge:ponder` now follow links from one local graph to another, for example from a decision to the requirement that it serves. Before, the link walk of `kq.py near` stopped at the edge of each graph. You configure nothing: `.claude/knowledge.json` already gives the folder of each graph name.
+  - `near` follows `<graph>:/<path>.md` in the frontmatter or the text, a relative Markdown link, and a frontmatter `resource` with a path from the project root.
+  - The output has the same form and the same size limits, so linked pages of another graph can take the place of other pages. A mission of mission-control that reads near a page also gets them.
+
 ## 2.3.8
 
 - `docs/brain-studio.md` says that no page has a score. The decision judge of `sofa` reads no score: it trusts the pages that an owner role writes, and a `knowledge` page needs a confirmation by a person or the ID of a decision.
