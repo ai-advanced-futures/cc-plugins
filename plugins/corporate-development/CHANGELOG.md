@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.20.8
+
+Plugin scripts start in the plugin folder and work in the project folder.
+
+- A script stops with an error when it starts in the plugin folder and the shell gives no `PWD`.
+
 ## 0.20.7
 
 The description of each of the 12 skills now says what the skill gives, when to use it ("Use when" with example requests), its phase in the M&A pipeline when it has one, and which other skill to use for a near task. Before, most descriptions had 6 to 12 words and did not say when to use the skill. No skill name and no skill body changed, so the user changes nothing.
