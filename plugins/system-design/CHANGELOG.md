@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.30
+
+- New command `resolve-merge`: after a merge in git that stopped on a conflict, it settles the conflicts of the bundle that need no person, then it runs regen and the check. Run it before you edit or add a conflicted file, because it reads the 3 versions of the file from the index of git and writes the file again. Regen writes the generated text again, and a list in the frontmatter (`decisions`, `open_rows`) gets a 3-way merge: a row that 1 side added comes, and a row that 1 side removed goes. A conflict that needs a person stays open, and the command exits 1: settle the file by hand, run `git add` on it, then run the command again. The command works in a merge, a rebase, a cherry-pick and a revert. The README lists the conflicts that stay open, the exit codes and the limits.
+  
+  A decision row key can now hold the number of its change: `<slug>-<change>-<n>`, for example `contracts-1238-1`, so 2 parallel branches never write the same key. The old form `<slug>-<n>` stays valid. The `learn` skill writes new keys in the new form. An older plugin version refuses a key of the new form, so update the plugin on each machine before you write one.
+  
+  `check` names a page with a date, a number or a nested value that does not load as an E1 error. Before, `check` stopped with a traceback.
+
 ## 0.4.29
 
 - The graph commands write only inside the bundle. Each file and folder of a bundle must be the real file or folder: a write command stops and names the first one that is not, with the count, so put the real one in its place. When the bundle folder is the project root, this holds for the full project: put the real file or folder in place, or move the bundle to a folder below the root.
