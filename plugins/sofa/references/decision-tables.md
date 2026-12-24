@@ -1,6 +1,6 @@
 # Decision tables
 
-decision-judge computes the caution band from these points and reads the cell (`references/roles/decision-judge.md`, step 5). The assessor reads them to know how its level and confidence choose the cell (`references/assessor.md`). The 3 rows `Risk appetite` read the row `Risk appetite` of section 1 of `docs/adlc.md` of the repository. Section 4 of the ADLC template holds the same text. A repository uses other tables only with the line `Use the decision tables of section 4 of docs/adlc.md. This replaces references/decision-tables.md (<ADR or D-id>).` in `docs/adlc/roles/decision-judge.md`.
+decision-judge computes the caution band from these points and reads the cell (`references/roles/decision-judge.md`, step 5). The assessor reads them to know how its level and confidence choose the cell (`references/assessor.md`). The 3 rows `Risk appetite` read the row `Risk appetite` of section 1 of `docs/adlc.md` of the repository. Section 4 of the ADLC template holds the same text. A repository uses other tables only with the line `Use the decision tables of section 4 of docs/adlc.md. This replaces references/decision-tables.md (<ADR, or a person and the date>).` in `docs/adlc/roles/decision-judge.md`.
 
 The assessor of `decision-judge` gives each question a **level** (`detail`, `middle`, `direction`) and a **confidence** (`high`, `medium`, `low`). A caution band selects the table. Points:
 
@@ -53,7 +53,7 @@ When the row is `on, <n>`, a question at level `middle` with confidence `medium`
 - Its reversibility is `reversible`.
 - The answer changes no ADR.
 - The question is not about a permission, a secret, a public name, money or a delete. These stay `Ask`.
-- decision-judge did not object at step 4 (it objects, for example, when an earlier `ANSWER` of the same feature disagrees with the pick), the card has no line `Human only:`, and no rule of a person that hitl confirmed covers the question (a `RETRO` of hitl, PLAN-STORY-627; an open `hitl.rule.<question ID>` key is not a rule). Each of these stays `Ask`, also when the roles agree.
+- decision-judge did not object at step 4 (it objects, for example, when a page or the spec of the story disagrees with the pick), the card has no line `Human only:`, and no rule of a person that hitl confirmed covers the question (a `RETRO` of hitl, PLAN-STORY-627; an open `hitl.rule.<question ID>` key is not a rule). Each of these stays `Ask`, also when the roles agree.
 - <n> roles recommend the same option. With `on, 3`: the asking role, the role that owns the brain of the question (section 3, "Who writes which file"), and decision-judge. With `on, 2`: the asking role and decision-judge. The pick of the assessor is the recommendation of decision-judge when decision-judge does not object at step 4: the assessor is not 1 more role.
 
 Else use the tables above. decision-judge writes each recommendation in the decision summary.

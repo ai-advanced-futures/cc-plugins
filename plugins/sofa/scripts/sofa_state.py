@@ -2281,6 +2281,7 @@ def cmd_decision_log(con, a):
     refuse_private_key(con, "decision log", "items", a.story, "--story")
     refuse_login_in_keys(con, "decision log", a.by)
     basis_since(con, a.at)
+    graph_source_since(con, a.at)
     basis = " ".join(a.basis or []) or None
     if basis is not None:
         faults = basis_faults(con, basis, a.level, a.reversibility)
@@ -2309,16 +2310,16 @@ def cmd_decision_log(con, a):
 
 # --- the basis of a decision, and the check of the decisions of a PR body ---
 #
-# A decision source is a page of a graph that its owner role writes, a decision of a person or of decision-judge,
-# the Plan record, the spec of the story, the code on main, or the reference program (decision-judge role,
-# "Decision sources and information sources"). A basis names 1 or more of them, each as 1 word with a fixed form.
+# A decision source is a page of a graph that its owner role writes, the Plan record, the spec of the story, the code
+# on main, or the reference program (decision-judge role, "Decision sources and information sources"). A row of the
+# decision log is no source for another decision: a rule that must bind later work is in a graph (PLAN-STORY-1362).
+# A basis names 1 or more sources, each as 1 word with a fixed form.
 # The check reads no free text, so a model does not judge the form.
 BASIS_GRAPHS = ("adr", "prd", "system-design", "ddd")
 BASIS_WORDS = ("spec", "code", "reference", "own-detail")
 BASIS_PAGE_RE = re.compile(r"([a-z][a-z0-9-]*):/([A-Za-z0-9][A-Za-z0-9._/-]*)")
 BASIS_PLAN_RE = re.compile(r"plan:[A-Za-z0-9][A-Za-z0-9._-]{0,79}")
-BASIS_FORMS = ("<graph>:/<path> (graph: " + ", ".join(BASIS_GRAPHS) + "), D-<n> of a person or of decision-judge, "
-               "plan:<ID>, " + ", ".join(BASIS_WORDS))
+BASIS_FORMS = ("<graph>:/<path> (graph: " + ", ".join(BASIS_GRAPHS) + "), plan:<ID>, " + ", ".join(BASIS_WORDS))
 # The heading of the block (station Rule 7), a line of the block, and the D-id of a judge on a line.
 DECISIONS_HEADING_RE = re.compile(r"##[ \t]+Autonomous decisions[ \t]*")
 BLOCK_LINE_RE = re.compile(r"-[ \t]+[`*]{0,2}(D-[0-9]{1,9})(?![0-9])")
@@ -2327,7 +2328,7 @@ JUDGE_REF_RE = re.compile(r"·[ \t]*judge[ \t]+[`*]{0,2}(D-[0-9]{1,9})(?![0-9])"
 
 
 def is_source_author(by):
-    """True when BY is a person, hitl or decision-judge: a decision of such an author is a decision source itself.
+    """True when BY is a person, hitl or decision-judge: a row of such an author proves its own approval.
     `--by` is a word that the caller gives, so this is a consistency check and not a security boundary."""
     return by in ("decision-judge", "hitl") or (by or "").startswith("human:")
 
@@ -2348,8 +2349,33 @@ def rule_since(con, key, at):
     return row["value"]
 
 
+def graph_source_since(con, at):
+    """The time from which a row of the log is no source for another decision (PLAN-STORY-1362). A row from before it
+    keeps the rule of its time, so a PR that is open at the update of the team merges."""
+    return rule_since(con, "decision.graph-source.since", at)
+
+
+def log_source_fault(decision_id):
+    """Why a basis that names a row of the log is refused, with the action."""
+    return (f"{decision_id} is a row of the decision log, and the log is no source for another decision: name the graph "
+            "page that holds the rule, or send BLOCKED · decision when no page holds it")
+
+
+def judge_mark_fault(con, row, judge_id, old):
+    """Why the row JUDGE_ID does not prove the approval of the decision ROW, or None. An approval holds for 1 action,
+    so the 2 rows are of 1 story: the same `story`, or `<story>-<word>`, the form of a card of that story. An OLD row
+    (from before `graph_source_since`) keeps the rule of its time."""
+    fault = source_decision_fault(con, judge_id)
+    if fault or old:
+        return fault
+    story = con.execute("SELECT story FROM decisions WHERE id = ?", (judge_id,)).fetchone()["story"] or ""
+    if story == row["story"] or story.startswith(f"{row['story']}-"):
+        return None
+    return f"{judge_id} is a decision of {story}, and it approves no action of {row['story']}"
+
+
 def source_decision_fault(con, decision_id):
-    """Why the decision DECISION_ID is not a decision source, or None."""
+    """Why the decision DECISION_ID is not an approval of a person or of decision-judge, or None."""
     row = con.execute(f"SELECT * FROM {DECISIONS} WHERE id = ?", (decision_id,)).fetchone()
     if row is None:
         return f"{decision_id} is not in the store"
@@ -2358,8 +2384,9 @@ def source_decision_fault(con, decision_id):
     return superseded_fault(row)
 
 
-def basis_faults(con, basis, level, reversibility):
-    """The faults of the form of BASIS and of the decisions that it names. It opens no file."""
+def basis_faults(con, basis, level, reversibility, log_is_source=False):
+    """The faults of the form of BASIS. LOG_IS_SOURCE is true only for a row from before `graph_source_since`: a
+    decision of a person or of decision-judge was a source then. It opens no file."""
     faults = []
     words = basis.split()
     if not words:
@@ -2373,7 +2400,7 @@ def basis_faults(con, basis, level, reversibility):
             elif ".." in page.group(2).split("/"):
                 faults.append("a page path has a .. part")
         elif DECISION_ID_RE.fullmatch(word):
-            fault = source_decision_fault(con, word)
+            fault = source_decision_fault(con, word) if log_is_source else log_source_fault(word)
             if fault:
                 faults.append(fault)
         elif word == "own-detail":
@@ -2444,6 +2471,7 @@ def cmd_decision_check(con, a):
     root = a.root or main_folder()
     since = basis_since(con, a.at)
     risky_since = rule_since(con, "decision.risky.since", a.at)
+    graph_since = graph_source_since(con, a.at)
     con.commit()
     block = decision_block(body)
     findings, checked, folders = [], 0, None
@@ -2471,8 +2499,14 @@ def cmd_decision_check(con, a):
         if is_source_author(row["decided_by"]):
             continue
         judge = JUDGE_REF_RE.search(line)
-        if judge and source_decision_fault(con, judge.group(1)) is None:
-            continue
+        old = (row["at"] or "") < graph_since
+        if judge:
+            fault = judge_mark_fault(con, row, judge.group(1), old)
+            if fault is None:
+                continue
+            if not old:
+                findings.append(f"{decision_id}: its judge mark proves nothing: {fault}")
+                continue
         # A risky subject needs the mark of station Rule 7 on its line. The reviewer found such a line with no mark
         # only in its read of the body (live run of 2026-12-14, PLAN-STORY-1206), after this check had passed it: that
         # cost 1 review round. A row from before the first run of this rule on the store (the key
@@ -2491,7 +2525,7 @@ def cmd_decision_check(con, a):
                             f"{decision_id} ... --basis <decision source>` and put the new ID on the line, or send "
                             "BLOCKED · decision")
             continue
-        faults = basis_faults(con, row["basis"], row["level"], row["reversibility"])
+        faults = basis_faults(con, row["basis"], row["level"], row["reversibility"], log_is_source=old)
         for word in row["basis"].split():
             if BASIS_PAGE_RE.fullmatch(word) and word.split(":/")[0] in BASIS_GRAPHS and ".." not in word.split("/"):
                 if folders is None:

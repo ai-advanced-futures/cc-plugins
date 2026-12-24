@@ -181,7 +181,7 @@ The work of each role is in `<skill folder>/references/roles/<role>.md` and, if 
 
 ### Decision tables
 
-decision-judge and its assessor read `<skill folder>/references/decision-tables.md`. The text below is the same text, so a reader of this file sees it. The risk appetite of section 1 sets the points. To use other tables, write the line `Use the decision tables of section 4 of docs/adlc.md. This replaces references/decision-tables.md (<ADR or D-id>).` in `docs/adlc/roles/decision-judge.md`, then change the tables below.
+decision-judge and its assessor read `<skill folder>/references/decision-tables.md`. The text below is the same text, so a reader of this file sees it. The risk appetite of section 1 sets the points. To use other tables, write the line `Use the decision tables of section 4 of docs/adlc.md. This replaces references/decision-tables.md (<ADR, or a person and the date>).` in `docs/adlc/roles/decision-judge.md`, then change the tables below.
 
 The assessor of `decision-judge` gives each question a **level** (`detail`, `middle`, `direction`) and a **confidence** (`high`, `medium`, `low`). A caution band selects the table. Points:
 

@@ -37,8 +37,9 @@ A bullet is the spec of one script or of one area of `sofa-state`.
 - The differences (PLAN-STORY-858): `report` gives `differences` last, in the text and in `--json`, with 7 kinds: `live_not_running`, `stopped_running`, `running_no_row`, `running_twice`, `id_twice`, `no_role` and `bad_form`.
 - The upsert checks (PLAN-STORY-858): `session upsert` refuses a name that is not of the team form of its role (exit 2), and a second live row of the same role and number (exit 1).
 - The basis of a decision: `decision log --basis <source>` (repeat it) keeps the decision sources of a decision in the column `decisions.basis`, as words with 1 space between them.
-  A word is `<graph>:/<path>` (graph `adr`, `prd`, `system-design` or `ddd`), `D-<n>` (a row whose `decided_by` is `decision-judge`, `hitl` or `human:<x>`, with no veto and no correction), `plan:<ID>`, `spec`, `code`, `reference`, or `own-detail` (only with the level `detail` and `reversible`).
-  Each other word, also a page of another graph, exits 2 and writes no row.
+  A word is `<graph>:/<path>` (graph `adr`, `prd`, `system-design` or `ddd`), `plan:<ID>`, `spec`, `code`, `reference`, or `own-detail` (only with the level `detail` and `reversible`).
+  Each other word, also a page of another graph and a D-id, exits 2 and writes no row.
+  The `kv` key `decision.graph-source.since` holds the time of the first `decision log` or `decision check` that has this rule: a row from before it keeps a D-id as a valid basis.
   A row with no basis is written as before, with no warning: `decision check` names the fix.
   `--corrects <D-id>` writes a new row with the right basis, and the old row stays.
   The `kv` key `decision.basis.since` holds the time of the first `decision log` or `decision check` of this version on the store.

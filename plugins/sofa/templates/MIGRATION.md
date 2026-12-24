@@ -260,7 +260,7 @@ decision-judge and its assessor read the decision tables from the plugin file `r
 1. Section 4: add the template line that starts with `decision-judge and its assessor read` right after the heading `### Decision tables`. Keep the tables of the repository below it.
 2. Compare the text of section 4 of `docs/adlc.md`, from `The assessor of \`decision-judge\` gives each question` to `is always \`Ask\`.`, with the same text of `<skill folder>/references/decision-tables.md` (remove the whitespace at line ends).
    - When they are the same, write nothing more.
-   - When they differ, find the D-id or the ADR that made the change of the repository, in `log.md` or in the section 9 change log. Write this line in `docs/adlc/roles/decision-judge.md` (make the file when it does not exist): `Use the decision tables of section 4 of docs/adlc.md. This replaces references/decision-tables.md (<ADR or D-id>).`
+   - When they differ, find the ADR, or the person and the date, that made the change of the repository, in `log.md` or in the section 9 change log. Write this line in `docs/adlc/roles/decision-judge.md` (make the file when it does not exist): `Use the decision tables of section 4 of docs/adlc.md. This replaces references/decision-tables.md (<ADR, or a person and the date>).`
    - When you find no D-id and no ADR, write no line, and send `BLOCKED · decision` with 2 options: keep the tables of the repository (then write the line with the D-id of the answer), or take the tables of the plugin (then copy the plugin text into section 4).
 3. Section 9: add the row `Migrated to sofa template version 36; decision-judge reads references/decision-tables.md`.
 4. Set `<!-- sofa-template-version: 36 -->`.
