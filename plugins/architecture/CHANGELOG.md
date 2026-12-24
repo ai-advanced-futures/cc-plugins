@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.22
+
+- ### Fixed
+  
+  - `architecture:explore` saves the map area of a new ADR only when the person confirmed or named it. The card of a choice shows the proposed area. For external ADRs that you permit without individual questions, explore now asks 1 question about their areas before it saves them. With no confirmed area, it saves the ADR without `map_area` and reports it as unmapped (PLAN-STORY-709).
+
 ## 1.4.21
 
 - Setup writes its block only into the real `CLAUDE.md` of the project, or into the `AGENTS.md` or other `CLAUDE.md` of the project that `CLAUDE.md` links to. For each other link, setup stops this step and names the file. Put the real file in its place and run setup again.
