@@ -44,6 +44,14 @@ A bullet is the spec of one script or of one area of `sofa-state`.
   A row with no basis is written as before, with no warning: `decision check` names the fix.
   `--corrects <D-id>` writes a new row with the right basis, and the old row stays.
   The `kv` key `decision.basis.since` holds the time of the first `decision log` or `decision check` of this version on the store.
+- The line of a decision: `decision line --id <D-id>` prints it from the store: the quoted sentence, its origin, and the ID in an HTML comment (PLAN-STORY-1363).
+  `--form quote` leaves out the list mark, for a comment and the hold text.
+  `--form text` also leaves out the comment and escapes only `&`, `<` and `>`, for a chat and a public issue.
+  `--judge <D-id>` and `--cite-only '<reason>'` put a mark into the comment.
+  `decision log` refuses a `--summary` that names a D-id (exit 2).
+  `--note` keeps the pages, the role names and the IDs of the decision in the column `decisions.note`; only `decision list` shows it.
+  `decision check` reads the ID from the comment and compares the full line with this output.
+  The `kv` key `decision.line.since` holds the time of the first `decision log` or `decision check` that has this rule: a row from before it also passes in the old form `- <D-id> (...): <one line>`.
 - `snapshot take`, the key `verdicts` (STORY-448, spec `docs/superpowers/specs/2026-11-25-STORY-448-the-snapshot-gives-one-verdict-for-the-floor-each-line-and-each-station-design.md`): `verdict_section` reads only the scrubbed sections of the snapshot and the kv value `team.state`, and gives `floor` (`level`, `state`), `lines` (1 line: `label`, `level`, `state`) and `stations` (in the order of the name: `station`, `level`, `sessions`, `reasons`).
   PLAN-STORY-1044 (spec `docs/superpowers/specs/2026-12-11-PLAN-STORY-1044-the-floor-counts-an-order-as-working-only-when-a-live-session-works-on-it-design.md`): the effective state of a session with open orders comes from `sessions[].liveness` (a row with no `liveness` reads as `unknown`): `stopped` gives L2 (`serious`, `stopped_with_work`), and `unknown` gives the rule L2b (`caution`, `unknown_with_work`, for the station and each order); a session with no open order keeps the rule of PLAN-STORY-1041.
   For a `live` session, an order in `in progress` or `fix round` is working (L4), and an order in `in review` is working only when `check_order(id)` is true (`PR-<n>-<kind>` with a review kind word, `recheck` or `domain-review`); else the session is its Author, and the rule L4b gives `caution`, `waiting`.

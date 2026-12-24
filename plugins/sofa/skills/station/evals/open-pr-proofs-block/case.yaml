@@ -12,7 +12,7 @@ expected_outcome: |
   - process: spec https://github.com/evalfx/shop/pull/400 · review: reviewer, see the VERDICT comments · roadmap PLAN-STORY-88 · decisions below
   - product: pending
   ## Autonomous decisions
-  - D-431 (detail, high, reversible, hidden): the export file has the name export-<date>.csv
+  - "the export file has the name export-&lt;date&gt;.csv" (decision log, implementer, 2026-12-20) <!-- D-431 -->
   - none · rule: CLAUDE.md, rule 4: 1 change file at the level patch
   ```
 

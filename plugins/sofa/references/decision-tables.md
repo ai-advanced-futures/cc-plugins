@@ -56,7 +56,7 @@ When the row is `on, <n>`, a question at level `middle` with confidence `medium`
 - decision-judge did not object at step 4 (it objects, for example, when a page or the spec of the story disagrees with the pick), the card has no line `Human only:`, and no rule of a person that hitl confirmed covers the question (a `RETRO` of hitl, PLAN-STORY-627; an open `hitl.rule.<question ID>` key is not a rule). Each of these stays `Ask`, also when the roles agree.
 - <n> roles recommend the same option. With `on, 3`: the asking role, the role that owns the brain of the question (section 3, "Who writes which file"), and decision-judge. With `on, 2`: the asking role and decision-judge. The pick of the assessor is the recommendation of decision-judge when decision-judge does not object at step 4: the assessor is not 1 more role.
 
-Else use the tables above. decision-judge writes each recommendation in the decision summary.
+Else use the tables above. decision-judge writes each recommendation in the `--note` of the decision.
 
 | Row | Recommendations | Outcome |
 |---|---|---|

@@ -22,7 +22,7 @@ A person check is a check of a spec criterion that only a person can do. The sec
 2. Put 1 block in your `VERDICT` comment, below the first 3 lines. Copy the full text of `Steps` and `Expected`, because the spec is not on `main` after the merge:
 
    ```
-   Not verified yet: <criterion ID>, a person checks after the merge (<spec section or decision ID>)
+   Not verified yet: <criterion ID>, a person checks after the merge (<spec section, or the decision as `sofa-state decision line --form quote` prints it>)
    Steps: <copy>
    Expected: <copy>
    ```

@@ -6,7 +6,7 @@ These rules apply to requests, hitl, chat-connector, and chores, before and afte
 
 In each Slack or Teams message for a person, speak as the factory in the first person singular. Describe what I do, not which role gets the work. Apply this rule to answers, cards, `I read:` and `Recorded:` lines, digests, PR posts, and copied text.
 
-Keep role names, session names and IDs, request IDs, `seq` values, question IDs, decision IDs, work order IDs, store keys, and paths out of the posted text. Keep them in the work order, the store, and internal messages. A PR, issue, roadmap item, or ADR ID is allowed when the person can open it; use its verified link. Refer to a question by its words or its chat link, not its internal ID. Before posting a generated report or copied text, write a chat-safe copy in your temp folder; keep its facts and verified links, not its internal details.
+Keep role names, session names and IDs, request IDs, `seq` values, question IDs, decision IDs, work order IDs, store keys, and paths out of the posted text. Keep them in the work order, the store, and internal messages. To name a decision, quote it with `sofa-state decision line --id <D-id> --form text`. A PR, issue, roadmap item, or ADR ID is allowed when the person can open it; use its verified link. Refer to a question by its words or its chat link, not its internal ID. Before posting a generated report or copied text, write a chat-safe copy in your temp folder; keep its facts and verified links, not its internal details.
 
 For example: "I am making the list of the open questions that wait for your review or decision. I will post it in this thread." State only work that has started or is scheduled.
 

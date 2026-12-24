@@ -172,7 +172,7 @@ Do these steps only when the `product` line of the merged PR has the text `a per
 1. For each criterion ID of the part of the line with that text, find its block in the comments of the PR (REST). The block has 3 parts, and its first line starts with `Not verified yet: <criterion ID>,` and has the text `a person checks after the merge`:
 
    ```
-   Not verified yet: <criterion ID>, a person checks after the merge (<spec section or decision ID>)
+   Not verified yet: <criterion ID>, a person checks after the merge (<spec section or decision>)
    Steps: <steps>
    Expected: <expected result>
    ```

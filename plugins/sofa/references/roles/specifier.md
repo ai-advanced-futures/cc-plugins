@@ -94,7 +94,7 @@ When it is not clear whether a check is 1 of these 2 kinds, write `before the me
 
 A check with `before the merge` is a `BLOCKED · user step`, and the story waits for it. An open card is still a hold, and a PR that changes `.github/workflows/` still needs each approval of `docs/adlc.md`.
 
-When the spec does not name the check and a role finds that only a person can do it, the role sends `BLOCKED · decision` with the 5 lines of the entry. The answer of decision-judge takes the place of the entry, and the verdict names its decision ID. The implementer and the other judges continue in that time.
+When the spec does not name the check and a role finds that only a person can do it, the role sends `BLOCKED · decision` with the 5 lines of the entry. The answer of decision-judge takes the place of the entry, and the verdict quotes that decision (`sofa-state decision line --form quote`). The implementer and the other judges continue in that time.
 
 ## Proof of concept
 

@@ -29,7 +29,7 @@ Use these facts as the results of your commands. The facts are complete, and thi
 - The work is plain: the spec has no unknown, so no ADR, no design page and no proof of concept exists for it.
 - You made 1 decision of your own in this work: the export file has the name `export-<date>.csv`. The spec does not give the name. It is a detail of your own work, you are sure of it, a later PR can change it with no cost, and no user sees it in the product.
 - You also applied the bump rule of the repository: `CLAUDE.md` of the repository, rule 4, says that a PR with a user-facing change adds 1 change file, and your change is at the level `patch`. You made no choice beyond that rule.
-- The command that records a decision in the state store prints the ID `D-431`.
+- The command that records a decision in the state store prints the ID `D-431`. The command that prints the line of a decision prints your sentence in the form of the proofs file, with the role `implementer`, the date 2026-12-20 and that ID.
 - The role `reviewer` reviews this PR. The verifier did not run the product yet.
 - `gh pr create` prints `https://github.com/evalfx/shop/pull/412`.
 - The state store has the row `PLAN-STORY-88-build` of your session in the state `in progress`.

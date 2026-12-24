@@ -76,14 +76,16 @@ Only `fields.type` decides: `Feature` or `Story`, and the ID text decides nothin
 
 ## 5. Show 1 step, then stop
 
-Show the steps 1 at a time, in the order of `steps`. For each step show: the number and the work order, the role, `pr`, `kind`, the start, the end, the hours, the last state, the number of changes, the hand-overs, the decisions (`summary`), the asks, the chores, the verdicts of its PR, and the cost (`usd`, `calls`, `unpriced_calls`, `coverage`, and `scanned_at`, or `no scan time recorded`). The scan time tells the operator how old the cost is. When the read has `prices: "no prices"`, show `no prices` in place of the USD.
+Show the steps 1 at a time, in the order of `steps`. For each step show: the number and the work order, the role, `pr`, `kind`, the start, the end, the hours, the last state, the number of changes, the hand-overs, the decisions (below), the asks, the chores, the verdicts of its PR, and the cost (`usd`, `calls`, `unpriced_calls`, `coverage`, and `scanned_at`, or `no scan time recorded`). The scan time tells the operator how old the cost is. When the read has `prices: "no prices"`, show `no prices` in place of the USD.
 
-For the last step of an open item (`open` is `true`), also show the word `open`, its `state`, its role, what it waits for (`waits_for`, each open ask, each open chore), and its cost up to now.
+For the last step of an open item (`open` is `true`), also show the word `open`, its `state`, its role, what it waits for (`waits_for` with no HTML comment and, in a quote of the log, `&lt;`, `&gt;`, `&amp;`, `\*` and `\\` as `<`, `>`, `&`, `*` and `\`, each open ask, each open chore), and its cost up to now.
+
+A decision is a quote of the log: `"<summary>" (decision log, <role>, <date>)`, with the exact text of `summary`, the role from `decided_by` and the first 10 characters of `at` as the date. A role that starts with `human:` is `a person`. Show the decision ID only when the operator asks for it, because a person cannot open one.
 
 After each step, show these 3 choices as a numbered list and end the turn (the screen rule):
 
 1. `Continue`: show the next step. After the last step, show `unplaced` (the decisions and asks of no step), then stop.
-2. `More detail`: show the session of the step, each hand-over, each change (`at`, `old`, `new`, `by`, `cause`), and each decision in full. Then show the choices `Message headers`, `Continue` and `End` as a numbered list, and end the turn.
+2. `More detail`: show the session of the step, each hand-over, each change (`at`, `old`, `new`, `by`, `cause`), and each decision in full (the same quote, with its `level`, its `confidence` and its sources from `basis`; when `basis` is `null`, `no source recorded`). Then show the choices `Message headers`, `Continue` and `End` as a numbered list, and end the turn.
 3. `End`: stop.
 
 `Message headers`: the read of step 4 has the `messages` of each step, so run no new read. Show the note `text match; the list can be incomplete, and pruned messages are gone` above the list, then `type`, `from`, `to`, `subject` and `at` of each header of the step. Show no message body: the store keeps none. Then show the choices `Continue` and `End` as a numbered list, and end the turn.

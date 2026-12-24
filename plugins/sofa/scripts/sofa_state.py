@@ -356,6 +356,7 @@ import argparse
 import bisect
 import contextlib
 import hashlib
+import html
 import io
 import json
 import math
@@ -719,6 +720,8 @@ def open_db(path):
     # The decision that a veto or a correction supersedes, and which of the 2 the row is (PLAN-STORY-1342).
     add_column(con, "decisions", "supersedes", "TEXT")
     add_column(con, "decisions", "kind", "TEXT")
+    # The pages, roles and ids of decision-judge: a person reads the summary, and no person reads this (PLAN-STORY-1363).
+    add_column(con, "decisions", "note", "TEXT")
     guard_decisions(con)  # the last step, because the update trigger names each column
     return con
 
@@ -1963,13 +1966,15 @@ def cmd_story_start_check(con, a):
 
 # An id is D- and 1 to 9 ASCII digits. Use `fullmatch`: a longer id makes `int()` slow or raise.
 DECISION_ID_RE = re.compile(r"D-([0-9]{1,9})")
+# A sentence that names a decision id (PLAN-STORY-1363).
+NAMES_DECISION_RE = re.compile(r"\bD-[0-9]")
 
 # The table `decisions` takes inserts only (PLAN-STORY-1342): a veto and a correction are new rows. `vetoed_at` is the old
 # form of a veto, and no code writes it.
 INSERT_DECISION = """
     INSERT INTO decisions (id, story, level, confidence, reversibility, visibility, decided_by, summary, at,
-                           basis, ask, supersedes, kind)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                           basis, ask, supersedes, kind, note)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 """
 
 # The 1 home of the rule of a current decision: each reader uses DECISIONS or DECISIONS_SHOWN in place of the table name.
@@ -1977,7 +1982,7 @@ INSERT_DECISION = """
 # constants and not SQL views, because a view in the store stays when the code changes.
 _DECISIONS_QUERY = """SELECT d.id, d.story, d.level, d.confidence, d.reversibility, d.visibility, d.decided_by,
     d.summary, d.at, CASE WHEN s.kind = 'veto' THEN COALESCE(d.vetoed_at, s.at) ELSE d.vetoed_at END AS vetoed_at,
-    d.basis, d.ask, d.supersedes, d.kind, s.id AS superseded_by
+    d.basis, d.ask, d.supersedes, d.kind, d.note, s.id AS superseded_by
     FROM decisions d LEFT JOIN decisions s ON s.supersedes = d.id"""
 DECISIONS = f"({_DECISIONS_QUERY})"
 # Each decision 1 time: with no veto row, and with no row that a correction supersedes. A vetoed decision stays.
@@ -1986,8 +1991,12 @@ DECISIONS_SHOWN = f"({_DECISIONS_QUERY} WHERE d.kind IS NOT 'veto' AND s.kind IS
 
 def decisions_shown(con):
     """DECISIONS_SHOWN, or the plain table in a store that has not the new columns. A read-only command (`walk`,
-    `pilot settings`) adds no column, and no row of such a store supersedes another row."""
-    return DECISIONS_SHOWN if {"supersedes", "kind"} <= table_columns(con, "decisions") else "decisions"
+    `pilot settings`) adds no column, and no row of such a store supersedes another row. A store of the version before
+    PLAN-STORY-1363 has no `note`, but its rows can supersede."""
+    columns = table_columns(con, "decisions")
+    if not {"supersedes", "kind"} <= columns:
+        return "decisions"
+    return DECISIONS_SHOWN if "note" in columns else DECISIONS_SHOWN.replace("d.note", "NULL AS note")
 
 
 DECISIONS_GUARD_TEXT = ('decisions takes inserts only: correct with "decision log --corrects", veto with "decision veto '
@@ -2070,9 +2079,14 @@ def refuse_superseded(con, decision_id, missing_code):
 _DECISION_SUMMARY = re.compile(r"[^\x00-\x1f\x7f]+")
 
 
+def one_line(text):
+    """True when TEXT is 1 line of text by the rule above."""
+    return bool(_DECISION_SUMMARY.fullmatch(text) and text.strip())
+
+
 def refuse_summary(lead, summary):
     """Refuse (exit 2) a SUMMARY of `decision log` or `decision veto` that is not 1 line of text."""
-    if not _DECISION_SUMMARY.fullmatch(summary) or not summary.strip():
+    if not one_line(summary):
         raise UsageError(f"{lead}: --summary is empty, holds only spaces, or holds a control character or a new line; "
                          "no decision written.", code=2)
 
@@ -2274,6 +2288,13 @@ def cmd_decision_log(con, a):
     if a.id is not None and not DECISION_ID_RE.fullmatch(a.id):
         raise UsageError("--id must be D- and 1 to 9 digits, for example D-042", code=2)
     refuse_summary("decision log", a.summary)
+    if a.note is not None and not one_line(a.note):
+        raise UsageError("decision log: --note is empty, holds only spaces, or holds a control character or a new line; "
+                         "no decision written.", code=2)
+    if NAMES_DECISION_RE.search(a.summary):
+        # A text for a person quotes the sentence word for word and shows no decision ID (PLAN-STORY-1363).
+        raise UsageError("decision log: --summary names a decision ID: say in words what that decision is, because a "
+                         "person reads this sentence as it is; no decision written.", code=2)
     # The write lock comes before each read, so 2 sessions do not take the same id, and a rename that commits first
     # is read here.
     con.execute("BEGIN IMMEDIATE")
@@ -2282,6 +2303,7 @@ def cmd_decision_log(con, a):
     refuse_login_in_keys(con, "decision log", a.by)
     basis_since(con, a.at)
     graph_source_since(con, a.at)
+    line_form_since(con, a.at)
     basis = " ".join(a.basis or []) or None
     if basis is not None:
         faults = basis_faults(con, basis, a.level, a.reversibility)
@@ -2298,7 +2320,7 @@ def cmd_decision_log(con, a):
     # --ask needs no Approve record: a `do not post` decision also gets the link (spec PLAN-STORY-1068 3.2).
     con.execute(INSERT_DECISION, (decision_id, a.story, a.level, a.confidence, a.reversibility, a.visibility, a.by,
                                   a.summary, a.at, basis, a.ask, a.corrects,
-                                  None if a.corrects is None else "correction"))
+                                  None if a.corrects is None else "correction", a.note))
     con.commit()
     print(decision_id)
     subjects = risky_subjects(a.by, a.summary)
@@ -2325,6 +2347,10 @@ DECISIONS_HEADING_RE = re.compile(r"##[ \t]+Autonomous decisions[ \t]*")
 BLOCK_LINE_RE = re.compile(r"-[ \t]+[`*]{0,2}(D-[0-9]{1,9})(?![0-9])")
 BLOCK_NONE_RE = re.compile(r"-[ \t]+[`*]{0,2}none\b", re.IGNORECASE)
 JUDGE_REF_RE = re.compile(r"·[ \t]*judge[ \t]+[`*]{0,2}(D-[0-9]{1,9})(?![0-9])")
+# The line form of PLAN-STORY-1363: a quoted sentence, its origin, and an HTML comment at the end of the line. A person
+# does not see the comment on GitHub. It holds the id of the decision and at most 1 mark.
+LINE_NOTE = r"<!-- (D-[0-9]{1,9})(?: · (?:judge (D-[0-9]{1,9})|cite only: (\S(?:(?!--).)*)))? -->"
+LINE_NOTE_END_RE = re.compile(LINE_NOTE + r"\Z")
 
 
 def is_source_author(by):
@@ -2347,6 +2373,73 @@ def rule_since(con, key, at):
         con.execute("INSERT OR IGNORE INTO kv (key, value) VALUES (?, ?)", (key, at))
         row = con.execute("SELECT value FROM kv WHERE key = ?", (key,)).fetchone()
     return row["value"]
+
+
+def line_form_since(con, at):
+    """The time from which a decision needs the line form of PLAN-STORY-1363 in a PR body. A row from before it passes
+    in the 2 forms, so a PR that is open at the update of the team merges."""
+    return rule_since(con, "decision.line.since", at)
+
+
+CODE_SPAN_RE = re.compile(r"(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)|[^`]+|`+")
+
+
+def outside_code(change, text):
+    """TEXT with CHANGE applied to each part that is not in a code span, because GitHub reads no escape in one. A run
+    of backticks starts a code span only when a later run of the same length ends it."""
+    return CODE_SPAN_RE.sub(lambda part: part[0] if part[1] else change(part[0]), text)
+
+
+def shown_text(text):
+    """TEXT for a GitHub comment or a PR body, so that GitHub shows it word for word: outside a code span, the signs
+    that start HTML or a bold text are escaped. A backslash is escaped too, or it takes the sign of a code span away."""
+    return outside_code(lambda part: re.sub(r"([\\*])", r"\\\1", html.escape(part, quote=False)), text)
+
+
+# A hold is `hold: <hold>, <hold>; was ...`, so a quote starts the text, or it follows `hold: ` or `, `. Another quoted
+# word starts no quote.
+QUOTE_RE = re.compile(r'(?:^|(?<=hold: )|(?<=, ))"(.*?)"( \(decision log, [^()]*, [0-9-]{10}\)) ' + LINE_NOTE)
+
+
+def quotes_for_floor(text):
+    """TEXT with each quote of `decision line --form quote` as the store has it: no comment with the id, and no escape
+    of `shown_text`, because the floor is not a GitHub page (PLAN-STORY-1363). The other words do not change."""
+    def as_stored(part):
+        part = re.sub(r"\\([\\*])", r"\1", part)
+        return part.replace("&gt;", ">").replace("&lt;", "<").replace("&amp;", "&")
+    return QUOTE_RE.sub(lambda quote: f'"{outside_code(as_stored, quote.group(1))}"{quote.group(2)}', text)
+
+
+def decision_line(row, judge=None, cite_only=None, form="list"):
+    """The 1 form in which a text for a person names the decision ROW. `list`: the line of the block
+    `## Autonomous decisions`. `quote`: the same with no `- `, for a comment or a wait text. `text`: with no HTML
+    comment, for a chat, because a chat shows it. Slack reads `<!channel>` as a mention, also in a code span."""
+    by = "a person" if row["decided_by"].startswith("human:") else row["decided_by"]
+    origin = f"(decision log, {by}, {row['at'][:10]})"
+    if form == "text":
+        return f'"{html.escape(row["summary"], quote=False)}" {origin}'
+    mark = f" · judge {judge}" if judge else f" · cite only: {cite_only}" if cite_only else ""
+    return ("- " if form == "list" else "") + f'"{shown_text(row["summary"])}" {origin} <!-- {row["id"]}{mark} -->'
+
+
+def cmd_decision_line(con, a):
+    """Print the line of 1 decision for a person. It writes nothing."""
+    if a.form == "text" and (a.judge or a.cite_only):
+        raise UsageError("decision line: --form text has no comment, so it takes no --judge and no --cite-only", code=2)
+    if a.cite_only is not None and (not one_line(a.cite_only) or "--" in a.cite_only
+                                    or a.cite_only != a.cite_only.strip()):
+        raise UsageError("decision line: --cite-only is empty, starts or ends with a space, or holds `--` or a control "
+                         "character", code=2)
+    for name, value in (("--id", a.id), ("--judge", a.judge)):
+        if value is not None and not DECISION_ID_RE.fullmatch(value):
+            raise UsageError(f"decision line: {name} must be D- and 1 to 9 digits", code=2)
+    row = con.execute("SELECT * FROM decisions WHERE id = ?", (a.id,)).fetchone()
+    if row is None:
+        raise UsageError(f"no decision with id {a.id}")
+    if NAMES_DECISION_RE.search(row["summary"]):
+        print(f"sofa-state: the sentence of {a.id} names a decision ID; it is from before the rule. Say in your own "
+              "words what it decides, and do not quote it", file=sys.stderr)
+    print(decision_line(row, a.judge, a.cite_only, a.form))
 
 
 def graph_source_since(con, at):
@@ -2472,6 +2565,7 @@ def cmd_decision_check(con, a):
     since = basis_since(con, a.at)
     risky_since = rule_since(con, "decision.risky.since", a.at)
     graph_since = graph_source_since(con, a.at)
+    line_since = line_form_since(con, a.at)
     con.commit()
     block = decision_block(body)
     findings, checked, folders = [], 0, None
@@ -2480,13 +2574,21 @@ def cmd_decision_check(con, a):
     elif not block:
         findings.append("the block has no line that starts with `- `")
     for line in block or []:
+        note = LINE_NOTE_END_RE.search(line)
         found = BLOCK_LINE_RE.match(line)
-        if not found:
+        if not note and not found:
             if not BLOCK_NONE_RE.match(line):
-                findings.append("a line of the block names no D-id at its start and does not say none")
+                findings.append("a line of the block names no decision and does not say none: print the line with "
+                                "`sofa-state decision line --id <D-id>`")
             continue
         checked += 1
-        decision_id = found.group(1)
+        if note:
+            decision_id, judge_id, cite_only = note.groups()
+        else:
+            decision_id = found.group(1)
+            judge = JUDGE_REF_RE.search(line)
+            cite = CITE_ONLY_RE.search(line)
+            judge_id, cite_only = judge and judge.group(1), cite and re.sub("-{2,}", "-", cite.group(1))
         row = con.execute(f"SELECT * FROM {DECISIONS} WHERE id = ?", (decision_id,)).fetchone()
         if row is None:
             findings.append(f"{decision_id} is not in the store")
@@ -2496,12 +2598,18 @@ def cmd_decision_check(con, a):
             # A veto fails each row, also a row from before the rule: a person refused that decision.
             findings.append(fault)
             continue
+        if note or (row["at"] or "") >= line_since:
+            right = decision_line(row, judge_id, cite_only)
+            if line != right:
+                # The finding gives the full line, so an author on a plugin with no `decision line` can also repair it.
+                what = "is not the line of the store" if note else "has the old form"
+                findings.append(f"{decision_id}: its line {what}. Write: {right}")
+                continue
         if is_source_author(row["decided_by"]):
             continue
-        judge = JUDGE_REF_RE.search(line)
         old = (row["at"] or "") < graph_since
-        if judge:
-            fault = judge_mark_fault(con, row, judge.group(1), old)
+        if judge_id:
+            fault = judge_mark_fault(con, row, judge_id, old)
             if fault is None:
                 continue
             if not old:
@@ -2512,18 +2620,19 @@ def cmd_decision_check(con, a):
         # cost 1 review round. A row from before the first run of this rule on the store (the key
         # `decision.risky.since`) passes, so a PR that is open at the update of the team merges.
         subjects = risky_subjects(row["decided_by"], row["summary"])
-        if subjects and (row["at"] or "") >= risky_since and not CITE_ONLY_RE.search(line):
+        if subjects and (row["at"] or "") >= risky_since and not cite_only:
             findings.append(f"{decision_id} names a risky subject ({', '.join(subjects)}) and its line has no "
                             "`· judge <D-id>` of a decision of decision-judge or of a person, and no "
-                            "`· cite only: <reason>`: send BLOCKED · decision, then write the mark on the line "
+                            "`· cite only: <reason>`: send BLOCKED · decision, then print the line again with "
+                            f"`sofa-state decision line --id {decision_id} --judge <D-id>` or `--cite-only '<reason>'` "
                             "(station Rule 7)")
             continue
         if (row["at"] or "") < since:
             continue
         if not row["basis"]:
             findings.append(f"{decision_id} has no basis: correct it with `sofa-state decision log --corrects "
-                            f"{decision_id} ... --basis <decision source>` and put the new ID on the line, or send "
-                            "BLOCKED · decision")
+                            f"{decision_id} ... --basis <decision source>` and write the line of the new ID "
+                            "(`sofa-state decision line`), or send BLOCKED · decision")
             continue
         faults = basis_faults(con, row["basis"], row["level"], row["reversibility"], log_is_source=old)
         for word in row["basis"].split():
@@ -2543,7 +2652,7 @@ def cmd_decision_check(con, a):
 
 HEAD_COMMIT_RE = re.compile(r"[0-9a-f]{40}")
 # The mark of a line whose decision only names a risky subject (station Rule 7): `· cite only: <reason>`.
-CITE_ONLY_RE = re.compile(r"·[ \t]*cite only:[ \t]*\S")
+CITE_ONLY_RE = re.compile(r"·[ \t]*cite only:[ \t]*(\S.*)")
 
 
 # STORY-226: the subjects of a self-logged decision that go to decision-judge before the PR opens (D-10454).
@@ -2611,7 +2720,7 @@ def cmd_decision_veto(con, a):
     old = refuse_superseded(con, a.id, 1)
     decision_id = next_decision_id(con)
     con.execute(INSERT_DECISION, (decision_id, old["story"], old["level"], old["confidence"], old["reversibility"],
-                                  old["visibility"], a.by, a.summary, a.at, None, None, a.id, "veto"))
+                                  old["visibility"], a.by, a.summary, a.at, None, None, a.id, "veto", None))
     con.commit()
     print(decision_id)
 
@@ -2627,7 +2736,7 @@ def cmd_decision_list(con, a):
         args.append(a.since)
     rows = con.execute(sql + " ORDER BY at, id", args).fetchall()
     emit(rows, a.json, ["id", "story", "level", "confidence", "reversibility", "visibility",
-                        "decided_by", "at", "vetoed_at", "kind", "supersedes", "superseded_by", "basis", "summary"])
+                        "decided_by", "at", "vetoed_at", "kind", "supersedes", "superseded_by", "basis", "note", "summary"])
 
 
 # --- asks ---
@@ -4763,6 +4872,13 @@ def _walk_in(at, step, now):
     return bool(at and step["started_at"] and step["started_at"] <= at <= (step["ended_at"] or now))
 
 
+def _walk_basis(row):
+    """The sources of the decision ROW with no decision ID, or None. A basis from before PLAN-STORY-1362 can name a
+    decision, and a person cannot open one. A store from before the basis rule has no such column."""
+    words = (row["basis"] or "").split() if "basis" in row.keys() else []
+    return " ".join(word for word in words if not NAMES_DECISION_RE.search(word)) or None
+
+
 def _walk_mention(subject, keys):
     """True when SUBJECT names 1 of KEYS as a whole ID: `#45` is not `#456`, `STORY-1` is not `PLAN-STORY-1`."""
     for key in keys:
@@ -4837,8 +4953,9 @@ def walk_item(con, item, a, prices, ctx):
     keys = sorted({story} - {None} | {f"PR-{s['pr']}" for s in steps if s["pr"]})
     if keys:
         marks = ", ".join("?" for _ in keys)
-        records = [("decisions", d["at"], {"id": d["id"], "level": d["level"], "decided_by": d["decided_by"],
-                                           "summary": d["summary"], "vetoed": d["vetoed_at"] is not None})
+        records = [("decisions", d["at"], {"id": d["id"], "level": d["level"], "confidence": d["confidence"],
+                                           "decided_by": d["decided_by"], "at": d["at"], "summary": d["summary"],
+                                           "basis": _walk_basis(d), "vetoed": d["vetoed_at"] is not None})
                    for d in con.execute(f"SELECT * FROM {decisions_shown(con)} WHERE story IN ({marks}) ORDER BY at, id",
                                          keys)]
         records += [("asks", q["opened_at"], {"id": q["id"], "priority": q["priority"], "opened_at": q["opened_at"],
@@ -8634,7 +8751,7 @@ def item_field(r, f, kinds):
     if f == "waits_for":  # STORY-511: only a held work order gives its reason, as 1 line
         if r["state"] not in HELD_ITEM_STATES or _ROADMAP_ID.fullmatch(r["id"] or ""):
             return None
-        return " ".join((r["waits_for"] or "").split()) or None
+        return " ".join(quotes_for_floor(r["waits_for"] or "").split()) or None
     return r[f]
 
 
@@ -10260,12 +10377,21 @@ def build_parser():
     sp.add_argument("--summary", required=True)
     sp.add_argument("--basis", action="append", metavar="SOURCE",
                     help="a decision source of the decision; repeat it. The forms: " + BASIS_FORMS)
+    sp.add_argument("--note", help="the pages, the recommendations of the roles and the ids of the decision: 1 line that "
+                    "no text for a person shows")
     sp.add_argument("--ask", help="the question id of the hitl card of this decision (PLAN-STORY-1111)")
     sp = leaf(d, "check", cmd_decision_check,
               "check that each decision of the block ## Autonomous decisions of a PR body has a decision source")
     sp.add_argument("--body-file", required=True, help="the file with the PR body; - reads stdin")
     sp.add_argument("--head", help="the head commit of the PR: a page that the PR adds counts")
     sp.add_argument("--root", help="the folder with .claude/knowledge.json (default: the main folder)")
+    sp = leaf(d, "line", cmd_decision_line, "print a decision as a quoted sentence for a person, with no visible id")
+    sp.add_argument("--id", required=True)
+    sp.add_argument("--form", choices=["list", "quote", "text"], default="list",
+                    help="list: a line of ## Autonomous decisions; quote: for a comment or a wait text; text: for a chat")
+    group_mark = sp.add_mutually_exclusive_group()
+    group_mark.add_argument("--judge", metavar="D-ID", help="the decision that approves this one (station Rule 7)")
+    group_mark.add_argument("--cite-only", metavar="REASON", help="the decision only names a risky subject")
     sp = leaf(d, "floor", cmd_decision_floor, "print the floor of the decision ids and the next id")
     sp.add_argument("--set", metavar="N", help="set the floor to N; not below the highest id of the store")
     sp = leaf(d, "risky", cmd_decision_risky, "print the risky subjects that the summary of a decision names")
