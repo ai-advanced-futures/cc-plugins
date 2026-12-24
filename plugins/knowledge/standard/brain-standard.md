@@ -264,20 +264,26 @@ it reports the problem and the reason (section 10).
   exits 1 with no `ERROR` finding line. Each check runs, also after an error of
   an earlier check.
 - Code that needs another plugin finds it with its copy of
-  `probe-plugin.sh <name> <probe-path>`. The probe tries the sibling folder
-  first (`<own root>/../<name>`), and uses it only when its `plugin.json`
-  names the plugin. Then it tries the installed places. With
-  `--project <dir>` (0 or more times), it first tries the installs that
-  `installed_plugins.json` records for each project (scope local, then
-  project), then the home install, then the installs of user scope. With
-  `--no-cache`, it does not try the cache folders. K-fresh gives the
-  project folders of its root and `--no-cache`. In a check, a probe
-  miss gives one SKIP line for each rule that needs the other plugin. It never
-  tries a folder of the project, because Claude Code installs no plugin there.
-  It refuses a plugin name that is not a-z, 0-9 and - (a letter or a digit
-  first), and a probe path that is absolute or has an empty, `.` or `..` part.
-  A caller runs a save code only when its resolved path is in the resolved
-  plugin root, and the root is an install place.
+  `scripts/plugin_finder.py <name> <probe path>`. A script starts it with
+  `sys.executable -I`, and a hook or a skill starts it with `uv run --directory
+  <own root>` or with the Python that the hook picked. The finder needs no
+  `bash`. The finder tries the sibling folder first (`<own root>/../<name>`),
+  and uses it only when its `plugin.json` names the plugin. Then it tries the
+  installed places. With `--project <dir>` (0 or more times), it first tries
+  the installs that `installed_plugins.json` records for each project (scope
+  local, then project), then the home install, then the installs of user scope.
+  With `--no-cache`, it does not try the cache folders. K-fresh gives the
+  project folders of its root and `--no-cache`. The finder prints the root and
+  exits 0. On exit 1, no place gives the plugin, and it prints each place and
+  its cause. On exit 3, it could not read a place, so the plugin can be
+  installed, and stderr has the cause. The caller gives the cause to the
+  person, and it says "not installed" only on exit 1. In a check, each exit
+  that is not 0 gives one SKIP line for each rule that needs the other plugin.
+  The finder never tries a folder of the project, because Claude Code installs
+  no plugin there. It refuses a plugin name that is not a-z, 0-9 and - (a
+  letter or a digit first), and a probe path that is absolute or has an empty,
+  `.` or `..` part. A caller runs a save code only when its resolved path is in
+  the resolved plugin root, and the root is an install place.
 - `learn` and `forget` run both checks after each write, through the hidden
   skill `knowledge:checking`. They never report success while a check exits 1.
 

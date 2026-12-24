@@ -22,7 +22,7 @@ Exit 0 when the script printed its object. Exit 1 when `--out` was given and a s
 not be written. Exit 2 for wrong arguments.
 
 The script reads a graph only through the save script of its writer plugin (`jtbd_graph.py`,
-`ci_graph.py`), which it finds with `probe-plugin.sh`. It reads no page file. It writes only
+`ci_graph.py`), which it finds with `plugin_finder.py`. It reads no page file. It writes only
 under <root>/.pricing/. Standard library only; Python 3.9 syntax, because the hook runs it with
 the python3 of the system.
 """
@@ -70,7 +70,7 @@ class Failure(Exception):
 
 
 def project_options(root) -> list:
-    """The --project options of the probe for root (PLAN-STORY-832): the git top level of root, then the main
+    """The --project options of the finder for root (PLAN-STORY-832): the git top level of root, then the main
     folder of its repository when that is another folder (a linked worktree), as projects_of of the knowledge
     plugin gives them. Outside a git repository: root only."""
     root = Path(root).resolve()
@@ -104,26 +104,25 @@ class Reader:
     def find(self):
         if self.plugin_root is not None:
             return self.plugin_root
-        probe = PLUGIN_ROOT / "scripts" / "probe-plugin.sh"
-        # cwd is the pricing plugin: the probe runs python3 -c, which imports from the current
-        # folder, and the project folder can hold a planted json.py.
-        # CLAUDE_PROJECT_DIR is the plugin folder, not the project: the probe tries
-        # <project>/.claude/plugins/<name> as a candidate, and the save script of a project that was
-        # just opened must not run with no prompt.
-        env = dict(os.environ, CLAUDE_PROJECT_DIR=str(PLUGIN_ROOT))
+        plugin = self.info["plugin"]
+        finder = PLUGIN_ROOT / "scripts" / "plugin_finder.py"
         timeout = PROBE_TIMEOUT if self.deadline is None else max(1, min(PROBE_TIMEOUT, self.deadline - time.time()))
         try:
-            done = subprocess.run(["bash", str(probe), self.info["plugin"], self.info["script"], *project_options(self.root)],
-                                  cwd=str(PLUGIN_ROOT), env=env, capture_output=True, text=True, timeout=timeout,
-                                  start_new_session=True)
-        except (OSError, subprocess.SubprocessError):
-            done = None
-        found = done.stdout.strip() if done is not None and done.returncode == 0 else ""
-        if not found:
+            done = subprocess.run([sys.executable, "-I", str(finder), plugin, self.info["script"], *project_options(self.root)],
+                                  cwd=str(PLUGIN_ROOT), capture_output=True, encoding="utf-8", errors="replace",
+                                  timeout=timeout, start_new_session=True)
+        except (OSError, subprocess.SubprocessError) as error:
+            why = "the time limit passed" if isinstance(error, subprocess.TimeoutExpired) else error
+            raise Failure("failed", "The search for the %s plugin is not complete, so pricing has no %s data: %s"
+                          % (plugin, self.graph, why))
+        if done.returncode == 1:
             raise Failure("no-plugin", "The %s plugin is not installed, so pricing has no %s data. "
-                          "To install it, run: claude plugin install %s@cc-plugins"
-                          % (self.info["plugin"], self.graph, self.info["plugin"]))
-        self.plugin_root = Path(found)
+                          "To install it, run: claude plugin install %s@cc-plugins. Cause: %s"
+                          % (plugin, self.graph, plugin, done.stdout.strip()))
+        if done.returncode != 0:
+            raise Failure("failed", "The search for the %s plugin is not complete, so pricing has no %s data: exit %d: %s"
+                          % (plugin, self.graph, done.returncode, " ".join(done.stderr.split())))
+        self.plugin_root = Path(done.stdout.strip())
         return self.plugin_root
 
     def interpreter(self):

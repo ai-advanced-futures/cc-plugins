@@ -14,7 +14,7 @@ This guide covers how to integrate the Product Finance plugin with other Claude 
 
 The JTBD plugin (`jtbd-market-discovery`) keeps its findings in a knowledge graph. A result of kind `customer_segment` names a segment. A result of kind `willingness_to_pay` gives a monthly price for one segment, named in `value.segment`.
 
-`/product-finance:discover` and `/product-finance:setup` read that graph only through `scripts/jtbd_read.py`. The script finds the jtbd plugin with `scripts/probe-plugin.sh`, runs its save code, and writes one jtbd run as a file in `.product-finance/upstream/` (`.product-finance/<run_id>/upstream/` in a plugin run):
+`/product-finance:discover` and `/product-finance:setup` read that graph only through `scripts/jtbd_read.py`. The script finds the jtbd plugin with `scripts/plugin_finder.py`, runs its save code, and writes one jtbd run as a file in `.product-finance/upstream/` (`.product-finance/<run_id>/upstream/` in a plugin run):
 
 - **A person's run** reads the newest jtbd run that holds a segment or a willingness-to-pay result. It sets the willingness to pay on the person's segments of the same name, and never replaces a value the person wrote.
 - **A plugin run** reads only the jtbd run with the `run_id` of its `inputs_from` entry and the `case` of its block.

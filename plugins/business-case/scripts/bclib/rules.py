@@ -265,9 +265,9 @@ def bc_upstream(ctx):
              for link in schema.edge_values(pg.frontmatter, "source_results")]
     if not pairs:
         return []
-    client = knowledge_client.Knowledge.find(ctx.root)
+    client, wrong, cause = knowledge_client.Knowledge.find(ctx.root)
     if client is None:
-        return [Issue(SKIP, "BC-upstream", "the knowledge plugin is not installed, so the check reads no Result page")]
+        return [Issue(SKIP, "BC-upstream", f"{wrong}, so the check reads no Result page: {cause}")]
     graphs = set(ctx.registry)
     out = []
     for path, page, link in pairs:

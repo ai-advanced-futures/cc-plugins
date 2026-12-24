@@ -191,7 +191,7 @@ Bash(uv run "<plugin root>/scripts/unit_economics.py*)
 
 ### With the jtbd-market-discovery plugin
 
-Run the jtbd-market-discovery plugin first. Then run `/product-finance:discover`. The command reads the jtbd graph of the project through `scripts/jtbd_read.py`, and writes the run it reads into `.product-finance/upstream/`. `scripts/probe-plugin.sh` finds the jtbd plugin. It is a byte copy of the same file in the other plugins, and it changes only with them. When the project has no jtbd plugin, no jtbd graph, or no fitting run, the command shows a `NO-JTBD:` line and sizes the market from your answers.
+Run the jtbd-market-discovery plugin first. Then run `/product-finance:discover`. The command reads the jtbd graph of the project through `scripts/jtbd_read.py`, and writes the run it reads into `.product-finance/upstream/`. `scripts/plugin_finder.py` finds the jtbd plugin. It is a byte copy of the same file in the other plugins, and it changes only with them. When the project has no jtbd plugin, no jtbd graph, or no fitting run, the command shows a `NO-JTBD:` line and sizes the market from your answers.
 
 ### Alone
 

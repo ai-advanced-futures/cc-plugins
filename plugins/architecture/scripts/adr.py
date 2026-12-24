@@ -1303,13 +1303,16 @@ def find_knowledge(root) -> Path:
     common = git_paths(root, "rev-parse", "--path-format=absolute", "--git-common-dir")[0].strip()
     if common.endswith("/.git") and common[:-5] != str(root):
         projects.append(common[:-5])
-    command = ["bash", str(PLUGIN_ROOT / "scripts" / "probe-plugin.sh"), "knowledge", "scripts/knowledge.py"]
-    found = subprocess.run(command + [part for project in projects for part in ("--project", project)],
-                           capture_output=True, text=True).stdout.strip()
-    if not found:
+    project_options = [part for project in projects for part in ("--project", project)]
+    done = subprocess.run([sys.executable, "-I", str(PLUGIN_ROOT / "scripts" / "plugin_finder.py"), "knowledge",
+                           "scripts/knowledge.py", *project_options], capture_output=True, encoding="utf-8", errors="replace")
+    if done.returncode == 1:
         raise UsageError("import needs the knowledge plugin for the general check: "
-                         "run claude plugin install knowledge@cc-plugins")
-    return Path(found) / "scripts" / "knowledge.py"
+                         f"run claude plugin install knowledge@cc-plugins. Cause: {done.stdout.strip()}")
+    if done.returncode != 0:
+        raise UsageError("the search for the knowledge plugin is not complete, and import needs it for the general "
+                         f"check: exit {done.returncode}: {' '.join(done.stderr.split())}")
+    return Path(done.stdout.strip()) / "scripts" / "knowledge.py"
 
 
 def knowledge_command(script, copy) -> list[str]:

@@ -15,10 +15,11 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
-PROBE = Path(__file__).resolve().parent / "probe-plugin.sh"
+FINDER = Path(__file__).resolve().parent / "plugin_finder.py"
 UPSTREAM = Path(".gtm") / "upstream"
 # Outside .gtm on purpose: when .gtm or .gtm/upstream is a link, the person still gets the lines.
 NOTES_FILE = Path(".gtm-graph-notes.txt")
@@ -81,7 +82,7 @@ def _python() -> list[str]:
 
 
 def project_options(root) -> list:
-    """The --project options of the probe for root (PLAN-STORY-832): the git top level of root, then the main
+    """The --project options of the finder for root (PLAN-STORY-832): the git top level of root, then the main
     folder of its repository when that is another folder (a linked worktree), as projects_of of the knowledge
     plugin gives them. Outside a git repository: root only."""
     root = Path(root).resolve()
@@ -101,14 +102,19 @@ def project_options(root) -> list:
     return [option for folder in folders for option in ("--project", str(folder))]
 
 
-def _probe(plugin: str, script: str, root=None) -> Path | None:
+def _probe(plugin: str, script: str, root=None) -> tuple[Path | None, str, str]:
+    """The root of the plugin, or None. Then why no place gives the plugin. Then why the search is not complete."""
     try:
-        result = subprocess.run(["bash", str(PROBE), plugin, f"scripts/{script}", *(project_options(root) if root is not None else [])],
-                                capture_output=True, text=True)
-    except OSError:
-        return None
+        result = subprocess.run([sys.executable, "-I", str(FINDER), plugin, f"scripts/{script}", *(project_options(root) if root is not None else [])],
+                                capture_output=True, encoding="utf-8", errors="replace")
+    except OSError as error:
+        return None, "", str(error)
     out = result.stdout.strip()
-    return Path(out) if result.returncode == 0 and out else None
+    if result.returncode == 0:
+        return Path(out), "", ""
+    if result.returncode == 1:
+        return None, out, ""
+    return None, "", f"exit {result.returncode}: {' '.join(result.stderr.split())}"
 
 
 class _Graph:
@@ -136,9 +142,12 @@ class _Graph:
             self.folder.unlink()  # remove the link itself: rmtree and mkdir would go through it
         shutil.rmtree(self.folder, ignore_errors=True)
         self.folder.mkdir(parents=True, exist_ok=True)
-        self.plugin_root = _probe(self.plugin, self.script, self.root)
+        self.plugin_root, miss, failure = _probe(self.plugin, self.script, self.root)
+        if failure:  # the plugin can be there, so this is not a NO-GRAPH line
+            raise _Stop(f"GRAPH-READ-FAILED: {self.graph}: the search for the {self.plugin} plugin is not complete: "
+                        f"{failure}. {self._continues()}")
         if self.plugin_root is None:
-            raise self.no_graph(f"gtm found no {self.plugin} plugin that saves a graph.")
+            raise self.no_graph(f"gtm found no {self.plugin} plugin that saves a graph: {miss}.")
 
     def read(self, *args: str):
         """Run one read operation. It gives the JSON that the save script prints."""

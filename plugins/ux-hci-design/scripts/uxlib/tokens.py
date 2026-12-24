@@ -24,7 +24,7 @@ DESCRIPTION = ("The design tokens and the components that the screens of the pro
 GROUPS = (("colors", "Colors"), ("typography", "Typography"), ("spacing", "Spacing"), ("animation", "Motion"),
           ("components", "Components"))
 TOKEN_LISTS = ("colors", "typography", "spacing", "animation")
-PROBE = Path(__file__).resolve().parents[1] / "probe-plugin.sh"
+FINDER = Path(__file__).resolve().parents[1] / "plugin_finder.py"
 NO_TOKENS = "The run has no design tokens."
 
 
@@ -63,7 +63,7 @@ def rule_text(run_id, found) -> str:
 
 
 def project_options(root) -> list:
-    """The --project options of the probe for root (PLAN-STORY-832): the git top level of root, then the main
+    """The --project options of the finder for root (PLAN-STORY-832): the git top level of root, then the main
     folder of its repository when that is another folder (a linked worktree), as projects_of of the knowledge
     plugin gives them. Outside a git repository: root only."""
     root = Path(root).resolve()
@@ -84,12 +84,16 @@ def project_options(root) -> list:
 
 
 def system_design_script(root=None) -> Path:
-    """The `system_design.py` of the system-design plugin, found with probe-plugin.sh."""
-    done = subprocess.run(["bash", str(PROBE), "system-design", "scripts/system_design.py",
-                           *(project_options(root) if root is not None else [])], capture_output=True, text=True)
-    if done.returncode != 0 or not done.stdout.strip():
+    """The `system_design.py` of the system-design plugin, found with plugin_finder.py."""
+    done = subprocess.run([sys.executable, "-I", str(FINDER), "system-design", "scripts/system_design.py",
+                           *(project_options(root) if root is not None else [])],
+                          capture_output=True, encoding="utf-8", errors="replace")
+    if done.returncode == 1:
         raise UsageError("Install the system-design plugin to add the design tokens to the system design: "
-                         "claude plugin install system-design@cc-plugins")
+                         f"claude plugin install system-design@cc-plugins. Cause: {done.stdout.strip()}")
+    if done.returncode != 0:
+        raise UsageError("The search for the system-design plugin is not complete, so the design tokens are not in the "
+                         f"system design: exit {done.returncode}: {' '.join(done.stderr.split())}")
     return Path(done.stdout.strip()) / "scripts" / "system_design.py"
 
 

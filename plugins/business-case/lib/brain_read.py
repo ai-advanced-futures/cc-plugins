@@ -4,7 +4,7 @@ competitive-intelligence).
 Such a plugin writes its results as pages of a knowledge graph. `find` reads one run of it through the save
 script of that plugin, as a subprocess, and keeps what it read as a state file of the case, a snapshot:
 
-1. `probe` finds the plugin with `scripts/probe-plugin.sh <plugin> <save script>`.
+1. `probe` finds the plugin with `scripts/plugin_finder.py <plugin> <save script>`.
 2. `results --run-id <run_id> --case <case folder>` of the save script prints the `Result` pages of the run as
    one document in the shape of a result file (`plugin-result/1`).
 3. `pages Run` and `pages Result --run <Run page>` give the `Run` page of the run and the `Result` page of each
@@ -21,7 +21,7 @@ It raises `NoGraphRun` when the graph gives no run that passes the checker: no p
 `run_id` and case, or a document with an error. The text names the graph and the first line of the error. It
 raises `TeamRefused` when more than one `Run` page holds the `run_id` and the case.
 
-There is no fallback to `.<plugin>/results/`. This module makes no network call: it starts only the probe and the
+There is no fallback to `.<plugin>/results/`. This module makes no network call: it starts only the finder and the
 save script. It writes only under `team/upstream/` of the case, and `bc.py` calls it under the team lock.
 
 Standard library only. Python 3.9 syntax only.
@@ -31,13 +31,14 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
 from lib import paths, plugin_map, plugin_result, team_files
 
 UPSTREAM = "team/upstream"
-_PROBE = paths.PLUGIN_ROOT / "scripts" / "probe-plugin.sh"
+_FINDER = paths.PLUGIN_ROOT / "scripts" / "plugin_finder.py"
 _REGISTRY = Path(".claude") / "knowledge.json"
 
 
@@ -62,7 +63,7 @@ def upstream_dir(case_dir) -> Path:
 
 
 def project_options(root) -> list:
-    """The --project options of the probe for root (PLAN-STORY-832): the git top level of root, then the main
+    """The --project options of the finder for root (PLAN-STORY-832): the git top level of root, then the main
     folder of its repository when that is another folder (a linked worktree), as projects_of of the knowledge
     plugin gives them. Outside a git repository: root only."""
     root = Path(root).resolve()
@@ -83,13 +84,19 @@ def project_options(root) -> list:
 
 
 def probe(plugin: str, save_script: str, root=None):
-    """The root of the installed plugin that holds the save script, or None."""
+    """(the root of the installed plugin that holds the save script, ""), or (None, why there is no root)."""
     try:
-        done = subprocess.run(["bash", str(_PROBE), plugin, save_script, *(project_options(root) if root is not None else [])], capture_output=True, text=True)
-    except OSError:
-        return None
+        done = subprocess.run([sys.executable, "-I", str(_FINDER), plugin, save_script, *(project_options(root) if root is not None else [])],
+                              capture_output=True, encoding="utf-8", errors="replace")
+    except OSError as error:
+        return None, f"the search for the {plugin} plugin is not complete: {error}"
     out = done.stdout.strip()
-    return Path(out) if done.returncode == 0 and out else None
+    if done.returncode == 0:
+        return Path(out), ""
+    if done.returncode == 1:
+        return None, f"no installed {plugin} plugin holds {save_script}: {out}"
+    return None, (f"the search for the {plugin} plugin is not complete: exit {done.returncode}: "
+                  f"{' '.join(done.stderr.split())}")
 
 
 def runner() -> list:
@@ -132,9 +139,9 @@ class _Graph:
     def read(self, *args: str):
         """The JSON that one read operation of the save script prints."""
         if self._script is None:
-            found = probe(self.plugin, self.save_script, self.root)
+            found, why = probe(self.plugin, self.save_script, self.root)
             if found is None:
-                raise self.miss(f"no installed {self.plugin} plugin holds {self.save_script}")
+                raise self.miss(why)
             self._script = Path(found) / self.save_script
         label = " ".join(args)
         try:

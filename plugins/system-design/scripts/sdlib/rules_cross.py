@@ -1,4 +1,4 @@
-"""The rules that read other graphs (spec section 8.3). A probe miss gives SKIP lines."""
+"""The rules that read other graphs (spec section 8.3). With no knowledge plugin, it gives SKIP lines."""
 from __future__ import annotations
 
 import re
@@ -31,9 +31,9 @@ def _state_issue(ctx, rule, path, key, link, entry, wanted):
 
 
 def run(ctx) -> list:
-    knowledge = Knowledge.find(ctx.root)
+    knowledge, wrong, cause = Knowledge.find(ctx.root)
     if knowledge is None:
-        return [Issue(SKIP, rule, f"the knowledge plugin is not installed, so {text} is not checked") for rule, text in TEXT.items()]
+        return [Issue(SKIP, rule, f"{wrong}, so {text} is not checked: {cause}") for rule, text in TEXT.items()]
     out, wanted = [], []
     for path, page in ctx.live().items():
         for rule, key, _types in TYPED:

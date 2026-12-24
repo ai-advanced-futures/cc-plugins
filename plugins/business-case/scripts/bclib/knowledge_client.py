@@ -1,4 +1,4 @@
-"""Read other graphs through the knowledge plugin: the probe, then a subprocess (A10)."""
+"""Read other graphs through the knowledge plugin: the finder, then a subprocess (A10)."""
 from __future__ import annotations
 
 import json
@@ -8,11 +8,11 @@ from pathlib import Path
 
 from bclib import DataError
 
-PROBE = Path(__file__).resolve().parents[1] / "probe-plugin.sh"
+FINDER = Path(__file__).resolve().parents[1] / "plugin_finder.py"
 
 
 def project_options(root) -> list:
-    """The --project options of the probe for root (PLAN-STORY-832): the git top level of root, then the main
+    """The --project options of the finder for root (PLAN-STORY-832): the git top level of root, then the main
     folder of its repository when that is another folder (a linked worktree), as projects_of of the knowledge
     plugin gives them. Outside a git repository: root only."""
     root = Path(root).resolve()
@@ -39,9 +39,16 @@ class Knowledge:
 
     @classmethod
     def find(cls, root):
-        result = subprocess.run(["bash", str(PROBE), "knowledge", "scripts/knowledge.py", *project_options(root)], capture_output=True, text=True)
+        """(the client, "", ""), or (None, what is wrong, the cause) when the finder gives no plugin."""
+        result = subprocess.run([sys.executable, "-I", str(FINDER), "knowledge", "scripts/knowledge.py", *project_options(root)],
+                                capture_output=True, encoding="utf-8", errors="replace")
         out = result.stdout.strip()
-        return cls(root, Path(out) / "scripts" / "knowledge.py") if result.returncode == 0 and out else None
+        if result.returncode == 0:
+            return cls(root, Path(out) / "scripts" / "knowledge.py"), "", ""
+        if result.returncode == 1:
+            return None, "the knowledge plugin is not installed", out
+        return (None, "the search for the knowledge plugin is not complete",
+                f"exit {result.returncode}: {' '.join(result.stderr.split())}")
 
     def _run(self, *args):
         return subprocess.run([sys.executable, str(self.script), "--root", str(self.root), *args],

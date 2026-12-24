@@ -21,7 +21,7 @@ Run `uv run --quiet "${CLAUDE_PLUGIN_ROOT}/scripts/brain_read.py" find --root "<
 When `found` is false, act on `cause`:
 
 - `no-registry` or `no-graph`: stop with: "This repository has no mission graph. Run `/mission-control:setup` first."
-- `no-plugin`, `no-bash`, `no-python` or `failed`: write one line, `SKIP: ranked search did not run: <why>`, and go to Step 3.
+- `no-plugin`, `no-python` or `failed`: write one line, `SKIP: ranked search did not run: <why>`, and go to Step 3.
 - `no-match` or `capped`: say so, and go to Step 3.
 
 ## Step 2: follow the links

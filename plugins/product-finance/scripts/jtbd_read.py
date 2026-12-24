@@ -49,7 +49,7 @@ class NoInput(Exception):
 
 
 def project_options(root) -> list:
-    """The --project options of the probe for root (PLAN-STORY-832): the git top level of root, then the main
+    """The --project options of the finder for root (PLAN-STORY-832): the git top level of root, then the main
     folder of its repository when that is another folder (a linked worktree), as projects_of of the knowledge
     plugin gives them. Outside a git repository: root only."""
     root = Path(root).resolve()
@@ -70,14 +70,19 @@ def project_options(root) -> list:
 
 
 def find_jtbd_plugin(root=None):
-    """The root of the jtbd plugin, or None."""
-    probe = PLUGIN_ROOT / "scripts" / "probe-plugin.sh"
+    """The root of the jtbd plugin. Raise NoInput when the finder gives none."""
+    finder = PLUGIN_ROOT / "scripts" / "plugin_finder.py"
+    incomplete = "the search for the jtbd-market-discovery plugin is not complete: %s"
     try:
-        done = subprocess.run(["bash", str(probe), JTBD_PLUGIN, SAVE_SCRIPT, *(project_options(root) if root is not None else [])], capture_output=True, text=True)
-    except OSError:
-        return None
-    lines = done.stdout.strip().splitlines()
-    return Path(lines[-1]) if done.returncode == 0 and lines else None
+        done = subprocess.run([sys.executable, "-I", str(finder), JTBD_PLUGIN, SAVE_SCRIPT, *(project_options(root) if root is not None else [])],
+                              capture_output=True, encoding="utf-8", errors="replace")
+    except OSError as error:
+        raise NoInput(incomplete % error)
+    if done.returncode == 1:
+        raise NoInput("%s Cause: %s" % (INSTALL_LINE, done.stdout.strip()))
+    if done.returncode != 0:
+        raise NoInput(incomplete % ("exit %d: %s" % (done.returncode, " ".join(done.stderr.split()))))
+    return Path(done.stdout.strip())
 
 
 def save_command(jtbd_root, project_root, *args):
@@ -224,8 +229,6 @@ def build_parser():
 def read_and_write(args, project_root, out_dir, skips):
     """Return the last line, or raise NoInput. Write the file when there is input."""
     jtbd_root = find_jtbd_plugin(project_root)
-    if jtbd_root is None:
-        raise NoInput(INSTALL_LINE)
     pages = run_pages(jtbd_root, project_root)
     if args.mode == "latest":
         document, page = choose_latest(jtbd_root, project_root, pages, skips)

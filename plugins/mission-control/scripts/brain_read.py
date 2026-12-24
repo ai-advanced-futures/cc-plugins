@@ -25,14 +25,14 @@ builds the path from the id and the registry; it does not open the page.
                 title, description and summary; a cut text ends with `...`.
 
 Each operation prints 1 JSON object with `graph` and `found`. When `found` is false it has `cause`
-(`no-registry`, `no-graph`, `no-plugin`, `no-match`, `capped`, `unavailable`, `no-bash`, `no-python`, `failed`) and `why`: the `why` is
+(`no-registry`, `no-graph`, `no-plugin`, `no-match`, `capped`, `unavailable`, `no-python`, `failed`) and `why`: the `why` is
 plain text for the person. `capped` is for `find --graph G`: `kq.py` has no graph option, so it
 lists the first hits of the whole project. When it lists 8 or more and none is in G, G may still hold
 matches, and the answer says so. A `found` answer has `capped` true when the list may be cut. Exit 0 whenever the object printed. Exit 2 for wrong arguments.
 
 The script reads no page file. It reads `.claude/knowledge.json` (the registry), and it calls
 `kq.py` of the knowledge plugin, or `adr.py` of the architecture plugin for `constraints`. It finds
-each plugin with `probe-plugin.sh`. It turns the page cache of `kq.py` off, so a read leaves no
+each plugin with `plugin_finder.py`. It turns the page cache of `kq.py` off, so a read leaves no
 file behind. Standard library only.
 
 The scripts of the knowledge and architecture plugins run with `MISSION_CONTROL_GRAPH_PYTHON` when it is set, else
@@ -52,7 +52,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
-PROBE = PLUGIN_ROOT / "scripts" / "probe-plugin.sh"
+FINDER = PLUGIN_ROOT / "scripts" / "plugin_finder.py"
 PYTHON_VAR = "MISSION_CONTROL_GRAPH_PYTHON"
 CALL_TIMEOUT = 60  # seconds for one call of kq.py or adr.py
 PROBE_TIMEOUT = 30  # seconds for the search of the knowledge or the architecture plugin
@@ -165,27 +165,22 @@ class Reader:
     def find_plugin(self, name=KNOWLEDGE, probe=KQ):
         if name in self.plugin_roots:
             return self.plugin_roots[name]
-        # cwd is this plugin: the probe runs python3 -c, which imports from the current folder,
-        # and the project can hold a planted json.py. CLAUDE_PROJECT_DIR is this plugin folder,
-        # not the project, so a folder of the project is never a candidate.
-        env = dict(os.environ, CLAUDE_PROJECT_DIR=str(PLUGIN_ROOT))
-        if shutil.which("bash") is None:
-            raise Failure("no-bash", "Mission-control cannot find the %s plugin: bash is not on PATH. "
-                          "Install bash." % name)
+        incomplete = "The search for the %s plugin is not complete, so Mission-control cannot read the brains: %s"
         timeout = self.left(PROBE_TIMEOUT)
         if timeout <= 0:
             raise Failure("failed", "Mission-control cannot read the brains: the time limit passed.")
         try:
-            done = subprocess.run(["bash", str(PROBE), name, probe], cwd=str(PLUGIN_ROOT), env=env,
-                                  capture_output=True, text=True, timeout=timeout)
+            done = subprocess.run([sys.executable, "-I", str(FINDER), name, probe], cwd=str(PLUGIN_ROOT),
+                                  capture_output=True, encoding="utf-8", errors="replace", timeout=timeout)
         except subprocess.TimeoutExpired:
             raise Failure("failed", "Mission-control cannot read the brains: the time limit passed.")
-        except (OSError, subprocess.SubprocessError):
-            done = None
-        found = done.stdout.strip() if done is not None and done.returncode == 0 else ""
-        if not found:
-            raise Failure("no-plugin", INSTALL[name])
-        self.plugin_roots[name] = Path(found)
+        except (OSError, subprocess.SubprocessError) as error:
+            raise Failure("failed", incomplete % (name, error))
+        if done.returncode == 1:
+            raise Failure("no-plugin", "%s. Cause: %s" % (INSTALL[name], done.stdout.strip()))
+        if done.returncode != 0:
+            raise Failure("failed", incomplete % (name, "exit %d: %s" % (done.returncode, " ".join(done.stderr.split()))))
+        self.plugin_roots[name] = Path(done.stdout.strip())
         return self.plugin_roots[name]
 
     def interpreter(self, script="kq.py"):

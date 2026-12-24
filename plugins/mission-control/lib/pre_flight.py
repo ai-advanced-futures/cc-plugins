@@ -67,7 +67,6 @@ BRAINS_STATUS_BY_CAUSE = {
     "no-match": "wrong",
     "capped": "wrong",
     "unavailable": "wrong",
-    "no-bash": "wrong",
     "no-python": "wrong",
     "failed": "wrong",
 }
