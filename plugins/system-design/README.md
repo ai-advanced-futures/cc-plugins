@@ -42,7 +42,7 @@ retain regeneration and both checks. Compound commands retain the write-check pa
 | `remove KEY` | Delete a page and retire its ID. |
 | `resolve KEY` | Print the path of a page. |
 | `regen [--check]` | Write the indexes, the LINKS blocks, `links.tsv`, and the blocks of `system.md`. |
-| `resolve-merge` | After a merge in git that stopped on a conflict, settle the conflicts of the bundle that need no person, then run regen and the check. See [resolve-merge](#resolve-merge). |
+| `resolve-merge [--no-check]` | After a merge in git that stopped on a conflict, settle the conflicts of the bundle that need no person, then run regen and the check. With `--no-check`, run regen and no check. See [resolve-merge](#resolve-merge). |
 | `check [--strict]` | Run the brain check: E1 to E17, W1 to W8, and X1 to X7. |
 | `log OPERATION TEXT` | Write 1 entry file `log/<YYYY-MM-DD>/<HHMMSS>-<4 hex>.md`, so 2 open PRs do not conflict in the log. `log.md` keeps only the older entries. |
 | `log [--since YYYY-MM-DD] [--limit N]` | List the entries of `log/` and of `log.md`, newest first. A skill reads the log only with this command (ADR-0041, decision 4). |
@@ -76,7 +76,7 @@ Settle an open file by hand, run `git add` on it, then run the command again.
 
 | Exit | Meaning |
 |---|---|
-| 0 | No conflict stays open, and the check has no error. |
+| 0 | No conflict stays open, and the check has no error (with `--no-check`, the check does not run). |
 | 1 | A conflict stays open, or the check has an error. |
 | 2 | A git command failed, or git does not name the 2 sides of a conflict in the graph (`git merge --squash`, `git stash`, `git am`). No file changed. |
 

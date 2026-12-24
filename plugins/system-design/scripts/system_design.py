@@ -50,7 +50,11 @@ def cmd_resolve_merge(args) -> int:
     if any(result.open_lines for result in results):
         print("a conflict stays open: settle the file by hand, run git add on it, then run this command again")
         return 1
-    return report(check.run(args.root))
+    return 0 if args.no_check else report(check.run(args.root))
+
+
+def add_resolve_merge(parser) -> None:
+    parser.add_argument("--no-check", action="store_true", help="run regen and no brain check")
 
 
 def cmd_check(args) -> int:
@@ -235,7 +239,7 @@ COMMANDS = [
     ("unlink", add_link, cmd_unlink, "remove a typed link", True),
     ("remove", add_key, cmd_remove, "delete a page and retire its ID", True),
     ("resolve", add_key, cmd_resolve, "print the path of a page", False),
-    ("resolve-merge", lambda parser: None, cmd_resolve_merge,
+    ("resolve-merge", add_resolve_merge, cmd_resolve_merge,
      "after a git merge, before you edit a file: settle the conflicts that need no person, regen, check", True),
     ("regen", add_regen, cmd_regen, "write the indexes, the LINKS blocks, links.tsv, and the system.md blocks", True),
     ("check", add_check, cmd_check, "run the brain check of system-design", False),
