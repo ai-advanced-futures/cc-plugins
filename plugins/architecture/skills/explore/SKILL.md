@@ -123,9 +123,14 @@ Use the following routes for each answer:
 
 - Accepted firm choice: invoke `architecture:learn` with one decision sentence and facts
   for Context, Decision, Why, Alternatives considered, and Consequences. Add the optional
-  labeled facts `map_area: AREA`, `Parent spec: PATH`, and `Source: PATH_OR_URL` when known.
-  Confirm the map area with the choice. Learn writes `lifecycle: accepted`; only its saved
-  path and check result count as a save. A failed save remains unsaved.
+  labeled facts `Parent spec: PATH` and `Source: PATH_OR_URL` when known. Add
+  `map_area: AREA` only for an area that the person confirmed or named: in the card of the
+  choice, which shows the proposed area, or in one short question before the save. For
+  external ADRs adopted without individual questions, ask one question that lists each ADR
+  with its proposed area, because permission to adopt does not confirm an area. When the
+  person confirms no area, omit `map_area` and report the ADR as unmapped. Learn writes
+  `lifecycle: accepted`; only its saved path and check result count as a save. A failed
+  save remains unsaved.
 - Rejected choice: create no ADR.
 - Deferred or “not sure” choice: keep the question, context, options, reason it remains
   open, source, and external-ADR identity when present. Create neither an accepted nor a
