@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.33
+
+- New option `--no-check` of `resolve-merge`: the command settles the conflicts and runs regen, but it does not run the brain check. It exits 0 when no conflict stays open. Use it where the other graphs of the project are not present, for example in a script that makes a merge again. Without the option, nothing changes.
+
 ## 0.4.32
 
 - Setup writes its block only into the real `CLAUDE.md` of the project, or into the `AGENTS.md` or other `CLAUDE.md` of the project that `CLAUDE.md` links to. For each other link, setup stops this step and names the file. Put the real file in its place and run setup again.
