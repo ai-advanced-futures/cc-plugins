@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.24
+
+- ### Fixed
+  
+  - `architecture:explore` makes no Edit or Write of its own on an ADR file, frontmatter included, also when you ask for one directly. An accepted choice about a proposed ADR becomes a new accepted ADR, and the proposed ADR stays unchanged. For a missing `generated` field, explore names `/architecture:migrate`, which you start. The skill also names `map_area=null`, which clears a map area (PLAN-STORY-710).
+
 ## 1.4.23
 
 - Plugin scripts start in the plugin folder and work in the project folder.
