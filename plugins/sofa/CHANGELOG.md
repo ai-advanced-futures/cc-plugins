@@ -1,5 +1,11 @@
 # Changelog
 
+## 22.12.12
+
+- Plugin scripts start in the plugin folder and work in the project folder.
+  The Slack listener, the Plan calls and the person page calls start in this form. `sofa-plan` also takes a relative path option as a path in the main folder. The station hook accepts the new command form of a script.
+  A script stops with an error when it starts in the plugin folder and the shell gives no `PWD`.
+
 ## 22.12.11
 
 - A past decision of the decision log is no source for a later decision (PLAN-STORY-1362). `sofa-state decision log` refuses a D-id as `--basis`: name the graph page that holds the rule, or ask decision-judge. `sofa-state decision check` refuses a `· judge <D-id>` mark of a decision for another story. Rows from before the update keep the old rule. decision-judge decides from the graphs and from the facts of the task, and sends each answer that later work must follow to the graph that owns it. A repository that used the log as a memory of rules moves those rules into its graphs first: the template step names how.

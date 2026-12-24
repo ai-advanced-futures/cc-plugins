@@ -1,6 +1,6 @@
 # ux-hci-design
 
-**Version:** 1.10.18
+**Version:** 1.10.19
 **Author:** Luis F. Amadeo (the original plugin). ai-advanced-futures ported it to this marketplace.
 **License:** MIT (see `NOTICE`)
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12.23
+
+- Plugin scripts start in the plugin folder and work in the project folder.
+  The router command of `/business-case:setup` has a new form. The runner guard accepts the old and the new command form of a script.
+  A script stops with an error when it starts in the plugin folder and the shell gives no `PWD`.
+
 ## 0.12.22
 
 - The graph commands write only inside the bundle. Each file and folder of a bundle must be the real file or folder: a write command stops and names the first one that is not, with the count, so put the real one in its place.

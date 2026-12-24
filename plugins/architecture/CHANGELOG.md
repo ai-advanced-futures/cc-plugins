@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.20
+
+- Plugin scripts start in the plugin folder and work in the project folder.
+  A script stops with an error when it starts in the plugin folder and the shell gives no `PWD`.
+
 ## 1.4.19
 
 - The graph commands write only inside the bundle. Each file and folder of a bundle must be the real file or folder: a write command stops and names the first one that is not, with the count, so put the real one in its place. When the bundle folder is the project root, this holds for the full project: put the real file or folder in place, or move the bundle to a folder below the root. This also holds for `/architecture:setup`. `log`, `upgrade` and `regen` stop when the ADR folder of the config does not exist. A repository with its own copy of the ADR scripts gets the new scripts with `/architecture:setup --refresh --force`.

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.12.41
+
+- Plugin scripts start in the plugin folder and work in the project folder.
+  The router command of `/jtbd-market-discovery:setup` has a new form.
+  A script stops with an error when it starts in the plugin folder and the shell gives no `PWD`.
+
 ## 1.12.40
 
 - The graph commands write only inside the bundle. Each file and folder of a bundle must be the real file or folder: a write command stops and names the first one that is not, with the count, so put the real one in its place. When the bundle folder is the project root, this holds for the full project: put the real file or folder in place, or move the bundle to a folder below the root.

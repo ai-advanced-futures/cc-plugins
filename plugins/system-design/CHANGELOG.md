@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.31
+
+- Plugin scripts start in the plugin folder and work in the project folder.
+  A script stops with an error when it starts in the plugin folder and the shell gives no `PWD`.
+
 ## 0.4.30
 
 - New command `resolve-merge`: after a merge in git that stopped on a conflict, it settles the conflicts of the bundle that need no person, then it runs regen and the check. Run it before you edit or add a conflicted file, because it reads the 3 versions of the file from the index of git and writes the file again. Regen writes the generated text again, and a list in the frontmatter (`decisions`, `open_rows`) gets a 3-way merge: a row that 1 side added comes, and a row that 1 side removed goes. A conflict that needs a person stays open, and the command exits 1: settle the file by hand, run `git add` on it, then run the command again. The command works in a merge, a rebase, a cherry-pick and a revert. The README lists the conflicts that stay open, the exit codes and the limits.

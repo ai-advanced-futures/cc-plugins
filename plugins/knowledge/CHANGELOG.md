@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.3.10
+
+- Plugin scripts start in the plugin folder and work in the project folder.
+  A script stops with an error when it starts in the plugin folder and the shell gives no `PWD`.
+
 ## 2.3.9
 
 - `/knowledge:ask` and `/knowledge:ponder` now follow links from one local graph to another, for example from a decision to the requirement that it serves. Before, the link walk of `kq.py near` stopped at the edge of each graph. You configure nothing: `.claude/knowledge.json` already gives the folder of each graph name.

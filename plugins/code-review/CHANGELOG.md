@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.7
+
+- Plugin scripts start in the plugin folder and work in the project folder.
+  A script stops with an error when it starts in the plugin folder and the shell gives no `PWD`.
+
 ## 1.4.6
 
 - The skills `getting-prs-green`, `getting-prs-approved` and `getting-prs-merged` are removed from code-review. Only the pr-flow plugin holds them now. To drive a PR to green, approved or merged, install the pr-flow plugin and call `pr-flow:getting-prs-green`, `pr-flow:getting-prs-approved` or `pr-flow:getting-prs-merged`. The names `code-review:getting-prs-<x>` do not exist. code-review does not install pr-flow for you.

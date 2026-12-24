@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.16.15
+
+- Plugin scripts start in the plugin folder and work in the project folder.
+  A script stops with an error when it starts in the plugin folder and the shell gives no `PWD`.
+
 ## 0.16.14
 
 - `scripts/jtbd_read.py` no longer needs `bash` or `python3` on `PATH` to find the plugin jtbd-market-discovery. It uses `scripts/plugin_finder.py` in place of `probe-plugin.sh` (PLAN-STORY-937). When it finds no plugin, the message names each place that it read and why that place gave no plugin. When it cannot read a place, the message says that the search is not complete, not that the plugin is not installed.
