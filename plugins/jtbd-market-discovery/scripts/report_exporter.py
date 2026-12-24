@@ -18,9 +18,9 @@ Author: Luis F. Amadeo (Chief Agentic Officer)
 License: MIT
 
 Usage (CLI):
-    uv run ${CLAUDE_PLUGIN_ROOT}/scripts/report_exporter.py opportunity --input .jtbd-market-discovery/session/p6.json --output-dir reports/
-    uv run ${CLAUDE_PLUGIN_ROOT}/scripts/report_exporter.py segmentation --input .jtbd-market-discovery/session/p8.json --output-dir reports/
-    uv run ${CLAUDE_PLUGIN_ROOT}/scripts/report_exporter.py wtp --input .jtbd-market-discovery/session/p9.json --output-dir reports/
+    uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/report_exporter.py opportunity --input .jtbd-market-discovery/session/p6.json --output-dir reports/
+    uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/report_exporter.py segmentation --input .jtbd-market-discovery/session/p8.json --output-dir reports/
+    uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/report_exporter.py wtp --input .jtbd-market-discovery/session/p9.json --output-dir reports/
 
 Usage (library):
     from scripts.report_exporter import export_opportunity_report, export_wtp_report
@@ -362,4 +362,7 @@ def main() -> None:  # pragma: no cover
 
 
 if __name__ == "__main__":  # pragma: no cover
+    sys.dont_write_bytecode = True  # the import writes no cache file into the plugin folder
+    import caller_folder
+    caller_folder.enter()
     main()

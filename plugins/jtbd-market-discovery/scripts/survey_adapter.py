@@ -19,13 +19,13 @@ License: MIT
 
 Usage (CLI):
     # Step 1: Show proposed mapping — no data written
-    uv run ${CLAUDE_PLUGIN_ROOT}/scripts/survey_adapter.py propose --input survey.csv
+    uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/survey_adapter.py propose --input survey.csv
 
     # Step 2 (after user approval): Materialize artifacts
-    uv run ${CLAUDE_PLUGIN_ROOT}/scripts/survey_adapter.py apply --input survey.csv --output survey-odi.csv
+    uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/survey_adapter.py apply --input survey.csv --output survey-odi.csv
 
     # Step 2 with manual column override:
-    uv run ${CLAUDE_PLUGIN_ROOT}/scripts/survey_adapter.py apply --input survey.csv --output survey-odi.csv \\
+    uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/survey_adapter.py apply --input survey.csv --output survey-odi.csv \\
         --importance-col frequency --satisfaction-col difficulty
 
 Usage (library):
@@ -38,10 +38,13 @@ import sys
 from pathlib import Path
 from typing import Optional
 
-if __package__ in (None, ""):  # run by path: uv run ${CLAUDE_PLUGIN_ROOT}/scripts/<file>.py
+if __package__ in (None, ""):  # run by path: uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/<file>.py
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # its own package, never the cwd
 
 import pandas as pd  # noqa: E402
+
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the imports write no cache file into the plugin folder
 
 from scripts.opportunity_scorer import validate_formula_invariant  # noqa: E402
 
@@ -248,7 +251,7 @@ def propose_mapping(df: pd.DataFrame) -> dict:
                 "Specify --importance-col and --satisfaction-col manually."
             ),
             "action_required": (
-                "Re-run: uv run ${CLAUDE_PLUGIN_ROOT}/scripts/survey_adapter.py apply --input <file> "
+                "Re-run: uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/survey_adapter.py apply --input <file> "
                 "--importance-col <col> --satisfaction-col <col>"
             ),
         }
@@ -540,9 +543,9 @@ def main() -> None:  # pragma: no cover
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=(
             "Workflow:\n"
-            "  1. uv run ${CLAUDE_PLUGIN_ROOT}/scripts/survey_adapter.py propose --input survey.csv\n"
+            "  1. uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/survey_adapter.py propose --input survey.csv\n"
             "     → Review output, verify mapping is correct\n"
-            "  2. uv run ${CLAUDE_PLUGIN_ROOT}/scripts/survey_adapter.py apply --input survey.csv --output survey-odi.csv\n"
+            "  2. uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/survey_adapter.py apply --input survey.csv --output survey-odi.csv\n"
             "     → Materializes raw + ODI-mapped CSVs; scoring can begin"
         ),
     )
@@ -568,4 +571,6 @@ def main() -> None:  # pragma: no cover
 
 
 if __name__ == "__main__":  # pragma: no cover
+    import caller_folder
+    caller_folder.enter(2)
     main()

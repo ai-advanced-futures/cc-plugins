@@ -4,7 +4,7 @@
 # ///
 """Phase 8: cluster the respondents of a survey file into segments.
 
-usage: uv run ${CLAUDE_PLUGIN_ROOT}/scripts/run_phase_8.py --input '<survey>' --segment-count <n> --id-col 'respondent_id' --out '<session_dir>/p8-clusters.json'
+usage: uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/run_phase_8.py --input '<survey>' --segment-count <n> --id-col 'respondent_id' --out '<session_dir>/p8-clusters.json'
 
 The input is a CSV with one row for each respondent and numeric columns for the ratings. The script
 keeps the rows that are 80% complete or better, takes out the id column, and fills a missing value
@@ -16,18 +16,21 @@ For each clustering it calls `generate_segment_profiles()`.
 (`percentage` times 100). The file `p8-respondents.json` in the folder of --out gets the segment
 of each respondent for both clusterings.
 Exit 0: the files are written, and one line `k_used=<n> optimal_k=<n>` is on stdout. Exit 1: an
-input error (1 line on stderr, no file). Exit 2: usage.
+input error (1 line on stderr, no file). Exit 2: usage or an unknown caller folder.
 """
 import argparse
 import json
 import sys
 from pathlib import Path
 
-if __package__ in (None, ""):  # run by path: uv run ${CLAUDE_PLUGIN_ROOT}/scripts/<file>.py
+if __package__ in (None, ""):  # run by path: uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/<file>.py
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # its own package, never the cwd
 
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
+
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the imports write no cache file into the plugin folder
 
 from scripts.segmentation_engine import SegmentationEngine  # noqa: E402
 
@@ -127,4 +130,6 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    import caller_folder
+    caller_folder.enter(2)
     sys.exit(main())

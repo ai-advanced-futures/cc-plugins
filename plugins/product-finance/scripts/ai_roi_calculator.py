@@ -32,8 +32,11 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Any, ClassVar, Dict, Optional, Tuple
 
-if __package__ in (None, ""):  # run by path: uv run "<plugin root>/scripts/<file>.py"
+if __package__ in (None, ""):  # run by path: uv run --quiet --directory "<plugin root>" "<plugin root>/scripts/<file>.py"
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # its own package, never the cwd
+
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the imports write no cache file into the plugin folder
 
 from scripts.input_check import checked_input, limits, plain, read_json_input  # noqa: E402
 
@@ -1106,4 +1109,7 @@ Examples:
 
 
 if __name__ == "__main__":
+    sys.path.append(str(Path(__file__).resolve().parent))  # Python with -I does not look in this folder
+    import caller_folder
+    caller_folder.enter()
     main()

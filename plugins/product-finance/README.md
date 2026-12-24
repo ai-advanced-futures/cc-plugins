@@ -156,16 +156,16 @@ A plugin run of this plugin gets no permission from its own tools list. The sess
 
 <!-- caller-grants:start -->
 ```
-Bash(uv run <plugin root>/scripts/ai_roi_calculator.py*)
-Bash(uv run "<plugin root>/scripts/ai_roi_calculator.py*)
-Bash(uv run <plugin root>/scripts/jtbd_read.py*)
-Bash(uv run "<plugin root>/scripts/jtbd_read.py*)
-Bash(uv run <plugin root>/scripts/market_sizing_calculator.py*)
-Bash(uv run "<plugin root>/scripts/market_sizing_calculator.py*)
-Bash(uv run <plugin root>/scripts/plugin_result/plugin_result_check.py*)
-Bash(uv run "<plugin root>/scripts/plugin_result/plugin_result_check.py*)
-Bash(uv run <plugin root>/scripts/result_name.py*)
-Bash(uv run "<plugin root>/scripts/result_name.py*)
+Bash(uv run --quiet --directory <plugin root> <plugin root>/scripts/ai_roi_calculator.py*)
+Bash(uv run --quiet --directory "<plugin root>" "<plugin root>/scripts/ai_roi_calculator.py*)
+Bash(uv run --quiet --directory <plugin root> <plugin root>/scripts/jtbd_read.py*)
+Bash(uv run --quiet --directory "<plugin root>" "<plugin root>/scripts/jtbd_read.py*)
+Bash(uv run --quiet --directory <plugin root> <plugin root>/scripts/market_sizing_calculator.py*)
+Bash(uv run --quiet --directory "<plugin root>" "<plugin root>/scripts/market_sizing_calculator.py*)
+Bash(uv run --quiet --directory <plugin root> <plugin root>/scripts/plugin_result/plugin_result_check.py*)
+Bash(uv run --quiet --directory "<plugin root>" "<plugin root>/scripts/plugin_result/plugin_result_check.py*)
+Bash(uv run --quiet --directory <plugin root> <plugin root>/scripts/result_name.py*)
+Bash(uv run --quiet --directory "<plugin root>" "<plugin root>/scripts/result_name.py*)
 Edit(/.product-finance/**)
 Read(/<plugin root>/**)
 Read(/<answers path>)
@@ -178,12 +178,12 @@ A caller that starts an agent or a skill of this plugin outside the `build` comm
 
 <!-- script-routes:start -->
 ```
-Bash(uv run <plugin root>/scripts/cost_coverage_core.py*)
-Bash(uv run "<plugin root>/scripts/cost_coverage_core.py*)
-Bash(uv run <plugin root>/scripts/rule_of_40.py*)
-Bash(uv run "<plugin root>/scripts/rule_of_40.py*)
-Bash(uv run <plugin root>/scripts/unit_economics.py*)
-Bash(uv run "<plugin root>/scripts/unit_economics.py*)
+Bash(uv run --quiet --directory <plugin root> <plugin root>/scripts/cost_coverage_core.py*)
+Bash(uv run --quiet --directory "<plugin root>" "<plugin root>/scripts/cost_coverage_core.py*)
+Bash(uv run --quiet --directory <plugin root> <plugin root>/scripts/rule_of_40.py*)
+Bash(uv run --quiet --directory "<plugin root>" "<plugin root>/scripts/rule_of_40.py*)
+Bash(uv run --quiet --directory <plugin root> <plugin root>/scripts/unit_economics.py*)
+Bash(uv run --quiet --directory "<plugin root>" "<plugin root>/scripts/unit_economics.py*)
 ```
 <!-- script-routes:end -->
 

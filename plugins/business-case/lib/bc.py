@@ -5,7 +5,7 @@
 """bc.py: the business-case CLI, the only way the prose layer touches a case's files.
 
 Every subcommand takes --case DIR. Exit 0 means ok, 1 means not done (`status` only), and 2 means
-refused or a usage error; a refusal prints one line, `REFUSED: <reason>`, to stderr. Text a person
+refused, a usage error or an unknown caller folder; a refusal prints one line, `REFUSED: <reason>`, to stderr. Text a person
 typed (a section body, a decision's reason) is read from a file, so it is kept byte for byte with
 no shell quoting. No option sets who wrote a judge report: code decides that from the receipt.
 """
@@ -24,6 +24,9 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the imports write no cache file into the plugin folder
 
 from lib import (
     basis,  # noqa: E402
@@ -1006,4 +1009,7 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
+    sys.path.append(str(Path(__file__).resolve().parent))  # Python with -I does not look in this folder
+    import caller_folder
+    caller_folder.enter(2)
     sys.exit(main())

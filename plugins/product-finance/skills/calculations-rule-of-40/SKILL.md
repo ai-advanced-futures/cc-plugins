@@ -1,7 +1,7 @@
 ---
 name: calculations-rule-of-40
 description: Calculates the Rule of 40 (growth % plus margin %) and grades it against a target of 40, 50 or 60, with the weighted score, a sourced ladder and reference lines. Use when the user asks "what is our Rule of 40", "do we meet the Rule of 40", or wants the gap to each bar or the trend from the period before.
-allowed-tools: Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/rule_of_40.py *), Edit(/.product-finance/rule-of-40-input.json)
+allowed-tools: Bash(uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/rule_of_40.py *), Edit(/.product-finance/rule-of-40-input.json)
 ---
 
 # Rule of 40 Calculation Skill
@@ -216,7 +216,7 @@ Do these steps only when this skill runs as `/product-finance:calculations-rule-
 2. Run this command 1 time, as the only command of the Bash call:
 
    ```bash
-   uv run ${CLAUDE_PLUGIN_ROOT}/scripts/rule_of_40.py --input .product-finance/rule-of-40-input.json --format markdown
+   uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/rule_of_40.py --input .product-finance/rule-of-40-input.json --format markdown
    ```
 
 3. Show the output of the script to the person. An exit with code 3 lists each input that the script refused, one on each line. When a listed value is a number that you wrote as text, or an input that you wrote under another name, write it again as a JSON number under the name of the line, and run the command again 1 time. When a listed value is the value that the person gave, show the lines to the person and, in an interactive run only, use `AskUserQuestion` [q: none] to ask for a value that the script accepts, because only the person can change an input. Offer real values or actions as choices and use Other for an exact input. When a run exits with a code other than 0 and 3, work out the figures with the formulas of this page, and tell the person that no script ran. Do not read a file of the plugin, because this page gives each input name.

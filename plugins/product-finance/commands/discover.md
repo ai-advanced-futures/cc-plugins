@@ -1,18 +1,18 @@
 ---
 description: Discovery stage financial analysis with market sizing (TAM/SAM/SOM), revenue opportunity, and CAC estimates by channel
-allowed-tools: AskUserQuestion, Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/result_name.py *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/jtbd_read.py *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/market_sizing_calculator.py *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/plugin_result/plugin_result_check.py *), Edit(/.product-finance/**), Read(/${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json), Read(/${CLAUDE_PLUGIN_ROOT}/agents/market-analyzer.md), Read(/${CLAUDE_PLUGIN_ROOT}/templates/assumptions.json), Read(/${CLAUDE_PLUGIN_ROOT}/skills/analysis-market-sizing/SKILL.md), Read(/${CLAUDE_PLUGIN_ROOT}/skills/calculations-unit-economics/SKILL.md)
+allowed-tools: AskUserQuestion, Bash(uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/result_name.py *), Bash(uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/jtbd_read.py *), Bash(uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/market_sizing_calculator.py *), Bash(uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/plugin_result/plugin_result_check.py *), Edit(/.product-finance/**), Read(/${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json), Read(/${CLAUDE_PLUGIN_ROOT}/agents/market-analyzer.md), Read(/${CLAUDE_PLUGIN_ROOT}/templates/assumptions.json), Read(/${CLAUDE_PLUGIN_ROOT}/skills/analysis-market-sizing/SKILL.md), Read(/${CLAUDE_PLUGIN_ROOT}/skills/calculations-unit-economics/SKILL.md)
 ---
 
 # Product Finance Discover Command
 
-Run only this plugin's own scripts, as `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/<file>.py ...`, one command per Bash call. Never run inline code in any language (`python3 -c`, `python3 -`, `uv run python`, `ruby -e`, `node -e`, a heredoc), never write a script of your own and run it, and write every file with the Write tool, never with a shell command, because only the plugin's own scripts are tested.
+Run only this plugin's own scripts, as `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/<file>.py ...`, one command per Bash call. Never run inline code in any language (`python3 -c`, `python3 -`, `uv run python`, `ruby -e`, `node -e`, a heredoc), never write a script of your own and run it, and write every file with the Write tool, never with a shell command, because only the plugin's own scripts are tested.
 Run every agent you dispatch in the foreground and wait for it to finish; never run one in the background (`run_in_background: true`) before the result file is written.
 This plugin's root is `${CLAUDE_PLUGIN_ROOT}`; wherever a file you read writes `${CLAUDE_PLUGIN_ROOT}`, use that path.
 Use `AskUserQuestion` [q: none] for every question or confirmation to the user, including numbers and free text. Offer real values or actions as options and use the tool's Other field for exact inputs.
 
 ## Every run
 
-0. **Read the start time and the version** — run `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/result_name.py now` on its own and keep its output as `started_at`, and keep the `version` of `${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json`. Never type a time yourself, because a typed time is a guess and not the time of the run. The result file needs both.
+0. **Read the start time and the version** — run `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/result_name.py now` on its own and keep its output as `started_at`, and keep the `version` of `${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json`. Never type a time yourself, because a typed time is a guess and not the time of the run. The result file needs both.
 1. Do the work the rest of this file describes.
 2. **Write and check the result file** — Read `${CLAUDE_PLUGIN_ROOT}/agents/market-analyzer.md` with the Read tool and follow its `## Result file` section, in every run. The section ends with the check of the file.
 
@@ -80,9 +80,9 @@ The discover command uses a **smart integration strategy**:
 
 A plugin run reads the jtbd graph only through `scripts/jtbd_read.py`, and only for the `inputs_from` entry whose `plugin` is `jtbd-market-discovery`. With no jtbd entry, it reads no jtbd data. It then records no gap.
 
-Test each value before it goes into the command. The `run_id` of the entry must pass `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/result_name.py run-id '<run_id>'`. The `case` must have 1 to 100 characters, and each one must be A-Z, a-z, 0-9, `.`, `_`, `-` or `/`. A value that holds a `'` fails: do not put it in a command. When a value fails, run nothing and record the gap below, with that reason.
+Test each value before it goes into the command. The `run_id` of the entry must pass `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/result_name.py run-id '<run_id>'`. The `case` must have 1 to 100 characters, and each one must be A-Z, a-z, 0-9, `.`, `_`, `-` or `/`. A value that holds a `'` fails: do not put it in a command. When a value fails, run nothing and record the gap below, with that reason.
 
-Run this command on its own: `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/jtbd_read.py run --run-id '<the run_id of the entry>' --case '<the case of the block>' --out-dir .product-finance/<the run_id of the block>/upstream`. With no run folder, use `--out-dir .product-finance/upstream`.
+Run this command on its own: `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/jtbd_read.py run --run-id '<the run_id of the entry>' --case '<the case of the block>' --out-dir .product-finance/<the run_id of the block>/upstream`. With no run folder, use `--out-dir .product-finance/upstream`.
 
 The last line of its output is `JTBD: <file> <Run page>` or `NO-JTBD: <reason>`. On a `JTBD:` line, read the file with the Read tool: it holds the jtbd run with that `run_id` and that `case`. The run opens no `result_file` of the entry; it only names that path in `cites`. On a `NO-JTBD:` line, and when the file holds no `customer_segment` result, record the gap `{"kind": "customer_segment", "label": "Customer segments from jtbd", "why": "<the reason>"}` and size the market from the answers alone. The reason is the text after `NO-JTBD: `.
 
@@ -92,7 +92,7 @@ A segment's ACV comes from the one `willingness_to_pay` result whose `value.segm
 
 ### Person run
 
-In `discover`, a person's run reads a jtbd result only at the `post_jtbd` stage; `setup`'s `jtbd` option reads it when the person picks that option. It runs `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/jtbd_read.py latest --out-dir .product-finance/upstream` on its own. The script reads the jtbd graph, and writes the newest jtbd run that holds a `customer_segment` or `willingness_to_pay` result as a file. It reads no file of another plugin. It checks no `run_id` or `case`. When 2 jtbd runs end at the same time, it names both and reads neither.
+In `discover`, a person's run reads a jtbd result only at the `post_jtbd` stage; `setup`'s `jtbd` option reads it when the person picks that option. It runs `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/jtbd_read.py latest --out-dir .product-finance/upstream` on its own. The script reads the jtbd graph, and writes the newest jtbd run that holds a `customer_segment` or `willingness_to_pay` result as a file. It reads no file of another plugin. It checks no `run_id` or `case`. When 2 jtbd runs end at the same time, it names both and reads neither.
 
 The last line of its output is `JTBD: <file> <Run page>` or `NO-JTBD: <reason>`. Show each `SKIP:` line before it. On a `JTBD:` line, read the file with the Read tool. It is the accepted file. Name the Run page and the file in the "Found JTBD analysis" line. On a `NO-JTBD:` line, show that line, show no "Found JTBD analysis" line, leave out `--jtbd-data`, and size the market from the answers.
 
@@ -1435,7 +1435,7 @@ Next Steps
 
 In a person's run, call `scripts/market_sizing_calculator.py` with the collected data, as one command:
 ```bash
-uv run ${CLAUDE_PLUGIN_ROOT}/scripts/market_sizing_calculator.py --assumptions .product-finance/assumptions.json --output .product-finance/discovery-report.json --jtbd-data <jtbd file>
+uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/market_sizing_calculator.py --assumptions .product-finance/assumptions.json --output .product-finance/discovery-report.json --jtbd-data <jtbd file>
 ```
 
 In a person's run only, pass `--jtbd-data` the file that `scripts/jtbd_read.py` wrote (**Person run**), else leave the option out. When the first run exits with code 2, or with code 1 and `Error: Assumptions file not found:`, `Error loading assumptions:` or `Error: Invalid JSON in assumptions file:`, correct the command text, the path or the JSON syntax of the file, change no value, and run it once more; make this correction once. When any later run exits with a code other than 0 and 3, or the first run exits with code 1 and any other message or with a code other than 0, 1, 2 and 3, work the figures out with the formulas above, with no code at all, and end each result's `method` with: Computed by the model from the formula stated in the command; no script ran. An exit with code 3 is not that case: follow **Calculator run**; a corrected run that exits with code 3 is the first exit with code 3 there. A plugin run reads no `assumptions.json`, so it works the figures out with the formulas above.

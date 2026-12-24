@@ -68,7 +68,7 @@ This copies the way a finance team works: the CFO (command) gives work to depart
 
 ### Decision 2: Scripts do the arithmetic
 
-Each formula is in a Python script. The model runs it as `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/<file>.py` and reads the output (ADR-006, decision 5). A script cannot make an arithmetic error where a model can.
+Each formula is in a Python script. The model runs it as `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/<file>.py` and reads the output (ADR-006, decision 5). A script cannot make an arithmetic error where a model can.
 
 Version 0.3.0 put the formulas in a server that Claude Code started for the plugin. Version 0.11.0 removed the server: no prompt file called it, and Claude Code did not start it from the plugin files. The scripts stay the only place of each formula.
 

@@ -88,6 +88,7 @@ graph TB
         teambriefpy["team_brief.py<br/>team-brief: an analyst's items in the order of work, and its plan or results brief"]
         paths["paths.py<br/>every case file name"]
         clock["clock.py<br/>today"]
+        callerfolder["caller_folder.py<br/>back to the folder of the caller when bc.py starts"]
     end
 
     subgraph shipped["Shipped data"]
@@ -143,6 +144,7 @@ graph TB
 
     bc --> casefiles & ledger & evidence & brief & report & decisions & loopend & handoff
     bc --> figurespy & financepy & financeviewpy & rubricmovepy
+    bc --> callerfolder
     casefiles --> rubricpy & casedoc & digest & clock & paths
     brief --> digest
     receipt --> brief

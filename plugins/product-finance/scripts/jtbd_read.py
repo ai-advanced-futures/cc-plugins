@@ -4,8 +4,8 @@
 # ///
 """Read the jtbd graph for one run, and write what it holds into a result file of this plugin.
 
-usage: uv run ${CLAUDE_PLUGIN_ROOT}/scripts/jtbd_read.py latest --out-dir .product-finance/upstream
-       uv run ${CLAUDE_PLUGIN_ROOT}/scripts/jtbd_read.py run --run-id <R> --case <C> --out-dir <D>
+usage: uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/jtbd_read.py latest --out-dir .product-finance/upstream
+       uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/jtbd_read.py run --run-id <R> --case <C> --out-dir <D>
 
 `latest` is for a person's run: it takes the newest jtbd run that holds a `customer_segment` or a
 `willingness_to_pay` result. `run` is for a plugin run: it takes the one jtbd run with that
@@ -28,8 +28,11 @@ import subprocess
 import sys
 from pathlib import Path
 
-if __package__ in (None, ""):  # run by path: uv run "<plugin root>/scripts/<file>.py"
+if __package__ in (None, ""):  # run by path: uv run --quiet --directory "<plugin root>" "<plugin root>/scripts/<file>.py"
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # its own package, never the cwd
+
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the imports write no cache file into the plugin folder
 
 from scripts.result_name import result_name  # noqa: E402
 
@@ -267,4 +270,7 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    sys.path.append(str(Path(__file__).resolve().parent))  # Python with -I does not look in this folder
+    import caller_folder
+    caller_folder.enter()
     sys.exit(main(sys.argv[1:]))

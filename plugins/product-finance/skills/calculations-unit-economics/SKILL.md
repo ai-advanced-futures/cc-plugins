@@ -1,7 +1,7 @@
 ---
 name: calculations-unit-economics
 description: Calculates the unit economics of a SaaS business from sales costs, marketing costs, new customers, ARPU, gross margin and churn. It gives CAC, LTV, the LTV:CAC ratio, the CAC payback period and a health status. Use when the user asks "what are our unit economics", "what is our CAC", or "what is our LTV". When the user already has the LTV and the CAC and wants only the ratio, the payback or the maximum CAC, use calculations-ltv-cac.
-allowed-tools: Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/unit_economics.py *), Edit(/.product-finance/unit-economics-input.json)
+allowed-tools: Bash(uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/unit_economics.py *), Edit(/.product-finance/unit-economics-input.json)
 ---
 
 # Unit Economics Calculation Skill
@@ -176,7 +176,7 @@ Do these steps only when this skill runs as `/product-finance:calculations-unit-
 2. Run this command 1 time, as the only command of the Bash call:
 
    ```bash
-   uv run ${CLAUDE_PLUGIN_ROOT}/scripts/unit_economics.py --input .product-finance/unit-economics-input.json --format markdown
+   uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/unit_economics.py --input .product-finance/unit-economics-input.json --format markdown
    ```
 
 3. Show the output of the script to the person. An exit with code 3 lists each input that the script refused, one on each line. When a listed value is a number that you wrote as text, or an input that you wrote under another name, write it again as a JSON number under the name of the line, and run the command again 1 time. When a listed value is the value that the person gave, show the lines to the person and, in an interactive run only, use `AskUserQuestion` [q: none] to ask for a value that the script accepts, because only the person can change an input. Offer real values or actions as choices and use Other for an exact input. When a run exits with a code other than 0 and 3, work out the figures with the formulas of this page, and tell the person that no script ran. Do not read a file of the plugin, because this page gives each input name.

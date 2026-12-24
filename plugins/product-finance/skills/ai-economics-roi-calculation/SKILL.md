@@ -1,7 +1,7 @@
 ---
 name: ai-economics-roi-calculation
 description: Calculates the return on AI investment from the AI cost and the AI value. It gives the AI ROI percentage and ratio, the net AI value, the break-even point, the payback period and an investment recommendation. Use when the user asks "what is the ROI of our AI features", "when does our AI spend break even", or "do we invest more in AI". For only the cost use ai-economics-cost-tracking, and for only the value use ai-economics-value-attribution.
-allowed-tools: Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/ai_roi_calculator.py *), Edit(/.product-finance/ai-roi-input.json)
+allowed-tools: Bash(uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/ai_roi_calculator.py *), Edit(/.product-finance/ai-roi-input.json)
 ---
 
 # AI ROI Calculation Skill
@@ -285,7 +285,7 @@ Do these steps only when this skill runs as `/product-finance:ai-economics-roi-c
 2. Run this command 1 time, as the only command of the Bash call:
 
    ```bash
-   uv run ${CLAUDE_PLUGIN_ROOT}/scripts/ai_roi_calculator.py --input .product-finance/ai-roi-input.json --format markdown
+   uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/ai_roi_calculator.py --input .product-finance/ai-roi-input.json --format markdown
    ```
 
 3. Show the output of the script to the person. An exit with code 3 lists each input that the script refused, one on each line. When a listed value is a number that you wrote as text, or an input that you wrote under another name, write it again as a JSON number under the name of the line, and run the command again 1 time. When a listed value is the value that the person gave, show the lines to the person and, in an interactive run only, use `AskUserQuestion` [q: none] to ask for a value that the script accepts, because only the person can change an input. Offer real values or actions as choices and use Other for an exact input. When a run exits with a code other than 0 and 3, work out the figures with the formulas of this page, and tell the person that no script ran. Do not read a file of the plugin, because this page gives each input name.

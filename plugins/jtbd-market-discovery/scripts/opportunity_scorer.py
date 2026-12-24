@@ -22,6 +22,7 @@ Usage:
     scored_df = score_needs_dataframe(df, algorithm='additive')
 """
 
+import sys
 from typing import Literal
 
 import pandas as pd
@@ -287,6 +288,9 @@ def validate_formula_invariant(algorithm: Literal['additive', 'multiplicative'] 
 
 
 if __name__ == "__main__":  # pragma: no cover
+    sys.dont_write_bytecode = True  # the import writes no cache file into the plugin folder
+    import caller_folder
+    caller_folder.enter()
     print("ODI Opportunity Scorer - Example Usage")
     print("=" * 60)
 

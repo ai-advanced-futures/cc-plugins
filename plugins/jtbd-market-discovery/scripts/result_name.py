@@ -4,8 +4,8 @@
 # ///
 """Print the result file name for one run of an adopting command.
 
-usage: uv run ${CLAUDE_PLUGIN_ROOT}/scripts/result_name.py <finished_at> <command> <subject> [run_id]
-       uv run ${CLAUDE_PLUGIN_ROOT}/scripts/result_name.py now
+usage: uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/result_name.py <finished_at> <command> <subject> [run_id]
+       uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/result_name.py now
 
 The name is the one docs/plugin-result/PLUGIN_RESULT_FILE.md defines and its checker's
 result_file_name() builds. `now` prints the UTC time to the second, for a run whose
@@ -58,4 +58,7 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the import writes no cache file into the plugin folder
+    import caller_folder
+    caller_folder.enter()
     sys.exit(main(sys.argv[1:]))

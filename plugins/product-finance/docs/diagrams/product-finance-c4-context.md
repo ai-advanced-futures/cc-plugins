@@ -48,7 +48,7 @@ C4Container
     Rel(commands, agents, "Dispatches")
     Rel(commands, skills, "Starts a forked helper", "health-check, unit-economics, instrumentation")
     Rel(agents, skills, "Loads")
-    Rel(agents, scripts, "Runs", "uv run <plugin root>/scripts/X.py")
+    Rel(agents, scripts, "Runs", "uv run --quiet --directory <plugin root> <plugin root>/scripts/X.py")
     Rel(scripts, schemas, "Checks output against")
     Rel(pricing, scripts, "Gives input files", "diagnosis + amplifier-readout")
     Rel(agents, business_case, "Writes a result file", "audience: internal")

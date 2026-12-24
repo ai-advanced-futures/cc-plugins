@@ -2,7 +2,7 @@
 description: Sets up the jtbd graph of this repository - the bundle at docs/jtbd/, the manifest, the registry entry, and the router block in CLAUDE.md. Use for "/jtbd-market-discovery:setup".
 argument-hint: "[bundle folder]"
 disable-model-invocation: true
-allowed-tools: Read, Skill, Bash(git rev-parse *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/jtbd_graph.py *), Bash(uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} --no-project ${CLAUDE_PLUGIN_ROOT}/scripts/claude_md_router.py *), Bash(sed -e "s|{{DIR}}|docs/jtbd|g"), Read(//**/jtbd-market-discovery/**/templates/claude-md-block.md)
+allowed-tools: Read, Skill, Bash(git rev-parse *), Bash(uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/jtbd_graph.py *), Bash(uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} --no-project ${CLAUDE_PLUGIN_ROOT}/scripts/claude_md_router.py *), Bash(sed -e "s|{{DIR}}|docs/jtbd|g"), Read(//**/jtbd-market-discovery/**/templates/claude-md-block.md)
 ---
 
 # Set up the jtbd graph
@@ -11,8 +11,8 @@ Run `git rev-parse --show-toplevel` on its own. Its output is `<git root>`. When
 
 ## Step 1: make or upgrade the bundle
 
-- When `.claude/knowledge.json` names the graph `jtbd`, run `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/jtbd_graph.py --root '<git root>' upgrade`.
-- When not, run `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/jtbd_graph.py --root '<git root>' init`. Add `--dir $ARGUMENTS` when the person gave a
+- When `.claude/knowledge.json` names the graph `jtbd`, run `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/jtbd_graph.py --root '<git root>' upgrade`.
+- When not, run `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/jtbd_graph.py --root '<git root>' init`. Add `--dir $ARGUMENTS` when the person gave a
   folder. A folder name is safe in a command only when it matches
   `[A-Za-z0-9._/-]{1,100}`, has no `..` part and does not start with `/`.
   When it does not match, it is not a folder name: do not put it in a

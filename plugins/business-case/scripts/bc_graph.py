@@ -6,7 +6,7 @@
 """bc_graph.py: the save code and the brain check of the business-case graph.
 
 Every write of the graph goes through this script (standard section 8). Exit 0
-on success, 1 on a data error, a failed check, or a stale file, 2 on wrong input.
+on success, 1 on a data error, a failed check, or a stale file, 2 on wrong input or an unknown caller folder.
 """
 from __future__ import annotations
 
@@ -269,4 +269,6 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
+    import caller_folder
+    caller_folder.enter(2)
     sys.exit(main())

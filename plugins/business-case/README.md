@@ -16,7 +16,7 @@ claude plugin install business-case@cc-plugins
 
 The plugin needs:
 
-- **`uv`**, because the coach calls `uv run "${CLAUDE_PLUGIN_ROOT}/lib/bc.py"`. The script needs no package.
+- **`uv`**, because the coach calls `uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/bc.py"`. The script needs no package.
 - **`python3` 3.9 or later**, for the 7 guard hooks (see "How it runs, and its limits").
 - **The `knowledge` plugin**, for the case graph (see "The case graph"). The save code `scripts/bc_graph.py` also needs `uv`, because it runs with `pyyaml` and `jsonschema`.
 - **Claude Code 2.1.295 or later**, because the hooks use `"onFailure": "block"`.
@@ -188,7 +188,7 @@ The graph has 14 page types. The schema is `schema/business-case.yaml`. `scripts
 | ItemVerdict | `VERDICT` | `verdicts` | the verdict of one report on one rubric item |
 | Finding | `FINDING` | `findings` | one finding of one report |
 
-Only `scripts/bc_graph.py` writes the graph. Do not edit a page by hand. The coach and the 3 skills call it; you can also run it with `uv run "${CLAUDE_PLUGIN_ROOT}/scripts/bc_graph.py" <operation>`. The operations are `init`, `upgrade`, `new`, `set`, `body`, `link`, `unlink`, `remove`, `resolve`, `select`, `verify`, `verify-case`, `regen`, `check`, `log` and `publish`. The read-only `select --case <slug, offering, or CASE ID> [--part <part>]` query returns one exact Case and its matching Parts. An operation exits with 0 when it succeeds, with 1 when the data is wrong, and with 2 when the input is wrong.
+Only `scripts/bc_graph.py` writes the graph. Do not edit a page by hand. The coach and the 3 skills call it; you can also run it with `uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/scripts/bc_graph.py" <operation>`. The operations are `init`, `upgrade`, `new`, `set`, `body`, `link`, `unlink`, `remove`, `resolve`, `select`, `verify`, `verify-case`, `regen`, `check`, `log` and `publish`. The read-only `select --case <slug, offering, or CASE ID> [--part <part>]` query returns one exact Case and its matching Parts. An operation exits with 0 when it succeeds, with 1 when the data is wrong, and with 2 when the input is wrong or the caller folder is not known.
 
 - `publish --case DIR` writes the case folder `DIR` into pages. It works on a copy, runs `regen` and `check`, and moves the pages only when the check finds no ERROR. It leaves the case folder unchanged. When the project has no graph, it makes one and prints `INIT: docs/business-case/`. When git ignores the case folder, it writes no page and prints a `PRIVATE:` line that says what to add to the ignore file of git. The graph would show a private case otherwise.
 - `check` runs the brain check. Its rules are `BC-schema`, `BC-id`, `BC-link`, `BC-required`, `BC-case`, `BC-run`, `BC-alias`, `BC-part`, `BC-source`, `BC-fresh`, `BC-upstream` and `BC-stale`. `BC-fresh` and `BC-upstream` give a WARN. `BC-upstream` gives a SKIP when the `knowledge` plugin is not there.

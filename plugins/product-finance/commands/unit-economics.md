@@ -1,12 +1,12 @@
 ---
 description: Comprehensive unit economics analysis including CAC, LTV, LTV:CAC ratio, CAC payback period, Magic Number, and cohort analysis for customer profitability assessment
 argument-hint: "[continue]"
-allowed-tools: AskUserQuestion, Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/result_name.py *), Edit(/.product-finance/**), Skill(product-finance:financial-analyst), Read(/${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json), Read(/${CLAUDE_PLUGIN_ROOT}/references/unit-economics-result-file.md), Read(/${CLAUDE_PLUGIN_ROOT}/references/unit-economics-examples.md), Read(/${CLAUDE_PLUGIN_ROOT}/templates/assumptions.json)
+allowed-tools: AskUserQuestion, Bash(uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/result_name.py *), Edit(/.product-finance/**), Skill(product-finance:financial-analyst), Read(/${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json), Read(/${CLAUDE_PLUGIN_ROOT}/references/unit-economics-result-file.md), Read(/${CLAUDE_PLUGIN_ROOT}/references/unit-economics-examples.md), Read(/${CLAUDE_PLUGIN_ROOT}/templates/assumptions.json)
 ---
 
 # Unit Economics Command
 
-Run only this plugin's own scripts, as `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/<file>.py ...`, one command per Bash call. Never run inline code in any language (`python3 -c`, `python3 -`, `uv run python`, `ruby -e`, `node -e`, a heredoc), never write a script of your own and run it, and write every file with the Write tool, never with a shell command, because only the plugin's own scripts are tested.
+Run only this plugin's own scripts, as `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/<file>.py ...`, one command per Bash call. Never run inline code in any language (`python3 -c`, `python3 -`, `uv run python`, `ruby -e`, `node -e`, a heredoc), never write a script of your own and run it, and write every file with the Write tool, never with a shell command, because only the plugin's own scripts are tested.
 Start the helper in the foreground and wait for its reply; never run it in the background, because the files of the run come after its reply.
 The helper reads a skill page that has a section "Run the Script". Do not do the steps of that section and do not run the script of that page, because this command has its own steps for the figures and grants no call of that script. Do not list the plugin `scripts` folder, because this file and `${CLAUDE_PLUGIN_ROOT}/references/unit-economics-result-file.md` name each script that you need.
 This plugin's root is `${CLAUDE_PLUGIN_ROOT}`; wherever a file you read writes `${CLAUDE_PLUGIN_ROOT}`, use that path.
@@ -14,7 +14,7 @@ Use `AskUserQuestion` [q: none] for every question or confirmation to the user, 
 
 ## Every run
 
-0. **Read the start time and the version** — run `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/result_name.py now` on its own and keep its output as `started_at`, and keep the `version` of `${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json`. Never type a time yourself, because a typed time is a guess and not the time of the run. The result file needs both.
+0. **Read the start time and the version** — run `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/result_name.py now` on its own and keep its output as `started_at`, and keep the `version` of `${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json`. Never type a time yourself, because a typed time is a guess and not the time of the run. The result file needs both.
 1. Do the work the rest of this file describes.
 2. **Write the result file** — After the reply of the helper, or after a halt before the helper starts, Read `${CLAUDE_PLUGIN_ROOT}/references/unit-economics-result-file.md` with the Read tool and follow its `## Result file` section, in every run. When `unit-economics.json` is not from this run (`## The helper`), still write the result file: each figure that is not there is a gap whose `why` names the helper.
 

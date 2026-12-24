@@ -4,15 +4,15 @@
 # ///
 """Phase 6: score the needs of an ODI-mapped survey file.
 
-usage: uv run ${CLAUDE_PLUGIN_ROOT}/scripts/run_phase_6.py --input '<session_dir>/survey-odi.csv' --out '<session_dir>/p6-scores.json'
+usage: uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/run_phase_6.py --input '<session_dir>/survey-odi.csv' --out '<session_dir>/p6-scores.json'
 
 The input is the file that `survey_adapter.py apply` wrote: a CSV with the columns `importance` and
 `satisfaction`. The script calls `score_needs_dataframe`, `categorize_opportunities` and
 `get_top_opportunities(n=20)` of `scripts/opportunity_scorer.py` and writes
 `{"scored": [...], "top_opportunities": [...]}` to --out. Exit 0: the file is written, and one line
-`rows=<n> top=<n>` is on stdout. Exit 1: an input error (1 line on stderr, no file). Exit 2: usage.
+`rows=<n> top=<n>` is on stdout. Exit 1: an input error (1 line on stderr, no file). Exit 2: usage or an unknown caller folder.
 
-usage: uv run ${CLAUDE_PLUGIN_ROOT}/scripts/run_phase_6.py --categories '<session_dir>/p6.json'
+usage: uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/run_phase_6.py --categories '<session_dir>/p6.json'
 
 The second form runs after the helper `opportunity-scorer`. It sets the `category` of each need of `scored` and
 `top_opportunities` from its `opportunity_score`, with the cuts of `categorize_opportunities`, and counts
@@ -25,10 +25,13 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-if __package__ in (None, ""):  # run by path: uv run ${CLAUDE_PLUGIN_ROOT}/scripts/<file>.py
+if __package__ in (None, ""):  # run by path: uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/<file>.py
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # its own package, never the cwd
 
 import pandas as pd  # noqa: E402
+
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the imports write no cache file into the plugin folder
 
 from scripts.jtbd_state import replace_text  # noqa: E402
 from scripts.opportunity_scorer import (  # noqa: E402
@@ -142,4 +145,6 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    import caller_folder
+    caller_folder.enter(2)
     sys.exit(main())

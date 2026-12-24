@@ -20,6 +20,7 @@ Usage:
     profiles = engine.generate_segment_profiles()
 """
 
+import sys
 from typing import Dict, List, Tuple
 
 import numpy as np
@@ -357,6 +358,9 @@ class SegmentationEngine:
 
 
 if __name__ == "__main__":  # pragma: no cover
+    sys.dont_write_bytecode = True  # the import writes no cache file into the plugin folder
+    import caller_folder
+    caller_folder.enter()
     print("Segmentation Engine - Example Usage")
     print("=" * 60)
 

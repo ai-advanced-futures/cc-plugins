@@ -1,6 +1,6 @@
 # ADR-006 — The judge writes its own report; a coach copy cannot end the loop
 
-**Status:** Accepted · **Date:** 2026-10-27 · **Amended:** 2026-12-03 (the guard off, D-9888); 2026-11-11 (v0.11.2, the plan pre-check of the analyst write allow); 2026-11-03 (v0.5.0, the analyst write allow)
+**Status:** Accepted · **Date:** 2026-10-27 · **Amended:** 2026-12-24 (PLAN-STORY-1384, the form of the `bc.py` grants); 2026-12-03 (the guard off, D-9888); 2026-11-11 (v0.11.2, the plan pre-check of the analyst write allow); 2026-11-03 (v0.5.0, the analyst write allow)
 
 Operator decision, 2026-10-27 (plan 1, resolution 6). Amended the same day by
 the operator's decision that no file tool writes anywhere in a case folder
@@ -362,9 +362,10 @@ and the coach's own steps. The coach's warning before its first dispatch
 names that choice.
 
 The `build` command holds two grant lines in its `allowed-tools`:
-`Bash(uv run "${CLAUDE_PLUGIN_ROOT}/lib/bc.py*)` and `Bash(uv run
-${CLAUDE_PLUGIN_ROOT}/lib/bc.py*)`. The probe measured that the grant covered
-every `bc.py` call shape on the CLI. The grant lasts only the command's turn:
+`Bash(uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/bc.py*)`
+and `Bash(uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/lib/bc.py*)`.
+The probe measured that the grant covered every `bc.py` call shape on the
+CLI. It measured the first form of these lines, with no `--directory`. The grant lasts only the command's turn:
 a background agent loses it. A reply the person types in the chat ends the
 grant too, and a later card answer does not bring it back: in the 2026-11-04
 live run, every `bc.py` call after the first typed reply asked. It allows any

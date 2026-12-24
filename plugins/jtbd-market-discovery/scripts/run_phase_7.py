@@ -4,7 +4,7 @@
 # ///
 """Phase 7: compute the economic value (EVC) of each need.
 
-usage: uv run ${CLAUDE_PLUGIN_ROOT}/scripts/run_phase_7.py --input '<session_dir>/evc-input.json' --out '<session_dir>/evc-results.json' --p4 '<session_dir>/p4.json'
+usage: uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/run_phase_7.py --input '<session_dir>/evc-input.json' --out '<session_dir>/evc-results.json' --p4 '<session_dir>/p4.json'
 
 The input is the file `evc-input.json` that the helper evc-calculator wrote (step `inputs`):
 
@@ -24,15 +24,18 @@ of `labor_rate` and `average_error_cost`. An input with an estimate and no value
 and the source `model`, and not the source `default`. With no --p4, or when the file does not exist, there is no
 estimate, and the source `model` is an input error (STORY-310).
 Exit 0: the file is written, and one line `needs=<n>` is on stdout. Exit 1: an input error (1 line on
-stderr, no file). Exit 2: usage.
+stderr, no file). Exit 2: usage or an unknown caller folder.
 """
 import argparse
 import json
 import sys
 from pathlib import Path
 
-if __package__ in (None, ""):  # run by path: uv run ${CLAUDE_PLUGIN_ROOT}/scripts/<file>.py
+if __package__ in (None, ""):  # run by path: uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/<file>.py
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # its own package, never the cwd
+
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the imports write no cache file into the plugin folder
 
 from scripts import evc_inputs  # noqa: E402
 from scripts.evc_calculator import EVCCalculator  # noqa: E402
@@ -148,4 +151,6 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    import caller_folder
+    caller_folder.enter(2)
     sys.exit(main())

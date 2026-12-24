@@ -17,7 +17,7 @@ runs this script before it starts the output-assembler helper, which reads the f
 and incorporates the result into final-output.json.
 
 Usage:
-    uv run ${CLAUDE_PLUGIN_ROOT}/scripts/composite_scorer.py --session-dir '<session_dir>' --out '<session_dir>/composite-scores.json'
+    uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/composite_scorer.py --session-dir '<session_dir>' --out '<session_dir>/composite-scores.json'
 
 Author: Luis F. Amadeo (Chief Agentic Officer)
 License: MIT
@@ -185,4 +185,7 @@ def main() -> None:  # pragma: no cover
 
 
 if __name__ == "__main__":  # pragma: no cover
+    sys.dont_write_bytecode = True  # the import writes no cache file into the plugin folder
+    import caller_folder
+    caller_folder.enter(2)
     main()

@@ -4,7 +4,7 @@
 # ///
 """Phase 9: check the willingness to pay (WTP) of a survey file against the economic value.
 
-usage: uv run ${CLAUDE_PLUGIN_ROOT}/scripts/run_phase_9.py --input '<wtp survey>' --p7 '<session_dir>/p7.json' --out '<session_dir>/wtp-results.json' [--segment-column '<column>' [--p8 '<session_dir>/p8.json']]
+usage: uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/run_phase_9.py --input '<wtp survey>' --p7 '<session_dir>/p7.json' --out '<session_dir>/wtp-results.json' [--segment-column '<column>' [--p8 '<session_dir>/p8.json']]
 
 The input is a CSV with the column `wtp_monthly`, one row for each respondent. The monthly EVC is
 `total_annual_evc` of the opportunity with `rank` 1 in `top_evc_opportunities` of --p7, divided by 12.
@@ -16,7 +16,7 @@ column, in the order of the first row of each value. An entry holds `segment_id`
 of `wtp_analysis` in p9.json), `validation`, and `van_westendorp`. `van_westendorp` needs the columns too_cheap,
 bargain, getting_expensive and too_expensive; without them it is null and `van_westendorp_gap` says why.
 Exit 0: the file is written, and one line `passed=<true|false>` is on stdout. Exit 1: an input error,
-for example no data or no column --segment-column (1 line on stderr, no file). Exit 2: usage.
+for example no data or no column --segment-column (1 line on stderr, no file). Exit 2: usage or an unknown caller folder.
 """
 import argparse
 import json
@@ -24,11 +24,14 @@ import math
 import sys
 from pathlib import Path
 
-if __package__ in (None, ""):  # run by path: uv run ${CLAUDE_PLUGIN_ROOT}/scripts/<file>.py
+if __package__ in (None, ""):  # run by path: uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/<file>.py
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # its own package, never the cwd
 
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
+
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the imports write no cache file into the plugin folder
 
 from scripts.wtp_validator import WTPValidator  # noqa: E402
 
@@ -202,4 +205,6 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    import caller_folder
+    caller_folder.enter(2)
     sys.exit(main())

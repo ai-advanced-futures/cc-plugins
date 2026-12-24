@@ -2,13 +2,13 @@
 description: Sets up the business-case graph of this repository - the bundle at docs/business-case/, the manifest, the registry entry, and the router block in CLAUDE.md - and writes the pages of each case folder that the repository has. Use for "/business-case:setup".
 argument-hint: "[bundle folder]"
 disable-model-invocation: true
-allowed-tools: Read, Skill, Bash(git rev-parse *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/bc_graph.py *), Bash(uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} --no-project ${CLAUDE_PLUGIN_ROOT}/scripts/claude_md_router.py *)
+allowed-tools: Read, Skill, Bash(git rev-parse *), Bash(uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/bc_graph.py *), Bash(uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} --no-project ${CLAUDE_PLUGIN_ROOT}/scripts/claude_md_router.py *)
 ---
 
 # Set up the business-case graph
 
 Run `git rev-parse --show-toplevel` on its own. Its output is `<git root>`. When that command fails, stop with: "This is not a git repository." Write that path itself in each command, and not a command or a variable, because Claude Code cannot check such a command before it runs, and it then asks the person or refuses the command.
-`S` is `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/bc_graph.py --root "<git root>"`.
+`S` is `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/bc_graph.py --root "<git root>"`.
 
 ## Step 1: make or upgrade the bundle
 

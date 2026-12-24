@@ -1,7 +1,7 @@
 ---
 description: Confirms the pages of a market discovery run in the jtbd graph, or saves other results and corrections through jtbd_graph.py. Sets status stable and a verified entry on the Run page and on each page of the run. Use for "/jtbd-market-discovery:learn", "confirm these results", and "correct this outcome".
 argument-hint: "[run page or correction]"
-allowed-tools: Read, Write, Glob, Skill, Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/jtbd_graph.py *), Bash(git rev-parse *), Bash(gh api user --jq .login), Bash(gh issue create --repo ai-advanced-futures/cc-plugins *), Bash(date *)
+allowed-tools: Read, Write, Glob, Skill, Bash(uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/jtbd_graph.py *), Bash(git rev-parse *), Bash(gh api user --jq .login), Bash(gh issue create --repo ai-advanced-futures/cc-plugins *), Bash(date *)
 ---
 
 # Learn from a run
@@ -11,7 +11,7 @@ Run each command on its own: one command per Bash call, with no pipe (`|`), no `
 
 ## Step 0: the guards
 
-1. Run `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/jtbd_graph.py --root '<git root>' pages Run`. When it exits 2, stop with: "This repository has no
+1. Run `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/jtbd_graph.py --root '<git root>' pages Run`. When it exits 2 because the graph is missing, stop with: "This repository has no
    jtbd graph. Run `/jtbd-market-discovery:setup` first." The output also
    lists the Run pages and their `status`.
 2. Run `gh api user --jq .login` on its own. Its output is `<login>`. When
@@ -32,7 +32,7 @@ Run each command on its own: one command per Bash call, with no pipe (`|`), no `
 
 ## Step 2: confirm a run
 
-Run `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/jtbd_graph.py --root '<git root>' verify-run '<key>' --by 'human:<login>'`. It sets `status: stable` and
+Run `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/jtbd_graph.py --root '<git root>' verify-run '<key>' --by 'human:<login>'`. It sets `status: stable` and
 adds one `verified` entry on the Run page and on each page whose `run` is
 that page. When it exits 1 or 2, stop and show its output.
 
@@ -54,7 +54,7 @@ For the result of a quick validation, do these steps in this order:
    each need of the results, with the `importance` and the `satisfaction` of
    that need from the survey.
 3. Run `date -u +%Y-%m-%dT%H:%M:%SZ` on its own. Its output is `<time>`. Run
-   `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/jtbd_graph.py --root '<git root>' set '<key>' 'finished_at=<time>'`,
+   `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/jtbd_graph.py --root '<git root>' set '<key>' 'finished_at=<time>'`,
    where `<key>` is the ID of the Run page. Write the time itself in the
    command, because Claude Code cannot check a command with a command
    substitution before it runs.
@@ -66,7 +66,7 @@ Put each text of the person in single quotes, and write each `'` in it as
 ## Step 4: direct edits
 
 When the save code cannot make a change, edit the page directly. Then write
-one Report entry: `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/jtbd_graph.py --root '<git root>' log Report '<operation> failed: <error>. I edited <page>: <edit>. Reason: <reason>.'`
+one Report entry: `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/jtbd_graph.py --root '<git root>' log Report '<operation> failed: <error>. I edited <page>: <edit>. Reason: <reason>.'`
 Write each `'` in that text as `'\''`, because inside single quotes the shell
 runs nothing, and an error text can hold any character.
 

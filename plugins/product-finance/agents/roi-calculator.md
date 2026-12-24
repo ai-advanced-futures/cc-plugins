@@ -2,7 +2,7 @@
 name: roi-calculator
 description: Calculates ROI for features and initiatives with NPV analysis
 model: sonnet
-tools: Read, Write, Grep, Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/result_name.py *), Bash(git rev-parse --show-toplevel)
+tools: Read, Write, Grep, Bash(uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/result_name.py *), Bash(git rev-parse --show-toplevel)
 ---
 
 # ROI Calculator Agent
@@ -687,19 +687,19 @@ Full report: .product-finance/roi/slack-integration/roi-2024-01.md
 
 Follow this section only in a run of `product-finance:feature-roi`: a person's run of `/product-finance:feature-roi`, whose command's `## Every run` step 2 sends the run here, or a run of `agents/feature-roi-runner.md`. Dispatched or followed by the command, this agent writes no result file in its own steps: the command's `## Every run` step 2 writes it.
 
-Run only this plugin's own scripts, as `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/<file>.py ...`, one command per Bash call. Never run inline code in any language (`python3 -c`, `python3 -`, `uv run python`, `ruby -e`, `node -e`, a heredoc), never write a script of your own and run it, and write every file with the Write tool, never with a shell command, because only the plugin's own scripts are tested.
+Run only this plugin's own scripts, as `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/<file>.py ...`, one command per Bash call. Never run inline code in any language (`python3 -c`, `python3 -`, `uv run python`, `ruby -e`, `node -e`, a heredoc), never write a script of your own and run it, and write every file with the Write tool, never with a shell command, because only the plugin's own scripts are tested.
 
-In a plugin run, when the `run_id` holds a `'`, it is not a plain name: do not put it in a command, because a `'` ends the quotes and the shell runs the rest of the value. Else run `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/result_name.py run-id '<run_id>'` on its own. When the `run_id` holds a `'` or the command exits 2, continue with no `run_id`, as a person's run does: the run has no run folder, the result file has no `run.run_id`, no `detail` and no `-<run_id>` in its name, and the run records the gap `{"kind": "<a result kind of this command>", "label": "run_id", "why": "the run_id of the plugin-run block is not a plain name; the run used none"}`. A halt writes this gap too.
+In a plugin run, when the `run_id` holds a `'`, it is not a plain name: do not put it in a command, because a `'` ends the quotes and the shell runs the rest of the value. Else run `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/result_name.py run-id '<run_id>'` on its own. When the `run_id` holds a `'` or the command exits 2, continue with no `run_id`, as a person's run does: the run has no run folder, the result file has no `run.run_id`, no `detail` and no `-<run_id>` in its name, and the run records the gap `{"kind": "<a result kind of this command>", "label": "run_id", "why": "the run_id of the plugin-run block is not a plain name; the run used none"}`. A halt writes this gap too.
 
 At the end of every run, a halt and a partial run too, write one result file to `.product-finance/results/` under the git root (the working directory when there is no git root).
-Run `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/result_name.py <finished_at> <command> '<run.subject>' <run_id>` on its own, after `run.subject` is written and `finished_at` is read, and leave out `<run_id>` when the run has none or the check above found it not a plain name. Put `run.subject` in single quotes, with each `'` in it written as `'\''`. Its output is the file name: use it as printed.
+Run `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/result_name.py <finished_at> <command> '<run.subject>' <run_id>` on its own, after `run.subject` is written and `finished_at` is read, and leave out `<run_id>` when the run has none or the check above found it not a plain name. Put `run.subject` in single quotes, with each `'` in it written as `'\''`. Its output is the file name: use it as printed.
 When the name call is denied or fails, set `run.subject` to `name call denied` and name the file `<finished_at as YYYYMMDDTHHMMSSZ>-<command part>-name-call-denied-<run_id>.json`, where `<command part>` is `feature-roi`, leaving out `-<run_id>` when the run has none; never build a name from another subject.
 In that file, record the gap `{"kind": "<a result kind of this command>", "label": "File name", "why": "name call denied; subject: <the subject the run would have written>"}`.
 A denied or failed tool call never ends the run without the result file: write it with what the run has, and record each result a denied call kept from the run as a gap whose `why` names that call.
 The run never overwrites an earlier file: when the name is taken and there is no `run_id`, add `-2` before `.json`, then `-3`; when it is taken and there is a `run_id`, stop and say so.
 
 - `schema` is `"plugin-result/1"`, `plugin` is `"product-finance"`, `plugin_version` is the `version` in `${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json`, and `command` is `"product-finance:feature-roi"`.
-- `run.started_at` is the `started_at` the run read first. Run `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/result_name.py now` once, on its own, just before you write: its output is `run.finished_at`, and the file name's timestamp is that same time written as `YYYYMMDDTHHMMSSZ`.
+- `run.started_at` is the `started_at` the run read first. Run `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/result_name.py now` once, on its own, just before you write: its output is `run.finished_at`, and the file name's timestamp is that same time written as `YYYYMMDDTHHMMSSZ`.
   Never type a time yourself, because a typed time is a guess and not the time of the run.
 - `run.mode` is `automated` only when a plugin-run block is present, and `interactive` otherwise. `case` and `run_id` come from the block, in a halt too, and `run.answers` is the block's `answers_path`. With no plugin-run block, leave out `case`, `run_id` and `answers`; never take them from a file the run read, because that file can belong to another run. `run.subject` is the answer to `feature_name`.
 - `run` holds only `started_at`, `finished_at`, `mode` and `subject` and, under a plugin-run block, `case`, `run_id` and `answers`; put no other key in it.

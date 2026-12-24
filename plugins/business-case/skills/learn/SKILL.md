@@ -1,18 +1,18 @@
 ---
 description: Confirms the pages of a case in the business-case graph after the person accepts them, or saves a note of the person on the page of a case, through bc_graph.py, then runs both checks and reports. Use for "/business-case:learn" and the "Learn these results?" offer of /business-case:build.
 argument-hint: "[case page or correction]"
-allowed-tools: Read, Glob, Skill(knowledge:checking), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/bc_graph.py *), Bash(git rev-parse *), Bash(gh api user --jq .login), Bash(gh issue create --repo ai-advanced-futures/cc-plugins *)
+allowed-tools: Read, Glob, Skill(knowledge:checking), Bash(uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/bc_graph.py *), Bash(git rev-parse *), Bash(gh api user --jq .login), Bash(gh issue create --repo ai-advanced-futures/cc-plugins *)
 ---
 
 # Learn into the business-case graph
 
 Run `git rev-parse --show-toplevel` on its own. Its output is `<git root>`. When that command fails, stop with: "This is not a git repository." Write that path itself in each command, and not a command or a variable, because Claude Code cannot check such a command before it runs, and it then asks the person or refuses the command.
 Run each command on its own: one command per Bash call, with no pipe (`|`), no `;` and no `&&`.
-`B` is `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/bc_graph.py --root "<git root>"`.
+`B` is `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/bc_graph.py --root "<git root>"`.
 
 ## Step 0: the guards
 
-1. Run `$B regen --check`. When it exits 2, stop with: "This repository has no
+1. Run `$B regen --check`. When it exits 2 because the graph is missing, stop with: "This repository has no
    business-case graph. Run `/business-case:setup` first." Exit 0 and exit 1
    are not a stop, because Step 5 runs the checks.
 2. Run `gh api user --jq .login`. The output is `<login>`. When the command

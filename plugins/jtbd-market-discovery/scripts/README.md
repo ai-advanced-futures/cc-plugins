@@ -15,7 +15,7 @@ This directory contains Python scripts for quantitative analysis in the Jobs To 
 
 ## The brain: `jtbd_graph.py` and `jtbdlib/`
 
-The runs of the plugin are saved as pages in `docs/jtbd/`. `jtbd_graph.py` is the only code that writes them. Run it with `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/jtbd_graph.py --root <project> <operation>`.
+The runs of the plugin are saved as pages in `docs/jtbd/`. `jtbd_graph.py` is the only code that writes them. Run it with `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/jtbd_graph.py --root <project> <operation>`.
 
 - The standard operations: `init`, `upgrade`, `new`, `set`, `body`, `link`, `unlink`, `remove`, `resolve`, `regen`, `check` and `log`.
 - `write-run --result-file F [--session-dir D] [--by ACTOR]` writes all pages of one run. It runs `init` first when the project has no graph. It prints one JSON object with the path of each page.
@@ -79,9 +79,9 @@ pip install pandas numpy scikit-learn scipy
 
 ```bash
 # Print the demo of a library
-uv run ${CLAUDE_PLUGIN_ROOT}/scripts/opportunity_scorer.py
-uv run ${CLAUDE_PLUGIN_ROOT}/scripts/segmentation_engine.py
-uv run ${CLAUDE_PLUGIN_ROOT}/scripts/evc_calculator.py
+uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/opportunity_scorer.py
+uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/segmentation_engine.py
+uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/evc_calculator.py
 ```
 
 ### Phase scripts
@@ -99,7 +99,7 @@ The skills `discover` and `wtp-check` run these scripts. No helper has `Bash`, s
 | `jtbd_state.py refine-p4` | 4 | `p4.json` and the changes of the person | the same `p4.json`, with only the named estimates changed and its costs calculated again |
 | `jtbd_state.py place-result` | 10 | `result-draft.json` | `result.json` in the session folder (`--session-dir`), or the halt file in `.jtbd-market-discovery/` |
 
-Run each with `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/NAME.py`, and put each placeholder in single quotes.
+Run each with `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/NAME.py`, and put each placeholder in single quotes.
 
 ### Python API Usage
 

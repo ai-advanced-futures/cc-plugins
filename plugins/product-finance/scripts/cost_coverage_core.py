@@ -14,7 +14,7 @@ Charter citation (required by Charter §11):
 result against the Charter schema. This file is what an installed plugin runs, where
 Python may have neither pydantic nor jsonschema (ADR-006):
 
-  uv run "<plugin root>/scripts/cost_coverage_core.py" --diagnosis <path> --amplifier <path> ...
+  uv run --quiet --directory "<plugin root>" "<plugin root>/scripts/cost_coverage_core.py" --diagnosis <path> --amplifier <path> ...
 
 Its output is byte-identical to the pydantic path's (tests/unit/test_cost_coverage_core.py).
 """
@@ -330,4 +330,8 @@ def main(argv: list) -> int:
 
 
 if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the import writes no cache file into the plugin folder
+    sys.path.append(str(Path(__file__).resolve().parent))  # Python with -I does not look in this folder
+    import caller_folder
+    caller_folder.enter()
     sys.exit(main(sys.argv[1:]))

@@ -557,12 +557,12 @@ Small businesses are satisfied with simple approval workflows.
 
 **Calculate opportunities:**
 ```bash
-uv run ${CLAUDE_PLUGIN_ROOT}/scripts/opportunity_scorer.py --input survey-results.csv --output opportunities.csv
+uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/opportunity_scorer.py --input survey-results.csv --output opportunities.csv
 ```
 
 **Segment analysis:**
 ```bash
-uv run ${CLAUDE_PLUGIN_ROOT}/scripts/segmentation_engine.py --input survey-results.csv --segment-by industry --output segments.csv
+uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/segmentation_engine.py --input survey-results.csv --segment-by industry --output segments.csv
 ```
 
 ---

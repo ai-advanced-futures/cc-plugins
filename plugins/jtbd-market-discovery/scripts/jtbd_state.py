@@ -512,7 +512,7 @@ def main(argv: list[str] | None = None) -> int:
     and write the result file, then print its path. With `--session-dir` the file is `result.json` in
     that folder (`result-2.json`, `result-3.json` when the name is taken). Without it (a halt) the file
     goes into `.jtbd-market-discovery/` and a draft in that folder goes away. Exit 0 placed, 1 bad draft,
-    3 name taken (a halt file of a run with a run_id)."""
+    3 name taken (a halt file of a run with a run_id). Each command: exit 2 for wrong use or an unknown caller folder."""
     parser = argparse.ArgumentParser(prog="jtbd_state.py")
     sub = parser.add_subparsers(dest="command", required=True)
     pick = sub.add_parser("select", help="print the session folder for this run")
@@ -591,4 +591,8 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the import writes no cache file into the plugin folder
+    sys.path.append(str(Path(__file__).resolve().parent))  # Python with -I does not look in this folder
+    import caller_folder
+    caller_folder.enter(2)
     sys.exit(main())

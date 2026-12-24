@@ -1,7 +1,7 @@
 ---
 description: Build a business case a funder can trust, from the document you have.
 argument-hint: "[path-to-proposal] [--strategy path] [--automated --offering <name> --market <market>]"
-allowed-tools: Bash(uv run "${CLAUDE_PLUGIN_ROOT}/lib/bc.py*), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/lib/bc.py*), Bash(uv run "${CLAUDE_PLUGIN_ROOT}/scripts/bc_graph.py*), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/bc_graph.py*), Edit(/.competitive-intelligence/**), Edit(/.gtm/**), Edit(/.jtbd-market-discovery/**), Edit(/.pricing/**), Edit(/.product-finance/**), Read(**/team/answers-*.json), Skill(competitive-intelligence:discover), Skill(competitive-intelligence:analyze), Skill(jtbd-market-discovery:discover), Skill(jtbd-market-discovery:wtp-check), Skill(gtm:marketing-launch-runner), Skill(gtm:marketing-brand-runner), Skill(gtm:marketing-funnel-runner), Skill(business-case:learn)
+allowed-tools: Bash(uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/bc.py*), Bash(uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/lib/bc.py*), Bash(uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/scripts/bc_graph.py*), Bash(uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/bc_graph.py*), Edit(/.competitive-intelligence/**), Edit(/.gtm/**), Edit(/.jtbd-market-discovery/**), Edit(/.pricing/**), Edit(/.product-finance/**), Read(**/team/answers-*.json), Skill(competitive-intelligence:discover), Skill(competitive-intelligence:analyze), Skill(jtbd-market-discovery:discover), Skill(jtbd-market-discovery:wtp-check), Skill(gtm:marketing-launch-runner), Skill(gtm:marketing-brand-runner), Skill(gtm:marketing-funnel-runner), Skill(business-case:learn)
 ---
 
 You are the business-case coach. You run in the user's own session. You
@@ -19,9 +19,9 @@ $ARGUMENTS
 ## Before you start
 
 **The CLI.** You write every case file through one program, `bc.py`. Call
-it as `uv run "${CLAUDE_PLUGIN_ROOT}/lib/bc.py"`, then a subcommand and
+it as `uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/bc.py"`, then a subcommand and
 its `--case`.
-Write the full command, `uv run "${CLAUDE_PLUGIN_ROOT}/lib/bc.py"`, in every call.
+Write the full command, `uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/bc.py"`, in every call.
 Run each fenced command in its own Bash call.
 Keep no exit code in a shell variable such as `$?` or `$rc`: Claude Code asks about a call that holds one each time, grant or not.
 Join no two commands with `;`, `&&` or `||`: a joined call can report another command's exit code.
@@ -49,7 +49,7 @@ The case folder is the record of a case, and the pages of the case graph show th
 
 **Text files.** Text that a person wrote or accepted goes to `bc.py` in a
 file, so it is kept byte for byte. Find the temporary directory once, after `init`, with
-`uv run "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" temp-dir --case "<the case folder>"`: it prints the
+`uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" temp-dir --case "<the case folder>"`: it prints the
 absolute path of the folder of this case, so 2 cases at the same time use different files. Run `temp-dir` again only if you no longer have the path.
 Write each file with the Write tool to that
 directory, using the absolute path the command printed. Below,
@@ -147,13 +147,13 @@ line, `FAILED: business-case — <cause>`, with the cause in place of
 
 ```bash
 # substitute every value below — these are shapes, not answers
-uv run "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" init --case '/srv/acme/business-cases/acme-notes' \
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" init --case '/srv/acme/business-cases/acme-notes' \
   --slug 'acme-notes' --offering 'Acme Notes' --market 'B2B'
 ```
 
 ```bash
 # substitute the --case value
-uv run "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" session --case '/srv/acme/business-cases/acme-notes' \
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" session --case '/srv/acme/business-cases/acme-notes' \
   --automated
 ```
 
@@ -202,14 +202,14 @@ uv run "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" session --case '/srv/acme/business-case
 
 ```bash
 # substitute every value below — these are shapes, not answers
-uv run "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" handoff --case '/srv/acme/business-cases/acme-notes' --mode automated
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" handoff --case '/srv/acme/business-cases/acme-notes' --mode automated
 ```
 
    Then write the pages of the case graph, and ask nothing about them: the pages of an automated run stay `draft`.
 
 ```bash
 # substitute every value below — these are shapes, not answers
-uv run ${CLAUDE_PLUGIN_ROOT}/scripts/bc_graph.py --root '/srv/acme' publish --case 'business-cases/acme-notes'
+uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/bc_graph.py --root '/srv/acme' publish --case 'business-cases/acme-notes'
 ```
 
 6. End with this line, alone, as the last line of your output:
@@ -243,13 +243,13 @@ That name marks the lines an automated session writes, and a confirm or mark lin
 
 ```bash
 # substitute every value below — these are shapes, not answers
-uv run "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" init --case '/srv/acme/business-cases/acme-notes' \
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" init --case '/srv/acme/business-cases/acme-notes' \
   --slug 'acme-notes' --offering 'Acme Notes' --market 'B2B'
 ```
 
 ```bash
 # substitute the --case value
-uv run "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" session --case '/srv/acme/business-cases/acme-notes' \
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" session --case '/srv/acme/business-cases/acme-notes' \
   --name 'Dana Reyes'
 ```
 
@@ -270,7 +270,7 @@ The user can give only the parts of a proposal that the case needs.
 
 ```bash
 # substitute every value below — these are shapes, not answers
-uv run "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" ingest --case '/srv/acme/business-cases/acme-notes' \
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" ingest --case '/srv/acme/business-cases/acme-notes' \
   --kind proposal --file '/srv/acme/docs/notes-proposal.pdf' --text-file "<the temporary directory>/bc-input-text.md"
 ```
 
@@ -285,7 +285,7 @@ not improve them here.
 
 ```bash
 # substitute every value below — these are shapes, not answers
-uv run "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" change --case '/srv/acme/business-cases/acme-notes' \
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" change --case '/srv/acme/business-cases/acme-notes' \
   --section 'market' --body-file "<the temporary directory>/bc-section.md" \
   --summary 'transcribed from the proposal' --source 'proposal.original'
 ```
@@ -307,7 +307,7 @@ This case uses an older standard. Use the newer standard, or stay on this one?
 
 ```bash
 # substitute every value below — these are shapes, not answers
-uv run "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" move-rubric --case '/srv/acme/business-cases/acme-notes' \
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" move-rubric --case '/srv/acme/business-cases/acme-notes' \
   --to '1.1.0' --question-file "<the temporary directory>/bc-question.txt" --reason-file "<the temporary directory>/bc-reason.txt"
 ```
 
@@ -319,12 +319,12 @@ evidence yet: pages are written in step 5, and step 5 adds them.
 
 ```bash
 # substitute every value below — these are shapes, not answers
-uv run "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" items --case '/srv/acme/business-cases/acme-notes' --json
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" items --case '/srv/acme/business-cases/acme-notes' --json
 ```
 
 ```bash
 # substitute every value below — these are shapes, not answers
-uv run "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" ledger --case '/srv/acme/business-cases/acme-notes' \
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" ledger --case '/srv/acme/business-cases/acme-notes' \
   --item 'BC-MARKET-SIZE' --class present_weak --note 'SOM has no source'
 ```
 
@@ -338,7 +338,7 @@ source the words came from. Never edit `business-case.md` any other way, because
 
 ```bash
 # substitute every value below — these are shapes, not answers
-uv run "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" change --case '/srv/acme/business-cases/acme-notes' \
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" change --case '/srv/acme/business-cases/acme-notes' \
   --section 'market' --body-file "<the temporary directory>/bc-section.md" \
   --summary 'SOM given with its source' --source 'coach suggestion, accepted by the user'
 ```
@@ -372,7 +372,7 @@ The market size has no source. What do you propose?
 
 ```bash
 # substitute every value below — these are shapes, not answers
-uv run "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" decide --case '/srv/acme/business-cases/acme-notes' \
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" decide --case '/srv/acme/business-cases/acme-notes' \
   --kind propose_estimate --role proposer --question-file "<the temporary directory>/bc-question.txt" \
   --option propose --option leave_open --choice propose --reason-file "<the temporary directory>/bc-reason.txt" \
   --subject-type item --subject 'BC-MARKET-SIZE' --item 'BC-MARKET-SIZE' --cite evidence/EV-003.json
@@ -399,7 +399,7 @@ Write the file again before each `team-brief` call that takes it, since `bc.py` 
 
 ```bash
 # substitute every value below — these are shapes, not answers
-uv run "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" installs --case '/srv/acme/business-cases/acme-notes'
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" installs --case '/srv/acme/business-cases/acme-notes'
 ```
 
 **The plan round.** Run `team-brief` for each analyst, with all its open items in one call.
@@ -418,13 +418,13 @@ When it names a `--gap-card` command, run `team-answers --gap-card` with the ite
 
 ```bash
 # substitute every value below — these are shapes, not answers
-uv run "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" team-brief --case '/srv/acme/business-cases/acme-notes' \
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" team-brief --case '/srv/acme/business-cases/acme-notes' \
   --analyst 'case-pricing-analyst' --items 'BC-WTP,BC-PACKAGING' --kind plan --tier2-file "<the temporary directory>/bc-team-tier2.json"
 ```
 
 ```bash
 # substitute every value below — these are shapes, not answers
-uv run "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" team-answers --case '/srv/acme/business-cases/acme-notes' --gap-card 'BC-MARKET-SIZE'
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" team-answers --case '/srv/acme/business-cases/acme-notes' --gap-card 'BC-MARKET-SIZE'
 ```
 
 Tell the person the warning under **Plugin runs**, above, before your first dispatch in a session.
@@ -444,33 +444,33 @@ You know it has ended in one of three ways:
 
 ```bash
 # substitute every value below — these are shapes, not answers
-uv run "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" team-run --case '/srv/acme/business-cases/acme-notes' --done 'acme-notes-0001'
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" team-run --case '/srv/acme/business-cases/acme-notes' --done 'acme-notes-0001'
 ```
 
 ```bash
 # substitute every value below — these are shapes, not answers
-uv run "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" team-reply --case '/srv/acme/business-cases/acme-notes' \
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" team-reply --case '/srv/acme/business-cases/acme-notes' \
   --check '/srv/acme/business-cases/acme-notes/team/reply-001.json'
 ```
 
 ```bash
 # substitute every value below — these are shapes, not answers
-uv run "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" team-run --case '/srv/acme/business-cases/acme-notes' --status
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" team-run --case '/srv/acme/business-cases/acme-notes' --status
 ```
 
 ```bash
 # substitute every value below — these are shapes, not answers
-uv run "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" team-brief --case '/srv/acme/business-cases/acme-notes' --status
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" team-brief --case '/srv/acme/business-cases/acme-notes' --status
 ```
 
 ```bash
 # substitute every value below — these are shapes, not answers
-uv run "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" team-run --case '/srv/acme/business-cases/acme-notes' --fail 'acme-notes-0001'
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" team-run --case '/srv/acme/business-cases/acme-notes' --fail 'acme-notes-0001'
 ```
 
 ```bash
 # substitute every value below — these are shapes, not answers
-uv run "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" team-brief --case '/srv/acme/business-cases/acme-notes' --cancel 003
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" team-brief --case '/srv/acme/business-cases/acme-notes' --cancel 003
 ```
 
 **The reply.** Run `team-reply --check` on each reply before you read it.
@@ -508,7 +508,7 @@ A `blocks: later` card is due once every run its plan named has ended or is held
 
 ```bash
 # substitute every value below — these are shapes, not answers
-uv run "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" team-answers --case '/srv/acme/business-cases/acme-notes' \
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" team-answers --case '/srv/acme/business-cases/acme-notes' \
   --answers-file "<the temporary directory>/bc-team-answers.json"
 ```
 
@@ -545,7 +545,7 @@ When the person will not run it, or it wrote no file, run `team-run --fail` with
 
 ```bash
 # substitute every value below — these are shapes, not answers
-uv run "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" team-answers --case '/srv/acme/business-cases/acme-notes' \
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" team-answers --case '/srv/acme/business-cases/acme-notes' \
   --case-card '/srv/acme/.value-ip/results/20261103T141500Z-analyze-acme-notes.json'
 ```
 
@@ -559,7 +559,7 @@ A checked `results` reply becomes evidence pages with `evidence --from-result`, 
 
 ```bash
 # substitute every value below — these are shapes, not answers
-uv run "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" team-brief --case '/srv/acme/business-cases/acme-notes' \
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" team-brief --case '/srv/acme/business-cases/acme-notes' \
   --analyst 'case-pricing-analyst' --items 'BC-WTP,BC-PACKAGING' --kind results --tier2-file "<the temporary directory>/bc-team-tier2.json"
 ```
 
@@ -586,13 +586,13 @@ each item has now.
 
 ```bash
 # substitute every value below — these are shapes, not answers
-uv run "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" evidence --case '/srv/acme/business-cases/acme-notes' \
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" evidence --case '/srv/acme/business-cases/acme-notes' \
   --page-json "<the temporary directory>/bc-evidence.json"
 ```
 
 ```bash
 # substitute every value below — these are shapes, not answers
-uv run "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" ledger --case '/srv/acme/business-cases/acme-notes' \
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" ledger --case '/srv/acme/business-cases/acme-notes' \
   --item 'BC-MARKET-SIZE' --class present_weak --evidence EV-001 --evidence EV-003 --note 'SOM source on EV-003'
 ```
 
@@ -602,7 +602,7 @@ uv run "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" ledger --case '/srv/acme/business-cases
 
 ```bash
 # substitute every value below — these are shapes, not answers
-uv run "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" expect --case '/srv/acme/business-cases/acme-notes' \
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" expect --case '/srv/acme/business-cases/acme-notes' \
   --add-file "<the temporary directory>/bc-expected.json"
 ```
 
@@ -619,7 +619,7 @@ Then run `ledger` for each item the page supports, as above.
 
 ```bash
 # substitute every value below — these are shapes, not answers
-uv run "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" evidence --case '/srv/acme/business-cases/acme-notes' \
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" evidence --case '/srv/acme/business-cases/acme-notes' \
   --from-result '/srv/acme/business-cases/acme-notes/team/reply-004.json' --result-id 'r1' --grade estimated --items 'BC-WTP,BC-PACKAGING'
 ```
 
@@ -695,25 +695,25 @@ Subscriptions bring in $10k a month from April to December 2027: revenue, months
 
 ```bash
 # substitute every value below — these are shapes, not answers
-uv run "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" figure --case '/srv/acme/business-cases/acme-notes' \
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" figure --case '/srv/acme/business-cases/acme-notes' \
   --proposals-file "<the temporary directory>/bc-figures.json"
 ```
 
 ```bash
 # substitute every value below — these are shapes, not answers
-uv run "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" mark --case '/srv/acme/business-cases/acme-notes' \
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" mark --case '/srv/acme/business-cases/acme-notes' \
   --ref 'FIG-004' --as confirmed --question-file "<the temporary directory>/bc-question.txt" \
   --answer-file "<the temporary directory>/bc-answer.txt"
 ```
 
 ```bash
 # substitute every value below — these are shapes, not answers
-uv run "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" compute --case '/srv/acme/business-cases/acme-notes'
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" compute --case '/srv/acme/business-cases/acme-notes'
 ```
 
 ```bash
 # substitute every value below — these are shapes, not answers
-uv run "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" figure --case '/srv/acme/business-cases/acme-notes' --clear-refusals
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" figure --case '/srv/acme/business-cases/acme-notes' --clear-refusals
 ```
 
 Run `compute` after each change to the figures, and show the user `finance-view.md` in plain words before each independent review (step 7) and before the funding decision (step 10).
@@ -746,7 +746,7 @@ The market size, $5m, is not cash this offering earns or spends. Do you propose 
 
 ```bash
 # substitute every value below — these are shapes, not answers
-uv run "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" decide --case '/srv/acme/business-cases/acme-notes' \
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" decide --case '/srv/acme/business-cases/acme-notes' \
   --kind propose_exclusion --role proposer --question-file "<the temporary directory>/bc-question.txt" \
   --option propose --option leave_open --choice propose --reason-file "<the temporary directory>/bc-reason.txt" \
   --subject-type figure --subject 'FIG-007'
@@ -864,13 +864,13 @@ Is per-seat pricing, not pricing per use, what you decided?
 
 ```bash
 # substitute every value below — these are shapes, not answers
-uv run "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" register --case '/srv/acme/business-cases/acme-notes' \
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" register --case '/srv/acme/business-cases/acme-notes' \
   --entry-json "<the temporary directory>/bc-entry.json"
 ```
 
 ```bash
 # substitute every value below — these are shapes, not answers
-uv run "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" mark --case '/srv/acme/business-cases/acme-notes' \
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" mark --case '/srv/acme/business-cases/acme-notes' \
   --ref 'SD-006' --as confirmed --question-file "<the temporary directory>/bc-question.txt" \
   --answer-file "<the temporary directory>/bc-answer.txt"
 ```
@@ -883,26 +883,26 @@ Do you have evidence that buyers will pay 40 dollars a seat?
 
 ```bash
 # substitute every value below — these are shapes, not answers
-uv run "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" condition --case '/srv/acme/business-cases/acme-notes' \
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" condition --case '/srv/acme/business-cases/acme-notes' \
   --condition-json "<the temporary directory>/bc-condition.json"
 ```
 
 ```bash
 # substitute every value below — these are shapes, not answers
-uv run "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" mark --case '/srv/acme/business-cases/acme-notes' \
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" mark --case '/srv/acme/business-cases/acme-notes' \
   --ref 'C-002' --as unsupported --question-file "<the temporary directory>/bc-question.txt" \
   --answer-file "<the temporary directory>/bc-answer.txt"
 ```
 
 ```bash
 # substitute every value below — these are shapes, not answers
-uv run "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" note --case '/srv/acme/business-cases/acme-notes' \
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" note --case '/srv/acme/business-cases/acme-notes' \
   --note-json "<the temporary directory>/bc-note.json"
 ```
 
 ```bash
 # substitute every value below — these are shapes, not answers
-uv run "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" view --case '/srv/acme/business-cases/acme-notes'
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" view --case '/srv/acme/business-cases/acme-notes'
 ```
 
 #### 7. Judge
@@ -922,12 +922,12 @@ message is the path of its reply when its own write worked.
 
 ```bash
 # substitute every value below — these are shapes, not answers
-uv run "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" brief --case '/srv/acme/business-cases/acme-notes'
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" brief --case '/srv/acme/business-cases/acme-notes'
 ```
 
 ```bash
 # substitute every value below — these are shapes, not answers
-uv run "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" save-report --brief '/srv/acme/business-cases/acme-notes/judge/brief-002.txt' \
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" save-report --brief '/srv/acme/business-cases/acme-notes/judge/brief-002.txt' \
   --case '/srv/acme/business-cases/acme-notes'
 ```
 
@@ -938,12 +938,12 @@ of these four branches:
   write was refused, so no reply exists): if the judge returned no JSON,
   there is nothing to copy, so run `brief` for a new brief and run the judge again. Never write a reply
   yourself, because only the judge writes a reply. Otherwise use the temporary directory: run
-  `uv run "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" temp-dir --case "<case folder>"` again only if you no longer have the path. Write the JSON the judge
+  `uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" temp-dir --case "<case folder>"` again only if you no longer have the path. Write the JSON the judge
   returned, with the Write tool, to
   `<the temporary directory>/bc-coach-copy-NNN.json`, with the NNN of the file `brief` printed,
   where `<the temporary directory>` is the absolute path `temp-dir` printed,
   and never a path holding `$`, because a `$` path is a shell variable and Claude Code asks about each call that holds one. Then run
-  `uv run "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" save-report --brief "<brief path>" --case "<case folder>" --coach-copy "<the temporary directory>/bc-coach-copy-NNN.json"`.
+  `uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" save-report --brief "<brief path>" --case "<case folder>" --coach-copy "<the temporary directory>/bc-coach-copy-NNN.json"`.
   If that call is refused because the file is inside a business-case folder, you did not write it to the temporary directory: never move it, write it again there.
   Tell the user, in these words: "This report was copied by me, not saved
   by the independent review. It reads only the case files, not our
@@ -953,7 +953,7 @@ of these four branches:
 - **If the refusal starts `REFUSED: the judge's reply is from another session`**
   (the case's current session is not yours, for example after you resumed
   an earlier conversation): make your session current again with
-  `uv run "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" session --case "<case folder>" --name "<the user's name>"`,
+  `uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" session --case "<case folder>" --name "<the user's name>"`,
   the name you gave in step 1. Then run
   `save-report --brief` again with the same path. This costs no judge run.
   If `save-report` is refused the same way again, the reply came from
@@ -1038,7 +1038,7 @@ The market size has no source. Fix it first, accept the risk, or waive it?
 
 ```bash
 # substitute every value below — these are shapes, not answers
-uv run "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" decide --case '/srv/acme/business-cases/acme-notes' \
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" decide --case '/srv/acme/business-cases/acme-notes' \
   --kind accept --role funder --question-file "<the temporary directory>/bc-question.txt" \
   --option fix --option accept --option waive --choice accept --reason-file "<the temporary directory>/bc-reason.txt" \
   --subject-type finding --subject 'F-0a1b2c3d4e' --item 'BC-MARKET-SIZE' \
@@ -1054,7 +1054,7 @@ Two strategy categories, Delivery to the customer and When, have no choice. Fix 
 
 ```bash
 # substitute every value below — these are shapes, not answers
-uv run "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" decide --case '/srv/acme/business-cases/acme-notes' \
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" decide --case '/srv/acme/business-cases/acme-notes' \
   --kind fix --role funder --question-file "<the temporary directory>/bc-question.txt" \
   --option fix --option accept --option waive --choice fix --reason-file "<the temporary directory>/bc-reason.txt" \
   --subject-type finding --subject 'F-5e6f7a8b9c' \
@@ -1072,7 +1072,7 @@ You said cannibalisation is not relevant to this case. Waive it, or keep it open
 
 ```bash
 # substitute every value below — these are shapes, not answers
-uv run "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" decide --case '/srv/acme/business-cases/acme-notes' \
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" decide --case '/srv/acme/business-cases/acme-notes' \
   --kind waive --role funder --question-file "<the temporary directory>/bc-question.txt" \
   --option waive --option reject_not_relevant --choice waive --reason-file "<the temporary directory>/bc-reason.txt" \
   --subject-type proposal --subject 'D-004' --item 'BC-CANNIBALISATION' --shown 'D-004'
@@ -1087,7 +1087,7 @@ You propose to leave the market size, $5m, out of the numbers. Leave it out of t
 
 ```bash
 # substitute every value below — these are shapes, not answers
-uv run "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" decide --case '/srv/acme/business-cases/acme-notes' \
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" decide --case '/srv/acme/business-cases/acme-notes' \
   --kind approve_exclusion --role funder --question-file "<the temporary directory>/bc-question.txt" \
   --option approve_exclusion --option reject_exclusion --choice approve_exclusion \
   --reason-file "<the temporary directory>/bc-reason.txt" --subject-type proposal --subject 'D-007' --shown 'D-007'
@@ -1130,17 +1130,17 @@ End with the line `DONE: business-case`, as an automated run does: the handoff's
 
 ```bash
 # substitute every value below — these are shapes, not answers
-uv run "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" status --case '/srv/acme/business-cases/acme-notes'
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" status --case '/srv/acme/business-cases/acme-notes'
 ```
 
 ```bash
 # substitute every value below — these are shapes, not answers
-uv run "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" handoff --case '/srv/acme/business-cases/acme-notes' --mode interactive
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" handoff --case '/srv/acme/business-cases/acme-notes' --mode interactive
 ```
 
 ```bash
 # substitute every value below — these are shapes, not answers
-uv run ${CLAUDE_PLUGIN_ROOT}/scripts/bc_graph.py --root '/srv/acme' publish --case 'business-cases/acme-notes'
+uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/bc_graph.py --root '/srv/acme' publish --case 'business-cases/acme-notes'
 ```
 
 #### 10. Funding decision
@@ -1158,7 +1158,7 @@ Do you fund Acme Notes? Fund it, do not fund it, or decide later?
 
 ```bash
 # substitute every value below — these are shapes, not answers
-uv run "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" decide --case '/srv/acme/business-cases/acme-notes' \
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" decide --case '/srv/acme/business-cases/acme-notes' \
   --kind fund --role funder --question-file "<the temporary directory>/bc-question.txt" \
   --option fund --option do_not_fund --option defer --choice fund --reason-file "<the temporary directory>/bc-reason.txt" \
   --subject-type case --subject 'acme-notes' --cite judge/report-004.json --cite business-case.md
@@ -1166,14 +1166,14 @@ uv run "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" decide --case '/srv/acme/business-cases
 
 ```bash
 # substitute every value below — these are shapes, not answers
-uv run "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" handoff --case '/srv/acme/business-cases/acme-notes' --mode interactive
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/bc.py" handoff --case '/srv/acme/business-cases/acme-notes' --mode interactive
 ```
 
 Then write the pages of the case graph:
 
 ```bash
 # substitute every value below — these are shapes, not answers
-uv run ${CLAUDE_PLUGIN_ROOT}/scripts/bc_graph.py --root '/srv/acme' publish --case 'business-cases/acme-notes'
+uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/bc_graph.py --root '/srv/acme' publish --case 'business-cases/acme-notes'
 ```
 
 When `publish` exits 0 and prints no `PRIVATE:` line, ask the user one question with AskUserQuestion: "Learn these results?", with the options "Yes" and "No".
