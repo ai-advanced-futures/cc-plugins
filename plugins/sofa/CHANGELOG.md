@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.12.14
+
+- A text for a person quotes a decision of the log and shows no decision ID (PLAN-STORY-1363). `sofa-state decision line --id <D-id>` prints the line of the block `## Autonomous decisions`: the sentence of the store in quotation marks, its origin, and the ID in an HTML comment. `decision check` finds the decision by that ID and refuses a line that is not the line of the store. `decision log` now refuses a `--summary` that names a decision ID: say in words what that decision is. The new option `--note` keeps the pages, the role names and the IDs that decision-judge wrote in the summary before. `sofa-state walk` gives the date, the confidence and the sources of each decision, and `/sofa:review` shows them. A line in the old form still passes for a decision from before the update. After the update, reload the merger first, because an old merger holds a PR with the new line.
+
 ## 22.12.13
 
 - A read-only helper of a story station can run the reader scripts of a plugin in the new start form, in which the command names the plugin folder. The old form stays valid.
