@@ -36,6 +36,10 @@ The log:
 The local search of the `ask` and `ponder` skills. Standard library only, so the skills run it with `python3`. It writes no graph file.
 
 - Its three commands are `find` (rank pages and passages by their words), `near` (rank linked pages from the answer nodes), and `page` (print more text of 1 page that `find` or `near` printed).
+- `near` follows the links in a graph and the links between the local graphs, in both directions. `.claude/knowledge.json` is the map from a graph name to its folder.
+  - A link to a page of another graph has 1 of these forms: `<graph>:/<path>.md` in the frontmatter or the text, a relative Markdown link, or a frontmatter `resource` with a path from the project root. The general code (`knowledge.py`) follows only the first form.
+  - A path with no folder, such as `<graph>:/<file name>`, counts when only 1 page of that graph has the file name.
+  - A link to a remote graph, to a name that is not in the registry, or to a page that does not exist gives no page and no error. No link makes the script open a file.
 - `page NODE --section HEADING` prints 1 section, cut at 4,000 characters of passage text. `page NODE --all` prints the whole page, cut at 12,000 characters of passage text. The count is the length of each passage, plus 1 for each passage. The title line, the description and the heading before each passage are not in the count, so the output is longer. The limit of 27,000 characters for each output of the script also applies, and it can cut a page with long headings first. The limits are constants of the script, and a cut output says so.
 - `--section` takes the exact heading first, with case ignored. With no such heading, it compares only the letters and the digits. So the skills type a heading with no other characters, because a heading is text of a page, and a shell can run a part of it. `page` reads only the parsed pages of the local graphs, never a file by a path.
 - It excludes registry entries with a `repo` field and reports that neither local reader supports remote graphs.

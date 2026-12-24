@@ -9,6 +9,8 @@
 The letters and the digits of a HEADING are enough, so no caller has to type a character that a shell reads.
 
 A node is <graph>:/<path in the bundle>. Both readers exclude remote graphs.
+near follows the links in a graph and the links between the local graphs:
+.claude/knowledge.json gives the folder of each graph name.
 The private page cache is outside the project. KQ_CACHE selects its folder;
 KQ_CACHE=off stops it. No command writes to a graph.
 """
@@ -29,6 +31,8 @@ into is it its of on or she so than that the their them then there these they th
 which who whom whose why will with would you your""".split())
 SKIP_FILES = {"index.md", "log.md", "manifest.md"}
 LINK = r"\]\(([^)\s#]+\.md)(?:#[^)]*)?\)"
+GRAPH_LINK = r"(?<![\w/:.-])([a-z][a-z0-9-]*:/[A-Za-z0-9._-][A-Za-z0-9._/-]*\.md)"  # <graph>:/<path>
+RESOURCE = r"resource:[ \t]*['\"]?([^\s'\"]+\.md)"
 FIND_MAX, FIND_PAGES, FIND_PAGE_CHARS, NEAR_PAGE_CHARS = 24000, 8, 1800, 2500
 SECTION_CHARS, PAGE_CHARS = 4000, 12000  # the hard limits of the passage text of `page`; no option changes them
 PPR_DAMP, PPR_STEPS = 0.5, 30
@@ -71,7 +75,8 @@ class Page:
     __slots__ = ("node", "type", "title", "description", "status", "aliases", "passages", "out", "head")
 
 
-def parse(node, text, here, bundle, graph):
+def parse(node, text, here, root, folders):
+    """The page of a node. `folders` gives the folder of each local graph by its name."""
     p = Page()
     p.node, p.type, p.title, p.description, p.status, p.aliases = node, "", "", "", "", []
     head, body = "", text
@@ -97,24 +102,23 @@ def parse(node, text, here, bundle, graph):
     if not p.title:
         m = re.search(r"^# (.+)$", prose, re.M)
         p.title = m.group(1).strip() if m else node
-    # links out: markdown links and frontmatter resources
-    def to_node(target):
-        f = (bundle / target.lstrip("/")) if target.startswith("/") else (here / target)
-        try:
-            rel = os.path.normpath(f).replace(os.path.normpath(bundle) + os.sep, "", 1)
-        except ValueError:
-            return None
-        if rel.startswith("..") or os.path.isabs(rel) or os.path.basename(rel) in SKIP_FILES:
-            return None
-        n = f"{graph}:/{rel}"
-        return n if n != node else None
+    # links out: a link gives a file or a node, and Index.page_at finds its page. So no link opens a file.
+    graph = node.split(":", 1)[0]
 
-    out = []
-    for target in re.findall(LINK, body) + re.findall(r"resource:[ \t]*(/\S+\.md)", head):
-        n = to_node(target)
-        if n and n not in out:
-            out.append(n)
-    p.out = out
+    def node_at(base, target):
+        """The node of a file, in this graph first. A path that starts with / is from the bundle root."""
+        f = os.path.normpath(folders[graph] / target.lstrip("/") if target.startswith("/") else base / target)
+        for name in (graph, *folders):
+            top = f"{folders[name]}{os.sep}"
+            if f.startswith(top):
+                return f"{name}:/{f[len(top):].replace(os.sep, '/')}"
+        return None
+
+    out = [node_at(here, target) for target in re.findall(LINK, body)]
+    out += [node_at(root, target) for target in re.findall(RESOURCE, head)]
+    # the test for ":/" is only for speed: few lines have it
+    out += [target for line in text.splitlines() if ":/" in line for target in re.findall(GRAPH_LINK, line)]
+    p.out = [n for n in dict.fromkeys(out) if n and n != node]
     # passages: one for each paragraph, list item or table row, with its heading
     p.passages, heading, blocks, cur = [], "", [], []
 
@@ -224,12 +228,17 @@ def graph_files(root):
     return text, files, roots
 
 
+def node_of(graph, bundle, f):
+    return f"{graph}:/{f.relative_to(bundle).as_posix()}"
+
+
 def load(root, files=None):
-    pages = {}
-    for graph, bundle, f in files if files is not None else graph_files(root)[1]:
-        node = f"{graph}:/{f.relative_to(bundle).as_posix()}"
+    files = graph_files(root)[1] if files is None else files
+    pages, folders = {}, {graph: bundle for graph, bundle, _f in files}
+    for graph, bundle, f in files:
+        node = node_of(graph, bundle, f)
         try:
-            pages[node] = parse(node, f.read_text("utf-8"), f.parent, bundle, graph)
+            pages[node] = parse(node, f.read_text("utf-8"), f.parent, root, folders)
         except OSError:
             continue
     return pages
@@ -316,7 +325,7 @@ def cached_pages(root):
         data = read_cache(path)
         if isinstance(data, dict) and data.get("mark") == mark:
             pages = cache_rows(data["pages"])
-            expected = {f"{graph}:/{f.relative_to(bundle).as_posix()}" for graph, bundle, f in files}
+            expected = {node_of(*entry) for entry in files}
             if set(pages) == expected:
                 return pages, "read"
     except (OSError, ValueError, KeyError, TypeError, UnicodeError):
@@ -352,9 +361,12 @@ class Index:
         self.df = Counter()
         for _n, _i, toks in self.units:
             self.df.update(set(toks))
-        self.inlinks = {}
-        for node, p in pages.items():
-            for t in p.out:
+        self.names, self.inlinks = {}, {}
+        for node in pages:
+            self.names.setdefault(re.sub(":/.*/", ":/", node), []).append(node)
+        self.links = {node: [n for n in map(self.page_at, p.out) if n] for node, p in pages.items()}
+        for node, targets in self.links.items():
+            for t in targets:
                 self.inlinks.setdefault(t, []).append(node)
         self.memo_nb, self.memo_score = {}, {}
 
@@ -391,12 +403,17 @@ class Index:
         ranked.sort(key=lambda r: (-r[0], r[1]))
         return ranked
 
+    def page_at(self, target):
+        """The page of a link. A path with no folder counts when only 1 page of the graph has that file name."""
+        same = [target] if target in self.pages else self.names.get(target, [])
+        return same[0] if len(same) == 1 else None
+
     def neighbors(self, node):
         if node in self.memo_nb:
             return self.memo_nb[node]
         seen, out = set(), []
-        for n in self.pages[node].out + self.inlinks.get(node, []):
-            if n in self.pages and n not in seen and n != node:
+        for n in self.links[node] + self.inlinks.get(node, []):
+            if n not in seen and n != node:
                 seen.add(n)
                 out.append(n)
         self.memo_nb[node] = out
@@ -536,7 +553,12 @@ def do_near(ix, nodes, q, out, max_chars=FIND_MAX):
     r = page_rank(ix, nodes)
     walk = [n for n in sorted(r, key=lambda n: (-r[n] * (1 + match(n)) * weight(n), n)) if n not in nodes]
     found = [n for n in sorted(ranked, key=lambda n: (-match(n) * weight(n), n)) if n not in nodes]
-    order = list(dict.fromkeys(x for trio in zip(walk[0::2], walk[1::2], found) for x in trio)) or walk
+    order = [x for trio in zip(walk[0::2], walk[1::2], found) for x in trio]
+    # zip stops at the shortest list. A walk over 2 or more graphs then adds its other pages, so that a page of
+    # another graph takes the place of no page below the size limit. The output of a walk in 1 graph is frozen.
+    if not order or len({n.split(":", 1)[0] for n in nodes + walk}) > 1:
+        order += walk
+    order = list(dict.fromkeys(order))
     out.append("PAGES NEAR THE ANSWER (a walk along the links from " + ", ".join(nodes) + "; 2 of 3 pages are "
                "from the walk, 1 of 3 is from a search with the words of the answer):")
     used, shown = 0, []

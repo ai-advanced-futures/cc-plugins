@@ -49,7 +49,10 @@ starts, up to two further searches, and one link search when results contain
 pages. `ponder` uses the saved reference's search-then-walk approach with safe
 search inputs and source citations. Its prompt asks for more relevant context
 and stronger evidence for unknown or disputed facts, not a larger search budget.
-`ask` retrieval is unchanged.
+
+`near` also follows the links between the local graphs, for example from a
+decision to the requirement that it serves. `scripts/scripts-reference.md` gives
+the forms of these links.
 
 When a printed page stops before the fact, a reader can fetch more text of that
 page. `kq.py page NODE --section HEADING` prints 1 section, cut at 4,000
