@@ -1,5 +1,15 @@
 # Changelog
 
+## 22.12.8
+
+- The decision log takes inserts only: a correction and a veto are new rows, and the state store refuses each change of a row.
+  
+  - `sofa-state decision log --replace` is gone. Use `--corrects <D-id>`: it writes a new decision and keeps the old one.
+  - `sofa-state decision veto` needs `--by` and `--summary`, so the log keeps who vetoed and why.
+  - New stop: after the first command of this version on a store, a session of an older version cannot run `decision log --ask`, `decision log --replace` or `decision veto`. Start the open sessions of the team again after the install, `hitl` first.
+  - A session of an older version reads a new veto or a new correction as absent, with no error, so it can act on a decision that is not valid. Start all sessions of the team again before the first veto or correction.
+  - `sofa-state snapshot fix-logins` no longer changes the decision log.
+
 ## 22.12.7
 
 - A generic chat adapter can give the link of a message. `sofa-chat link` then prints the http or https URL that the script gives, and a reminder of an open question holds that link. A team turns it on with `sofa-chat adapter set --can-link`, after its script answers the new `link` entry (`references/chat-adapter.md`). Nothing changes for a team that does not.
