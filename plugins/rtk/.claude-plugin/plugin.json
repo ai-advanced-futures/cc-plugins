@@ -1,7 +1,7 @@
 {
   "name": "rtk",
   "displayName": "rtk",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Compresses the output of Bash commands with rtk after they run, and never changes a command. So auto mode refuses no call because of a rewrite. /rtk:setup installs rtk and configures it, 1 step at a time.",
   "author": {
     "name": "Yassel Piloto",
