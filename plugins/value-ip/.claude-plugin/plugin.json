@@ -1,6 +1,6 @@
 {
   "name": "value-ip",
-  "version": "1.5.15",
+  "version": "1.5.16",
   "dependencies": [
     "knowledge"
   ],
