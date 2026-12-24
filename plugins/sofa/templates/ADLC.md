@@ -116,7 +116,7 @@ Tier: `always` sessions start with the team. `on demand` sessions start at the f
 | requests | `always` | `claude-sonnet-5-5` | `medium` | `300k` | `Explanatory` | 1 | Always running | station, loop, knowledge:ask, slack:* | A request from a human | `TASK` to the orchestrator, answers to humans |
 | chat-connector | `always` | `claude-sonnet-5-5` | `low` | `300k` | `Concise` | 1 | Slack is set up (section 1 `Slack` is a channel), or Teams or the generic adapter is set up (`sofa-chat show`); then always running | station, chat-watch | Slack and generic events of the spools, Teams events of the chat inbox, `ANSWER` of the orchestrator | `TASK` to hitl, requests or the orchestrator, answers in Slack or Teams |
 | decision-judge | `on demand` | `claude-opus-5-5` | `high` | `400k` | `Concise` | 1 | A `BLOCKED · decision`, or an `ASK` for hitl | station, knowledge:ask | `BLOCKED · decision` cards | `ANSWER`, or `ASK` for hitl (the orchestrator forwards it) |
-| scribe | `on demand` | `claude-sonnet-5-5` | `medium` | `300k` | `Concise` | 1 | A `learn:`, `validate` or `lower` task | station, knowledge:learn, knowledge:validate | Facts, answers, results | Pages in the `knowledge` brain, veracity updates |
+| scribe | `on demand` | `claude-sonnet-5-5` | `medium` | `300k` | `Concise` | 1 | A `learn:` or `correct` task | station, knowledge:learn | Facts, answers, results | Pages in the `knowledge` brain |
 | tracker | `on demand` | `claude-haiku-5-5` | `medium` | `200k` | `Concise` | 1 | The orchestrator asks for assignment, claim coordination, or board publication | station, plan:read, plan:assign, plan:publish | Plan item, actual working station, existing Project | Responsibility, claim report, board publication |
 | plan-auditor | `on demand` | `claude-sonnet-5-5` | `high` | `300k` | `Concise` | 1 | Each merge on `main`, and every 30 minutes | station, loop, plan:read, plan:status, wrapup | Merges, selected Plan, state store | Checked Plan corrections, Sofa projections and metrics |
 | board-writer | `on demand` | `claude-haiku-5-5` | `low` | `200k` | `Concise` | 1 | The kv value `board.live.url` is set (`/sofa:board live artifact`); then it runs until `/sofa:board live artifact stop` | station, loop | `sofa-board live-data`, `board.live.versions` | The files `index.html` and `data.json` of the live Board |
@@ -168,7 +168,7 @@ The work of each role is in `<skill folder>/references/roles/<role>.md` and, if 
 | `adr` brain (`docs/adr`) | architect |
 | `system-design` brain, nested `CLAUDE.md` routers, `.claude/rules` | designer; the implementer learns its spec into the system design in its code PR |
 | `ddd` brain | business-domain |
-| `knowledge` brain, veracity of every brain | scribe |
+| `knowledge` brain | scribe |
 | `docs/adlc.md`, `docs/adlc/rules/`, `docs/adlc/roles/`, `docs/adlc/colours.md` | retro |
 | Product code | implementer |
 | e2e tests | tester |

@@ -51,7 +51,7 @@ Preserve imported issue numbers, Project and card IDs, field bindings, type mode
 - Plan-auditor reconciles merged code and tests with Plan `show`, `history`, `status`, and `check`. Request `done` only after code and required tests merge, with the required approval evidence. Coordinate a held-work change with the actual holder; do not take its token. Keep discovery PR evidence in the body; `discovered_from` is a relation to another Plan item, not a PR field. A parent's completion is a separate checked change.
 - Monitoring alone requests `status ... released` after the healthy window and required approval evidence. It reports the state that Plan returns and the signal window; it does not use claim `release` to record deployment.
 - Orchestrator reads Plan order and readiness, asks tracker to assign responsibility, then asks the working station to claim. It waits for the claim before execution starts. The sequence is spec merge, attach spec, approved promotion, working-station claim, code and tests merge, audited completion, then monitored release. A Plan change needs no `SYNC`: the publisher process of the tracker publishes it.
-- Requests, scribe, and decision-judge read Plan for roadmap facts and make no Plan writes. Scribe keeps knowledge, not a second roadmap or Plan veracity fields. Decision-judge uses the current stage and real decision evidence.
+- Requests, scribe, and decision-judge read Plan for roadmap facts and make no Plan writes. Scribe keeps knowledge, not a second roadmap. Decision-judge uses the current stage and real decision evidence.
 
 ## Sofa records and proofs
 

@@ -152,12 +152,10 @@ The roadmap status comes from `plan`. A decision judge answers a question of a
 station from the brains. When the judge is not sure, a Slack card asks a
 person.
 
-Trust scores. The role text of `sofa` says that a `knowledge` page has a
-veracity from 1 to 100. The scribe raises or lowers it after a person
-answers. The decision judge does not read it: it trusts the pages of the other
-brains, and a `knowledge` page needs a confirmation. The `knowledge` schema has no field for
-veracity, and no skill `knowledge:validate` exists in the plugin. The loop is
-described, and the brain does not hold it yet.
+Trust. No page has a score. The decision judge trusts the pages of the brains
+that an owner role writes. A `knowledge` page is something to consider: it needs
+a confirmation by a person, or the ID of a decision of a person or of the judge.
+When an answer contradicts a page, the owner of the page corrects it.
 
 ## Not yet
 
@@ -166,4 +164,3 @@ described, and the brain does not hold it yet.
 - No design-system brain. `ux-hci-design` saves design tokens into one
   `Convention` page of `system-design`.
 - No measure of how much the brains improve the output of an agent.
-- The trust score loop of `sofa` has no field in the `knowledge` schema.

@@ -45,9 +45,9 @@ feature done on main
 any role: BLOCKED · decision (with the result of knowledge:ask) → orchestrator
   → decision-judge: knowledge:ask (station Rule 2), assessor subagent (level, confidence, reversibility, visibility), cross-check
        cell = decide → ANSWER to the orchestrator (line `decided by: decision-judge (...)`), decision in the state store, TASK to scribe
-       cell = ask    → card → orchestrator forwards it unchanged → hitl → human → ANSWER → decision-judge validates the pages it used (scribe)
+       cell = ask    → card → orchestrator forwards it unchanged → hitl → human → ANSWER → decision-judge sends scribe `learn`, and `correct` when the answer is against the pick
   → orchestrator sends the ANSWER to each station that asked, relayed or waits for it, and to the planner or the architect when a rule or an ADR changes
-  → hitl: daily digest of the autonomous decisions. A veto by number → ASK, and the pages lose veracity
+  → hitl: daily digest of the autonomous decisions. A veto by number → ASK, and scribe gets `correct` for the pages of the decision
 ```
 
 ## Side flows

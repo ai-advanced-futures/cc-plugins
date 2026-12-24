@@ -1,6 +1,6 @@
 ---
 name: maturity
-description: 'Assess how mature a sofa factory is in a repository: the three proofs per story, how much the team decides alone, the veracity of the brains, and the quality of the prompts and instructions of the repository. Offers to prompt-fit the prompts, sets the PR flow of the factory, and records the document-fix route. Use when the user says "sofa maturity", "how mature is the factory", "assess the team".'
+description: 'Assess how mature a sofa factory is in a repository: the three proofs per story, how much the team decides alone, how recent the pages of the brains are, and the quality of the prompts and instructions of the repository. Offers to prompt-fit the prompts, sets the PR flow of the factory, and records the document-fix route. Use when the user says "sofa maturity", "how mature is the factory", "assess the team".'
 metadata:
   internal: true
 ---
@@ -53,7 +53,7 @@ The document-fix route (ADR-0031) says if a document PR can merge after a review
 
 - From the state store (`<skill folder>/scripts/sofa-state report --json`, and `metrics --story <id> --json` for each story of the roadmap in `done` or `released`).
 - From the roadmap: the story and feature metrics fields, or `docs/adlc/metrics/*.json`.
-- From the brains: for each brain of `.claude/knowledge.json`, the number of pages, the mean `veracity` (50 when absent), and the share of pages not validated or changed in 180 days.
+- From the brains: for each brain of `.claude/knowledge.json`, the number of pages, the number of pages with no `generated.at`, and the share of the other pages whose `generated.at` is not older than 180 days.
 - From the repository: each prompt file — `CLAUDE.md` files at each level, `AGENTS.md`, `.claude/rules/*.md`, `.claude/skills/*/SKILL.md`, `.claude/agents/*.md`, `docs/adlc.md`, `docs/adlc/rules/*.md`, `docs/adlc/roles/*.md`.
 
 ## Step 2 — Score
@@ -68,7 +68,7 @@ Each dimension 0..100, with the numbers behind it:
 | Proof of intent | mean confirmed intent score of released features |
 | Autonomy | autonomous decisions / (autonomous decisions + hitl questions), and its trend per week |
 | Flow | median cycle hours (picked up → released) over the stories with a cycle_hours that is not null, and the number of stories left out because cycle_hours is null; median trips; defects per story |
-| Knowledge | mean effective validity of the brains (veracity, lowered by age) |
+| Knowledge | mean over the brains of the share of pages that are not older than 180 days. It measures how recent the pages are, not if they are true. Leave out a brain that has no page with a date, and name it |
 | Prompts | share of prompt files that are short, specific, and have no contradictions (step 3) |
 
 ## Step 3 — Prompts
@@ -77,4 +77,4 @@ Review the prompt files with the `prompt:reviewing-prompts` skill, in subagents 
 
 ## Step 4 — Report
 
-Write `docs/adlc/maturity-<date>.md`: the table of step 2, the change since the last report, the 3 weakest points with 1 concrete next step each, and the prompt files list. In the Flow row, name the number of stories left out next to the median cycle hours. When no story has a cycle_hours, the cycle part of the row is `n/a: no story has a cycle_hours` (STORY-530). Land it through a PR. Show the table to the user.
+Write `docs/adlc/maturity-<date>.md`: the table of step 2, the change since the last report, the 3 weakest points with 1 concrete next step each, and the prompt files list. In the Flow row, name the number of stories left out next to the median cycle hours. When no story has a cycle_hours, the cycle part of the row is `n/a: no story has a cycle_hours` (STORY-530). When the last report has the old measure of Knowledge (a score of the pages), write that the 2 values of Knowledge cannot be compared, and give no change for this row. Land it through a PR. Show the table to the user.
