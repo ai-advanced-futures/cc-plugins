@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.12.9
+
+- In a story station, the specifier, architect, designer, implementer and tester can now write a file and run a test in 1 call, also when the text of the file names a command that the station hook refuses, such as `dispatch.sh` or `claude -p`. The same holds for 1 or more `python3 -` heredocs that only edit files. The hook still refuses a real start, a call that writes a shell script and runs it with `bash`, and Python code that can start a program. Python code next to a script can write only to literal file names. When only the text of a heredoc is the cause of a refusal, the refusal now names the form with 2 calls. The reviewer, verifier, security and code-quality roles keep the old check.
+
 ## 22.12.8
 
 - The decision log takes inserts only: a correction and a veto are new rows, and the state store refuses each change of a row.
