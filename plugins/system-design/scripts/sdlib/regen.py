@@ -12,7 +12,11 @@ from sdlib.page import read_text
 
 LINKS_START = "<!-- LINKS:START (generated, do not edit) -->"
 LINKS_END = "<!-- LINKS:END -->"
-SD_BLOCK_RE = re.compile(r"\n*<!-- SD:[A-Z-]+:START \(generated, do not edit\) -->.*?<!-- SD:[A-Z-]+:END -->\n*", re.DOTALL)
+SD_START_RE = re.compile(r"<!-- SD:[A-Z-]+:START \(generated, do not edit\) -->")
+SD_END_RE = re.compile(r"<!-- SD:[A-Z-]+:END -->\n*")
+MARK_RE = re.compile(r"<!-- (?:LINKS|SD:[A-Z-]+):(?:START \(generated, do not edit\)|END) -->")
+LINK_ROW_RE = re.compile(r"- [a-z][a-z ]*: (?:\[.*\]\([^()]*(?:\([^()]*\)[^()]*)*\)|[\w-]+:/[^/\s]\S*|/.* \(missing\)|.* \(not a link\))$"
+                         r"|## Links$")
 HEADINGS = {"areas": "Areas", "components": "Components", "interfaces": "Interfaces", "data": "Data entities",
             "scenarios": "Quality scenarios", "conventions": "Conventions", "risks": "Technical risks",
             "deferred": "Deferred decisions", "assumptions": "Assumptions", "nodes": "Deployment nodes",
@@ -39,7 +43,11 @@ def strip_generated(body) -> str:
     if start >= 0:
         end = body.find(LINKS_END, start)
         body = body[:start] + (body[end + len(LINKS_END):] if end >= 0 else "")
-    return SD_BLOCK_RE.sub("\n\n", body).rstrip("\n")
+    parts, at = [], 0
+    while (first := SD_START_RE.search(body, at)) and (last := SD_END_RE.search(body, first.end())):
+        parts += [body[at:first.start()].rstrip("\n"), "\n\n"]
+        at = last.end()
+    return "".join([*parts, body[at:]]).rstrip("\n")
 
 
 def assemble(body, sections, lines) -> str:
@@ -82,10 +90,10 @@ def page_links(bundle, registry, path, page):
     return out, inverse
 
 
-def expected(root, directory=None, stop=None) -> dict:
+def expected(root, directory=None, stop=None, texts=None) -> dict:
     """stop: None reads each page that it can (check); "files" stops at a folder or a file that it
-    cannot read (regen); "pages" also stops at a page that does not parse (regen --check)."""
-    bundle = read(root, directory) if stop is None else read_whole(root, directory, pages=stop == "pages")
+    cannot read (regen); "pages" also stops at a page that does not parse (regen --check). `texts` is for `read`."""
+    bundle = read(root, directory, texts) if stop is None else read_whole(root, directory, pages=stop == "pages")
     registry = read_registry(root)
     pages = {p: pg for p, pg in bundle.pages.items() if not pg.error}
     lines, inverse, rows = {p: [] for p in pages}, {p: [] for p in pages}, []
@@ -124,7 +132,12 @@ def expected(root, directory=None, stop=None) -> dict:
     return result
 
 
-def _current(path):
+def whole_files(directory) -> set[Path]:
+    """The files that regen writes in full."""
+    return {directory / "index.md", directory / "links.tsv", *(directory / name / "index.md" for name in HEADINGS)}
+
+
+def current(path):
     try:
         return read_text(path) if path.is_file() else None
     except (OSError, UnicodeDecodeError):
@@ -132,7 +145,7 @@ def _current(path):
 
 
 def _stale(plan) -> list[Path]:
-    return sorted(path for path, text in plan.items() if _current(path) != text)
+    return sorted(path for path, text in plan.items() if current(path) != text)
 
 
 def differences(root, directory=None, stop=None) -> list[Path]:

@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from bundle_files import create_text, make_folder
+from sdlib.bundle import hidden
 
 HEADER = "# Log"
 OPERATIONS = ("Setup", "Learn", "Settle", "Forget", "Upgrade", "Migrate", "Report")
@@ -48,7 +49,7 @@ def entries(path) -> list[tuple[str, str]]:
     path = Path(path)
     found: list[tuple[str, str]] = []
     base = path.parent / LOG_DIR
-    files = sorted((p for p in base.glob("*/*.md") if p.is_file()),
+    files = sorted((p for p in base.glob("*/*.md") if p.is_file() and not hidden(p.relative_to(base))),
                    key=_order, reverse=True) if base.is_dir() else []
     for entry in files:
         found.extend((entry.parent.name, line) for line in entry.read_text("utf-8").splitlines() if line.strip())

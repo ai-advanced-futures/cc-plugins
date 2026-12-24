@@ -39,6 +39,20 @@ def add_regen(parser) -> None:
     parser.add_argument("--check", action="store_true", help="write nothing; exit 1 when a file is stale")
 
 
+def cmd_resolve_merge(args) -> int:
+    from sdlib import mergefix
+    results = mergefix.run(args.root)
+    for result in results:
+        state = "open: " + "; ".join(result.open_lines) if result.open_lines else "settled"
+        print(f"{shown(args.root, result.path)}: {state}")
+    if not results:
+        print("no file of the bundle has a conflict to settle")
+    if any(result.open_lines for result in results):
+        print("a conflict stays open: settle the file by hand, run git add on it, then run this command again")
+        return 1
+    return report(check.run(args.root))
+
+
 def cmd_check(args) -> int:
     return report(check.run(args.root), strict=args.strict)
 
@@ -221,6 +235,8 @@ COMMANDS = [
     ("unlink", add_link, cmd_unlink, "remove a typed link", True),
     ("remove", add_key, cmd_remove, "delete a page and retire its ID", True),
     ("resolve", add_key, cmd_resolve, "print the path of a page", False),
+    ("resolve-merge", lambda parser: None, cmd_resolve_merge,
+     "after a git merge, before you edit a file: settle the conflicts that need no person, regen, check", True),
     ("regen", add_regen, cmd_regen, "write the indexes, the LINKS blocks, links.tsv, and the system.md blocks", True),
     ("check", add_check, cmd_check, "run the brain check of system-design", False),
     ("log", add_log, cmd_log, "list the log entries, newest first; with OPERATION TEXT, write 1 entry file in log/", True),

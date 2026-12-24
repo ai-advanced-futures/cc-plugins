@@ -42,11 +42,55 @@ retain regeneration and both checks. Compound commands retain the write-check pa
 | `remove KEY` | Delete a page and retire its ID. |
 | `resolve KEY` | Print the path of a page. |
 | `regen [--check]` | Write the indexes, the LINKS blocks, `links.tsv`, and the blocks of `system.md`. |
+| `resolve-merge` | After a merge in git that stopped on a conflict, settle the conflicts of the bundle that need no person, then run regen and the check. See [resolve-merge](#resolve-merge). |
 | `check [--strict]` | Run the brain check: E1 to E17, W1 to W8, and X1 to X7. |
 | `log OPERATION TEXT` | Write 1 entry file `log/<YYYY-MM-DD>/<HHMMSS>-<4 hex>.md`, so 2 open PRs do not conflict in the log. `log.md` keeps only the older entries. |
 | `log [--since YYYY-MM-DD] [--limit N]` | List the entries of `log/` and of `log.md`, newest first. A skill reads the log only with this command (ADR-0041, decision 4). |
 
 A command that answers from the graph or writes it stops with exit 1 at a page or a folder that it cannot read: a folder or a file with no read access, or frontmatter that does not parse. Only `check` reads such a graph and names each fault as E1. `regen` stops only at a folder or a file that it cannot read. `ask` runs `regen --check` first and gives no answer when it stops.
+
+### resolve-merge
+
+Run it before you edit a conflicted file. It reads the 3 versions of the file from the index of git, so the conflict style of the merge does not matter, and it writes the file again. An edit in a file that it settles is lost.
+
+- Generated text goes out before the merge: each `index.md`, `links.tsv`, each `LINKS` block, and the blocks of `system.md`. Then regen writes it again.
+- The frontmatter gets a 3-way merge of each key. In a list, a row that 1 side added comes, and a row that 1 side removed goes. Decision rows merge by their `key`.
+- It runs only git commands that read. The caller adds the files.
+- It works in a merge, a rebase, a cherry-pick and a revert.
+
+These stay open, and the command does not change the file:
+
+- a frontmatter key, a row or hand text that both sides changed
+- a row that 1 side removed and the other side changed
+- a difference in `type` or `protected`
+- a file that 1 side deleted
+- 2 new pages with 1 ID
+- a page with a conflict that git put together from 2 pages, because it saw a rename
+- a page that can lose hand text when regen writes it: hand text is in a generated block, or a mark of such a block stays after regen took the blocks out (a mark with no pair, or a second `LINKS` block). A page with no conflict in git can have this fault too, and a page with another open conflict shows both reasons. The message shows the first line and gives the steps. Settle such a page first, because the hook of this plugin runs regen after each edit
+- a file that git has under another name of the graph folder (a disk can take `Docs` and `docs` for 1 folder)
+- a file that is not a page, and a version that is not plain text or has no frontmatter that parses
+- a conflicted file in which git wrote no conflict marker, until you run `git add` on it
+- a conflict marker line in a file with no conflict in git, when no side has that line
+
+Settle an open file by hand, run `git add` on it, then run the command again.
+
+| Exit | Meaning |
+|---|---|
+| 0 | No conflict stays open, and the check has no error. |
+| 1 | A conflict stays open, or the check has an error. |
+| 2 | A git command failed, or git does not name the 2 sides of a conflict in the graph (`git merge --squash`, `git stash`, `git am`). No file changed. |
+
+Limits:
+
+- The command knows a removed row only from the base. On a branch that goes on after its squash merge, the base does not hold the rows of the first PR, so a row that the branch closed later comes back. After a squash merge, start a new branch from the default branch.
+- When regen already took hand text out of a file, the command sees that text only until you run `git add` on the file.
+- For a page with a conflict, the message names `AUTO_MERGE`, the text that git wrote at the conflict. With the merge strategy `resolve`, and with a git before 2.34, git writes no such text, and the name can hold an earlier merge or a tag. The line in the message is correct also then, but print the 2 sides with `git show :2:./<path>` and `git show :3:./<path>`.
+- It knows hand text in a block from the commits that git joins, from the form of the line, and from a mark on the same line. The commits do not show all hand text after the merge commit, after `git merge --squash`, `git stash` or `git am`, after an earlier step of a rebase or a cherry-pick, and when 1 side moved the folder of the graph. They also do not show a line that a person writes into a block, or that is hand text on neither side: both sides have it in a block, or 1 side has it there and the other side changed it. In these cases, the command misses a line with the exact form of a link row, for example `- owner: [name](page.md)`, or of a conflict marker, and each line in a block of `system.md`. In `system.md`, it also misses a line in a block when the page has the same line at another place.
+- A mark of a block on the line of a generated row, for example in a decision that quotes `<!-- LINKS:END -->`, can stop the command although no text is lost. The edit that the message gives settles the page.
+- When a merge has no conflict at all, git makes the merge commit at once. Use `git merge --no-commit` to check such a merge first.
+- When 1 side moved the folder of the graph, and in `git revert -m 2`, each page with a conflict stays open with the message about a rename.
+- When git puts 2 pages together with no conflict, the page holds text of the 2 pages, and the command does not see it.
+- When both sides changed the frontmatter of a page, the command writes it again, and a YAML comment in it goes.
 
 ## Tests
 

@@ -141,8 +141,8 @@ def e16(ctx):
         path = page.path
         for row in page.frontmatter.get("decisions") or []:
             key = str(row.get("key"))
-            if not re.fullmatch(rf"{re.escape(slug)}-\d+", key):
-                out.append(ctx.issue(ERROR, "E16", path, f"the row key {key} must be {slug}-<n>", "decisions"))
+            if not re.fullmatch(rf"{re.escape(slug)}-\d+(?:-\d+)?", key):
+                out.append(ctx.issue(ERROR, "E16", path, f"the row key {key} must be {slug}-<n> or {slug}-<change>-<n>", "decisions"))
             if key in seen:
                 out.append(ctx.issue(ERROR, "E16", path, f"the row key {key} is also in {seen[key]}", "decisions"))
             seen[key] = slug

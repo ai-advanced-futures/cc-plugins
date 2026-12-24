@@ -9,7 +9,7 @@ from pathlib import Path
 
 from bundle_files import check_bundle, write_text
 from sdlib import DataError, UsageError
-from sdlib.page import Page, parse
+from sdlib.page import Page, parse, parse_text
 
 GRAPH = "system-design"
 DEFAULT_DIR = "docs/system-design"
@@ -28,11 +28,17 @@ class Bundle:
     unreadable: list = field(default_factory=list)
 
 
+def printable(text) -> str:
+    """The text on 1 line: a file name can hold a line break or an escape code."""
+    text = str(text)
+    return text if text.isprintable() else ascii(text)
+
+
 def shown(root, path) -> str:
     try:
-        return Path(path).relative_to(root).as_posix()
+        return printable(Path(path).relative_to(root).as_posix())
     except ValueError:
-        return str(path)
+        return printable(path)
 
 
 def read_registry(root) -> dict:
@@ -100,6 +106,19 @@ def _walk(directory, unreadable):
                 yield Path(folder) / name
 
 
+def hidden(rel) -> bool:
+    return any(part.startswith(".") for part in rel.parts)
+
+
+def is_page(rel) -> bool:
+    """True when the graph reads the file as a page. `rel` is its path in the bundle folder."""
+    if rel.suffix != ".md" or rel.name == "index.md" or hidden(rel):
+        return False
+    if len(rel.parts) == 1:
+        return rel.name not in ("log.md", "manifest.md")
+    return rel.parts[0] != "log"  # the log entry files (PLAN-STORY-926)
+
+
 def refuse_links(root, directory=None, settings=False) -> None:
     """Refuse a link in the bundle folder, before the first write of a command (INTERFACE-09).
 
@@ -116,26 +135,17 @@ def refuse_links(root, directory=None, settings=False) -> None:
 
 def page_files(directory, unreadable=None) -> list[Path]:
     directory = Path(directory)
-    out = []
-    for path in _walk(directory, unreadable):
-        rel = path.relative_to(directory)
-        if path.name == "index.md" or any(part.startswith(".") for part in rel.parts):
-            continue
-        if len(rel.parts) == 1 and path.name in ("log.md", "manifest.md"):
-            continue
-        if rel.parts[0] == "log" and len(rel.parts) > 1:  # the log entry files (PLAN-STORY-926)
-            continue
-        out.append(path)
-    return sorted(out)
+    return sorted(path for path in _walk(directory, unreadable) if is_page(path.relative_to(directory)))
 
 
-def read(root, directory=None) -> Bundle:
+def read(root, directory=None, texts=None) -> Bundle:
+    """`texts` holds the text of a page in place of its file: {path: text}."""
     directory = Path(directory) if directory else bundle_dir(root)
     unreadable: list = []
     pages: dict = {}
     for path in page_files(directory, unreadable):
         try:
-            pages[path] = parse(path)
+            pages[path] = parse_text(path, texts[path]) if path in (texts or {}) else parse(path)
         except (OSError, UnicodeDecodeError) as error:
             why = f"cannot read the file: {_reason(error)}"
             pages[path] = Page(path, None, "", "", why)

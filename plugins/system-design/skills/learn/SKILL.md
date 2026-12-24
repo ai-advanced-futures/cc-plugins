@@ -44,6 +44,17 @@ and `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py --root "<git root>" l
 Write the text of a page with `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py --root "<git root>" body <ID> --file -` and a heredoc: add `--append` for a new section, `--section "## <heading>"` to replace 1 section, or `--replace --old-file <file>` to change 1 sentence. Without an option, the text replaces all the text under the heading. `set` also changes the heading and the paragraph that repeat the old `title` or `description`; when it prints a `NOTE:` line, change the text with `body`.
 Existing pages and decision rows keep their
 identities; new IDs come from the script and new decision keys are unused.
+Write a new decision key as `<slug>-<change>-<n>`: `<change>` is the number of the story,
+issue, or PR of the work (for example `contracts-1238-1` for story 1238), and `<n>` counts from 1
+in that change. Two branches then never write the same key. An existing `<slug>-<n>` key stays.
+After a merge in git that leaves a conflict in the bundle, run
+`uv run ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py --root "<git root>" resolve-merge`. It settles
+the generated text and merges the frontmatter rows of both sides against their base, then runs
+regen and the check. Run it before you edit or add a conflicted file, because it reads the 3
+versions of the file from the index of git and writes the file again.
+It does not change a file that it reports as open: settle that file by hand, stage it in git,
+then run the command again. On a branch that goes on after its squash merge, compare the result with
+your side, because a row that the branch closed after that merge comes back.
 List updates preserve existing entries except those the supplied finding answers
 or removes. This includes whole-list writes with `open_rows=` and `fog=`.
 
@@ -122,7 +133,7 @@ A page creation supplies `--title`, `--description`, and required fields through
 
 ```text
 uv run ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py --root "<git root>" link COMPONENT-01 uses /components/COMPONENT-02.md --with style=sync --with technology=HTTPS
-uv run ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py --root "<git root>" link <slug> decisions adr:/<file> --with key=<slug>-<n> --with binds="<what it binds>" --with source=adr
+uv run ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py --root "<git root>" link <slug> decisions adr:/<file> --with key=<slug>-<change>-<n> --with binds="<what it binds>" --with source=adr
 uv run ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py --root "<git root>" set <slug> area_state=decided
 uv run ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py --root "<git root>" set system design_state=accepted
 ```

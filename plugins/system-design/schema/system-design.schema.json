@@ -125,7 +125,7 @@
                 },
                 "retired_keys": {
                     "items": {
-                        "pattern": "^[a-z-]+-\\d+$",
+                        "pattern": "^[a-z-]+-\\d+(-\\d+)?$",
                         "type": "string"
                     },
                     "type": [
@@ -746,7 +746,7 @@
                     "type": "string"
                 },
                 "key": {
-                    "pattern": "^[a-z-]+-\\d+$",
+                    "pattern": "^[a-z-]+-\\d+(-\\d+)?$",
                     "type": "string"
                 },
                 "source": {
@@ -1013,7 +1013,7 @@
             "description": "",
             "properties": {
                 "key": {
-                    "pattern": "^[a-z-]+-\\d+$",
+                    "pattern": "^[a-z-]+-\\d+(-\\d+)?$",
                     "type": "string"
                 },
                 "question": {
