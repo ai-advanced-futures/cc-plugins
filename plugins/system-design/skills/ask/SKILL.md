@@ -1,7 +1,7 @@
 ---
 description: Answers a question about the system design from the system-design graph - which component realizes a capability, which interface two components use, which scenarios constrain a component, and why the design is this way - and follows links into the PRD, ADR, and domain graphs. Use for "/system-design:ask", "which component does X", and before a change to a component boundary.
 argument-hint: "<question>"
-allowed-tools: Read, Grep, Glob, Skill(knowledge:ask), Skill(architecture:ask), Bash(git rev-parse --show-toplevel), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py regen --check), Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py regen --check)
+allowed-tools: Read, Grep, Glob, Skill(knowledge:ask), Skill(architecture:ask), Bash(git rev-parse --show-toplevel), Bash(uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py regen --check), Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py regen --check)
 ---
 
 # Ask the system design
@@ -20,7 +20,7 @@ or save the findings.
 
 Before a page read or `knowledge:ask`, run the read-only check from the project root:
 
-    uv run ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py regen --check
+    uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py regen --check
 
 If `uv` is not installed, run `python3` with the same path.
 

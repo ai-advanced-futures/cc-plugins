@@ -69,7 +69,7 @@ stops when it finds a v3 file and no `docs/product/prd/index.md`.
 Each skill calls one script, from the repository root:
 
 ```bash
-uv run ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py <subcommand>
+uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py <subcommand>
 ```
 
 If `uv` is not available, run `python3` with the same path.

@@ -24,6 +24,7 @@ The command keep-prev renames each file that exists in <output_dir> to
 <stem>.prev<suffix>, and replaces an old .prev file. It exits 1 when a name is
 not a plain file name, or when <output_dir> is not a folder in .data-strategy-tmp
 of the current folder.
+Each command exits 2 when the caller folder is not known.
 """
 from __future__ import annotations
 
@@ -162,4 +163,7 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the import writes no cache file into the plugin folder
+    import caller_folder
+    caller_folder.enter(2)
     sys.exit(main(sys.argv))

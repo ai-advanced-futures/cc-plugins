@@ -19,9 +19,9 @@ because the brain hook runs only for a command that names the save code.
 ## Step 1: make or upgrade the bundle
 
 - When `.claude/knowledge.json` names the graph `system-design`, run
-  `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py --root "<git root>" upgrade`.
+  `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py --root "<git root>" upgrade`.
 - When not, run
-  `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py --root "<git root>" init`. Add `--dir $ARGUMENTS` when the person gave a
+  `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py --root "<git root>" init`. Add `--dir $ARGUMENTS` when the person gave a
   folder, and `--title "<repository name> system"`.
 
 When the command exits 1 or 2, stop and show its output. Do not report

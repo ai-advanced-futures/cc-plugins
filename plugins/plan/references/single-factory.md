@@ -25,7 +25,7 @@ The backup is a push of the Plan data to the ref `refs/dolt/data` of one Git rem
 ### Set the backup remote
 
 ```bash
-$ uv run ${CLAUDE_PLUGIN_ROOT}/scripts/plan.py --workspace PROFILE backup --remote NAME --auto on
+$ uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/plan.py --workspace PROFILE backup --remote NAME --auto on
 ```
 
 This command saves the block `"backup": {"remote": "NAME", "auto": true}` in the profile. It makes no push. `--auto off` stops the automatic push and keeps the remote. If Beads has no remote with that name, Plan adds it with the address of the Git remote `NAME` of the source root.
@@ -140,7 +140,7 @@ Plan 0.2 had a shared mode for two or more machines. Plan 0.3.0 removed it. Each
 Run `unshare` one time on the machine that keeps the factory:
 
 ```bash
-$ uv run ${CLAUDE_PLUGIN_ROOT}/scripts/plan.py --workspace PROFILE unshare
+$ uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/plan.py --workspace PROFILE unshare
 ```
 
 `unshare` does these steps and makes no network call:

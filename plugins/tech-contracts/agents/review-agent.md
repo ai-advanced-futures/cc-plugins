@@ -23,7 +23,7 @@ You are the contract gap analyst. Given a contract and an IntakeResult, you asse
 Write the contract text from IntakeResult.input_text to `{output_dir}/contract.md` (with no `output_dir`, to `{dpo_artifacts_dir}/contract.md` or `.tech-contracts-tmp/contract.md`). Then run:
 
 ```bash
-uv run --quiet "${CLAUDE_PLUGIN_ROOT}/scripts/tc_cli.py" validate --contract-file <contract file> --type <contract_type from IntakeResult>
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/scripts/tc_cli.py" validate --contract-file <contract file> --type <contract_type from IntakeResult>
 ```
 
 The output is JSON keyed by clause ID.

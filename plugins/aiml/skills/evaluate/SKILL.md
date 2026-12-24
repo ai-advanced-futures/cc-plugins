@@ -1,7 +1,7 @@
 ---
 name: evaluate
 description: Use before training, to check dataset quality (splits, class balance, minimum samples, leakage), or after training, to score the model against the targets of docs/aiml/spec.md and decide to ship, retrain or redesign. Writes docs/aiml/evaluation/iteration-N.md. Asks which mode when it cannot tell.
-allowed-tools: Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/data_validator.py *) Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/metric_calculator.py *) Skill(aiml:evaluate-agent)
+allowed-tools: Bash(uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/data_validator.py *) Bash(uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/metric_calculator.py *) Skill(aiml:evaluate-agent)
 ---
 
 # /aiml:evaluate
@@ -24,12 +24,12 @@ Evaluates the dataset (before training) or the model (after training). The helpe
 
 | Check | Mode | Command |
 |---|---|---|
-| `split` | pre-training | `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/data_validator.py split --input '.aiml/evaluation/split-input.json' --out '.aiml/evaluation/split-output.json'` |
-| `balance` | pre-training | `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/data_validator.py balance --input '.aiml/evaluation/balance-input.json' --out '.aiml/evaluation/balance-output.json'` |
-| `min-samples` | pre-training | `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/data_validator.py min-samples --input '.aiml/evaluation/min-samples-input.json' --out '.aiml/evaluation/min-samples-output.json'` |
-| `leakage` | pre-training | `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/data_validator.py leakage --input '.aiml/evaluation/leakage-input.json' --out '.aiml/evaluation/leakage-output.json'` |
-| `confusion` | post-training | `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/metric_calculator.py confusion --input '.aiml/evaluation/confusion-input.json' --out '.aiml/evaluation/confusion-output.json'` |
-| `roc-auc` | post-training | `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/metric_calculator.py roc-auc --input '.aiml/evaluation/roc-auc-input.json' --out '.aiml/evaluation/roc-auc-output.json'` |
+| `split` | pre-training | `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/data_validator.py split --input '.aiml/evaluation/split-input.json' --out '.aiml/evaluation/split-output.json'` |
+| `balance` | pre-training | `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/data_validator.py balance --input '.aiml/evaluation/balance-input.json' --out '.aiml/evaluation/balance-output.json'` |
+| `min-samples` | pre-training | `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/data_validator.py min-samples --input '.aiml/evaluation/min-samples-input.json' --out '.aiml/evaluation/min-samples-output.json'` |
+| `leakage` | pre-training | `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/data_validator.py leakage --input '.aiml/evaluation/leakage-input.json' --out '.aiml/evaluation/leakage-output.json'` |
+| `confusion` | post-training | `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/metric_calculator.py confusion --input '.aiml/evaluation/confusion-input.json' --out '.aiml/evaluation/confusion-output.json'` |
+| `roc-auc` | post-training | `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/metric_calculator.py roc-auc --input '.aiml/evaluation/roc-auc-input.json' --out '.aiml/evaluation/roc-auc-output.json'` |
 
 ## Pre-training checks
 

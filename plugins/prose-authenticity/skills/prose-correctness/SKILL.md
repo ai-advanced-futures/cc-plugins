@@ -13,7 +13,7 @@ separate scales, because a shared scale would hide one measurement behind
 another. See ADR-010.
 
 ```bash
-uv run ${CLAUDE_PLUGIN_ROOT}/lib/correctness_checker.py '<document>'
+uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/lib/correctness_checker.py '<document>'
 ```
 
 Put single quotes around the path, and write each `'` inside it as `'\''`.

@@ -12,7 +12,7 @@ and tests from it, with these changes:
     the Agent tool and full agent names. The setup steps are in the setup
     command.
   - The skills have a bare name that is the name of the folder.
-  - The library scripts run with `uv run ${CLAUDE_PLUGIN_ROOT}/lib/<file>.py`,
+  - The library scripts run with `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/lib/<file>.py`,
     and each script has a PEP 723 header.
   - `lib/fact_gate.py` stops when the handoff file of grounded-synthesis has the
     status failed. `lib/extract_prose.py` has the option `--out`, and

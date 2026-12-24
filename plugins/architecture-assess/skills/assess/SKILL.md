@@ -23,7 +23,7 @@ plan, changes to that plan, and optional diagrams.
 ## Steps
 
 1. Ask with `AskUserQuestion`: "What is the business stage of this product? (Pre-PMF / Early Growth / Scale / Enterprise)". Then ask: "What are the top 1–2 architectural concerns you want me to focus on?" (optional). Skip a question that the text after the command already answers.
-2. Run `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/session.py clean --older-than 60`. Run `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/session.py new`. The command prints the temp folder `.architect-tmp/<id>/`. Keep the path as `output_dir`, and `<id>` as `session_id`.
+2. Run `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/session.py clean --older-than 60`. Run `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/session.py new`. The command prints the temp folder `.architect-tmp/<id>/`. Keep the path as `output_dir`, and `<id>` as `session_id`.
 3. Dispatch the agent with the `Agent` tool: `subagent_type: architecture-assess:orchestrator`. The prompt gives these fields: `mode: assess`, `phase: plan`, `session_id`, `output_dir`, `codebase_root` (the full path of the project folder), `business_context` (the answers of step 1), and `web_search_directive`. The directive says that agents verify AI/ML, cloud-native, event-streaming and LLMOps/MLOps recommendations against current practice with web search before they finish.
 4. Read the last line of the agent reply.
    - `NEEDS-INPUT: orchestrator`: read `<output_dir>/session.json`. Show `domains_detected` as the plan. Ask "Proceed?". When the person declines, ask which domains to add or remove, and show the new plan. Repeat until the person agrees, or stop when the person cancels. Do step 3 again with the same fields, with `phase: run` in place of `phase: plan`, and with `confirmed_domains` (the slugs).
@@ -45,7 +45,7 @@ plan, changes to that plan, and optional diagrams.
 
    The first fact that names a principle names the source of the set 1 time: "Architecture Principle #3 (the principle set of architecture-assess, `docs/frameworks.md`)".
 5. When `architecture:learn` stops with no ADR, show its line, keep the plain file, say that the ADR is not saved, and name `/architecture:setup`. Else show each ERROR, WARN and SKIP line of the checks that it reports.
-6. Run `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/session.py remove <session_id>`, also on no.
+6. Run `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/session.py remove <session_id>`, also on no.
 
 ## Result
 

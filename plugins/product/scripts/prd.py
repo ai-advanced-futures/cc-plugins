@@ -32,6 +32,9 @@ except ImportError:
     )
     sys.exit(2)
 
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the imports write no cache file into the plugin folder
+
 from bundle_files import LinkRefused  # noqa: E402
 from prdlib import DataError, UsageError  # noqa: E402
 from prdlib import check as check_mod  # noqa: E402
@@ -694,4 +697,6 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
+    import caller_folder
+    caller_folder.enter(2)
     sys.exit(main())

@@ -17,7 +17,11 @@ Human-zone baselines are computed for the heuristics tier only in v0.1.0;
 the hf/api tiers run without a baseline clause (spec §4). [inferred]"""
 import json
 import statistics
+import sys
 from pathlib import Path
+
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the imports write no cache file into the plugin folder
 
 import api_detectors
 import heuristics
@@ -245,6 +249,8 @@ def run(doc, run_dir, iteration, tiers, project_dir, decisions_path=None,
 
 
 if __name__ == "__main__":
+    import caller_folder
+    caller_folder.enter()
     import argparse
 
     # allow_abbrev=False: `--gate-error` must be an error, not a short form of `--gate-error-file`.

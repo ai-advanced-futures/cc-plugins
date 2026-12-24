@@ -62,7 +62,7 @@ The skill `data-strategy` runs the scripts and starts the helpers, in the main c
 
 ## Scripts
 
-Scripts do the scoring, so the helpers do not calculate the numbers. The skills run each one with `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/<file>.py <input.json> --out <output.json>`. The script writes the result to the output file and prints one line.
+Scripts do the scoring, so the helpers do not calculate the numbers. The skills run each one with `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/<file>.py <input.json> --out <output.json>`. The script writes the result to the output file and prints one line.
 
 | Script | Purpose |
 |--------|---------|

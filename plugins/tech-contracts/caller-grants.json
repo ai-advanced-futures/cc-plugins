@@ -2,7 +2,7 @@
   "schema": "plugin-caller-grants/1",
   "plugin": "tech-contracts",
   "grants": [
-    "Bash(uv run --quiet \"<plugin root>/scripts/tc_cli.py*)",
+    "Bash(uv run --quiet --directory \"<plugin root>\" \"<plugin root>/scripts/tc_cli.py*)",
     "Edit(/.tech-contracts/**)",
     "Edit(/.tech-contracts-tmp/**)",
     "Read(/<plugin root>/**)"

@@ -5,7 +5,7 @@ context: fork
 background: false
 user-invocable: false
 model: sonnet
-allowed-tools: Edit(/.aiml/**) Edit(/src/**) Edit(/requirements.txt) Read(/${CLAUDE_PLUGIN_ROOT}/scripts/metric_calculator.py) Read(/${CLAUDE_PLUGIN_ROOT}/scripts/data_validator.py) Read(/${CLAUDE_PLUGIN_ROOT}/scripts/_safe_input.py) Read(/${CLAUDE_PLUGIN_ROOT}/scripts/_out_path.py) mcp__context7__*
+allowed-tools: Edit(/.aiml/**) Edit(/src/**) Edit(/requirements.txt) Read(/${CLAUDE_PLUGIN_ROOT}/scripts/metric_calculator.py) Read(/${CLAUDE_PLUGIN_ROOT}/scripts/data_validator.py) Read(/${CLAUDE_PLUGIN_ROOT}/scripts/_safe_input.py) Read(/${CLAUDE_PLUGIN_ROOT}/scripts/_out_path.py) Read(/${CLAUDE_PLUGIN_ROOT}/scripts/caller_folder.py) mcp__context7__*
 disallowed-tools: Agent AskUserQuestion Artifact ArtifactCheck ArtifactComments ArtifactData Bash CronCreate CronDelete CronList CrossSessionMessage DesignSync EndConversation EnterPlanMode EnterWorktree ExitPlanMode ExitWorktree Glob Grep ListAgents ListMcpResourcesTool McpTaskCheck Monitor NotebookEdit PushNotification ReadMcpResourceDirTool ReadMcpResourceTool RemoteTrigger ReportFindings ScheduleWakeup SendFeedback SendMessage SendToProject SendToProjectContext Skill TaskCreate TaskGet TaskList TaskStop TaskUpdate TodoWrite WebFetch WebSearch Workflow
 ---
 
@@ -100,7 +100,7 @@ src/
 1. Read `spec.md`. Take the approach (LLM, ML or hybrid), the task type, the architecture, and the target metrics.
 2. Read `plan.md`. Take the phases, the data sources and preprocessing steps, the training configuration, and the evaluation criteria.
 3. Read `simulation-report.md` if it exists. Fix the findings under the headings `Critical` and `Important` in the code. Examples: a missing data check means `validator.py` calls all relevant checks. A missing early stop means an `EarlyStoppingCallback` in the trainer config. Missing checkpoints mean `save_strategy="epoch"` and `load_best_model_at_end=True`.
-4. Copy the 4 utility scripts into the project, before you write a file that imports them, in this order: `${CLAUDE_PLUGIN_ROOT}/scripts/_safe_input.py`, `${CLAUDE_PLUGIN_ROOT}/scripts/_out_path.py`, `${CLAUDE_PLUGIN_ROOT}/scripts/metric_calculator.py` and `${CLAUDE_PLUGIN_ROOT}/scripts/data_validator.py`. `Read` each file and `Write` it to `src/utils/` with the same name. The 2 validators import `_safe_input` and `_out_path` from their own folder.
+4. Copy the 5 utility scripts into the project, before you write a file that imports them, in this order: `${CLAUDE_PLUGIN_ROOT}/scripts/_safe_input.py`, `${CLAUDE_PLUGIN_ROOT}/scripts/_out_path.py`, `${CLAUDE_PLUGIN_ROOT}/scripts/caller_folder.py`, `${CLAUDE_PLUGIN_ROOT}/scripts/metric_calculator.py` and `${CLAUDE_PLUGIN_ROOT}/scripts/data_validator.py`. `Read` each file and `Write` it to `src/utils/` with the same name. The last 2 scripts import the first 3 from their own folder.
 5. Write each file of the structure, and `src/` with its folders.
 6. Write `requirements.txt` with the version ranges below. For hybrid, use both sets.
 7. Update `.aiml/handoff.json`.
@@ -154,7 +154,7 @@ Read `.aiml/handoff.json` if it exists. Keep its keys, add `"scaffold"` to `comp
 | Reads | `docs/aiml/plan.md` | AIML implementation plan (needed) |
 | Reads | `docs/aiml/simulation-report.md` | Simulation findings (optional) |
 | Reads | `.aiml/handoff.json` | Prior session state (optional) |
-| Reads | `${CLAUDE_PLUGIN_ROOT}/scripts/_safe_input.py`, `_out_path.py`, `metric_calculator.py`, `data_validator.py` | The 4 utility scripts to copy |
+| Reads | `${CLAUDE_PLUGIN_ROOT}/scripts/_safe_input.py`, `_out_path.py`, `caller_folder.py`, `metric_calculator.py`, `data_validator.py` | The 5 utility scripts to copy |
 | Writes | `src/` | Approach-dependent code structure, and the 4 copies in `src/utils/` |
 | Writes | `requirements.txt` | Dependencies with a major version limit |
 | Writes | `.aiml/handoff.json` | Updated handoff with `phase: "tune"` |

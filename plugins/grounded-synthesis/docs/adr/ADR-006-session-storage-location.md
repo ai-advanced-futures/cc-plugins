@@ -1,6 +1,6 @@
 # ADR-006 — Session folder in the home folder, with a 30-day sweep
 
-**Status:** Accepted
+**Status:** Accepted (amended 2026-12-24, PLAN-STORY-1384: the form of the command)
 
 ## Context
 
@@ -13,7 +13,7 @@ The session folder is `${GROUNDED_SYNTHESIS_HOME:-$HOME/.cache/grounded-synthesi
 The orchestrator runs this command in Step 1:
 
 ```
-uv run ${CLAUDE_PLUGIN_ROOT}/lib/session_paths.py --resolve --sweep-days 30
+uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/lib/session_paths.py --resolve --sweep-days 30
 ```
 
 With `--sweep-days N`, the script first deletes the session folders that are older than N days. With no session id, the script makes the uuid4, makes the new session folder, and prints the session id and the absolute path of the folder, so the agent runs no shell command to make a uuid. With a session id, it prints only the path. Without `--sweep-days`, it deletes nothing.

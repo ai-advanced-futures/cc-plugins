@@ -11,6 +11,7 @@ profile shipped with the plugin is config/default-profile.yaml (fallback).
 Validation is stdlib presence/type checking against the shape documented in
 config/voice-profile.schema.yaml — no jsonschema dependency."""
 import re
+import sys
 from pathlib import Path
 
 import yaml
@@ -91,8 +92,10 @@ def count_samples(paths: list[str]) -> list[tuple[str, int]]:
 
 
 if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the import writes no cache file into the plugin folder
+    import caller_folder
+    caller_folder.enter()
     import argparse
-    import sys
 
     if sys.argv[1:2] == ["samples"]:
         try:

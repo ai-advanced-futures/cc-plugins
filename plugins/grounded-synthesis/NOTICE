@@ -8,7 +8,7 @@ from it, with these changes:
   - The caller fields of the source repository are removed. The dispatch has 5
     fields.
   - The agents use qualified names and the Agent tool.
-  - The library scripts run with `uv run ${CLAUDE_PLUGIN_ROOT}/lib/<file>.py`,
+  - The library scripts run with `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/lib/<file>.py`,
     and each script has a PEP 723 header.
   - `lib/session_paths.py` deletes old session folders with `--sweep-days`.
   - The tests, the fixtures, and the documents are written again for this

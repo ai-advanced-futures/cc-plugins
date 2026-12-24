@@ -1,7 +1,7 @@
 ---
 description: Derives the system design from a folder of old specs. For each spec it finds the critical design facts that are true in the code of today, has an adversarial judge test each fact against the bar of this plugin, saves the facts that pass through system-design:learn, and writes a ledger that gives each spec its place. Use for "/system-design:derive", "derive the design from the specs", "move the specs into the system design", or before the removal of a specs folder.
 argument-hint: "<specs folder> [work folder] [--yes]"
-allowed-tools: Read, Write, Edit, Workflow, Agent, AskUserQuestion, Skill(system-design:learn), Bash(git rev-parse --show-toplevel), Bash(git ls-files *), Bash(git log *), Bash(uv run "${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py" --root * check), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py --root * check)
+allowed-tools: Read, Write, Edit, Workflow, Agent, AskUserQuestion, Skill(system-design:learn), Bash(git rev-parse --show-toplevel), Bash(git ls-files *), Bash(git log *), Bash(uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py" --root * check), Bash(uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py --root * check)
 ---
 
 # Derive the system design from a corpus of specs
@@ -43,7 +43,7 @@ and runs both checks.
    file name, else by the date of the last commit. Split them into batches of 6
    to 10 specs of 1 subsystem. Write the graph index and `batches.json` to the
    work folder, and run
-   `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py --root "<git root>" check`
+   `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py --root "<git root>" check`
    to record the warnings before the run.
 2. Plan the cost. Each batch takes 2 agents. When the arguments hold `--yes`,
    go on. Else use `AskUserQuestion` to show the count of specs, batches and

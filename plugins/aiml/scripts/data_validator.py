@@ -7,6 +7,7 @@ Dataset quality validation for ML projects.
 Grounded in: Géron Ch.2 (end-to-end ML project, data strategy),
              Iusztin & Labonne (data collection for LLMs)
 """
+import sys
 
 
 def validate_split_ratios(train: float, val: float, test: float,
@@ -80,7 +81,6 @@ def detect_leakage_risk(feature_names: list, target_name: str) -> dict:
 def main(argv=None):
     import argparse
     import os
-    import sys
     from pathlib import Path
 
     sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -253,4 +253,7 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the import writes no cache file into the plugin folder
+    import caller_folder
+    caller_folder.enter()
     main()

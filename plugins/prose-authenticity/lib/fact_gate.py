@@ -16,6 +16,7 @@ handoff.json's outputs.session_dir to find the real coverage file. Fixture
 copied verbatim; tests/unit/test_fact_gate.py is the cross-plugin
 doc-contract test."""
 import json
+import sys
 from pathlib import Path
 
 
@@ -60,6 +61,9 @@ def missing_fact_ids(coverage_path):
 
 
 if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the import writes no cache file into the plugin folder
+    import caller_folder
+    caller_folder.enter()
     import argparse
 
     ap = argparse.ArgumentParser(description="Coverage -> missing-fact list")

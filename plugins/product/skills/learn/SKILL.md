@@ -77,7 +77,7 @@ A finding that says something new is a new page.
 A new page goes through the script. Run one command for each page:
 
 ```bash
-uv run ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py new Capability \
+uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py new Capability \
   --title "Book a slot in under a minute" \
   --description "A customer books a free slot in less than one minute." \
   --link addresses=/needs/NEED-02.md \
@@ -117,7 +117,7 @@ On a new page, `--link <field>=<target>` writes the relationship. Give
 `--link` one time for each target. A target is a bundle-relative path that
 starts with `/`, as in `/personas/PERSONA-02.md`. For a relationship on an
 existing page, use
-`uv run ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py link <id> <field> <target>`.
+`uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py link <id> <field> <target>`.
 
 An Experience page gets one or more `--link describes=<target>`: the Capability
 or the Journey that the screen, the state, or the rule belongs to. A finding of
@@ -153,7 +153,7 @@ Run this command with the ID of each page that this session wrote or
 changed:
 
 ```bash
-uv run ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py drift --ids CAPABILITY-03 NEED-02 --write
+uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py drift --ids CAPABILITY-03 NEED-02 --write
 ```
 
 Read the exit code and stderr:
@@ -172,7 +172,7 @@ Read the exit code and stderr:
 Run this command, with one line of text that names the lens and each page
 that changed:
 
-    uv run ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py log Learn "[product](product.md) personas: NEED-04, NEED-05, PERSONA-02"
+    uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py log Learn "[product](product.md) personas: NEED-04, NEED-05, PERSONA-02"
 
 This writes one line under the `## <YYYY-MM-DD>` heading of today in UTC, of
 the form `* **Learn**: <text>, by <actor>, at <timestamp>`. The script adds
@@ -181,15 +181,15 @@ already there, because the log is append only.
 
 ## Both checks and the report
 
-1. Run `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py regen`.
-2. Run `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py check`. Call the
+1. Run `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py regen`.
+2. Run `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py check`. Call the
    `knowledge:checking` skill with the graphs `prd` and `roadmap`.
    Do not report success before both checks run, because a check that did
    not run proves nothing. Never report success while either one fails or
    returns `CHECKS: FAILED`, because the bundle is then in a state that the
    checks reject.
 3. When `prd.py` cannot make a change, edit the page directly, then write one
-   Report entry: `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py log Report "<operation> failed: <error>. I edited <page>: <edit>. Reason: <reason>."`
+   Report entry: `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py log Report "<operation> failed: <error>. I edited <page>: <edit>. Reason: <reason>."`
 4. Report each page, each Report entry, and each ERROR, WARN, and SKIP line.
 
    No person can answer when the session has no `AskUserQuestion` tool, when

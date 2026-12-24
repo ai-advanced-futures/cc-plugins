@@ -43,7 +43,7 @@ Ask the user for key business terms (one question at a time):
 Read the clause library for the contract_type from IntakeResult. Use every `required` and `recommended` clause as a checklist.
 
 ```bash
-uv run --quiet "${CLAUDE_PLUGIN_ROOT}/scripts/tc_cli.py" clause-library --type <contract_type>
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/scripts/tc_cli.py" clause-library --type <contract_type>
 ```
 
 #### Step 3: Generate Contract

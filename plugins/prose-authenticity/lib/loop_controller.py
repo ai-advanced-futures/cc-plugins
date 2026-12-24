@@ -20,7 +20,11 @@ Plateau rule: improvement < min_delta between consecutive SAME-TIER scores
 plateau test; the new tier re-baselines comparisons (spec §4).
 """
 import json
+import sys
 from pathlib import Path
+
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the imports write no cache file into the plugin folder
 
 from question_gate import EXEMPT_GENRES
 from verdicts import GATE_STATUSES
@@ -183,6 +187,8 @@ def load_state(path):
 
 
 if __name__ == "__main__":
+    import caller_folder
+    caller_folder.enter()
     import argparse
 
     import question_gate

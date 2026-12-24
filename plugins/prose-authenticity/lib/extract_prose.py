@@ -16,6 +16,7 @@ in structure to zone_parser.reassemble, so untouched code is byte-identical.
 """
 import json
 import re
+import sys
 from pathlib import Path
 
 # Triple-quoted string immediately after a def/class/module start = docstring.
@@ -158,6 +159,9 @@ def reassemble(original_path, run_dir, iteration, decisions_path=None):
 
 
 if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the import writes no cache file into the plugin folder
+    import caller_folder
+    caller_folder.enter()
     import argparse
 
     ap = argparse.ArgumentParser(description="Code prose extractor / reassembler")

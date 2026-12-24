@@ -59,6 +59,6 @@ The hook of the plugin runs both checks after each change of the bundle. To
 run them yourself:
 
 ```bash
-uv run <knowledge plugin>/scripts/knowledge_graph.py check --strict
-uv run <knowledge plugin>/scripts/knowledge.py check --strict
+uv run --quiet --directory <knowledge plugin> <knowledge plugin>/scripts/knowledge_graph.py --root <git root> check --strict
+uv run --quiet --directory <knowledge plugin> <knowledge plugin>/scripts/knowledge.py check --strict --root <git root>
 ```

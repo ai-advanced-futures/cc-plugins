@@ -2,8 +2,8 @@
 build_test_pdf.py — Render tests/fixtures/sample_transcript.md to
 tests/fixtures/sample_transcript.pdf using pypdf.
 
-Usage (from repo root or plugin directory):
-    uv run python3 plugins/grounded-synthesis/scripts/build_test_pdf.py
+Usage (<P> is the full path of the plugin folder):
+    uv run --quiet --directory <P> --no-project --with pypdf <P>/scripts/build_test_pdf.py
 
 The PDF uses Helvetica (a standard Type1 font available in all PDF viewers).
 Text is split into lines and paginated at PAGE_HEIGHT - 2*MARGIN.

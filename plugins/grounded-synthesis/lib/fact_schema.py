@@ -25,7 +25,7 @@ Fact file schema (BUILD_PLAN §2.5.1):
     "extraction_notes": "<string>"                -- optional; required, not empty, when facts is empty
   }
 
-CLI mode: uv run ${CLAUDE_PLUGIN_ROOT}/lib/fact_schema.py --validate-session <dir>
+CLI mode: uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/lib/fact_schema.py --validate-session <dir>
   Scans all source-*-facts.json files in <dir>, sorted by source index.
   Prints to stdout:
     {"valid": [0, 3], "empty": [{"index": 2, "notes": "..."}], "invalid": [{"index": 1, "error": "..."}]}
@@ -48,9 +48,12 @@ from pathlib import Path
 import jsonschema
 
 # When imported as part of the uv/pytest workspace, lib.constants is on sys.path.
-# When executed as __main__ via `uv run ${CLAUDE_PLUGIN_ROOT}/lib/fact_schema.py`, the plugin
+# When executed as __main__ via `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/lib/fact_schema.py`, the plugin
 # root directory may not be on sys.path yet — add it before the import.
 if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the imports write no cache file into the plugin folder
+    import caller_folder
+    caller_folder.enter()
     _plugin_root = Path(__file__).resolve().parent.parent
     if str(_plugin_root) not in sys.path:
         sys.path.insert(0, str(_plugin_root))

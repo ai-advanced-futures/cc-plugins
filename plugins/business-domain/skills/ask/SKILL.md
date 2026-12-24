@@ -1,7 +1,7 @@
 ---
 description: Answer a question about the domain model from the ddd bundle only. Uses the shared local evidence reader, checks aliases and status, and cites each page. Use for "what does X mean in context Y", "which contexts use X", "what emits OrderPlaced", and before a change to a domain boundary.
 argument-hint: "<question>"
-allowed-tools: Read, Grep, Glob, Skill(knowledge:ask), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/ddd.py regen --check), Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/ddd.py regen --check)
+allowed-tools: Read, Grep, Glob, Skill(knowledge:ask), Bash(uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/ddd.py regen --check), Bash(python3 ${CLAUDE_PLUGIN_ROOT}/scripts/ddd.py regen --check)
 ---
 
 # Ask: answer from the domain bundle
@@ -17,7 +17,7 @@ domain bundle. Run `/business-domain:setup` first." Then stop. Its `dir` is `<di
 
 Before a page read or shared search, run the read-only drift check:
 
-    uv run ${CLAUDE_PLUGIN_ROOT}/scripts/ddd.py regen --check
+    uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/ddd.py regen --check
 
 If `uv` is not installed, run `python3` with the same path.
 
@@ -35,8 +35,8 @@ If `uv` is not installed, run `python3` with the same path.
 
 Separate repair commands, only after approval outside this lookup:
 
-    uv run ${CLAUDE_PLUGIN_ROOT}/scripts/ddd.py regen
-    uv run ${CLAUDE_PLUGIN_ROOT}/scripts/ddd.py check
+    uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/ddd.py regen
+    uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/ddd.py check
 
 Use `python3` if `uv` is absent. Report the files that repair rewrites and each `ERROR:`
 line. A failed repair is not a successful lookup. Version 2.0 stops on drift instead

@@ -164,8 +164,8 @@ the input is wrong. `--strict` makes each warning an error.
 
 After the last page write, each skill that writes runs:
 
-    uv run ${CLAUDE_PLUGIN_ROOT}/scripts/ddd.py regen
-    uv run ${CLAUDE_PLUGIN_ROOT}/scripts/ddd.py check
+    uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/ddd.py regen
+    uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/ddd.py check
 
 If `uv` is not installed, the skill runs `python3` with the same path. If a command gives an
 exit code that is not 0, the skill stops, shows the output, and does not report success. The

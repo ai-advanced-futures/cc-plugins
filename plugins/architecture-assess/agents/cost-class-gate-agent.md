@@ -6,7 +6,7 @@ audience: internal
 tools:
   - Read
   - Write
-  - Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/cost_class_emitter.py *)
+  - Bash(uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/cost_class_emitter.py *)
   - Bash(date -u *)
 ---
 
@@ -53,7 +53,7 @@ The readout carries no layer signal, so the layer comes from the dispatch.
    Write each value in single quotes, and write each `'` in a value as `'\''`. Run this command on its own, with no other command, no `cd`, no `mkdir` and no `echo` in the same call. The emitter makes the `.architecture/` folder itself.
 
    ```bash
-   uv run ${CLAUDE_PLUGIN_ROOT}/scripts/cost_class_emitter.py --readout '<path>' --ai-stack-layer <layer> --ai-stack-layer-basis '<basis>' --feature-id '<id>'
+   uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/cost_class_emitter.py --readout '<path>' --ai-stack-layer <layer> --ai-stack-layer-basis '<basis>' --feature-id '<id>'
    ```
    Exit 1 = bad input (report it); exit 2 = output write failure or a bad argument (report it); exit 0 = success.
    **On non-zero exit (exit 1 or exit 2):** report the error instead of a silent stop, because the skill reads the status file. Write `.architecture/cost-class-handoff.json` with `{"status": "error", "reason": "<brief stderr summary>", "produced_at": "<time>"}` and THEN emit `DONE: cost-class-gate-agent` as your final line. This mirrors the BLOCKED path above — the skill always receives a handoff + DONE, regardless of emitter outcome.

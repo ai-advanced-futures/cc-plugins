@@ -10,7 +10,8 @@ root directory. The root is the current directory; --root changes it. The
 script never finds the root from its own file location: it ships inside the
 plugin and runs against a different repository.
 
-Exit codes: 0 success, 1 an error in the bundle data, 2 wrong input.
+Exit codes: 0 success, 1 an error in the bundle data, 2 wrong input
+or an unknown caller folder.
 """
 import argparse
 import sys
@@ -26,6 +27,9 @@ except ImportError:
     print("ERROR: the pyyaml package is missing. Run this script with "
           "`uv run`, or install it: pip install pyyaml", file=sys.stderr)
     sys.exit(2)
+
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the imports write no cache file into the plugin folder
 
 from bundle_files import LinkRefused  # noqa: E402
 from dddlib import DataError, UsageError  # noqa: E402
@@ -258,4 +262,6 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
+    import caller_folder
+    caller_folder.enter(2)
     sys.exit(main())

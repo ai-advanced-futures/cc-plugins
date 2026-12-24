@@ -1,7 +1,7 @@
 ---
 description: Guides architecture discovery from scratch, organization guidance, or an existing application. Reviews evidence, asks one question at a time, records accepted decisions through architecture:learn, and keeps deferred choices separate. Use for "/architecture:explore", "discover the architecture", "help me choose the architecture", or "resume architecture discovery".
 argument-hint: "[area | source | changed requirement]"
-allowed-tools: Read, AskUserQuestion, WebFetch, Skill(knowledge:ask), Skill(architecture:learn), Skill(architecture:amending-adrs), Skill(architecture:saving-deferred), Bash(find *), Bash(grep *), Bash(git rev-parse *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/adr.py *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/templates/verbatim/scripts/adr_migrate.py *)
+allowed-tools: Read, AskUserQuestion, WebFetch, Skill(knowledge:ask), Skill(architecture:learn), Skill(architecture:amending-adrs), Skill(architecture:saving-deferred), Bash(find *), Bash(grep *), Bash(git rev-parse *), Bash(uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/adr.py *), Bash(uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/templates/verbatim/scripts/adr_migrate.py *)
 ---
 
 # Explore architecture
@@ -32,7 +32,7 @@ areas and sources. Find unknown paths with `find` and search with `grep -n -E` t
 Bash, using POSIX patterns. Read known paths with Read. Read the map:
 
 ```bash
-$ uv run ${CLAUDE_PLUGIN_ROOT}/scripts/adr.py --root ROOT map
+$ uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/adr.py --root ROOT map
 ```
 
 `map` returns JSON without a `--json` flag. A failed read gives no usable coverage;
@@ -77,7 +77,7 @@ The `/architecture:migrate` route updates lifecycle metadata; use this preview f
 body-header conversion instead:
 
 ```bash
-$ uv run ${CLAUDE_PLUGIN_ROOT}/templates/verbatim/scripts/adr_migrate.py --repo-root ROOT --frontmatter --dry-run
+$ uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/templates/verbatim/scripts/adr_migrate.py --repo-root ROOT --frontmatter --dry-run
 ```
 
 Show the preview: it can include multiple legacy records. Only after the person approves
@@ -86,7 +86,7 @@ the confirmed mapping. Leave conversion out of a map read, because a read must p
 the records. Save a confirmed mapping through the save code:
 
 ```bash
-$ uv run ${CLAUDE_PLUGIN_ROOT}/scripts/adr.py --root ROOT set ADR_FILE map_area=AREA
+$ uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/adr.py --root ROOT set ADR_FILE map_area=AREA
 ```
 
 Replace `ADR_FILE` with the existing record and `AREA` with the confirmed area. If the
@@ -101,9 +101,9 @@ and `deployment`. Persist only an explicit selection. Use `--set` with one or mo
 person's request:
 
 ```bash
-$ uv run ${CLAUDE_PLUGIN_ROOT}/scripts/adr.py --root ROOT required-areas --set quality data
-$ uv run ${CLAUDE_PLUGIN_ROOT}/scripts/adr.py --root ROOT required-areas --none
-$ uv run ${CLAUDE_PLUGIN_ROOT}/scripts/adr.py --root ROOT required-areas --clear
+$ uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/adr.py --root ROOT required-areas --set quality data
+$ uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/adr.py --root ROOT required-areas --none
+$ uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/adr.py --root ROOT required-areas --clear
 ```
 
 Read [the selected area checklist](resources/areas.md) when recommending or exploring an

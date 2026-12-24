@@ -8,7 +8,8 @@ A separate check from the AI-detection tiers and from the STE checker. Those
 measure how prose reads; this measures whether it is correct. The three never
 share a scale. See ADR-010, which cites ADR-006 as its precedent.
 
-Exit codes: 0 pass / 1 warn / 2 fail / 3 usage-or-operational error. 1 is
+Exit codes: 0 pass / 1 warn / 2 fail / 3 usage-or-operational error (also an
+unknown caller folder). 1 is
 defined but unreachable in v0.4.0 — no rule emits WARN.
 """
 import argparse
@@ -22,10 +23,13 @@ try:
 except ImportError as exc:  # pragma: no cover - environment guard
     raise SystemExit(
         "correctness_checker needs PyYAML. Start it with:\n"
-        "    uv run ${CLAUDE_PLUGIN_ROOT}/lib/correctness_checker.py <document>\n"
+        "    uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/lib/correctness_checker.py <document>\n"
         "or install PyYAML with:\n"
         "    pip install -r requirements-dev.txt"
     ) from exc
+
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the imports write no cache file into the plugin folder
 
 import out_path
 import prose_spans
@@ -482,4 +486,6 @@ def main(argv=None):
 
 
 if __name__ == "__main__":  # pragma: no cover
+    import caller_folder
+    caller_folder.enter(3)
     sys.exit(main())

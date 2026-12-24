@@ -47,7 +47,7 @@ Read these three files, in this order:
 
 Run this command:
 
-    uv run ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py migrate --scan
+    uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py migrate --scan
 
 The scan reads the v3 files and writes nothing. Show the full report to the
 user.
@@ -108,11 +108,11 @@ Show them to the user: step 7 acts on the long blocks.
 
 Run this command:
 
-    uv run ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py migrate --map <file> --dry-run
+    uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py migrate --map <file> --dry-run
 
 With no map, run:
 
-    uv run ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py migrate --dry-run
+    uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py migrate --dry-run
 
 The dry run builds the tree in a temporary directory, runs the five
 assertions, deletes the tree, and changes nothing in the repository. Show the
@@ -125,7 +125,7 @@ commit first.
 
 Run this command:
 
-    uv run ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py migrate --map <file>
+    uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py migrate --map <file>
 
 The run moves the tree into `docs/product/` and archives the two v3 files as
 `docs/product/archive/prd-v3.md` and `docs/product/archive/roadmap-v3.md`.
@@ -160,7 +160,7 @@ change before you write the next group:
 
 Run this command:
 
-    uv run ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py migrate --finish
+    uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py migrate --finish
 
 It stores a hash for each trace that was not drifted, writes `drifted` for each
 trace that was, runs `prd.py regen`, and adds a **Migrate** line to both logs.
@@ -170,7 +170,7 @@ Exit code 0 means that the command stored the hashes. It is not a clean
 verdict. The command prints the findings of the checker. Read each finding,
 fix it with the user, and then run:
 
-    uv run ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py check
+    uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py check
 
 Repeat until `prd.py check` exits 0. Do not report success before it does,
 because until then the bundle is in a state that the checks reject.

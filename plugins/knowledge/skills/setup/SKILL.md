@@ -28,7 +28,7 @@ each Bash call.
 1. Show the items that move (`docs/wiki/AGENTS.md`, `docs/wiki/bundle/`,
    `docs/wiki/raw/`) and the new place `docs/knowledge/`. Ask one question:
    "Move the graph to docs/knowledge/?"
-2. After a yes, run `uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge_graph.py" --root "<git root>" move --to docs/knowledge/`. When it exits 1 or 2, show
+2. After a yes, run `uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge_graph.py" --root "<git root>" move --to docs/knowledge/`. When it exits 1 or 2, show
    the output and stop, because Step 3 and Step 5 need a finished move. Else, search the
    repository for `docs/wiki/` and show each file that still names it. Then do
    Step 3. Step 3 ends with Step 5, which writes the router block with the new
@@ -39,7 +39,7 @@ each Bash call.
 ## Step 2: migrate an old wiki
 
 1. Read `container` in `.claude/wiki.json`. The bundle is `<container>bundle/`.
-2. Run `uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge_graph.py" --root "<git root>" upgrade`. It back-fills `generated`, adds `log.md`, runs `regen`,
+2. Run `uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge_graph.py" --root "<git root>" upgrade`. It back-fills `generated`, adds `log.md`, runs `regen`,
    writes `manifest.md` and the registry entry `knowledge`, and writes one
    Upgrade entry in the log (`log/`). When it exits 1 or 2, stop and show the output.
 3. Show this list and ask one question: "Delete these old files?"
@@ -49,7 +49,7 @@ each Bash call.
    - `<container>tests/` and `<container>requirements.txt`
    Delete them only after a yes. When the project CI runs the old scripts,
    tell the person to change the CI to
-   `uv run "<knowledge plugin>/scripts/knowledge.py" check --strict`, or to
+   `uv run --quiet --directory "<knowledge plugin>" "<knowledge plugin>/scripts/knowledge.py" check --strict --root "<git root>"`, or to
    answer no and keep the copies.
 4. Write `AGENTS.md` again from `${CLAUDE_PLUGIN_ROOT}/templates/rendered/AGENTS.md`
    (the same yes), with the tokens of Step 4.
@@ -60,7 +60,7 @@ each Bash call.
 
 ## Step 3: already set up
 
-Run `uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge_graph.py" --root "<git root>" upgrade`. It prints "the bundle is on the standard: nothing to
+Run `uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge_graph.py" --root "<git root>" upgrade`. It prints "the bundle is on the standard: nothing to
 change" when no change is necessary. Then do Step 5.
 
 ## Step 4: a new graph
@@ -93,7 +93,7 @@ sed -e "s|{{CONTAINER}}|<container>|g" "${CLAUDE_PLUGIN_ROOT}/templates/claude-m
 
 ## Step 6: both checks and the receipt
 
-Run `uv run "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py" --root "<git root>" eol`
+Run `uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/scripts/knowledge.py" --root "<git root>" eol`
 for each case (new, migrated, upgraded). It rewrites each CRLF file of the local
 bundles to LF and adds `eol=lf` lines to `.gitattributes`. Keep its lines for the
 receipt.

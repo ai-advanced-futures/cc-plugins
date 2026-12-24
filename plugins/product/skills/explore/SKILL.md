@@ -33,7 +33,7 @@ has no bundle. Bootstrap it:
    product. Use one `AskUserQuestion`. Free text through "Other" is fine.
 2. Run this command:
 
-        uv run ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py init --title "<name>" --description "<one sentence>"
+        uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py init --title "<name>" --description "<one sentence>"
 
    If `uv` is not installed, run `python3` with the same path. Run the command
    with the target repository as the current directory.
@@ -62,7 +62,7 @@ Read these files, in this order:
 
 Do not read every file of a directory, because a large bundle fills the
 context. Open a page only when a question of this session needs that page. For a question about the whole graph, run
-`uv run ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py list`.
+`uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py list`.
 
 If `product.md` has no `lenses` map, or the map does not parse, derive the
 status of each lens from the indexes: a lens whose directory index holds a

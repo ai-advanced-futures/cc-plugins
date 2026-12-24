@@ -16,8 +16,12 @@ fail-closed about an argument it was never handed.
 
 import hashlib
 import re
+import sys
 import unicodedata
 from pathlib import Path
+
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the imports write no cache file into the plugin folder
 
 from verdicts import GATE_STATUSES  # dependency points question_gate -> verdicts
 
@@ -317,6 +321,8 @@ def evaluate(candidates, adjudication, genre_override=None,
 
 
 if __name__ == "__main__":
+    import caller_folder
+    caller_folder.enter()
     import argparse
     import json
     from pathlib import Path as _Path

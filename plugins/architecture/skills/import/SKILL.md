@@ -16,7 +16,7 @@ is only for the files that the person saw in the report.
 1. Run the report, and show it in full. It writes nothing in the repository:
 
    ```bash
-   uv run "${CLAUDE_PLUGIN_ROOT}/scripts/adr.py" --root "$(git rev-parse --show-toplevel)" import
+   uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/scripts/adr.py" --root "$(git rev-parse --show-toplevel)" import
    ```
 
    Add `--dir <folder>` when a corpus folder was given. Exit 0 means that the apply can run. Exit 1

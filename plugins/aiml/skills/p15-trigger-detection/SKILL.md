@@ -1,7 +1,7 @@
 ---
 name: p15-trigger-detection
 description: Use when you have amplifier and quality telemetry (an amplifier-telemetry-input.json file) and need to detect Pattern P15 trigger events (a cost-rate breach, a quality-floor breach, or both). Produces .aiml/p15-trigger-event.json for the gtm and pricing plugins.
-allowed-tools: Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/p15_trigger_emitter.py *) Skill(aiml:p15-trigger-detector-agent)
+allowed-tools: Bash(uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/p15_trigger_emitter.py *) Skill(aiml:p15-trigger-detector-agent)
 ---
 
 # /aiml:p15-trigger-detection
@@ -24,7 +24,7 @@ Detects Pattern P15 trigger events from telemetry.
 1. Read the options in the argument text. If there is no `--input`, ask the person for the path with `AskUserQuestion`.
 2. Run the emitter first, before you start any helper. Run this command on its own, with no other command and no echo. Put each value in single quotes, and write each `'` inside a value as `'\''`. Leave out an option that has no value. The emitter checks the input file, so check it with no other command, because the grant allows this script only, and a session refuses any other command. The Bash tool reports a non-zero exit code.
 
-   `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/p15_trigger_emitter.py --input '<input_path>' [--history '<history_path>'] [--threshold-pct '<N>'] [--cap-pct '<N>'] [--quality-floor-target '<metric_id=value>' ...] --output .aiml/p15-trigger-event.json`
+   `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/p15_trigger_emitter.py --input '<input_path>' [--history '<history_path>'] [--threshold-pct '<N>'] [--cap-pct '<N>'] [--quality-floor-target '<metric_id=value>' ...] --output .aiml/p15-trigger-event.json`
 
 3. If the exit code is not 0, show the lines on standard error to the person. Start no helper, write no file, and stop.
 4. Start `aiml:p15-trigger-detector-agent` with the `Skill` tool. Wait for it to end. The args give the field `output_path`: `.aiml/p15-trigger-event.json`.
@@ -46,4 +46,4 @@ Reads an `amplifier-telemetry-input.json` v1.1.0 file (cost amplifiers, optional
 
 ## Helper
 
-`p15-trigger-detector-agent` (haiku, deterministic). It has no `Bash` tool. This skill runs `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/p15_trigger_emitter.py` (step 2); the helper reads the output and writes the handoff. `uv` must be installed.
+`p15-trigger-detector-agent` (haiku, deterministic). It has no `Bash` tool. This skill runs `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/p15_trigger_emitter.py` (step 2); the helper reads the output and writes the handoff. `uv` must be installed.

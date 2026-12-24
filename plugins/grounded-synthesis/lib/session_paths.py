@@ -117,7 +117,10 @@ def sweep_old_sessions(days: int = 30) -> int:
 
 
 if __name__ == "__main__":
-    # CLI mode: uv run ${CLAUDE_PLUGIN_ROOT}/lib/session_paths.py --resolve [<session_id>] [--sweep-days N]
+    sys.dont_write_bytecode = True  # the import writes no cache file into the plugin folder
+    import caller_folder
+    caller_folder.enter()
+    # CLI mode: uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/lib/session_paths.py --resolve [<session_id>] [--sweep-days N]
     # With --sweep-days, first delete session folders older than N days.
     # Then make the session folder. With a session id, print its absolute path to stdout.
     # With no session id, make a new uuid4, and print the lines `session_id: <uuid4>` and

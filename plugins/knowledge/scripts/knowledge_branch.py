@@ -58,8 +58,8 @@ In a checkout whose HEAD still tracks lane files (before the migration is merged
 `stop` do nothing, and `save` refuses. Each hook exits 0 and reads the registry before any git
 call, so a project with no branch pays no git call and no fetch.
 Each command except `session`, `sync` and `stop` prints 1 JSON line. Exit 0: done. Exit 1: the
-content was refused; correct it and save again. Exit 2: bad arguments, or a storage or a checkout
-that the command does not fit. Exit 3: a command of the run failed (git, the regen, a check that
+content was refused; correct it and save again. Exit 2: bad arguments, an unknown caller
+folder (1 line on stderr, no JSON), or a storage or a checkout that the command does not fit. Exit 3: a command of the run failed (git, the regen, a check that
 cannot run, the branch moved in each try). Tests: `tests/test_knowledge_branch.py`.
 END NOTES
 """
@@ -766,4 +766,7 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the import writes no cache file into the plugin folder
+    import caller_folder
+    caller_folder.enter(2)
     sys.exit(main())

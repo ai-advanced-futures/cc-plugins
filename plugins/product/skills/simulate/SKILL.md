@@ -62,7 +62,7 @@ capability does, so the index alone is enough to choose the next capability.
 
 In `--decide autonomously` mode, run this command one time:
 
-    uv run ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py stage
+    uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py stage
 
 Each line gives a capability ID, its stage, and the done or released work item that makes
 it mature:
@@ -83,7 +83,7 @@ Walk the capabilities one capability at a time:
 
 Do not read every file of a directory, because a large bundle fills the
 context. For a question about the whole graph,
-run `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py list`. If `uv` is not
+run `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py list`. If `uv` is not
 installed, run `python3` with the same path.
 
 ## Step 2: open the one capability page

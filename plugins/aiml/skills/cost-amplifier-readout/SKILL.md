@@ -1,7 +1,7 @@
 ---
 name: cost-amplifier-readout
 description: Use when you have measured P75 and P95 multipliers for each cost amplifier from production (Datadog, Grafana, wandb, Trackio or manual logs). Produces .aiml/cost-amplifier-readout.json in telemetry-enriched mode from an amplifier-telemetry-input.json file.
-allowed-tools: Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/cost_amplifier_readout_emitter.py *) Skill(aiml:cost-amplifier-readout-agent)
+allowed-tools: Bash(uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/cost_amplifier_readout_emitter.py *) Skill(aiml:cost-amplifier-readout-agent)
 ---
 
 # /aiml:cost-amplifier-readout
@@ -23,7 +23,7 @@ Use it when you have **measured** per-amplifier P75 and P95 multipliers from you
 1. Read the path in the argument text. If there is none, ask the person for the path with `AskUserQuestion`.
 2. Run the emitter first, before you start any helper. Run this command on its own, with no other command and no echo. Put the path in single quotes, and write each `'` inside the path as `'\''`. The emitter checks the input file, so check it with no other command, because the grant allows this script only, and a session refuses any other command. The Bash tool reports a non-zero exit code.
 
-   `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/cost_amplifier_readout_emitter.py --input '<input_path>' --out .aiml/cost-amplifier-readout.json --verbose`
+   `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/cost_amplifier_readout_emitter.py --input '<input_path>' --out .aiml/cost-amplifier-readout.json --verbose`
 
 3. If the exit code is not 0, show the lines on standard error to the person. Start no helper, write no file, and stop.
 4. Start `aiml:cost-amplifier-readout-agent` with the `Skill` tool. Wait for it to end. The args give the field `output_path`: `.aiml/cost-amplifier-readout.json`.
@@ -46,7 +46,7 @@ See `schemas/amplifier-telemetry-input.schema.json` in the plugin folder. A smal
 
 ## Helper
 
-`cost-amplifier-readout-agent` (haiku, deterministic). It has no `Bash` tool. This skill runs `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/cost_amplifier_readout_emitter.py` (step 2); the helper reads the output and writes the handoff. `uv` must be installed.
+`cost-amplifier-readout-agent` (haiku, deterministic). It has no `Bash` tool. This skill runs `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/cost_amplifier_readout_emitter.py` (step 2); the helper reads the output and writes the handoff. `uv` must be installed.
 
 ## Related
 

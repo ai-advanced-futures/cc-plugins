@@ -13,7 +13,7 @@ with these changes:
     3 deliverables.
   - The skills have the names of their folders, and the commands are removed.
     The agents have qualified names and are started with the Agent tool.
-  - The scoring scripts run with `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/<file>.py`
+  - The scoring scripts run with `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/<file>.py`
     and each script has a PEP 723 header and a command line.
   - The agents read `docs/frameworks.md` and `docs/intake.md` from the plugin
     folder.

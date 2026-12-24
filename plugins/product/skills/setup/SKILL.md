@@ -36,7 +36,7 @@ copy becomes a second source of truth.
 If `docs/product/prd/index.md` is present, the bundles exist. Run this
 command:
 
-    uv run ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py upgrade
+    uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py upgrade
 
 It back-fills `generated`, adds `log.md`, runs `regen`, and writes the
 manifest of each bundle and the registry entries `prd` and `roadmap`. New
@@ -54,7 +54,7 @@ If the file is absent, and `docs/product/` holds no v3 PRD file, bootstrap:
    `CLAUDE.md`, and give the user one way to decline it.
 2. Run this command:
 
-        uv run ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py init --title "<name>" --description "<one sentence>"
+        uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py init --title "<name>" --description "<one sentence>"
 
    If `uv` is not installed, run `python3` with the same path.
 3. The command prints each path that it wrote: the pages, the indexes, the

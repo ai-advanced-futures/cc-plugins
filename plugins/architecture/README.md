@@ -300,11 +300,11 @@ The save-code commands use the plugin-owned script. Replace `PLUGIN_ROOT` and `R
 the plugin and target repository folders:
 
 ```bash
-$ uv run PLUGIN_ROOT/scripts/adr.py --root REPO map
-$ uv run PLUGIN_ROOT/scripts/adr.py --root REPO pages --lifecycle accepted
-$ uv run PLUGIN_ROOT/scripts/adr.py --root REPO required-areas --set quality data
-$ uv run PLUGIN_ROOT/scripts/adr.py --root REPO required-areas --none
-$ uv run PLUGIN_ROOT/scripts/adr.py --root REPO required-areas --clear
+$ uv run --quiet --directory PLUGIN_ROOT PLUGIN_ROOT/scripts/adr.py --root REPO map
+$ uv run --quiet --directory PLUGIN_ROOT PLUGIN_ROOT/scripts/adr.py --root REPO pages --lifecycle accepted
+$ uv run --quiet --directory PLUGIN_ROOT PLUGIN_ROOT/scripts/adr.py --root REPO required-areas --set quality data
+$ uv run --quiet --directory PLUGIN_ROOT PLUGIN_ROOT/scripts/adr.py --root REPO required-areas --none
+$ uv run --quiet --directory PLUGIN_ROOT PLUGIN_ROOT/scripts/adr.py --root REPO required-areas --clear
 ```
 
 `map` returns JSON with `version`, `required_areas`, `ready`, `areas`, and `unmapped`.

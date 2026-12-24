@@ -134,7 +134,7 @@ The folder `scripts/` holds math and validation helpers and the helpers of the t
 Example:
 
 ```
-uv run scripts/metric_calculator.py confusion --tp 95 --tn 90 --fp 5 --fn 5
+uv run --quiet --directory <plugin folder> <plugin folder>/scripts/metric_calculator.py confusion --tp 95 --tn 90 --fp 5 --fn 5
 ```
 
 ## Optional tools

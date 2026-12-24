@@ -36,7 +36,7 @@ Run each shell command on its own, with no `$(...)`, variable, pipe, `&&` or `;`
 Run this command. It deletes session folders older than 30 days, makes a new `session_id` (uuid4) and the session folder, and prints the 2 lines `session_id: <uuid4>` and `session_dir: <absolute path>`. Do not make a uuid yourself:
 
 ```bash
-uv run ${CLAUDE_PLUGIN_ROOT}/lib/session_paths.py --resolve --sweep-days 30
+uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/lib/session_paths.py --resolve --sweep-days 30
 ```
 
 Clamp `key_facts_per_source` to `FACTS_PER_SOURCE_BOUNDS` of `lib/constants.py` (`[8, 20]`). If you clamp it, print a one-line notice. Then write `session.json` in that folder with `{session_id, draft_path, source_paths, session_dir, started_at, key_facts_per_source}`. `key_facts_per_source` is the clamped value.
@@ -46,7 +46,7 @@ Clamp `key_facts_per_source` to `FACTS_PER_SOURCE_BOUNDS` of `lib/constants.py` 
 Run this command for each source:
 
 ```bash
-uv run ${CLAUDE_PLUGIN_ROOT}/lib/source_loader.py --validate '{source_path}'
+uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/lib/source_loader.py --validate '{source_path}'
 ```
 
 Add each source that is not OK to the `sources_skipped` array of `session.json` as `{"path": "<source_path>", "reason": "<validation error>"}`. Dispatch only the sources that are OK.
@@ -60,7 +60,7 @@ In ONE message, make one `Agent` call for each valid source with `subagent_type:
 ### Step 4 — Validate the fact files
 
 ```bash
-uv run ${CLAUDE_PLUGIN_ROOT}/lib/fact_schema.py --validate-session '{session_dir_absolute}'
+uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/lib/fact_schema.py --validate-session '{session_dir_absolute}'
 ```
 
 Read the JSON from stdout. It has 3 arrays: `valid` (files with 1 fact or more), `empty` (good files with 0 facts: the source makes no claim) and `invalid` (malformed files).
@@ -76,7 +76,7 @@ In ONE message, make one `Agent` call for each index in the `valid` array of Ste
 ### Step 6 — Assemble the report
 
 ```bash
-uv run ${CLAUDE_PLUGIN_ROOT}/lib/gap_report.py --session '{session_dir_absolute}' --output '{output_path}' --emit-handoff
+uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/lib/gap_report.py --session '{session_dir_absolute}' --output '{output_path}' --emit-handoff
 ```
 
 If `output_dir_override` is set, add `--output-dir-override '{output_dir_override}'`.

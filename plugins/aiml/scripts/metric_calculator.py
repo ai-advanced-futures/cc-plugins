@@ -6,6 +6,7 @@
 ML evaluation metric calculations.
 Grounded in: Géron Ch.3 (precision, recall, F1, ROC/AUC)
 """
+import sys
 
 
 def precision(tp: float, fp: float) -> float:
@@ -58,7 +59,6 @@ def roc_auc_estimate(tpr_fpr_pairs: list) -> float:
 def main(argv=None):
     import argparse
     import os
-    import sys
     from pathlib import Path
 
     sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -182,4 +182,7 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the import writes no cache file into the plugin folder
+    import caller_folder
+    caller_folder.enter()
     main()

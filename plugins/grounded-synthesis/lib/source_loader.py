@@ -8,9 +8,9 @@ source_loader.py — Load and validate source files for grounded-synthesis.
 Used by: grounded-synthesis-orchestrator (via Bash CLI mode)
 Replaces logic that would otherwise live in orchestrator agent prose.
 
-CLI mode: uv run ${CLAUDE_PLUGIN_ROOT}/lib/source_loader.py --validate <path>
+CLI mode: uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/lib/source_loader.py --validate <path>
   Returns JSON-serialized SourceLoadResult to stdout.
-  Exit 0 on status="ok", exit 1 on any non-ok status.
+  Exit 0 on status="ok", exit 1 on any non-ok status, exit 2 on an unknown caller folder.
 """
 
 from __future__ import annotations
@@ -23,10 +23,13 @@ from pathlib import Path
 from typing import Literal
 
 # Ensure plugin root is on sys.path for CLI invocation (pytest sets pythonpath=. via pytest.ini;
-# CLI invocation via `uv run ${CLAUDE_PLUGIN_ROOT}/lib/source_loader.py` may not have the plugin root on path).
+# CLI invocation via `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/lib/source_loader.py` may not have the plugin root on path).
 _plugin_root = Path(__file__).resolve().parent.parent
 if str(_plugin_root) not in sys.path:
     sys.path.insert(0, str(_plugin_root))
+
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the imports write no cache file into the plugin folder
 
 from lib.constants import ALLOWED_EXTENSIONS, MAX_SOURCE_TOKENS  # noqa: E402
 
@@ -246,9 +249,8 @@ def _load_pdf(path: str, source_type: str) -> SourceLoadResult:
 
 
 if __name__ == "__main__":
-    # CLI mode: python3 lib/source_loader.py --validate <path>
-    # Returns JSON-serialized SourceLoadResult to stdout.
-    # Exit 0 on status="ok", exit 1 on any non-ok status.
+    import caller_folder
+    caller_folder.enter(2)
     parser = argparse.ArgumentParser(description="Validate a source file for grounded-synthesis.")
     parser.add_argument("--validate", required=True, metavar="PATH", help="Path to the source file.")
     args = parser.parse_args()

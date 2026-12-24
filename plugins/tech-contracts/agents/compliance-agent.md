@@ -59,7 +59,7 @@ The deterministic `compliance_checker.py` results are always the baseline. Fresh
 ### Step 1: Map Jurisdictions to Regulations
 
 ```bash
-uv run --quiet "${CLAUDE_PLUGIN_ROOT}/scripts/tc_cli.py" jurisdictions --jurisdiction <code> [--jurisdiction <code> ...] --type <contract_type> [--health-data]
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/scripts/tc_cli.py" jurisdictions --jurisdiction <code> [--jurisdiction <code> ...] --type <contract_type> [--health-data]
 ```
 
 Pass one `--jurisdiction` for each jurisdiction and the contract_type from IntakeResult, and `--health-data` when IntakeResult has `has_health_data: true`. The JSON result contains the list of applicable regulations.
@@ -75,7 +75,7 @@ Pass one `--jurisdiction` for each jurisdiction and the contract_type from Intak
 Write the contract text to `{output_dir}/contract.md` (with no `output_dir`, to `.tech-contracts-tmp/contract.md`). Then run:
 
 ```bash
-uv run --quiet "${CLAUDE_PLUGIN_ROOT}/scripts/tc_cli.py" compliance --contract-file <contract file> --regulation <id> [--regulation <id> ...]
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/scripts/tc_cli.py" compliance --contract-file <contract file> --regulation <id> [--regulation <id> ...]
 ```
 
 Pass one `--regulation` for each regulation of Step 1.

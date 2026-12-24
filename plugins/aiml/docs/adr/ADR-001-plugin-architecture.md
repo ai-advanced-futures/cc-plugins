@@ -1,7 +1,7 @@
 # ADR-001: AIML Plugin Architecture
 
 **Status:** Accepted
-**Date:** 2026-04-08 (rewritten for the port, 2026-11-05; amended 2026-11-11)
+**Date:** 2026-04-08 (rewritten for the port, 2026-11-05; amended 2026-11-11; amended 2026-12-24, PLAN-STORY-1384: the form of the script command)
 **Authors:** Luis F. Amadeo
 
 ---
@@ -44,7 +44,7 @@ Python scripts do the math and the checks, with no model call:
 - `cost_estimator.py`: training and inference cost
 - `hyperparameter_validator.py`: checks of the search space
 
-The skills run these scripts with `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/<file>.py`, in place of the own math of an agent. No agent has `Bash` (D-266): an agent writes the input file of a script, and reads its output file. A script that has a command line has a PEP 723 block, so `uv` installs its packages.
+The skills run these scripts with `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/<file>.py`, in place of the own math of an agent. No agent has `Bash` (D-266): an agent writes the input file of a script, and reads its output file. A script that has a command line has a PEP 723 block, so `uv` installs its packages.
 
 ### Fixed artifact paths
 

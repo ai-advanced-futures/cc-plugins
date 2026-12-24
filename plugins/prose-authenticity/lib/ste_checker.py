@@ -9,7 +9,7 @@ score the probability that a machine wrote the text. This module scores
 conformance to a rule set. The two measure different things, so they never
 share a scale. See ADR-006.
 
-Exit codes: 0 pass / 1 warn / 2 fail / 3 usage-or-operational error.
+Exit codes: 0 pass / 1 warn / 2 fail / 3 usage-or-operational error (also an unknown caller folder).
 """
 import argparse
 import json
@@ -17,6 +17,9 @@ import re
 import statistics
 import sys
 from pathlib import Path
+
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the imports write no cache file into the plugin folder
 
 import out_path
 import zone_parser
@@ -37,7 +40,7 @@ try:
 except ImportError as exc:  # pragma: no cover - environment guard
     raise SystemExit(
         "ste_checker needs PyYAML. Start it with:\n"
-        "    uv run ${CLAUDE_PLUGIN_ROOT}/lib/ste_checker.py <document>\n"
+        "    uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/lib/ste_checker.py <document>\n"
         "or install PyYAML with:\n"
         "    pip install -r requirements-dev.txt"
     ) from exc
@@ -691,4 +694,6 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    import caller_folder
+    caller_folder.enter(3)
     raise SystemExit(main())

@@ -75,8 +75,8 @@ degradation. A degradation is never silent.
 ### Optional parts
 
 - **hf tier.** Run `/prose-authenticity:setup`. The first run downloads `torch`,
-  `transformers`, and 3 models. The scripts start with
-  `uv run --with torch==2.15.0 --with transformers==5.22.2`.
+  `transformers`, and 3 models. The script starts with
+  `uv run --quiet --directory <plugin folder> --with torch==2.15.0 --with transformers==5.22.2 <plugin folder>/lib/run_detectors.py`.
 - **api tier.** Run `/prose-authenticity:setup`. The document text goes to 3
   outside services, so the plugin asks for your consent first. Export the keys
   `GPTZERO_API_KEY`, `ORIGINALITY_API_KEY`, and `SAPLING_API_KEY`. The keys stay
@@ -86,8 +86,7 @@ degradation. A degradation is never silent.
   runs at most 2 iterations. The report then shows UNVERIFIED FACTS. The agent of
   `grounded-synthesis` runs its own `uv run` scripts. No permission rule approves these
   calls: a probe on 2026-12-05 (D-10828) found that Claude Code refuses
-  `Bash(uv run <folder>/lib/<file> *)`, `Bash(uv run ${CLAUDE_PLUGIN_ROOT}/lib/<file> *)` and
-  an exact rule. In a headless run (`claude -p`), the fact baseline step is skipped, and the loop
+  a rule with the folder of the script, a rule with `${CLAUDE_PLUGIN_ROOT}` and an exact rule. In a headless run (`claude -p`), the fact baseline step is skipped, and the loop
   runs at most 2 iterations with the UNVERIFIED FACTS warning. In an interactive run, that agent
   asks for permission for each call.
   The agent also reads its session folder. Allow that with `Read(~/.cache/grounded-synthesis-sessions/**)`:
@@ -127,7 +126,7 @@ and inside `/prose-authenticity:check`. The check reports its verdict as
 composite (ADR-006).
 
 ```
-uv run ${CLAUDE_PLUGIN_ROOT}/lib/ste_checker.py <file> [--config config/ste.yaml] [--json]
+uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/lib/ste_checker.py <file> [--config config/ste.yaml] [--json]
 ```
 
 In a Claude Code session, `${CLAUDE_PLUGIN_ROOT}` is the folder of the plugin.
@@ -178,7 +177,7 @@ them (ADR-012). The report lists the faults that your document already had
 separately. Neither check gates the loop.
 
 ```
-uv run ${CLAUDE_PLUGIN_ROOT}/lib/correctness_checker.py <file> [--config config/correctness.yaml] [--json]
+uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/lib/correctness_checker.py <file> [--config config/correctness.yaml] [--json]
 ```
 
 The exit codes are the same as for the STE checker. The code 1 (WARN) is defined,

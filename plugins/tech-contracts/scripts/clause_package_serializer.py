@@ -8,7 +8,7 @@
 Produces a clause-package.json handoff artifact from N YAML specimen files.
 No LLM in the path. Pure Python + PyYAML + jsonschema.
 
-CLI, from the plugin folder: uv run --quiet scripts/clause_package_serializer.py \\
+CLI: uv run --quiet --directory "<plugin root>" "<plugin root>/scripts/clause_package_serializer.py" \\
      --pattern-ids P3 P9 P15 \\
      --engagement-id 11111111-2222-3333-4444-555555555555 \\
      --produced-at 2026-05-20T12:00:00Z \\
@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from datetime import datetime
 from pathlib import Path
 from typing import Iterable, Literal
@@ -235,4 +236,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the import writes no cache file into the plugin folder
+    import caller_folder
+    caller_folder.enter()
     main()

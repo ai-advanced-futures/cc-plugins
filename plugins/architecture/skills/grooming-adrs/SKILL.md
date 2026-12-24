@@ -68,8 +68,8 @@ prose. The index writer in the close step removes the live row.
 Show the plan and the diff, get confirmation, then write. After any move or rewrite, run:
 
 ```bash
-uv run ${CLAUDE_PLUGIN_ROOT}/scripts/adr.py --root "$(git rev-parse --show-toplevel)" regen
-uv run ${CLAUDE_PLUGIN_ROOT}/scripts/adr.py --root "$(git rev-parse --show-toplevel)" check
+uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/adr.py --root "$(git rev-parse --show-toplevel)" regen
+uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/adr.py --root "$(git rev-parse --show-toplevel)" check
 ```
 
 `adr.py` follows `gate.mode` in `.claude/adr.json`: `plugin` runs the plugin scripts, `plugin+repo` runs the vendored copy in `scripts/adr/`, and `repo` writes only the navigation files and runs no lint.

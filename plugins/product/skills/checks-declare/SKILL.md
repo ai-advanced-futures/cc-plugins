@@ -39,7 +39,7 @@ bootstraps the bundle. Then stop.
 Run the script from the target repository:
 
 ```bash
-uv run ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py <subcommand>
+uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py <subcommand>
 ```
 
 If `uv` is not available, run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py`
@@ -71,13 +71,13 @@ is there, run `run-checks` again.
 If the user gave an ID, use it. If not, list the stories and ask which one:
 
 ```bash
-uv run ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py list Story --fields title,state
+uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py list Story --fields title,state
 ```
 
 ## Step 2: List the criteria of that story
 
 ```bash
-uv run ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py list AcceptanceCriterion \
+uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py list AcceptanceCriterion \
   --where item=/stories/STORY-12.md --fields title,check,check_declared_by
 ```
 
@@ -132,8 +132,8 @@ E8 error.
 After the last page write, run these two commands in this order:
 
 ```bash
-uv run ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py regen
-uv run ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py check
+uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py regen
+uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py check
 ```
 
 If one of them exits with a code that is not 0, stop, show the output, and
@@ -146,5 +146,5 @@ a warning does not stop the skill.
 Name the command that runs the new checks:
 
 ```bash
-uv run ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py run-checks STORY-12 --actor human:pilo
+uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py run-checks STORY-12 --actor human:pilo
 ```

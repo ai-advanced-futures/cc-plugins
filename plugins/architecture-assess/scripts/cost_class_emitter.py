@@ -9,11 +9,11 @@ Reads a §7.3 cost-amplifier-readout, derives the deterministic cost-class band
 (cost_class_band), the requires_guardrail flag, and the advisory remediation,
 copies provenance, fresh-stamps produced_at, validates against §7.14, and writes
 the output plus an internal cost-class-handoff.json. Two-phase exit codes:
-  exit 1 = input/load/validation failure (PHASE-1)
+  exit 1 = input/load/validation failure (PHASE-1), or an unknown caller folder
   exit 2 = output write failure (PHASE-2), or a bad argument (argparse)
   exit 0 = success
 Invoked by cost-class-gate-agent via:
-  uv run ${CLAUDE_PLUGIN_ROOT}/scripts/cost_class_emitter.py --readout <path> --ai-stack-layer <layer> \
+  uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/cost_class_emitter.py --readout <path> --ai-stack-layer <layer> \
     --ai-stack-layer-basis <basis> --feature-id <id>
 """
 from __future__ import annotations
@@ -28,6 +28,9 @@ from pathlib import Path
 from jsonschema import Draft7Validator, ValidationError
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the imports write no cache file into the plugin folder
+
 from _jsonschema_formats import FORMAT_CHECKER, SCHEMAS_DIR  # noqa: E402
 from cost_class_band import classify_cost_class  # noqa: E402
 from cost_class_input_loader import load_and_validate  # noqa: E402
@@ -163,4 +166,6 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
+    import caller_folder
+    caller_folder.enter()
     sys.exit(main())

@@ -5,8 +5,8 @@
 # ///
 """Make a new run folder in .prose-authenticity/ of the working folder, and print its path (STORY-346).
 
-    uv run ${CLAUDE_PLUGIN_ROOT}/lib/run_dir.py make
-    uv run ${CLAUDE_PLUGIN_ROOT}/lib/run_dir.py output <run folder> <candidate> <basename>
+    uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/lib/run_dir.py make
+    uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/lib/run_dir.py output <run folder> <candidate> <basename>
 
 check and humanize run it in place of `date -u` and 2 `mkdir` calls, so 1 named rule grants the
 step. `output` copies a candidate of humanize to <run folder>/output/<basename>, in place of `mkdir`
@@ -67,6 +67,9 @@ def output(run: str, candidate: str, basename: str) -> str:
 
 
 if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the import writes no cache file into the plugin folder
+    import caller_folder
+    caller_folder.enter()
     args = sys.argv[1:]
     if args == ["make"]:
         print(make())

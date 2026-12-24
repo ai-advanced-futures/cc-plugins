@@ -20,7 +20,7 @@ Read these first:
 - `${CLAUDE_SKILL_DIR}/../shared/roadmap-model.md` — the types, the states, and the `drifted` field
 - `${CLAUDE_SKILL_DIR}/../google-style/SKILL.md` — the writing style of each line you write
 
-Run the command as `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py <subcommand>` from
+Run the command as `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py <subcommand>` from
 the repository root. If `uv` is not available, run `python3` with the same path.
 
 Stop before you start if `docs/product/prd/index.md` does not exist and a v3
@@ -61,7 +61,7 @@ If the user gave IDs of PRD pages, run `prd.py drift --ids <ID>... --write`.
 Else run this command:
 
 ```bash
-uv run ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py drift --all --write
+uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py drift --all --write
 ```
 
 The command prints one line for each drifted trace: the item ID, a tab, and the
@@ -82,7 +82,7 @@ verdict**, because exit code 1 is the drift that this skill reviews:
 For each line of Step 2, run this command:
 
 ```bash
-uv run ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py drift --show <ITEM> <TARGET>
+uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py drift --show <ITEM> <TARGET>
 ```
 
 The command writes nothing. It prints:
@@ -134,7 +134,7 @@ only a clear answer from the person accepts a drift.
 For each trace that the person accepted, run this command:
 
 ```bash
-uv run ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py drift --accept <ITEM> <TARGET> --actor human:<login>
+uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py drift --accept <ITEM> <TARGET> --actor human:<login>
 ```
 
 It stores the new hash and removes the target from `drifted`. If the exit code

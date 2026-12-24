@@ -16,7 +16,7 @@ Regenerate the register from the corpus, then lint.
    follows `gate.mode` in `.claude/adr.json`:
 
    ```bash
-   uv run ${CLAUDE_PLUGIN_ROOT}/scripts/adr.py --root "$(git rev-parse --show-toplevel)" regen
+   uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/adr.py --root "$(git rev-parse --show-toplevel)" regen
    ```
 
    When the arguments hold a config path (another corpus), run the plugin script with
@@ -50,7 +50,7 @@ Regenerate the register from the corpus, then lint.
 5. Run the lint and report every error and warning:
 
    ```bash
-   uv run ${CLAUDE_PLUGIN_ROOT}/scripts/adr.py --root "$(git rev-parse --show-toplevel)" check
+   uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/adr.py --root "$(git rev-parse --show-toplevel)" check
    ```
 
    With a config path, run `python3 ${CLAUDE_PLUGIN_ROOT}/templates/verbatim/scripts/adr_lint.py --config <path>`.

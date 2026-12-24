@@ -5,7 +5,7 @@
 """
 gap_report.py — Gap report assembly and handoff.json emission for grounded-synthesis.
 
-Run it as: uv run ${CLAUDE_PLUGIN_ROOT}/lib/gap_report.py --session <session_dir> ...
+Run it as: uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/lib/gap_report.py --session <session_dir> ...
 
 Used by: grounded-synthesis-orchestrator (via Bash CLI mode)
 Replaces logic that would otherwise live in orchestrator agent prose.
@@ -65,8 +65,11 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-# Resolve lib package root when run as __main__ (uv run ${CLAUDE_PLUGIN_ROOT}/lib/gap_report.py)
+# Resolve lib package root when run as __main__ (uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/lib/gap_report.py)
 if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the imports write no cache file into the plugin folder
+    import caller_folder
+    caller_folder.enter()
     _plugin_root = Path(__file__).resolve().parent.parent
     if str(_plugin_root) not in sys.path:
         sys.path.insert(0, str(_plugin_root))

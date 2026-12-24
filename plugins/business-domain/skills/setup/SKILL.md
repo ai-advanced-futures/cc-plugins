@@ -23,10 +23,10 @@ next steps, and report the failure.
 If the user gave a directory as the argument, add `--dir <directory>`. The default is
 `docs/domain`.
 
-When `.claude/ddd.json` exists, run `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/ddd.py upgrade` in
+When `.claude/ddd.json` exists, run `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/ddd.py upgrade` in
 place of `init`.
 
-    uv run ${CLAUDE_PLUGIN_ROOT}/scripts/ddd.py init
+    uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/ddd.py init
 
 The command prints each path that it wrote, or "The bundle exists. init changed nothing." An
 exit code of 2 with the words "names <directory>" means that `.claude/ddd.json` names a
@@ -49,7 +49,7 @@ while it returns `CHECKS: FAILED`, because the user must see the failure.
 
 ## Step 3: check the bundle
 
-    uv run ${CLAUDE_PLUGIN_ROOT}/scripts/ddd.py check
+    uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/ddd.py check
 
 Show each `WARN:` line to the user.
 

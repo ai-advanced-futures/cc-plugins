@@ -31,7 +31,7 @@ Read these files before you write text on a page:
 Run the script from the target repository:
 
 ```bash
-uv run ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py <subcommand>
+uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py <subcommand>
 ```
 
 If `uv` is not available, run `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py`
@@ -103,8 +103,8 @@ large bundle fills the context.
    AcceptanceCriterion whose `item` is one of those Stories:
 
    ```bash
-   uv run ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py list Story --where parent=/features/FEATURE-03.md --fields title,state,spec,size
-   uv run ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py list AcceptanceCriterion --fields item,title,check
+   uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py list Story --where parent=/features/FEATURE-03.md --fields title,state,spec,size
+   uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py list AcceptanceCriterion --fields item,title,check
    ```
 
    The second command reads the criteria directory one time. Group its lines by
@@ -116,7 +116,7 @@ large bundle fills the context.
    item 2 (the first 30 lines of the page). Then run this command 1 time:
 
    ```bash
-   uv run ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py list Experience --fields title,kind,describes,status
+   uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py list Experience --fields title,kind,describes,status
    ```
 
    Keep each line whose `describes` names a Capability or a Journey that the
@@ -374,7 +374,7 @@ If the skill fails, or prints no path, keep the Source as `human:<login>,
    Step 3: `spec: none`. Then move each `spec: none` Story to its end state:
 
    ```bash
-   uv run ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py state STORY-14 cancelled --actor human:<login>
+   uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py state STORY-14 cancelled --actor human:<login>
    ```
 
    The end state is `cancelled` and not `done`, because `done` writes an
@@ -385,7 +385,7 @@ If the skill fails, or prints no path, keep the Source as `human:<login>,
 2. Set each covered Story of an approved spec to `ready`:
 
    ```bash
-   uv run ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py state STORY-12 ready --actor human:<login>
+   uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py state STORY-12 ready --actor human:<login>
    ```
 
    An agent runs `--actor agent:<id> --approved-by <approval>`, with the hitl card
@@ -412,8 +412,8 @@ If the skill fails, or prints no path, keep the Source as `human:<login>,
 3. The write rule:
 
    ```bash
-   uv run ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py regen
-   uv run ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py check
+   uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py regen
+   uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py check
    ```
 
    If one of them exits with a code that is not 0, stop, show the output, and

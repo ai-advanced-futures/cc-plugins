@@ -2,7 +2,7 @@
 description: Validates the PRD bundle against the knowledge graphs with a workflow of Opus subagents, one for each PRD page - which pages are confirmed, which to revisit and why, what recent sources add that the PRD lacks - and gives the /product:explore commands and prompts for each area to revisit. Use for "/product:validate", "validate the PRD", "is the PRD still accurate", and "what should we explore again after the recent meetings".
 argument-hint: "[lens | --all] [--since <YYYY-MM-DD>]"
 model: opus
-allowed-tools: Workflow, Read, Grep, Glob, Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py list *), Bash(uv run "${CLAUDE_PLUGIN_ROOT}/scripts/prd.py" list *), Bash(git rev-parse --show-toplevel), Bash(date *)
+allowed-tools: Workflow, Read, Grep, Glob, Bash(uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py list *), Bash(uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/scripts/prd.py" list *), Bash(git rev-parse --show-toplevel), Bash(date *)
 ---
 
 # Validate the PRD against the knowledge
@@ -15,7 +15,7 @@ subagents. Test again after a model change.
 - The arguments are: **$ARGUMENTS**
 - The PRD bundle is `docs/product/prd/`. `${CLAUDE_SKILL_DIR}/../shared/bundle-schema.md` gives its
   page types, IDs, and status values.
-- `uv run "${CLAUDE_PLUGIN_ROOT}/scripts/prd.py" list <Type> --fields title,status` prints one
+- `uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/scripts/prd.py" list <Type> --fields title,status` prints one
   line for each page of a type: the ID, the title, and the status.
 - `.claude/knowledge.json` registers the knowledge graphs. A source page of a graph carries its
   date in its file name or its frontmatter.

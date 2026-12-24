@@ -5,9 +5,9 @@
 # ///
 """Command line for the library calls that the tech-contracts agents make.
 
-From the plugin folder, run:
+Run:
 
-    uv run --quiet scripts/tc_cli.py <subcommand> [options]
+    uv run --quiet --directory "<plugin root>" "<plugin root>/scripts/tc_cli.py" <subcommand> [options]
 
 Subcommands:
     new-id [--short]                           a new UUID (8 characters with --short)
@@ -24,7 +24,7 @@ Subcommands:
     parse-address --raw R [--heading H]        a clause address, normalized (JSON)
 
 A contract is passed as a file, not as an argument. Relative paths are read from the working folder.
-Exit codes: 0 ok, 1 data error (the cause is on stderr), 2 usage error.
+Exit codes: 0 ok, 1 data error or an unknown caller folder (the cause is on stderr), 2 usage error.
 """
 from __future__ import annotations
 
@@ -41,6 +41,9 @@ from pathlib import Path
 PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 if str(PLUGIN_ROOT) not in sys.path:
     sys.path.insert(0, str(PLUGIN_ROOT))
+
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the imports write no cache file into the plugin folder
 
 from scripts.clause_address_parser import ClauseAddressParser  # noqa: E402
 from scripts.clause_validator import load_clause_library, validate_contract  # noqa: E402
@@ -170,4 +173,6 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
+    import caller_folder
+    caller_folder.enter()
     sys.exit(main())

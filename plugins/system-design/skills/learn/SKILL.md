@@ -1,7 +1,7 @@
 ---
 description: Saves supplied system-design findings through system_design.py, records expensive decisions through architecture:learn, and runs both graph checks without repeating discovery. Use for "/system-design:learn", "save these design findings", or "record this component". Use system-design:explore for open design questions.
 argument-hint: "[findings | explicit migration request]"
-allowed-tools: Read, Skill, AskUserQuestion, Bash(git rev-parse --show-toplevel), Bash(uv run "${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py" *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py *), Bash(gh issue create --repo ai-advanced-futures/cc-plugins *)
+allowed-tools: Read, Skill, AskUserQuestion, Bash(git rev-parse --show-toplevel), Bash(uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py" *), Bash(uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py *), Bash(gh issue create --repo ai-advanced-futures/cc-plugins *)
 ---
 
 # Learn the system design
@@ -32,23 +32,23 @@ Claude Code then asks.
 Put a long text on standard input with the here-document of the step. Write a
 file only with the Write tool.
 
-Run `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py --root "<git root>" resolve system`; an absent graph needs `/system-design:setup`. Other
+Run `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py --root "<git root>" resolve system`; an absent graph needs `/system-design:setup`. Other
 command failures stop the save with their output. Read the graph folder in
 `.claude/knowledge.json`, its `system.md`, affected area and artifact pages, and
 `${CLAUDE_PLUGIN_ROOT}/schema/system-design.yaml` for types and fields.
 
 ## Capture contract
 
-Write pages and links through the save code: `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py --root "<git root>" new <Type>`, `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py --root "<git root>" set <ID> KEY=YAML`,
-and `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py --root "<git root>" link <ID> <field> <target>`.
-Write the text of a page with `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py --root "<git root>" body <ID> --file -` and a heredoc: add `--append` for a new section, `--section "## <heading>"` to replace 1 section, or `--replace --old-file <file>` to change 1 sentence. Without an option, the text replaces all the text under the heading. `set` also changes the heading and the paragraph that repeat the old `title` or `description`; when it prints a `NOTE:` line, change the text with `body`.
+Write pages and links through the save code: `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py --root "<git root>" new <Type>`, `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py --root "<git root>" set <ID> KEY=YAML`,
+and `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py --root "<git root>" link <ID> <field> <target>`.
+Write the text of a page with `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py --root "<git root>" body <ID> --file -` and a heredoc: add `--append` for a new section, `--section "## <heading>"` to replace 1 section, or `--replace --old-file <file>` to change 1 sentence. Without an option, the text replaces all the text under the heading. `set` also changes the heading and the paragraph that repeat the old `title` or `description`; when it prints a `NOTE:` line, change the text with `body`.
 Existing pages and decision rows keep their
 identities; new IDs come from the script and new decision keys are unused.
 Write a new decision key as `<slug>-<change>-<n>`: `<change>` is the number of the story,
 issue, or PR of the work (for example `contracts-1238-1` for story 1238), and `<n>` counts from 1
 in that change. Two branches then never write the same key. An existing `<slug>-<n>` key stays.
 After a merge in git that leaves a conflict in the bundle, run
-`uv run ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py --root "<git root>" resolve-merge`. It settles
+`uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py --root "<git root>" resolve-merge`. It settles
 the generated text and merges the frontmatter rows of both sides against their base, then runs
 regen and the check. Run it before you edit or add a conflicted file, because it reads the 3
 versions of the file from the index of git and writes the file again.
@@ -72,17 +72,17 @@ The area row links the saved ADR with `--with key=`, `--with binds=`, and
 of decision-judge, because its source must be real.
 An area becomes `decided` only when the supplied findings settle it and
 no unresolved `open_rows` or `fog` remains, with
-`uv run ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py --root "<git root>" log Settle "<slug> <old state> -> decided"` for the change. Other state changes
+`uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py --root "<git root>" log Settle "<slug> <old state> -> decided"` for the change. Other state changes
 need explicit input. Whole-design acceptance requires explicit whole-design acceptance
 and no area in `open` or `fog`.
 
 ## Explicit legacy migration
 
-Run `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py --root "<git root>" migrate-file docs/product/system-design.md` only when the input
+Run `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py --root "<git root>" migrate-file docs/product/system-design.md` only when the input
 explicitly requests migration, including a confirmed request from Explore.
 The presence of the file alone is not permission. Show each "not migrated" line;
 merge it into the known area's existing `open_rows` with
-`uv run ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py --root "<git root>" set <slug> open_rows=<YAML list>`. An unknown area leaves the item in the
+`uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py --root "<git root>" set <slug> open_rows=<YAML list>`. An unknown area leaves the item in the
 unsaved report. Leave the old file unchanged.
 
 ## Checks and result
@@ -95,7 +95,7 @@ changes, unsaved findings, each Report entry, and each ERROR, WARN, and SKIP lin
 
 Write no graph page directly, because the save code owns its IDs and generated
 links. An unsupported operation leaves its finding unsaved and records
-`uv run ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py --root "<git root>" log Report "<operation> failed: <error>. Unsaved: <finding>."`.
+`uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py --root "<git root>" log Report "<operation> failed: <error>. Unsaved: <finding>."`.
 
 No person can answer when the session has no `AskUserQuestion` tool, when the
 tool gives an error, or when the caller says that the run is unattended.
@@ -132,8 +132,8 @@ A page creation supplies `--title`, `--description`, and required fields through
 `--set KEY=YAML`. Example dependency and ADR-row forms:
 
 ```text
-uv run ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py --root "<git root>" link COMPONENT-01 uses /components/COMPONENT-02.md --with style=sync --with technology=HTTPS
-uv run ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py --root "<git root>" link <slug> decisions adr:/<file> --with key=<slug>-<change>-<n> --with binds="<what it binds>" --with source=adr
-uv run ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py --root "<git root>" set <slug> area_state=decided
-uv run ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py --root "<git root>" set system design_state=accepted
+uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py --root "<git root>" link COMPONENT-01 uses /components/COMPONENT-02.md --with style=sync --with technology=HTTPS
+uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py --root "<git root>" link <slug> decisions adr:/<file> --with key=<slug>-<change>-<n> --with binds="<what it binds>" --with source=adr
+uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py --root "<git root>" set <slug> area_state=decided
+uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py --root "<git root>" set system design_state=accepted
 ```

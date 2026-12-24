@@ -15,7 +15,7 @@ Run `git rev-parse --show-toplevel` separately; `ROOT` in this command is its
 literal absolute output, with the plugin path expanded:
 
 ```bash
-$ uv run ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py --root ROOT resolve system
+$ uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/system_design.py --root ROOT resolve system
 ```
 
 If the graph is absent, name `/system-design:setup` and stop. Other read failures

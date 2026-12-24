@@ -18,6 +18,9 @@ from pathlib import Path
 
 import yaml
 
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the imports write no cache file into the plugin folder
+
 from planlib import ItemError, NoTextError, PlanError, model
 from planlib.proc import scrub
 from planlib.beads import BeadsError, has_marker
@@ -738,4 +741,6 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    import caller_folder
+    caller_folder.enter()
     raise SystemExit(main())

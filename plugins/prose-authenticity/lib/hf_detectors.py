@@ -13,19 +13,34 @@ Usage (from run_detectors.py):
     results = score_text_all(text, config)
 
 Check that the hf tier can run (prints True or False):
-    uv run --with torch==2.15.0 --with transformers==5.22.2 ${CLAUDE_PLUGIN_ROOT}/lib/hf_detectors.py
+    uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} --with torch==2.15.0 --with transformers==5.22.2 ${CLAUDE_PLUGIN_ROOT}/lib/hf_detectors.py
 """
 
+import contextlib
 import os
+import sys
 import warnings
 
 warnings.filterwarnings("ignore")
 os.environ["TRANSFORMERS_VERBOSITY"] = "error"
 os.environ["TOKENIZERS_PARALLELISM"] = "false"
 
+
+@contextlib.contextmanager
+def _package_cache_files():
+    """torch and transformers keep their cache files, also when a start code stops them for the plugin folder:
+    without these files each run compiles both packages again."""
+    before, sys.dont_write_bytecode = sys.dont_write_bytecode, False
+    try:
+        yield
+    finally:
+        sys.dont_write_bytecode = before
+
+
 try:
-    import torch  # noqa: F401,E402 — availability probe; env vars above must precede import
-    import transformers  # noqa: F401,E402
+    with _package_cache_files():
+        import torch  # noqa: F401,E402 — availability probe; env vars above must precede import
+        import transformers  # noqa: F401,E402
     _HF_AVAILABLE = True
 except ImportError:
     _HF_AVAILABLE = False
@@ -74,6 +89,7 @@ def score_text(text, tokenizer, model, ai_idx, max_len, stride):
     return sum(probs) / len(probs), len(chunks)
 
 
+@_package_cache_files()
 def load_detector(name, allow_mismatched=False):
     from transformers import AutoModelForSequenceClassification, AutoTokenizer
     try:
@@ -130,4 +146,7 @@ def score_text_all(text, config):
 
 
 if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the import writes no cache file into the plugin folder
+    import caller_folder
+    caller_folder.enter()
     print(available())

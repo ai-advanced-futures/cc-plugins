@@ -26,7 +26,7 @@ find .tech-contracts-tmp -maxdepth 1 -type d -mmin +60 -exec rm -rf {} + 2>/dev/
 Generate an 8-character session ID:
 
 ```bash
-uv run --quiet "${CLAUDE_PLUGIN_ROOT}/scripts/tc_cli.py" new-id --short
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/scripts/tc_cli.py" new-id --short
 ```
 
 Set `session_id` to the output. Set `output_dir` to `.tech-contracts-tmp/{session_id}`.
@@ -40,7 +40,7 @@ mkdir -p ".tech-contracts-tmp/{session_id}"
 Get the start time:
 
 ```bash
-uv run --quiet "${CLAUDE_PLUGIN_ROOT}/scripts/tc_cli.py" now
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/scripts/tc_cli.py" now
 ```
 
 Write `session.json` to `output_dir`:

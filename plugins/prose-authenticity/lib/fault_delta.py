@@ -25,7 +25,7 @@ Counts matter, so the difference is over a multiset. An original with one
 doubled word and a candidate with two means the rewriter added one.
 
 Exit codes: 0 nothing introduced, 2 something introduced, 3 an operational
-error. 2 and 3 stay apart — a missing file must never read as a bad rewrite.
+error or an unknown caller folder. 2 and 3 stay apart — a missing file must never read as a bad rewrite.
 """
 import argparse
 import collections
@@ -34,6 +34,9 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the imports write no cache file into the plugin folder
 
 import correctness_checker  # noqa: E402
 import out_path  # noqa: E402
@@ -195,4 +198,6 @@ def main(argv=None):
 
 
 if __name__ == "__main__":  # pragma: no cover
+    import caller_folder
+    caller_folder.enter(3)
     sys.exit(main())

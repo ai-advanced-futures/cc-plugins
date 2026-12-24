@@ -7,7 +7,7 @@
 
 Every write of the knowledge graph goes through this script. Exit 0 on
 success, 1 on a graph data error, a stale file, or a file that cannot be read or written after 5 tries
-(okf.short_lock), 2 on wrong input.
+(okf.short_lock), 2 on wrong input or an unknown caller folder.
 """
 from __future__ import annotations
 
@@ -255,4 +255,6 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
+    import caller_folder
+    caller_folder.enter(2)
     sys.exit(main())

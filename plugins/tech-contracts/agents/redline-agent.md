@@ -34,7 +34,7 @@ Write the object to `{output_dir}/change-reasons.json`.
 Write the original text to `{output_dir}/original.md` and the revised text to `{output_dir}/revised.md`. Then run:
 
 ```bash
-uv run --quiet "${CLAUDE_PLUGIN_ROOT}/scripts/tc_cli.py" redline --original "{output_dir}/original.md" --revised "{output_dir}/revised.md" --reasons "{output_dir}/change-reasons.json"
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/scripts/tc_cli.py" redline --original "{output_dir}/original.md" --revised "{output_dir}/revised.md" --reasons "{output_dir}/change-reasons.json"
 ```
 
 The output is JSON with `summary`, `total_changes` and `changes`.
@@ -109,10 +109,10 @@ After producing the annotated redline markdown, generate a structured `redline.j
 
 For each proposed change in the redline:
 
-1. **Parse the clause address**: run `uv run --quiet "${CLAUDE_PLUGIN_ROOT}/scripts/tc_cli.py" parse-address --raw "<raw_address>" --heading "<heading>"`, where `raw_address` is the section number as it appears in the contract (e.g., "3.2.1(a)") and `heading` is the clause name.
+1. **Parse the clause address**: run `uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/scripts/tc_cli.py" parse-address --raw "<raw_address>" --heading "<heading>"`, where `raw_address` is the section number as it appears in the contract (e.g., "3.2.1(a)") and `heading` is the clause name.
 
 2. **Build a RedlineRecord** with:
-   - `record_id`: generate with `uv run --quiet "${CLAUDE_PLUGIN_ROOT}/scripts/tc_cli.py" new-id`
+   - `record_id`: generate with `uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/scripts/tc_cli.py" new-id`
    - `session_id`: from Task prompt
    - `clause_address`: parsed ClauseAddress (raw, normalized, pattern, heading, depth)
    - `clause_name`: descriptive name (e.g., "IP Assignment — pre-existing IP carve-out")

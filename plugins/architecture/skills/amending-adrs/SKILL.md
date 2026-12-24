@@ -63,14 +63,14 @@ path, `OLD_ADR` with the old filename, and `DATE` with today's date in `YYYY-MM-
 Use the expanded plugin path. For deprecation, save the state change:
 
 ```bash
-$ uv run ${CLAUDE_PLUGIN_ROOT}/scripts/adr.py --root ROOT set OLD_ADR lifecycle=deprecated amended=DATE
+$ uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/adr.py --root ROOT set OLD_ADR lifecycle=deprecated amended=DATE
 ```
 
 For full supersession, save the old record's state change after writing the replacement
 and both reference fields:
 
 ```bash
-$ uv run ${CLAUDE_PLUGIN_ROOT}/scripts/adr.py --root ROOT set OLD_ADR lifecycle=superseded amended=DATE
+$ uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/adr.py --root ROOT set OLD_ADR lifecycle=superseded amended=DATE
 ```
 
 Keep the replacement's lifecycle and status. On records without partial relationship comments,
@@ -85,8 +85,8 @@ preserve the body and reference values. Stop and report a failed save.
 Run both gates and report their output:
 
 ```bash
-uv run ${CLAUDE_PLUGIN_ROOT}/scripts/adr.py --root "$(git rev-parse --show-toplevel)" regen
-uv run ${CLAUDE_PLUGIN_ROOT}/scripts/adr.py --root "$(git rev-parse --show-toplevel)" check
+uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/adr.py --root "$(git rev-parse --show-toplevel)" regen
+uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/adr.py --root "$(git rev-parse --show-toplevel)" check
 ```
 
 When the amendment changes the title, the decision or the `description` of an ADR, rewrite the summary of its bullet in the register, as step 3 of `architecture:indexing-adrs` says. The summary is the text after the last ` — ` of the bullet. Write 1 line that says what the ADR decides now. Do not change the label, the link, the status or another bullet, because `regen` writes them and keeps only the summary. Run `regen` again: the new summary must stay.

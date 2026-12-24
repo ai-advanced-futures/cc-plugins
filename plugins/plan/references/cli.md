@@ -36,7 +36,7 @@ Every command runs from the target repository.
 The command prefix is:
 
 ```text
-uv run ${CLAUDE_PLUGIN_ROOT}/scripts/plan.py --workspace PROFILE
+uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/plan.py --workspace PROFILE
 ```
 
 `PROFILE` is an explicit workspace profile file path configured by setup, such as `.claude/plan/local.json`; it is not a discovered store name.
@@ -758,31 +758,31 @@ Each PRD reference must exist in the configured source.
 Create a Milestone, including a future phase with no children:
 
 ```bash
-$ uv run ${CLAUDE_PLUGIN_ROOT}/scripts/plan.py --workspace PROFILE new Milestone --title "First release" --description "Customers can book an available slot." --trace prd:/scope/SCOPE-01.md
+$ uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/plan.py --workspace PROFILE new Milestone --title "First release" --description "Customers can book an available slot." --trace prd:/scope/SCOPE-01.md
 ```
 
 Create an Epic in that Milestone:
 
 ```bash
-$ uv run ${CLAUDE_PLUGIN_ROOT}/scripts/plan.py --workspace PROFILE new Epic --title "Booking" --description "Customers find and book available slots." --milestone MILESTONE_ID --trace prd:/capabilities/CAPABILITY-03.md
+$ uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/plan.py --workspace PROFILE new Epic --title "Booking" --description "Customers find and book available slots." --milestone MILESTONE_ID --trace prd:/capabilities/CAPABILITY-03.md
 ```
 
 Create a Feature under that Epic:
 
 ```bash
-$ uv run ${CLAUDE_PLUGIN_ROOT}/scripts/plan.py --workspace PROFILE new Feature --title "Slot search" --description "Customers see the available slots for a day." --parent EPIC_ID --milestone MILESTONE_ID --trace prd:/capabilities/CAPABILITY-03.md
+$ uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/plan.py --workspace PROFILE new Feature --title "Slot search" --description "Customers see the available slots for a day." --parent EPIC_ID --milestone MILESTONE_ID --trace prd:/capabilities/CAPABILITY-03.md
 ```
 
 Create a Story under that Feature:
 
 ```bash
-$ uv run ${CLAUDE_PLUGIN_ROOT}/scripts/plan.py --workspace PROFILE new Story --title "Pick a day" --description "As a customer, I want to pick a day, so that I can see its available slots." --parent FEATURE_ID
+$ uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/plan.py --workspace PROFILE new Story --title "Pick a day" --description "As a customer, I want to pick a day, so that I can see its available slots." --parent FEATURE_ID
 ```
 
 Create a separate Criterion for the Story:
 
 ```bash
-$ uv run ${CLAUDE_PLUGIN_ROOT}/scripts/plan.py --workspace PROFILE new Criterion --title "A full day has no available slots" --description "The day view states that no slot is available when every slot is taken." --item STORY_ID
+$ uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/plan.py --workspace PROFILE new Criterion --title "A full day has no available slots" --description "The day view states that no slot is available when every slot is taken." --item STORY_ID
 ```
 
 A Feature criterion uses `--item FEATURE_ID` in the same way.
@@ -794,14 +794,14 @@ A Bug takes `found_in=pr` or `found_in=main`.
 A SecurityFinding takes only `severity`, `found_at`, `reference` and `--item`, and no text:
 
 ```bash
-$ uv run ${CLAUDE_PLUGIN_ROOT}/scripts/plan.py --workspace PROFILE new bug --title "<short text>" --set found_in=main --item PLAN-STORY-<n>
-$ uv run ${CLAUDE_PLUGIN_ROOT}/scripts/plan.py --workspace PROFILE new security-finding --set severity=medium --set reference=CWE-79 --item PLAN-STORY-<n>
+$ uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/plan.py --workspace PROFILE new bug --title "<short text>" --set found_in=main --item PLAN-STORY-<n>
+$ uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/plan.py --workspace PROFILE new security-finding --set severity=medium --set reference=CWE-79 --item PLAN-STORY-<n>
 ```
 
 Close a record with its evidence:
 
 ```bash
-$ uv run ${CLAUDE_PLUGIN_ROOT}/scripts/plan.py --workspace PROFILE set PLAN-BUG-<n> closed_at <time> --approved-by <PR URL>
+$ uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/plan.py --workspace PROFILE set PLAN-BUG-<n> closed_at <time> --approved-by <PR URL>
 ```
 
 ## Result handling

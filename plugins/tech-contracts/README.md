@@ -21,10 +21,10 @@ Needs `uv` ([install it](https://docs.astral.sh/uv/)). The agents run the plugin
 
 The `orchestrator` agent runs each skill. It makes a session folder `.tech-contracts-tmp/<session id>/` in your project. Each worker agent writes its part there: `intake.md`, `gap-analysis.md`, `compliance-report.md`, `redline.md` and `redline.json`, `draft.md` or `nda-triage.md`. The run ends with `final-report.md` in that folder. The orchestrator then returns 3 lines: the path of the report, the risk rating (`RED`, `YELLOW`, `GREEN`, or `UNKNOWN` when the report gives none), and the line about legal advice.
 
-The agents run the plugin's Python through one script, with no Python setup on your side. To run it yourself, go to the plugin folder and type:
+The agents run the plugin's Python through one script, with no Python setup on your side. To run it yourself, type this command. `<plugin root>` is the absolute path of the plugin folder:
 
 ```
-uv run --quiet scripts/tc_cli.py <subcommand>
+uv run --quiet --directory "<plugin root>" "<plugin root>/scripts/tc_cli.py" <subcommand>
 ```
 
 Its subcommands are `validate`, `clause-library`, `jurisdictions`, `compliance`, `playbook`, `redline`, `parse-address`, `new-id` and `now`. Run it with `--help` for the options.
@@ -45,7 +45,7 @@ A run that another session starts gets no permission from the tools lists of thi
 
 <!-- caller-grants:start -->
 ```
-Bash(uv run --quiet "<plugin root>/scripts/tc_cli.py*)
+Bash(uv run --quiet --directory "<plugin root>" "<plugin root>/scripts/tc_cli.py*)
 Edit(/.tech-contracts/**)
 Edit(/.tech-contracts-tmp/**)
 Read(/<plugin root>/**)

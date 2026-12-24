@@ -1,7 +1,7 @@
 # ADR-001: data-strategy plugin architecture
 
 **Status:** Accepted
-**Date:** 2026-03-10 (written again for the port, version 0.2.0)
+**Date:** 2026-03-10 (written again for the port, version 0.2.0; amended 2026-12-24, PLAN-STORY-1384: the form of the script command)
 **Author:** Luis F. Amadeo
 **Plugin:** `data-strategy`
 
@@ -98,7 +98,7 @@ constitution_check: {pass|partial|fail}
 
 Scripts do all scoring, maturity levels, roadmap groups, and session flags. The agents do not calculate them. The same input gives the same score on each run, and the unit tests cover the scripts.
 
-A JSON file in the session folder holds the input. The skill runs `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/<file>.py <input.json> --out <output.json>`, and the agent reads the output file. When an agent makes the input, it writes the input file and returns, and the skill runs the script. So no agent has `Bash`. A scoring script writes its JSON object to the output file and prints one line. Without `--out`, it prints the object. A bad or missing file gives one line on stderr and exit code 1. Each script starts with a PEP 723 block, so `uv run` needs no setup.
+A JSON file in the session folder holds the input. The skill runs `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/<file>.py <input.json> --out <output.json>`, and the agent reads the output file. When an agent makes the input, it writes the input file and returns, and the skill runs the script. So no agent has `Bash`. A scoring script writes its JSON object to the output file and prints one line. Without `--out`, it prints the object. A bad or missing file gives one line on stderr and exit code 1. Each script starts with a PEP 723 block, so `uv run` needs no setup.
 
 There are 6 scripts: `dama_scorer.py`, `maturity_calculator.py`, `data_mesh_evaluator.py`, `product_portfolio_scorer.py`, `roadmap_builder.py`, and `session_manager.py`.
 

@@ -36,8 +36,8 @@ The orchestrator of `/architecture-assess:assess` and `/architecture-assess:desi
 
 1. Ask with `AskUserQuestion`: "How long does architecture approval take? Who can approve?" The person can skip this question. Skip it also when the text after the command answers it. Keep the answer as `approval_answer`. When the person skips it, send no `approval_answer`.
 2. Find the ADR to challenge: the path in the text after the command, else the newest ADR of the assessment in `docs/architecture-assess/` or `docs/adr/`. Keep it as `adr_path`, or none.
-3. Run `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/session.py new`. The path has the form `.architect-tmp/<id>`. Keep `<id>` as `session_id`.
+3. Run `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/session.py new`. The path has the form `.architect-tmp/<id>`. Keep `<id>` as `session_id`.
 4. Dispatch the agent with the `Agent` tool: `subagent_type: architecture-assess:sdlc-assessor`. The prompt gives these fields: `session_id`, `adr_path` (when you have one), `approval_answer` (when the person gave one), and `business_context` (when the person gave one). Wait for the line `DONE: sdlc-assessor`.
 5. When `adr_path` exists, dispatch `subagent_type: architecture-assess:sdlc-challenger` with `sdlc_spec_path: docs/sdlc/sdlc-spec.md`, `adr_path` and `session_id`. Wait for the line `DONE: sdlc-challenger`. When there is no `adr_path`, skip the challenger and say "No ADR available — challenger skipped".
 6. When an agent ends with no `DONE:` line, show the last lines of its reply and say that the run failed.
-7. Run `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/session.py remove <session_id>`. Show the paths of the files in `docs/sdlc/`.
+7. Run `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/session.py remove <session_id>`. Show the paths of the files in `docs/sdlc/`.

@@ -145,8 +145,8 @@ person repairs the pages. Then run the same command again.
 ## Step 6 -- run the gates and report the receipt
 
 ```bash
-uv run ${CLAUDE_PLUGIN_ROOT}/scripts/adr.py --root "$(git rev-parse --show-toplevel)" regen
-uv run ${CLAUDE_PLUGIN_ROOT}/scripts/adr.py --root "$(git rev-parse --show-toplevel)" check
+uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/adr.py --root "$(git rev-parse --show-toplevel)" regen
+uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/adr.py --root "$(git rev-parse --show-toplevel)" check
 ```
 
 `adr.py` follows `gate.mode` in `.claude/adr.json`: `plugin` runs the plugin scripts, `plugin+repo` runs the vendored copy in `scripts/adr/`, and `repo` writes only the navigation files and runs no lint. In `repo`, `check` prints 1 `gate-mode-repo` warning and exits 0.
@@ -197,7 +197,7 @@ is `FAILED`, say that the setup is not complete, because the router block is not
 After the scaffold step (and after an adoption), run:
 
 ```bash
-uv run ${CLAUDE_PLUGIN_ROOT}/scripts/adr.py --root "$(git rev-parse --show-toplevel)" init
+uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/adr.py --root "$(git rev-parse --show-toplevel)" init
 ```
 
 It writes `log.md` when it is missing, writes the Setup entry as 1 file in `log/`, runs `adr_index.py --write --nav` (navigation is always
@@ -215,7 +215,7 @@ on), and then writes `manifest.md` and the registry entry `adr`.
    so the `still-proposed` gate reads `lifecycle`.
 3. When `docs/adr/CLAUDE.md` exists, show its rules: they are now in the
    router block and the skills. Delete the file only after a yes.
-4. Run `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/adr.py --root <root> upgrade`.
+4. Run `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/adr.py --root <root> upgrade`.
    Show each `by hand:` line of its output to the user, because only a person can repair that page.
 5. Call the `knowledge:checking` skill with the graph `adr`. Never report
    success while it returns `CHECKS: FAILED`, because a failed check means the graph is broken.

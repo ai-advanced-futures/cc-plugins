@@ -11,7 +11,7 @@ stamps produced_at fresh at emit time. Validates output before write.
 
 Exit codes:
   0 — success
-  1 — user error (file not found, schema-invalid input)
+  1 — user error (file not found, schema-invalid input, unknown caller folder)
   2 — logic bug (output schema validation fails — input was already validated)
 """
 
@@ -29,6 +29,9 @@ from jsonschema import Draft7Validator
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPTS_DIR))
+
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the imports write no cache file into the plugin folder
 
 from _jsonschema_formats import FORMAT_CHECKER, SCHEMAS_DIR  # noqa: E402
 from _out_path import out_path_error  # noqa: E402
@@ -125,4 +128,6 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    import caller_folder
+    caller_folder.enter()
     raise SystemExit(main())

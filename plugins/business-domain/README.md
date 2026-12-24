@@ -27,7 +27,7 @@ Edit of a bundle file. A Bash command starts no step: each write command of
 
 Run it from the repository root. The skills run it for you.
 
-    uv run ${CLAUDE_PLUGIN_ROOT}/scripts/ddd.py <subcommand>
+    uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/ddd.py <subcommand>
 
 | Subcommand | Does |
 |---|---|
@@ -46,7 +46,7 @@ Run it from the repository root. The skills run it for you.
 | `body <ID or alias> --file <path> [--append \| --section <heading>] [--by <actor>]` | Writes the text of a page above the `LINKS` block: all the text under the heading, a new section, or 1 section. `--file -` reads standard input. |
 | `remove <ID or alias> [--by <actor>]` | Deletes a page and retires its ID. A protected page stays. Use `merge` to rename a page or to join two pages. |
 
-Exit codes: 0 success, 1 an error in the bundle, 2 wrong input (no bundle, a bad argument).
+Exit codes: 0 success, 1 an error in the bundle, 2 wrong input (no bundle, a bad argument, an unknown caller folder).
 A command that answers from the bundle or writes it stops with exit 1 at a page or a folder that it cannot read: a folder or a file with no read access, or frontmatter that does not parse. Only `check` reads such a bundle and names each fault as E1. `regen` stops only at a folder or a file that it cannot read.
 
 ## The hook

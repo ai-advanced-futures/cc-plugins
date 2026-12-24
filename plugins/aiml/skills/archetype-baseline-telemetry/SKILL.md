@@ -1,7 +1,7 @@
 ---
 name: archetype-baseline-telemetry
 description: Use when you have an archetype-cost-samples.json file (raw cost-per-interaction samples for each archetype) and need the telemetry-derived baseline file .aiml/archetype-baseline-telemetry.json. Computes the median baseline for each archetype. The pricing plugin reads the result.
-allowed-tools: Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/archetype_baseline_emitter.py *) Skill(aiml:archetype-baseline-telemetry-agent)
+allowed-tools: Bash(uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/archetype_baseline_emitter.py *) Skill(aiml:archetype-baseline-telemetry-agent)
 ---
 
 # /aiml:archetype-baseline-telemetry
@@ -19,7 +19,7 @@ Turns raw cost-per-interaction samples into a baseline for each archetype.
 1. Read the path after `--input` in the argument text. If there is none, ask the person for the path with `AskUserQuestion`.
 2. Run the emitter first, before you start any helper. Run this command on its own, with no other command and no echo. Put the path in single quotes, and write each `'` inside the path as `'\''`. The emitter checks the input file, so check it with no other command, because the grant allows this script only, and a session refuses any other command. The Bash tool reports a non-zero exit code.
 
-   `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/archetype_baseline_emitter.py --input '<input_path>' --out .aiml/archetype-baseline-telemetry.json`
+   `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/archetype_baseline_emitter.py --input '<input_path>' --out .aiml/archetype-baseline-telemetry.json`
 
 3. If the exit code is not 0, show the lines on standard error to the person. Start no helper, write no file, and stop.
 4. Start `aiml:archetype-baseline-telemetry-agent` with the `Skill` tool. Wait for it to end. The args give the field `output_path`: `.aiml/archetype-baseline-telemetry.json`.
@@ -41,4 +41,4 @@ Reads an `archetype-cost-samples.json` v1.0.0 file (raw `cost_samples[]` for eac
 
 ## Helper
 
-`archetype-baseline-telemetry-agent` (haiku, deterministic). It has no `Bash` tool. This skill runs `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/archetype_baseline_emitter.py` (step 2); the helper reads the output and writes the handoff. `uv` must be installed.
+`archetype-baseline-telemetry-agent` (haiku, deterministic). It has no `Bash` tool. This skill runs `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/archetype_baseline_emitter.py` (step 2); the helper reads the output and writes the handoff. `uv` must be installed.

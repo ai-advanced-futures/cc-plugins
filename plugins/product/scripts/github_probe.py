@@ -10,7 +10,7 @@ Run it against a TEST Project and a TEST repository: it makes issues, a
 milestone, a Status option, and a sub-issue link, and it does not remove them.
 Put its output in the pull request.
 
-    uv run scripts/github_probe.py --repo acme/prd-probe --owner acme \
+    uv run --quiet --directory <plugin folder> <plugin folder>/scripts/github_probe.py --repo acme/prd-probe --owner acme \
         --project 7 --confirm
 """
 import argparse
@@ -207,4 +207,7 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the import writes no cache file into the plugin folder
+    import caller_folder
+    caller_folder.enter()
     sys.exit(main())

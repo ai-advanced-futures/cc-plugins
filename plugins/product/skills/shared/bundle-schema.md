@@ -163,8 +163,8 @@ about the full graph, call the script: `list`, `ready`, `check`, or `drift`. Fro
 
 After your last page write, run these two commands:
 
-    uv run ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py regen
-    uv run ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py check
+    uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py regen
+    uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/prd.py check
 
 If `uv` is not installed, run `python3` with the same path. Run each command with the target
 repository as the current directory. If one command gives an exit code that is not 0, stop. Show

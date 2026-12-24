@@ -117,7 +117,7 @@ If NDA signals are present but commercial terms are also present: set `workflow_
 ### Step 8: Load Organizational Playbook
 
 ```bash
-uv run --quiet "${CLAUDE_PLUGIN_ROOT}/scripts/tc_cli.py" playbook --type <contract_type>
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/scripts/tc_cli.py" playbook --type <contract_type>
 ```
 
 Replace `<contract_type>` with the contract_type from Step 2. For NDA fast-lane, use `nda`.

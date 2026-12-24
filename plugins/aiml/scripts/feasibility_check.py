@@ -13,6 +13,7 @@ Input:  {"training": null | {"approach", "params_billions", "hours", "gpu"?},
 Output: {"ok": true, "training": ..., "inference": ..., "min_samples": ...}
         {"ok": false, "errors": [...]}
 """
+import sys
 
 APPROACHES = ("pretrain", "finetune", "sft", "rlhf")
 GPUS = ("a100", "h100", "t4")
@@ -92,7 +93,6 @@ def check_input(data):
 
 def main(argv=None):
     import argparse
-    import sys
     from pathlib import Path
 
     sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -164,4 +164,7 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the import writes no cache file into the plugin folder
+    import caller_folder
+    caller_folder.enter()
     main()

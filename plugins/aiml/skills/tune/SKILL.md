@@ -1,7 +1,7 @@
 ---
 name: tune
 description: Use during training, when you have loss curves or training logs and want to know what to adjust. Diagnoses overfitting, underfitting, learning rate and gradient problems, and LLM fine-tuning issues. Writes docs/aiml/tune-recommendations.md. Asks for logs or key metrics when it has none.
-allowed-tools: Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/hyperparameter_validator.py *) Skill(aiml:tune-agent)
+allowed-tools: Bash(uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/hyperparameter_validator.py *) Skill(aiml:tune-agent)
 ---
 
 # /aiml:tune
@@ -20,7 +20,7 @@ Diagnoses your training run and recommends hyperparameter changes. Run it during
    - Any other last line: show the reply to the person, and stop.
 5. Run this command on its own, with no other command and no echo. The Bash tool reports a non-zero exit code. Record the exit code as `validator_exit_code`.
 
-   `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/hyperparameter_validator.py --input '.aiml/tune/validator-input.json' --out '.aiml/tune/validator-output.json'`
+   `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/hyperparameter_validator.py --input '.aiml/tune/validator-input.json' --out '.aiml/tune/validator-output.json'`
 
 6. Start `aiml:tune-agent` again with the `Skill` tool. Wait for it to end. The args give the field `phase: recommend`, the field `validator_exit_code`, and the same fields `log_paths` and `metrics` as in step 3.
 7. Read the last line of the reply.

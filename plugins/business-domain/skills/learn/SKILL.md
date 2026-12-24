@@ -1,7 +1,7 @@
 ---
 description: Saves domain knowledge into the ddd graph - a bounded context, a term, an aggregate, an event, a relationship, a question, or a source - through ddd.py, then runs both checks and reports. Use for "/business-domain:learn", "add this term to the domain model", and the "Learn these results?" offer of a domain skill.
 argument-hint: "[what to learn]"
-allowed-tools: Read, Grep, Glob, Skill, AskUserQuestion, Bash(git rev-parse --show-toplevel), Bash(uv run "${CLAUDE_PLUGIN_ROOT}/scripts/ddd.py" *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/ddd.py *), Bash(gh issue create --repo ai-advanced-futures/cc-plugins *)
+allowed-tools: Read, Grep, Glob, Skill, AskUserQuestion, Bash(git rev-parse --show-toplevel), Bash(uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/scripts/ddd.py" *), Bash(uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/ddd.py *), Bash(gh issue create --repo ai-advanced-futures/cc-plugins *)
 ---
 
 # Learn into the domain model
@@ -25,13 +25,13 @@ file only with the Write tool.
 
 ## Step 0: the guard
 
-Run `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/ddd.py --root "<git root>" resolve CONTEXT-01`. When it exits 2, stop with: "This repository has
+Run `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/ddd.py --root "<git root>" resolve CONTEXT-01`. When it exits 2 because the bundle is missing, stop with: "This repository has
 no domain bundle. Run `/business-domain:setup` first."
 
 ## Step 1: find what exists
 
 For each item to learn, run
-`uv run ${CLAUDE_PLUGIN_ROOT}/scripts/ddd.py --root "<git root>" resolve <name>`. A hit through `aliases` is the
+`uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/ddd.py --root "<git root>" resolve <name>`. A hit through `aliases` is the
 same page. Change that page, because a second page splits one concept in two.
 
 ## Step 2: write through ddd.py

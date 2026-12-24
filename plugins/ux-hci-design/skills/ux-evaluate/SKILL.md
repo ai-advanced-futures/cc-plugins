@@ -1,7 +1,7 @@
 ---
 name: ux-evaluate
 description: Use in the test phase of Design Thinking, when wireframes exist. Holds the method for an evaluation with the Nielsen heuristics, WCAG compliance and the AI-HCI guidelines. The helper skill ux-evaluator reads it.
-allowed-tools: Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/check_output.py *)
+allowed-tools: Bash(uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/check_output.py *)
 ---
 
 # TEST Phase Skill (Evaluate)
@@ -321,7 +321,7 @@ Write 1 value of the table in `severity`, and no other text, because the schema 
 After you write the report in the main conversation (a run of `/ux-hci-design:ux-evaluate` alone), run this command on its own, with no other command and no echo. The Bash tool reports the exit code. Write each `'` in the path as `'\''`, because inside single quotes the shell runs nothing.
 
 ```
-uv run ${CLAUDE_PLUGIN_ROOT}/scripts/check_output.py '<output_dir>/evaluation_report.json' --schema evaluation-report-schema.json
+uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/check_output.py '<output_dir>/evaluation_report.json' --schema evaluation-report-schema.json
 ```
 
 The evaluator agent does not run it, because it has no `Bash`. The skill `ux-design` runs it after the evaluator returns.

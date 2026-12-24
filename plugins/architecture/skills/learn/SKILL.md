@@ -1,7 +1,7 @@
 ---
 description: Writes one architecture decision record (ADR) the moment a decision that would be expensive to undo has just been made -- a datastore, a service or trust boundary, a wire or event contract, a deployment topology, a public interface others consume. Writes the ADR with lifecycle accepted and keeps working; it never stops to ask. Use for "/architecture:learn", "write an ADR", "record this decision", "document this architecture decision", and fires on its own during a session the moment a decision that is expensive to undo is made.
 argument-hint: "[decision]"
-allowed-tools: Read, Grep, Glob, Write, Edit, Skill, Bash(git rev-parse --show-toplevel), Bash(uv run "${CLAUDE_PLUGIN_ROOT}/scripts/adr.py" *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/adr.py *), Bash(gh issue create --repo ai-advanced-futures/cc-plugins *)
+allowed-tools: Read, Grep, Glob, Write, Edit, Skill, Bash(git rev-parse --show-toplevel), Bash(uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/scripts/adr.py" *), Bash(uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/adr.py *), Bash(gh issue create --repo ai-advanced-futures/cc-plugins *)
 ---
 
 # Learn
@@ -79,7 +79,7 @@ Markdown file and apply it as additional instructions after this shipped procedu
 missing path when the configured file cannot be read.
 
 ```bash
-$ uv run ${CLAUDE_PLUGIN_ROOT}/scripts/adr.py --root ROOT new --title "<title>" --area "<area>"
+$ uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/adr.py --root ROOT new --title "<title>" --area "<area>"
 ```
 
 Add `--parent-spec <path>` only when a parent spec exists, and `--description "<line>"` when the
@@ -135,7 +135,7 @@ Read `${CLAUDE_PLUGIN_ROOT}/skills/learn/distillation.md` and apply it.
    while it returns `CHECKS: FAILED`, because a failed check means the graph is broken.
 2. When `adr.py` cannot make a change that its interface does not support, edit the ADR
    directly, then write one Report entry:
-   `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/adr.py log Report "<operation> failed: <error>. I edited <file>: <edit>. Reason: <reason>."`
+   `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/adr.py log Report "<operation> failed: <error>. I edited <file>: <edit>. Reason: <reason>."`
    This fallback never bypasses invalid input, a rejected map area, or a schema refusal.
    A failed save remains unsaved; report its cause and any partial file rather than a
    successful accepted record. Do not count it as coverage.

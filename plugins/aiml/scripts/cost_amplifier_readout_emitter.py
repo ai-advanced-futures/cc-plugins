@@ -20,6 +20,9 @@ import jsonschema
 # Ensure the scripts dir is on sys.path so the shared module is importable when
 # this emitter is invoked as a script directly.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the imports write no cache file into the plugin folder
+
 from _jsonschema_formats import FORMAT_CHECKER, SCHEMAS_DIR  # noqa: E402
 from _out_path import out_path_error  # noqa: E402
 from _safe_input import NotFiniteError, dumps_finite  # noqa: E402
@@ -155,4 +158,6 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
+    import caller_folder
+    caller_folder.enter()
     sys.exit(main())

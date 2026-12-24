@@ -18,7 +18,7 @@ A workspace profile is an explicit file path, such as `.claude/plan/local.json`,
 Configure the profile through `/plan:setup` or the Plan command line. In the following command, `PROFILE` is the profile file path, `DIR` is the initialized Beads directory, and `ROOT` is the source repository root:
 
 ```bash
-$ uv run ${CLAUDE_PLUGIN_ROOT}/scripts/plan.py --workspace PROFILE setup --beads-dir DIR --source-root ROOT
+$ uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/plan.py --workspace PROFILE setup --beads-dir DIR --source-root ROOT
 ```
 
 `${CLAUDE_PLUGIN_ROOT}` is set inside a loaded plugin. From a repository checkout, replace it with the path to `plugins/plan`.
@@ -108,9 +108,9 @@ Releasing a claim returns `claimed` or `in_progress` work to `ready` or `blocked
 The following commands assign an item, claim eligible ready work, and start that claimed work. `NUMBER` is the item's Plan number, `OWNER` is the responsible actor, and `ACTOR` is the executor's `agent:ID` or `human:LOGIN`. `TOKEN` is the exact claim token returned by the claim command:
 
 ```bash
-$ uv run ${CLAUDE_PLUGIN_ROOT}/scripts/plan.py --workspace PROFILE assign Story NUMBER OWNER
-$ uv run ${CLAUDE_PLUGIN_ROOT}/scripts/plan.py --workspace PROFILE claim Story NUMBER --actor ACTOR
-$ uv run ${CLAUDE_PLUGIN_ROOT}/scripts/plan.py --workspace PROFILE status Story NUMBER in-progress --actor ACTOR --claim-token TOKEN
+$ uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/plan.py --workspace PROFILE assign Story NUMBER OWNER
+$ uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/plan.py --workspace PROFILE claim Story NUMBER --actor ACTOR
+$ uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/plan.py --workspace PROFILE status Story NUMBER in-progress --actor ACTOR --claim-token TOKEN
 ```
 
 `in-progress` maps to stored `in_progress`. A request for `ready` can return `blocked` when an open blocker exists. The command reports the stored state. A transition that needs approval also needs `--approved-by REF`, where `REF` identifies the actual approval. `status TYPE NUMBER` without a target state is read-only. Page lifecycle is a different field: `set ID lifecycle stable` marks page metadata stable rather than setting work state.
@@ -120,13 +120,13 @@ $ uv run ${CLAUDE_PLUGIN_ROOT}/scripts/plan.py --workspace PROFILE status Story 
 Migration previews the copy by default:
 
 ```bash
-$ uv run ${CLAUDE_PLUGIN_ROOT}/scripts/plan.py --workspace PROFILE migrate
+$ uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/plan.py --workspace PROFILE migrate
 ```
 
 Apply the reviewed copy:
 
 ```bash
-$ uv run ${CLAUDE_PLUGIN_ROOT}/scripts/plan.py --workspace PROFILE migrate --apply
+$ uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/plan.py --workspace PROFILE migrate --apply
 ```
 
 Migration preserves source identity so a repeated apply of the same snapshot reuses mapped items. It leaves the Product source files unchanged and does not select Plan for a factory. `--source PATH` selects another source roadmap. A Git source defaults to the committed `HEAD` snapshot, not uncommitted edits.
@@ -138,15 +138,15 @@ The preview returns a source revision and a fingerprint, which identifies the so
 Read the command help for the full interface:
 
 ```bash
-$ uv run ${CLAUDE_PLUGIN_ROOT}/scripts/plan.py --help
+$ uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/plan.py --help
 ```
 
 Read items and verify the plan:
 
 ```bash
-$ uv run ${CLAUDE_PLUGIN_ROOT}/scripts/plan.py --workspace PROFILE list
-$ uv run ${CLAUDE_PLUGIN_ROOT}/scripts/plan.py --workspace PROFILE ready
-$ uv run ${CLAUDE_PLUGIN_ROOT}/scripts/plan.py --workspace PROFILE check
+$ uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/plan.py --workspace PROFILE list
+$ uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/plan.py --workspace PROFILE ready
+$ uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/plan.py --workspace PROFILE check
 ```
 
 All output is JSON; global `--json` makes it compact. Creation returns the assigned ID in `record.id`. Mutation results include the stored record and operation. For an existing record, `--expected-revision NUMBER` refuses a stale item view. Creation and existing-record mutations accept `--request-id TEXT` for a retry of the same operation. A replay returns the original `operation` and `operation.result`, plus the current `record` view. `operation.result` holds the revision, state, owner, and claim token from that operation. The claim token is in `operation` only for the holder of the current claim of the record. Each other caller gets `operation` with no `claim_token`. The replay is not a full historical record snapshot.

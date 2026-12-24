@@ -9,7 +9,7 @@ usage: check_output.py FILE --schema NAME
   NAME is a file name in schemas/outputs/, for example evaluation-report-schema.json
 exit 0: no error
 exit 1: schema errors (the last line is "<n> schema errors in <FILE>")
-exit 2: the file or the schema cannot be read, or another error
+exit 2: the file or the schema cannot be read, the caller folder is not known, or another error
 output: 1 line "<path>: <message>" for each error, then "<n> schema errors in <FILE>"
 """
 import argparse
@@ -56,4 +56,7 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the import writes no cache file into the plugin folder
+    import caller_folder
+    caller_folder.enter(2)
     sys.exit(main())

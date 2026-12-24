@@ -16,6 +16,7 @@ line numbers on malformed markers (protects L-027 — never guess zone
 boundaries); unmarked docs become a single implicit ai zone.
 """
 import re
+import sys
 from pathlib import Path
 
 ZONE_START_RE = re.compile(
@@ -294,9 +295,11 @@ def reassemble(original_path, run_dir, iteration, suffix=".md"):
 
 
 if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the import writes no cache file into the plugin folder
+    import caller_folder
+    caller_folder.enter(3)
     import argparse
     import json as _json
-    import sys
 
     ap = argparse.ArgumentParser(description="Zone parser / candidate reassembler")
     ap.add_argument("doc")
