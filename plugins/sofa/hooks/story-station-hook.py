@@ -68,6 +68,12 @@ script file, `pytest` or Python code that only edits (edits_only()). A command o
 character or a word outside the grammar keeps the refusal. A form that lets the shell run or expand a text must never
 go into the grammar.
 
+PLAN-STORY-1395: after a match of a deny rule or the start rule in a call of a builder, DataBodies cuts the text of each
+heredoc body that no command of the call can run, and the rule reads the rest. The commands next to such a body are on a
+closed list, and no command of the call changes a shell script that the call runs. Python code next to such a script
+writes only to paths of literal texts (WrittenFiles, PLAN-BUG-108). When 2 calls are a correct route, the
+refusal names it.
+
 PLAN-STORY-1302: before the station starts a role (`Agent` with a `story-` type) or continues one (`SendMessage` to the
 agent id of a `start` row of the story), the hook runs `sofa-state story start-check` and refuses the call on exit 3,
 with the lines of the check, and on each other failure (start_check()). The prompt of a judge has exactly 1 line
@@ -78,7 +84,9 @@ is older than 300 seconds, the hook starts `scripts/sofa-state session heartbeat
 detached. A heartbeat fault never changes the decision.
 """
 import ast
+import collections
 import fnmatch
+import functools
 import itertools
 import json
 import os
@@ -345,8 +353,9 @@ class Scan:
     def __init__(self, cmd):
         self.cmd, self.ok, self.comment, self.brace = cmd, True, False, False
         self.cmds, self.text, self.heredocs, self.grouped = [[0, [], False]], [], [], set()
+        self.docs, self.targets, self.inputs, self.whole = [], [], [], False
         try:
-            self.ok = self.read()
+            self.ok = self.whole = self.read()
             self.pages = self.find_pages()
             self.ok = self.ok and self.known()
         except IndexError:
@@ -387,6 +396,8 @@ class Scan:
                             return False
                     current[1].append(w)
                     current[2] = current[2] or (expands and not (first and w in ("{", "}")))
+                else:
+                    (self.inputs if target == "<" else self.targets).append((len(self.cmds) - 1, w))
                 target = False
             word, opened, curly, brace, eq, dollar = [], False, False, False, False, False
             return True
@@ -464,7 +475,7 @@ class Scan:
                     continue
                 if cmd[j:j + 1] in ("&", "|"):
                     j += 1
-                i, target = j, True
+                i, target = j, ">" if ">" in cmd[i:j] else "<"
                 continue
             elif c in ";|&()\n\r":
                 if c == "(" and (word or opened):
@@ -519,6 +530,7 @@ class Scan:
             self.text.append((i, owner))
         start, i = i, i + 1
         for k, (tabs, stop, quoted, owner) in enumerate(docs):
+            body = i
             while True:
                 if i >= n:
                     return False
@@ -531,6 +543,8 @@ class Scan:
                 # The newline after the last delimiter ends the command; each newline before it is text.
                 stop_at = e if last and k == len(docs) - 1 else e + 1
                 self.text += [(at, owner) for at in range(i, min(stop_at, n)) if cmd[at] in MARKS]
+                if last:
+                    self.docs.append((owner, body, i, quoted))
                 i = e + 1
                 if last:
                     break
@@ -728,6 +742,173 @@ def edits_only(code):
     return True
 
 
+# The functions that can write, rename or copy a file, or open 1 for a write. `replace` is also a method of a string.
+CODE_WRITES = {"write_text", "write_bytes", "touch", "open", "rename", "replace", "move", "copy", "copy2", "copyfile",
+               "copytree"}
+
+
+class WrittenFiles:
+    """The files that Python code of edits_only() writes, when each path is made only of literal texts.
+
+    `names` holds each literal text of the paths, or is None: the code makes a path that this class cannot read, for
+    example from an f-string, a `+`, `with_suffix()` or a list of the folder."""
+
+    def __init__(self, code):
+        self.tree = ast.parse(code)
+        self.modules, self.paths, self.values = set(), set(), {}
+        self.names = set()
+        self.renamed = False  # a function that writes has a second name from its import
+        self.known = {}  # the texts of each name: without it, a chain such as `a = b / b` doubles the work for each name
+        self.calls, self.uses = {}, collections.Counter()
+        for n in ast.walk(self.tree):
+            if isinstance(n, ast.Name):
+                self.uses[n.id] += 1
+            elif isinstance(n, ast.Call) and isinstance(n.func, ast.Name):
+                self.calls.setdefault(n.func.id, []).append(n)
+        for n in ast.walk(self.tree):
+            self.bind(n)
+        if self.renamed:
+            self.names = None
+            return
+        functions = {id(n.func) for n in ast.walk(self.tree) if isinstance(n, ast.Call)}
+        owners = {id(n.value) for n in ast.walk(self.tree) if isinstance(n, ast.Attribute)}
+        for n in ast.walk(self.tree):
+            if isinstance(n, ast.Call):
+                found = self.written(n)
+            elif isinstance(n, (ast.Attribute, ast.Name)) and id(n) not in functions:
+                # A function with a second name, such as `w = Path.write_text` or `m = os`, can write with no call here.
+                name = n.attr if isinstance(n, ast.Attribute) else n.id
+                found = None if name in CODE_WRITES - {"copy"} and isinstance(n.ctx, ast.Load) or (
+                    isinstance(n, ast.Name) and name in self.modules | self.paths and id(n) not in owners) else set()
+            else:
+                continue
+            if found is None:
+                self.names = None
+                return
+            self.names |= found
+
+    def bind(self, n):
+        """Keep the values that each name can have. None is a value that this class cannot read."""
+        if isinstance(n, ast.Import):
+            self.modules |= {(a.asname or a.name).split(".")[0] for a in n.names}
+        elif isinstance(n, ast.ImportFrom):
+            for a in n.names:
+                kind = self.paths if a.name in ("Path", "PurePath") else self.modules
+                kind.add(a.asname or a.name)
+                self.renamed = self.renamed or a.name in CODE_WRITES and a.asname not in (None, a.name)
+        elif isinstance(n, ast.Assign):
+            for target in n.targets:
+                self.pair(target, [n.value])
+        elif isinstance(n, ast.AnnAssign):
+            self.pair(n.target, [n.value])
+        elif isinstance(n, (ast.For, ast.comprehension)):
+            listed = isinstance(n.iter, (ast.List, ast.Tuple, ast.Set))
+            self.pair(n.target, n.iter.elts if listed else [None])
+        elif isinstance(n, ast.FunctionDef):
+            self.bind_parameters(n)
+        elif isinstance(n, (ast.AugAssign, ast.NamedExpr, ast.AsyncFor)):
+            self.pair(n.target, [None])
+        elif isinstance(n, ast.withitem) and n.optional_vars:
+            self.pair(n.optional_vars, [None])
+        elif type(n).__name__ in ("MatchAs", "MatchStar", "MatchMapping", "ExceptHandler", "ClassDef"):
+            # By name: Python 3.9 has no `match` classes (CONVENTION-28, PLAN-BUG-115).
+            name = n.rest if type(n).__name__ == "MatchMapping" else n.name
+            if name:
+                self.values.setdefault(name, []).append(None)
+        elif isinstance(n, (ast.Lambda, ast.AsyncFunctionDef)):
+            for a in ast.walk(n.args):
+                if isinstance(a, ast.arg):
+                    self.values.setdefault(a.arg, []).append(None)
+
+    def pair(self, target, values):
+        if isinstance(target, ast.Name):
+            self.values.setdefault(target.id, []).extend(values)
+        elif isinstance(target, (ast.Tuple, ast.List)):
+            same = all(isinstance(v, (ast.Tuple, ast.List)) and len(v.elts) == len(target.elts) for v in values)
+            for at, part in enumerate(target.elts):
+                self.pair(part, [v.elts[at] for v in values] if same else [None])
+
+    def bind_parameters(self, function):
+        """A parameter has the value of its argument in each call of the function, or its default."""
+        a = function.args
+        names = [x.arg for x in [*a.posonlyargs, *a.args, *a.kwonlyargs]]
+        for x in (a.vararg, a.kwarg):
+            if x:
+                self.values.setdefault(x.arg, []).append(None)
+        defaults = dict(zip(reversed([x.arg for x in [*a.posonlyargs, *a.args]]), reversed(a.defaults)))
+        defaults.update({x.arg: d for x, d in zip(a.kwonlyargs, a.kw_defaults) if d})
+        calls = self.calls.get(function.name, [])
+        for at, name in enumerate(names):
+            found = self.values.setdefault(name, [])
+            if self.uses[function.name] != len(calls) or function.decorator_list:
+                found.append(None)
+            for call in calls:
+                keys = {k.arg: k.value for k in call.keywords}
+                plain = None not in keys and not any(isinstance(x, ast.Starred) for x in call.args)
+                value = call.args[at] if at < len(call.args) else keys.get(name, defaults.get(name))
+                found.append(value if plain else None)
+
+    def texts(self, n):
+        """The literal texts of a path, or None."""
+        parts = None
+        if isinstance(n, ast.Constant) and isinstance(n.value, str):
+            return {n.value.lower()}
+        if isinstance(n, ast.Name):
+            if n.id not in self.known:
+                self.known[n.id] = None  # a name that has itself in its value is a doubt
+                self.known[n.id] = self.joined(self.values.get(n.id))
+            return self.known[n.id]
+        if isinstance(n, ast.BinOp) and isinstance(n.op, ast.Div):
+            parts = [n.left, n.right]
+        elif isinstance(n, ast.Attribute) and n.attr == "parent":
+            parts = [n.value]
+        elif isinstance(n, ast.Call) and not n.keywords:
+            if isinstance(n.func, ast.Name) and n.func.id in self.paths:
+                parts = n.args or [ast.Constant(".")]
+            elif isinstance(n.func, ast.Attribute) and n.func.attr in ("resolve", "absolute", "expanduser", "joinpath"):
+                parts = [n.func.value, *n.args]
+            elif ast.unparse(n.func) == "os.path.join":
+                parts = n.args
+            elif ast.unparse(n) in ("Path.cwd()", "os.getcwd()"):
+                return {"."}
+        return self.joined(parts)
+
+    def joined(self, parts):
+        """The texts of all parts, or None when there is no part or 1 is a doubt."""
+        found = [self.texts(x) for x in parts or ()]
+        return set().union(*found) if found and None not in found else None
+
+    def written(self, call):
+        """The texts of the paths that a call writes: an empty set for a call that writes no file, None for a doubt."""
+        name = call.func.attr if isinstance(call.func, ast.Attribute) else getattr(call.func, "id", None)
+        if name not in CODE_WRITES:
+            return set()
+        owner = call.func.value if isinstance(call.func, ast.Attribute) else None
+        root = owner
+        while isinstance(root, ast.Attribute):
+            root = root.value
+        function = owner is None or isinstance(root, ast.Name) and root.id in self.modules | self.paths
+        if name == "copy" and not function and not call.args or name == "replace" and not function and len(call.args) > 1:
+            return set()  # a copy of a value, and the `replace` of a string
+        if call.keywords and name != "open" and any(k.arg not in ("encoding", "newline", "exist_ok", "errors")
+                                                    for k in call.keywords):
+            return None
+        args = list(call.args)
+        if name == "open":
+            mode = next((k.value for k in call.keywords if k.arg == "mode"), None)
+            rest = args[1:] if function else args
+            mode = mode or (rest[0] if rest else ast.Constant("r"))
+            if any(k.arg in (None, "file", "opener") for k in call.keywords) or (
+                    isinstance(root, ast.Name) and root.id == "os"):
+                return None
+            if isinstance(mode, ast.Constant) and str(mode.value) in ("r", "rb", "rt"):
+                return set()
+            args = args[:1] if function else []
+        elif name in ("write_text", "write_bytes", "touch"):
+            args = args[:1] if function else []
+        return self.joined(([] if function else [owner]) + args)
+
+
 # The closed grammar of a command that takes a script name as data (PLAN-STORY-1240). A text outside it is a doubt.
 DATA_BLANK = re.compile(r"[ \t]+(?:\\\n[ \t]*)*")
 DATA_SEPARATOR = re.compile(r"[ \t]*(;|&&|\||\n)[ \t\n]*")
@@ -796,6 +977,187 @@ def data_only(cmd, names):
 
 def script_name(path):
     return os.path.basename(path).lower()  # a file system that ignores case runs `X.SH` as x.sh
+
+
+# --- Heredoc bodies that are data, next to the run of a test (PLAN-STORY-1395) ---
+# A variable that selects the program, or a file that the program runs at its start.
+RUN_VARIABLE = re.compile(r"PATH|FPATH|ENV|BASH_ENV|ZDOTDIR|SHELL|IFS|PS4|HOME|VISUAL|BROWSER|LESSOPEN|LESSCLOSE"
+                          r"|(?:PYTHON|LD_|DYLD_|GIT_|GH_|PYTEST_|UV_|XDG_).*|.*(?:EDITOR|PAGER|COMMAND|CMD)")
+# A folder of git: a hook or a setting in it makes a git command run a program.
+GIT_FOLDER = re.compile(r"\.git(?!hub|ignore\b|keep\b)", re.IGNORECASE)
+MODULE_FILE = re.compile(r"\b(\w+)(?:\.py\b|/__init__\.py\b)")
+SPLIT_CALL = ("only the text of a heredoc names the command: write the files in 1 call, with 1 `python3 -` heredoc or only "
+              "`cat` heredocs in it, and run the other commands in the next call")
+
+
+@functools.cache
+def library_modules():
+    """The names of the modules of the library, or None. Python 3.9 has no list of them, so the folder gives the names."""
+    names = getattr(sys, "stdlib_module_names", None)
+    if names:
+        return names
+    folder = os.path.dirname(os.__file__)
+    try:
+        files = [*os.listdir(folder), *os.listdir(os.path.join(folder, "lib-dynload"))]
+    except OSError:
+        return None
+    return {*sys.builtin_module_names, *(f.split(".")[0] for f in files)}
+
+
+def shadows(text):
+    """True when the text names a file that Python loads in place of a module of its library."""
+    modules = library_modules()
+    return any(modules is None or m in modules for m in MODULE_FILE.findall(text))
+
+
+class DataBodies:
+    """The heredoc bodies of a builder call that no command of the call can run (PLAN-STORY-1395).
+
+    A body with a quoted delimiter is a candidate when a lone `cat` reads it, or when it is the code of `python3 -` that
+    only edits (edits_only()). `cut` is the command with no text in the bodies that are data. `route` is the command with
+    no text in each candidate, when 2 calls are a correct route: no shell script that the call writes also runs in it.
+    Each is None when there is no such command."""
+
+    def __init__(self, scan):
+        self.scan, self.cut, self.route = scan, None, None
+        # The names of the shell scripts, and the words of each command that runs a file (pytest does not count).
+        self.scripts, self.ran = set(), set()
+        self.pytest = self.python_file = self.linter = self.git = False
+        self.codes, self.other_code = {}, []
+        # `old` and `copied` are the same for all bodies, so a call with many bodies reads its commands 1 time.
+        self.old, self.copied, self.files, self.written = False, [], {}, set()
+        for at, word in scan.targets:
+            self.files.setdefault(at, []).append(word)
+        if not scan.whole or not scan.docs:
+            return
+        on_list = [self.read(at) for at in range(len(scan.cmds))]  # read() sees each command, also after a False
+        files = [d for d in scan.docs if d[3] and scan.cmds[d[0]][1] == ["cat"] and scan.writes_file(d[0])]
+        edits = [d for d in scan.docs if d[0] in self.codes]
+        good = []
+        if all(on_list):
+            self.old = self.scripts_are_old()
+            # `sed 'r <file>'` and `sort -o` can copy the text of a file.
+            self.copied = self.words_of(lambda p: p in ("sed", "gsed", "sort", "uniq"))
+            good = [d for d in files if self.file_is_data(d)] + (edits if self.edits_are_data() else [])
+        self.cut = self.without(good) if good else None
+        if (files or edits) and not any(n in self.ran and not n.endswith(".py") for d in files for n in self.names(d)):
+            self.route = self.without([*files, *edits])
+
+    def without(self, docs):
+        out, last = [], 0
+        for _, start, stop, _ in sorted(docs, key=lambda d: d[1]):
+            out.append(self.scan.cmd[last:start])
+            last = stop
+        return "".join(out) + self.scan.cmd[last:]
+
+    def body(self, owner):
+        docs = [d for d in self.scan.docs if d[0] == owner]
+        return self.scan.cmd[docs[0][1]:docs[0][2]] if len(docs) == 1 and docs[0][3] else None
+
+    def read(self, at):
+        """Read 1 simple command. False when it is not on the closed list: then no body is data."""
+        _, words, expands = self.scan.cmds[at]
+        while words and (words[0] in KEYWORDS or ASSIGN.match(words[0])):
+            name, _, value = words[0].partition("=")
+            if words[0] not in KEYWORDS and (RUN_VARIABLE.fullmatch(name) or any(c in value for c in TEXT_OPS)):
+                return False
+            self.ran.add(script_name(value))  # a program can run the file that a variable names
+            words = words[1:]
+        if not words or lint_only(words):
+            return True
+        head = words[0]
+        if head == "for" and RUN_VARIABLE.fullmatch("".join(words[1:2])):
+            return False
+        k = program_at(words) or 0
+        if Scan.text_program(words, expands) and "/" not in words[k]:
+            if words[k] in ("cp", "mv", "tee"):
+                self.ran.update(map(script_name, words))
+                return False  # it can give a written file the name of the script
+            if words[k] == "cd" and any(map(GIT_FOLDER.search, words)) or words[k] == "git" and any(
+                    w == "-o" or w.startswith("--ou") for w in words):
+                return False  # a file of a git folder with no `.git` in its path, and a git command that writes a file
+            self.linter = self.linter or re.split(r"[@=]", words[k])[0] in LINTERS
+            self.git = self.git or words[k] not in READ_PROGRAMS | {"cd", "for", "in", "done", "fi"}
+            return True
+        given = [w for owner, w in self.scan.inputs if owner == at]
+        ran = {script_name(part) for w in [*words, *given] for part in (w, w.partition("=")[2])} - {""}
+        if head == "python3" and "-" in words and DATA_CODE.fullmatch(" ".join(words[:words.index("-") + 1])):
+            self.ran |= ran
+            code = self.body(at)
+            if code is None or any(owner == at for owner, _ in self.scan.inputs):
+                return False
+            if edits_only(code):
+                self.codes[at] = code
+            else:
+                self.other_code.append(code)
+            return not expands
+        plain = list(itertools.takewhile(lambda w: not re.search(r"\s", w), words[:DATA_HEAD]))
+        run = next(filter(None, (DATA_RUN.fullmatch(" ".join(plain[:k + 1])) for k in range(len(plain)))), None)
+        if run and not (run["py"] or run["sh"]):
+            self.pytest = True  # a test file that the call writes can run, as before this story
+            return not expands
+        self.ran |= ran
+        if any(re.search(r"[*?\[{~]", w) for w in words):
+            return False  # the script gets each file that the pattern matches
+        if run and run["sh"]:
+            self.scripts.add(script_name(run["sh"]))
+        elif run:
+            self.python_file = True
+        return bool(run) and not expands
+
+    def names(self, doc):
+        return [script_name(w) for w in self.files.get(doc[0], ())]
+
+    def words_of(self, chosen):
+        """The words and the input files of each text program for which `chosen(<program>)` is true, in lower case."""
+        out = []
+        for at, (_, words, _) in enumerate(self.scan.cmds):
+            k = program_at(words) if Scan.text_program(words) else None
+            if k is not None and chosen(words[k]):
+                out += [w.lower() for w in [*words, *(w for owner, w in self.scan.inputs if owner == at)]]
+        return out
+
+    def named(self, doc):
+        """True when a command that runs a file, or Python code that can start a program, names the file of the body."""
+        return any(n in self.ran or any(n in code.lower() for code in self.other_code) for n in self.names(doc))
+
+    def scripts_are_old(self):
+        """True when no command of the call can change a shell script that the call runs."""
+        if not self.scripts:
+            return True
+        for _, target in self.scan.targets:
+            if script_name(target) in self.scripts or re.search(r"[$*?\[{~]", script_name(target)):
+                return False
+        changed = self.words_of(lambda p: p not in READ_PROGRAMS and p != "git")
+        if any(name in w for name in self.scripts for w in changed):
+            return False
+        if any(name in code.lower() for name in self.scripts for code in self.codes.values()):
+            return False
+        # A name that the code makes from parts can be the name of the script (PLAN-BUG-108).
+        written = [WrittenFiles(code).names for code in self.codes.values()]
+        self.written = {script_name(t) for w in written for t in w or ()} - {"", "."}
+        return not self.other_code and not any(w is None or any(n in t for n in self.scripts for t in w) for w in written)
+
+    def file_is_data(self, doc):
+        targets = self.files.get(doc[0], ())
+        if self.named(doc) or not self.old or any(GIT_FOLDER.search(w) for w in targets):
+            return False
+        if self.copied and any(n in w for n in self.names(doc) for w in self.copied):
+            return False
+        python = self.codes or self.other_code or self.python_file
+        return not (python and any(shadows(t) for t in targets))
+
+    def edits_are_data(self):
+        """True when no command of the call can run a text that the Python code writes to a file."""
+        codes = list(self.codes.values())
+        if self.pytest or self.python_file or self.linter or self.other_code or not self.old:
+            return False
+        if self.git and any(GIT_FOLDER.search(c) for c in codes):
+            return False
+        # A script gets a written file as an argument, as its input or in a variable, or `sed` or `sort` copies the file.
+        if self.written & (self.ran | {script_name(part) for w in self.copied for part in w.split()}):
+            return False
+        return len(codes) < 2 or not any(shadows(c) for c in codes)
 
 
 def data_form(words, body, names):
@@ -900,7 +1262,8 @@ def rule_set(rules, caller):
             or not all(isinstance(n, str) for n in start["names"])):
         raise Refuse("the rules file has a bad script_start object")
     return {"start_names": start["names"], "start_deny": regexes(start.get("deny"), lists),
-            "tools": set(tools), "mcp": rs.get("mcp", False), "agent_types": set(types), "write_paths": write,
+            "class": rs.get("class"), "tools": set(tools), "mcp": rs.get("mcp", False),
+            "agent_types": set(types), "write_paths": write,
             "mode": bash.get("mode", "allow_list"), "simple_only": bash.get("simple_only", True),
             "lists": bash.get("lists", False),
             "allow": regexes(bash.get("allow", []), lists), "deny": regexes(bash.get("deny", []), lists),
@@ -1131,25 +1494,37 @@ def hides_words(part):
     return bool(re.search(r"(?<!\$)\{\S*?(?:,|\.\.)", plain))
 
 
+def deny_texts(forms):
+    """The texts that the deny rules read, from the forms of a command (bash_forms())."""
+    text, _, plain, norm, _, _ = forms
+    return [first_word(text.split(" ")), text, *plain, *norm]
+
+
 def check_bash(rs, cmd, data):
     if not isinstance(cmd, str) or not cmd.strip():
         raise Refuse("Bash with no command text")
     scan = Scan(cmd)
     if scan.comment if scan.ok else COMMENT_CONTINUED.search(cmd):
         return "a comment line ends with a backslash: the next line is a new command, so remove the backslash"
-    text, marked, plain, norm, cands, seen = bash_forms(cmd, rs["simple_only"] and rs["lists"])
+    text, marked, plain, _norm, cands, seen = forms = bash_forms(cmd, rs["simple_only"] and rs["lists"])
     if rs["simple_only"] and not (rs["lists"] and scan.ok) and COMPOUND.search(seen if scan.ok else joined(cmd)):
         return "only a simple command is allowed (no ; && || | ` $( > or newline)"
     if rs["simple_only"] and rs["lists"] and scan.ok and LIST_REFUSED.search(seen):
         return "only commands joined by | ; && || or a newline are allowed, with no output file, no $( and no backtick"
-    full = first_word(text.split(" "))
-    texts = [full, text, *plain, *norm]
-    for rx in rs["deny"]:
-        if any(rx.search(t) for t in texts):
-            return f"the command matches the deny rule {rx.pattern!r}"
-    for rx in rs["start_deny"]:
-        if any(rx.search(t) for t in texts) and not data_only(cmd, rs["start_names"]):
-            return f"the command matches the deny rule {rx.pattern!r}"
+    texts = deny_texts(forms)
+    data_texts = None
+    for rx in [*rs["deny"], *rs["start_deny"]]:
+        if not any(rx.search(t) for t in texts) or (rx in rs["start_deny"] and data_only(cmd, rs["start_names"])):
+            continue
+        why = f"the command matches the deny rule {rx.pattern!r}"
+        if rs["class"] != "builder":
+            return why
+        if data_texts is None:
+            bodies = DataBodies(scan)
+            data_texts = deny_texts(bash_forms(bodies.cut)) if bodies.cut is not None else texts
+        if any(rx.search(t) for t in data_texts):
+            route_texts = deny_texts(bash_forms(bodies.route)) if bodies.route is not None else texts
+            return why if any(rx.search(t) for t in route_texts) else f"{why}, and {SPLIT_CALL}"
     if rs["mode"] == "allow_list":
         if not plain or not all(any(rx.search(p) for rx in rs["allow"]) for p in plain):
             return "the command matches no allow rule"
