@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.18.6
+
+- Plugin scripts start in the plugin folder and work in the project folder.
+  
+  - A script stops with an error when it starts in the plugin folder and the shell gives no `PWD`.
+
 ## 0.18.5
 
 - The limit of a backup push in the server form comes from the measured push time (PLAN-STORY-1288).

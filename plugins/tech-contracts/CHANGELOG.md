@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.2.1
+
+- Plugin scripts start in the plugin folder and work in the project folder.
+  
+  - The commands of this plugin have a new form. If you copied the rules of `caller-grants.json` into your settings, copy them again. An old rule does not permit the new command.
+  - A script stops with an error when it starts in the plugin folder and the shell gives no `PWD`.
+
 ## 2.2.0
 
 - Ported from the private plugin repository, at version 2.2.0. The review, draft, negotiate, audit, NDA triage and playbook features stay. The three MCP servers (`mcp-servers/`) are left out: no agent could reach a server tool, and `WebSearch` and the Markdown redline give the same result (ADR-004).

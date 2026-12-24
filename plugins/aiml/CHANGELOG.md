@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.2
+
+Plugin scripts start in the plugin folder and work in the project folder.
+
+- A script stops with an error when it starts in the plugin folder and the shell gives no `PWD`.
+- `/aiml:scaffold` copies 5 plugin scripts into `src/utils/`. `caller_folder.py` is new, because 2 of the other scripts import it.
+
 ## 0.9.1
 
 When you answer one of the 3 telemetry skills in a later turn, the skill now gives you the command to type. Before, its calls were refused.

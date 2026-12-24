@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.8
+
+- Plugin scripts start in the plugin folder and work in the project folder.
+  
+  - A script stops with an error when it starts in the plugin folder and the shell gives no `PWD`.
+
 ## 0.7.7
 
 - check and humanize make their run folder with `lib/run_dir.py make`, in place of `date -u` and 2 `mkdir` calls. A named rule grants it, so a run in the default mode does not stop on these calls.

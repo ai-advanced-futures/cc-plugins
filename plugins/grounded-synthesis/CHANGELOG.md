@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.8
+
+- Plugin scripts start in the plugin folder and work in the project folder.
+  
+  - A script stops with an error when it starts in the plugin folder and the shell gives no `PWD`.
+
 ## 0.4.7
 
 - `lib/session_paths.py --resolve` with no session id makes a new uuid4 and the session folder, and prints the lines `session_id: <uuid4>` and `session_dir: <path>`. Step 1 of the orchestrator calls this form, so the agent runs no shell command to make a uuid. Before, the permission check refused the first command of the agent in 3 of 3 audit runs with only `Bash(uv run:*)` (STORY-191). `--resolve <session_id>` does not change.

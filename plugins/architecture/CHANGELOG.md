@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.23
+
+- Plugin scripts start in the plugin folder and work in the project folder.
+  
+  - A script stops with an error when it starts in the plugin folder and the shell gives no `PWD`.
+
 ## 1.4.22
 
 - ### Fixed

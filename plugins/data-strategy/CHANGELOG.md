@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.7
+
+- Plugin scripts start in the plugin folder and work in the project folder.
+  
+  - A script stops with an error when it starts in the plugin folder and the shell gives no `PWD`.
+
 ## 0.3.6
 
 - Steps 1, 2 and 6 of the `synthesizer` helper name the Read tool. Before, the Opus helper first tried a `Bash` call to list and read the files, and the call was refused (PLAN-STORY-939).

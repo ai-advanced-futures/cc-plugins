@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.34
+
+- Plugin scripts start in the plugin folder and work in the project folder.
+  
+  - A script stops with an error when it starts in the plugin folder and the shell gives no `PWD`.
+
 ## 0.4.33
 
 - New option `--no-check` of `resolve-merge`: the command settles the conflicts and runs regen, but it does not run the brain check. It exits 0 when no conflict stays open. Use it where the other graphs of the project are not present, for example in a script that makes a merge again. Without the option, nothing changes.

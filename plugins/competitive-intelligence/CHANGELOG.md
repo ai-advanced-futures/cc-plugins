@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.12.37
+
+- The skills name each error exit of `ci_graph.py ingest`.
+  
+  - `ci_graph.py ingest` exits 1 or 2 on an error. 7 skills named only exit 1, so a skill now also shows the errors of exit 2.
+
 ## 1.12.36
 
 - Plugin scripts start in the plugin folder and work in the project folder.
