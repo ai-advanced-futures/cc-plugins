@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.3.13
+
+- Setup names the link and the action when a link in the graph folders stops it: a link that leads to no file or folder, or a bundle folder that holds only links.
+  `knowledge_graph.py init` gives the same errors.
+
 ## 2.3.12
 
 - Plugin scripts start in the plugin folder and work in the project folder.
