@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.12.13
+
+- A read-only helper of a story station can run the reader scripts of a plugin in the new start form, in which the command names the plugin folder. The old form stays valid.
+
 ## 22.12.12
 
 - Plugin scripts start in the plugin folder and work in the project folder.
