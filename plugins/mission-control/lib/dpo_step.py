@@ -65,6 +65,9 @@ from typing import Any, cast
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the imports write no cache file into the plugin folder
+
 import completion_artifact  # noqa: E402
 import descriptor_file  # noqa: E402
 import dispatch_events  # noqa: E402
@@ -123,8 +126,8 @@ FIXED_LINES = (
     "Write your files under {dpo_dir}. End with at most five lines that name the files you wrote.",
     "If you cannot start a subagent that you need, stop and answer CANNOT-START: <name>.",
 )
-RECORD_LINE = ('Record each file you wrote: uv run --quiet "{script}" add-outputs --mission-dir {mission} '
-               '--dpo {n} --path <file>')
+RECORD_LINE = ('Record each file you wrote: uv run --quiet --directory "{plugin}" "{plugin}/lib/dpo_descriptor.py" add-outputs '
+               '--mission-dir {mission} --dpo {n} --path <file>')
 RECORD_POINTER = "Record each file you wrote with the command under record_outputs in the context file."
 _RETURNED = re.compile(r"^([^=\s]+)(?:=failed:(.+))?$", re.DOTALL)
 
@@ -437,8 +440,7 @@ def _body(spec: dict, path: Path, dpo_dir: Path, with_block: bool, record: str |
 
 def _record_line(ctx: Ctx) -> str:
     """The add-outputs command for a named agent of the execute stage (design part 4.1)."""
-    script = PLUGIN_ROOT / "lib" / "dpo_descriptor.py"
-    return RECORD_LINE.format(script=script, mission=shlex.quote(str(ctx.mission)), n=ctx.n)
+    return RECORD_LINE.format(plugin=PLUGIN_ROOT, mission=shlex.quote(str(ctx.mission)), n=ctx.n)
 
 
 def _issue_number(ctx: Ctx, stage: str) -> int:
@@ -1538,4 +1540,6 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
+    import caller_folder
+    caller_folder.enter()
     sys.exit(main())

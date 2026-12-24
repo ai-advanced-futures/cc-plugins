@@ -107,7 +107,7 @@ Determine entry point based on state.
    - Alternative approaches
 
 4. **Fill `brains` in `sources.yaml`**
-   For each topic of the goal, run `uv run --quiet "${CLAUDE_PLUGIN_ROOT}/scripts/brain_read.py" find --root <git root> --query '<words>'`, where the git root is the folder that holds `.mission-NNN/`, and leave any `'` out of the words. Add the `id` of each page it lists to the `brains` list of `{mission_dir}/sources.yaml`, once each, so a DPO that names `brains` in `sources.use` can ground its work on the decisions and knowledge of the project. Write the whole file with `primary`, `reference` and `generated` as they were, because you have Write and no Edit. When `found` is `false`, add nothing for that query and go on, because a project with no brain on a topic is not an error. After cause `no-registry` or `no-plugin`, run no more searches for this mission, because each query gives the same answer and a `no-plugin` answer can take 30 seconds. When `capped` is `true`, the list may be cut, so search once more with narrower words, and no more for that query, because each search is one more call to the knowledge plugin. Then read at most 5 pages for the whole mission, the ones that bear most on the goal, by the path in each page's `file`, and only the first 80 lines of each, because the decision of a page comes first and a full read costs context the plan needs. When a page states a decision or a constraint that a DPO must respect, state it in that DPO's `context` and name the page `id`, because the DPO worker reads `context` and does not read the brains.
+   For each topic of the goal, run `uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/scripts/brain_read.py" find --root <git root> --query '<words>'`, where the git root is the folder that holds `.mission-NNN/`, and leave any `'` out of the words. Add the `id` of each page it lists to the `brains` list of `{mission_dir}/sources.yaml`, once each, so a DPO that names `brains` in `sources.use` can ground its work on the decisions and knowledge of the project. Write the whole file with `primary`, `reference` and `generated` as they were, because you have Write and no Edit. When `found` is `false`, add nothing for that query and go on, because a project with no brain on a topic is not an error. After cause `no-registry` or `no-plugin`, run no more searches for this mission, because each query gives the same answer and a `no-plugin` answer can take 30 seconds. When `capped` is `true`, the list may be cut, so search once more with narrower words, and no more for that query, because each search is one more call to the knowledge plugin. Then read at most 5 pages for the whole mission, the ones that bear most on the goal, by the path in each page's `file`, and only the first 80 lines of each, because the decision of a page comes first and a full read costs context the plan needs. When a page states a decision or a constraint that a DPO must respect, state it in that DPO's `context` and name the page `id`, because the DPO worker reads `context` and does not read the brains.
 
 ### Phase 2: Approach Selection
 
@@ -606,7 +606,7 @@ For each `pending` watchlist entry:
 Also score any DPO not already in the watchlist with the command below. Write new entries for any that score ≥ 0.65 to `{mission_dir}/quality-watchlist.yaml`.
 
 ```bash
-uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/second_pass_scorer.py" '<dpo_descriptor_json>'
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/second_pass_scorer.py" '<dpo_descriptor_json>'
 ```
 
 Use descriptor (substitute actual DPO values):
@@ -653,9 +653,8 @@ Before finalising each DPO entry in the plan YAML, run specificity injection usi
 1. Write the DPO descriptor JSON to `.mission-tmp/dpo_inject_input.json` using the Write tool.
 2. Run:
    ```
-   uv run --quiet --no-project python -c "
-   import json, sys
-   sys.path.insert(0, '${CLAUDE_PLUGIN_ROOT}/lib')
+   uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" --no-project python -I -c "import sys; sys.dont_write_bytecode = True; sys.path.insert(0, '${CLAUDE_PLUGIN_ROOT}/lib'); import caller_folder; caller_folder.enter()
+   import json
    try:
        from specificity_injector import inject_specificity
        with open('.mission-tmp/dpo_inject_input.json') as f:
@@ -1511,10 +1510,9 @@ each DPO's `agents:` block, run subagent-aware augmentation using
 `${CLAUDE_PLUGIN_ROOT}/lib/subagent_scanner.py`. This command does steps 1 and 2, and lists the adversarial agents of step 4, for one DPO. `<plugins-root>` is the folder that holds the installed plugins:
 
 ```bash
-uv run --quiet --no-project --with pyyaml python -c "
-import json, sys
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" --no-project --with pyyaml python -I -c "import sys; sys.dont_write_bytecode = True; sys.path.insert(0, '${CLAUDE_PLUGIN_ROOT}/lib'); import caller_folder; caller_folder.enter()
+import json
 from pathlib import Path
-sys.path.insert(0, '${CLAUDE_PLUGIN_ROOT}/lib')
 from subagent_scanner import scan_agent_frontmatter, find_relevant_subagents, find_adversarial_agents
 inventory = scan_agent_frontmatter(Path(sys.argv[1]))
 found = find_relevant_subagents(goal=sys.argv[2], inventory=inventory)

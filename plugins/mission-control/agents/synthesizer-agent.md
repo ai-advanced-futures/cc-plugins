@@ -32,11 +32,8 @@ Before reading any DPO inputs, check for an in-progress synthesis from a prior
 compaction event:
 
 ```bash
-uv run --quiet --no-project --with pyyaml python -c "
-import sys
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" --no-project --with pyyaml python -I -c "import sys; sys.dont_write_bytecode = True; sys.path.insert(0, '${CLAUDE_PLUGIN_ROOT}/lib'); import caller_folder; caller_folder.enter()
 from pathlib import Path
-# ${CLAUDE_PLUGIN_ROOT}/lib/ must be on sys.path (bare-name import — works in both pytest + agent contexts)
-sys.path.insert(0, '${CLAUDE_PLUGIN_ROOT}/lib')
 from synthesizer_checkpoint import read_checkpoint, is_synthesis_in_progress
 mission_dir = Path('{mission_dir}')
 if is_synthesis_in_progress(mission_dir):
@@ -68,7 +65,7 @@ If any DPO in the mission ran the `synthesis-discipline` lifecycle stage,
 aggregate its signals via `${CLAUDE_PLUGIN_ROOT}/lib/synthesis_discipline_rollup.py`:
 
 ```bash
-uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/synthesis_discipline_rollup.py" --mission-dir "<mission_dir>"
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/synthesis_discipline_rollup.py" --mission-dir "<mission_dir>"
 ```
 
 Capture stdout JSON into a `MissionSynthesisRollup` object with totals:
@@ -180,11 +177,11 @@ After `mission-summary.md` is written, update both context artifacts. Derive `<r
 
 ```bash
 # Update mission history (ADR-032)
-uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/mission_history_writer.py" \
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/mission_history_writer.py" \
     <repo_root> update-status <mission_id> completed <today_iso_date>
 
 # Update per-mission CLAUDE.md status (ADR-033)
-uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/mission_claude_md_writer.py" \
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/mission_claude_md_writer.py" \
     {mission_dir} update-status completed
 ```
 
@@ -209,7 +206,7 @@ Where `<mission_id>` is the mission directory name without the leading dot and `
 is the date 14 days from now in `YYYY-MM-DD` format. Compute it with:
 
 ```bash
-uv run --quiet --no-project python -c 'from datetime import date, timedelta; print(date.today() + timedelta(days=14))'
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" --no-project python -I -c "import sys; sys.dont_write_bytecode = True; sys.path.insert(0, '${CLAUDE_PLUGIN_ROOT}/lib'); import caller_folder; caller_folder.enter(); from datetime import date, timedelta; print(date.today() + timedelta(days=14))"
 ```
 
 Derive both questions from the pre-flight YAML fields — if pre-flight.yaml is absent, use

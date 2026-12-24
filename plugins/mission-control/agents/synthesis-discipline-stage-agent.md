@@ -108,7 +108,7 @@ Goal: detect whether the DPO's produced artifacts include multiple files that sh
 Invoke `${CLAUDE_PLUGIN_ROOT}/lib/consolidation_detector.py` via Bash:
 
 ```bash
-uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/consolidation_detector.py" --dpo-dir "$DPO_DIR"
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/consolidation_detector.py" --dpo-dir "$DPO_DIR"
 ```
 
 Capture stdout JSON. Three outcomes:
@@ -117,7 +117,7 @@ Capture stdout JSON. Three outcomes:
 - `status: "merge_required"` with groups — invoke `${CLAUDE_PLUGIN_ROOT}/lib/consolidation_merger.py` per group:
 
   ```bash
-  uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/consolidation_merger.py" --output "<dpo_dir>/consolidated.md" -- <member-paths...>
+  uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/consolidation_merger.py" --output "<dpo_dir>/consolidated.md" -- <member-paths...>
   ```
 
   If merge succeeds → CONSOLIDATION_RESULT = `{"status": "merged", "consolidated_path": "..."}`. If merge fails OR groups require executor judgment (e.g., conflicting content) → CONSOLIDATION_RESULT = `{"status": "needs_executor_consolidation"}` (triggers LOOP_BACK).
@@ -131,11 +131,10 @@ Goal: ground every claim in the (now consolidated) draft against declared source
 **Step 3a** — Build dispatch context via `${CLAUDE_PLUGIN_ROOT}/lib/synthesis_discipline_dispatcher.py`. The command prints `ctx` as JSON, with `status`, `context` and `reason`:
 
 ```bash
-uv run --quiet --no-project --with pyyaml python -c "
-import json, sys
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" --no-project --with pyyaml python -I -c "import sys; sys.dont_write_bytecode = True; sys.path.insert(0, '${CLAUDE_PLUGIN_ROOT}/lib'); import caller_folder; caller_folder.enter()
+import json
 from dataclasses import asdict
 from pathlib import Path
-sys.path.insert(0, '${CLAUDE_PLUGIN_ROOT}/lib')
 from synthesis_discipline_dispatcher import build_dispatch_context
 print(json.dumps(asdict(build_dispatch_context(mission_dir=Path(sys.argv[1]), dpo_n=int(sys.argv[2]), iteration=int(sys.argv[3])))))
 " '<mission_dir>' <dpo_index> <iteration>
@@ -148,7 +147,7 @@ print(json.dumps(asdict(build_dispatch_context(mission_dir=Path(sys.argv[1]), dp
 **Step 3b** — Increment the kill-switch counter atomically via the state-router CLI BEFORE the request:
 
 ```bash
-uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/lifecycle_router.py" record-counter-increment \
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/lifecycle_router.py" record-counter-increment \
     --state "<DPO_DIR>/dpo-lifecycle-state.json" \
     --field synthesis_discipline_dispatch_count
 ```
@@ -225,6 +224,6 @@ Each sub-step's failures are translated into a status the routing function under
 
 ## Conventions
 
-- All Bash invocations use `uv run --quiet` (never bare `python3`, because uv supplies the Python and the packages that each call needs, so the host needs no Python setup).
+- All Bash invocations use `uv run --quiet` with `--directory "${CLAUDE_PLUGIN_ROOT}"`, as the steps write it (never bare `python3`, because uv supplies the Python and the packages that each call needs, so the host needs no Python setup).
 - An agent of another plugin is started by the session, from a start request — never imported, because each plugin is installed in its own folder, so the modules of another plugin are not on this plugin's path.
 - The agent body is intentionally pseudo-code, not executable Python — the actual coordination happens via Bash calls and the request file. Math/validation lives in the Python helpers listed above.

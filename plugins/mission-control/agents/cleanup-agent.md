@@ -22,7 +22,7 @@ Check dispatch context for `automated: true` before proceeding.
 Run the scan script against the current working directory:
 
 ```bash
-uv run --quiet "${CLAUDE_PLUGIN_ROOT}/scripts/cleanup_missions.py" --scan --cwd .
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/scripts/cleanup_missions.py" --scan --cwd .
 ```
 
 Parse the JSON output. Extract:
@@ -80,14 +80,14 @@ In **automated mode**, archive everything with `archive_recommendation == "safe"
 For selected mission directories, run:
 
 ```bash
-uv run --quiet "${CLAUDE_PLUGIN_ROOT}/scripts/cleanup_missions.py" \
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/scripts/cleanup_missions.py" \
   --archive --cwd . --mission-ids <comma-sep-ids>
 ```
 
 For selected `.mission-control/` files, run:
 
 ```bash
-uv run --quiet "${CLAUDE_PLUGIN_ROOT}/scripts/cleanup_missions.py" \
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/scripts/cleanup_missions.py" \
   --archive --cwd . --mc-files <comma-sep-filenames>
 ```
 
@@ -96,10 +96,10 @@ Parse the JSON output and verify `errors` is empty. If any errors occurred, repo
 For each successfully archived mission directory, update the context artifacts (ADR-032, ADR-033). These writes are non-fatal — proceed to Step 5 even if they fail. Derive `<repo_root>` as the current working directory and `<date>` as today in `YYYY-MM-DD` format.
 
 ```bash
-uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/mission_history_writer.py" \
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/mission_history_writer.py" \
     <repo_root> update-status <mission_id> aborted <date>
 
-uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/mission_claude_md_writer.py" \
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/mission_claude_md_writer.py" \
     <mission_dir> update-status aborted
 ```
 

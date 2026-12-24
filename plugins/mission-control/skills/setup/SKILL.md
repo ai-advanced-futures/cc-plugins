@@ -13,14 +13,14 @@ Run one command per Bash call, with no pipe (`|`), no `;` and no `&&`.
 
 ## Step 1: make or upgrade the bundle
 
-- When `<git root>/.claude/knowledge.json` names the graph `mission`, run `uv run --quiet "${CLAUDE_PLUGIN_ROOT}/scripts/mission_graph.py" --root "<git root>" upgrade`.
-- When not, run `uv run --quiet "${CLAUDE_PLUGIN_ROOT}/scripts/mission_graph.py" --root "<git root>" init`. Add `--dir '<folder>'` when the person gave a folder, in single quotes. A folder name is safe in a command only when it matches `[A-Za-z0-9._/-]{1,100}`, has no `..` part and does not start with `/`. When it does not match, stop and show it, because the shell runs the text of a command before the save code can refuse it.
+- When `<git root>/.claude/knowledge.json` names the graph `mission`, run `uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/scripts/mission_graph.py" --root "<git root>" upgrade`.
+- When not, run `uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/scripts/mission_graph.py" --root "<git root>" init`. Add `--dir '<folder>'` when the person gave a folder, in single quotes. A folder name is safe in a command only when it matches `[A-Za-z0-9._/-]{1,100}`, has no `..` part and does not start with `/`. When it does not match, stop and show it, because the shell runs the text of a command before the save code can refuse it.
 
 `init` makes the bundle, the manifest, the log, and the registry entry. When the command exits 1 or 2, stop and show its output. Do not report success, because the graph is not set up.
 
 ## Step 2: the router block
 
-Run `uv run --quiet "${CLAUDE_PLUGIN_ROOT}/scripts/mission_graph.py" --root "<git root>" router`. It reads the bundle folder from the registry entry, puts it in `${CLAUDE_PLUGIN_ROOT}/templates/claude-md-block.md`, and writes the block between the markers `<!-- mission-control:router start -->` and `<!-- mission-control:router end -->` of `<git root>/CLAUDE.md`. It changes no text outside the markers. It prints `written` or `unchanged`. On exit 1 or 2, keep its `ERROR:` line for the report and go on.
+Run `uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/scripts/mission_graph.py" --root "<git root>" router`. It reads the bundle folder from the registry entry, puts it in `${CLAUDE_PLUGIN_ROOT}/templates/claude-md-block.md`, and writes the block between the markers `<!-- mission-control:router start -->` and `<!-- mission-control:router end -->` of `<git root>/CLAUDE.md`. It changes no text outside the markers. It prints `written` or `unchanged`. On exit 1 or 2, keep its `ERROR:` line for the report and go on.
 
 ## Step 3: both checks
 

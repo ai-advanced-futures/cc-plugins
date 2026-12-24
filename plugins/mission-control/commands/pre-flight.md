@@ -213,14 +213,14 @@ After writing, verify `reuse_mission_directory` is a top-level key in the file (
 After writing `pre-flight.yaml`, write the two mission context artifacts (ADR-032, ADR-033). These writes are non-fatal: if they fail, still route to discover in Step 7. Derive `<repo_root>` as the current working directory, `<mission_id>` as the directory name without the leading dot (e.g., `mission-013`), and `<date>` as today in `YYYY-MM-DD` format.
 
 ```bash
-uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/mission_history_writer.py" \
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/mission_history_writer.py" \
     <repo_root> write-placeholder <mission_id> "<goal_one_sentence>" "<why_statement>" <date>
 
-uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/mission_claude_md_writer.py" \
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/mission_claude_md_writer.py" \
     <mission_dir> write <mission_id> "<goal>" "<why_statement>" "<completion_criterion>" <date>
 ```
 
-The two writes print nothing. Then run `uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/pre_flight.py" brains --root <repo_root>` and show the person its `line`, the one output of this step, so the person knows whether planning can read the decisions and knowledge of the project. Go on to Step 7 whatever the item says, because it is advice for the person and not a gate.
+The two writes print nothing. Then run `uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/pre_flight.py" brains --root <repo_root>` and show the person its `line`, the one output of this step, so the person knows whether planning can read the decisions and knowledge of the project. Go on to Step 7 whatever the item says, because it is advice for the person and not a gate.
 
 ### Step 7: Route — CALL Skill NOW
 

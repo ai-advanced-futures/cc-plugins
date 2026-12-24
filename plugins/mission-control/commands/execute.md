@@ -60,7 +60,7 @@ Check for an existing `.mission-NNN/` directory containing `execution-state.yaml
 
 5. **Begin the mission for session dispatch.** `dpo_step.py begin` writes `execution-state.yaml` when there is none. On resume the state file exists: run only this item.
    ```bash
-   uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/dpo_step.py" begin --mission-dir {mission_dir} --plan <plan file> --mode <mode>
+   uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/dpo_step.py" begin --mission-dir {mission_dir} --plan <plan file> --mode <mode>
    ```
    Add `--workflow-delegation` when the session was started with it. `<plan file>` is the plan YAML of item 1. `<mode>` is the mode of Step 0: `interactive`, `automated`, or `yolo` for a run with `--auto-continue`. When the answer holds a `notice`, show it to the person.
 
@@ -100,7 +100,7 @@ For each wave:
 **Next wave.** After each wave, run this command. It reads the plan's `dpos` again and the folder of each DPO. `<plan file>` is the plan YAML, and `{mission_dir}` is the mission folder of Step 1.
 
 ```bash
-uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/next_wave.py" next --plan <plan file> --mission-dir {mission_dir}
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/next_wave.py" next --plan <plan file> --mission-dir {mission_dir}
 ```
 
 It prints one JSON object. `wave` holds the DPOs of the next wave. `blocked` holds each DPO that cannot run, with the DPOs it waits for (`waits_for`) and a `reason`. `summary` is the Mission Summary DPO. `done` is true when no DPO is left to run. When `done` is true, run **End-of-Mission Synthesis** of `${CLAUDE_PLUGIN_ROOT}/agents/orchestrator.md`. On an `ERROR:` line, for example for two folders of one DPO, stop and show the line. The command applies these rules:
@@ -111,18 +111,18 @@ It prints one JSON object. `wave` holds the DPOs of the next wave. `blocked` hol
 - A DPO has begun when `dpos.<N>.lifecycle_dispatch_verified` in `execution-state.yaml` is true, or when its `subagent-events.jsonl` holds a start event. `<N>` is the DPO id.
 - Three lists name DPOs that began and have not ended. While one of them holds an id, `wave` is empty, and `stalled` and `done` are false.
 - `running`: a start of the DPO has no stop event, or the DPO waits for an answer. Wait for the completion notice of each start.
-- `owed`: nothing of the DPO is out, so run `uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/dpo_step.py" step --mission-dir {mission_dir} --dpo <N> --mode <mode>` for it. `<mode>` is the mode of Step 0: `interactive`, `automated`, or `yolo` for a run with `--auto-continue`.
+- `owed`: nothing of the DPO is out, so run `uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/dpo_step.py" step --mission-dir {mission_dir} --dpo <N> --mode <mode>` for it. `<mode>` is the mode of Step 0: `interactive`, `automated`, or `yolo` for a run with `--auto-continue`.
 - `revalidate`: the wave of the DPO needs the plan revalidation first. Do **After each wave: revalidate the plan** of `${CLAUDE_PLUGIN_ROOT}/agents/orchestrator.md`.
 - The Mission Summary DPO is the plan entry whose `objective` holds the words "Mission Summary", else whose `name` or `title` holds them, else the summary that the planner injects with `source: standard_injection`. When no entry matches, `next` prints a `WARN:` line: show it. It is never blocked and does not wait on its own `depends_on`. It is always last: it is the wave only when every other DPO has ended and no DPO is blocked, so a remediation DPO that was appended during the last planned wave runs before it.
 
 When `stalled` is true, no DPO can run and at least one is blocked. Act at once, because a blocked DPO never starts on its own.
 
 - Interactive: before the Mission Summary DPO runs, tell the person each blocked DPO and its `reason`, then ask with `AskUserQuestion`: add a remediation DPO, run the waiting DPOs anyway, or end the mission. After the first or the second choice, run the `next` command again.
-- Add a remediation DPO: `<A>` is the DPO that did not end well. Run `uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/plan_revalidation.py" apply-gap-fill --mission-dir {mission_dir} --plan <plan file> --after-dpo <A> --unmet-criteria <what is missing>`. It counts against the gap-fill caps of the mission.
-- Run the waiting DPOs anyway: run `uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/next_wave.py" run-anyway --plan <plan file> --mission-dir {mission_dir}`
+- Add a remediation DPO: `<A>` is the DPO that did not end well. Run `uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/plan_revalidation.py" apply-gap-fill --mission-dir {mission_dir} --plan <plan file> --after-dpo <A> --unmet-criteria <what is missing>`. It counts against the gap-fill caps of the mission.
+- Run the waiting DPOs anyway: run `uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/next_wave.py" run-anyway --plan <plan file> --mission-dir {mission_dir}`
   It writes `run-anyway.json` in the folder of each DPO that holds the others back. Each DPO that depends on one of them then counts it as ended well, so the question does not come again for the same cause. To go past some of them only, add `--dpo <id>` for each. It does not go past the Mission Summary DPO.
 - Automated: do not run them, because the work they need is missing. Append a Timeline line for each blocked DPO to `MISSION-LEDGER.md` with its `reason`, then end the mission.
-- To end the mission, run `uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/plan_revalidation.py" end-mission --mission-dir {mission_dir} --plan <plan file> --reason "<the blocked DPOs>"` first. Then run the DPO that `summary` names, through Phase A as a wave of one, and then **End-of-Mission Synthesis** of `${CLAUDE_PLUGIN_ROOT}/agents/orchestrator.md`, and name the blocked DPOs in the summary you show the person.
+- To end the mission, run `uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/plan_revalidation.py" end-mission --mission-dir {mission_dir} --plan <plan file> --reason "<the blocked DPOs>"` first. Then run the DPO that `summary` names, through Phase A as a wave of one, and then **End-of-Mission Synthesis** of `${CLAUDE_PLUGIN_ROOT}/agents/orchestrator.md`, and name the blocked DPOs in the summary you show the person.
 
 Every DPO traverses the 10-stage lifecycle (brainstorm → design → spec → plan → simulate → execute → validate → devils-advocate → deliver → feedback); `synthesis-discipline` is added after `execute` when the mission sets `auto_synthesis_discipline`. Parallelism is a performance optimization, not a correctness gate.
 
@@ -130,7 +130,7 @@ Every DPO traverses the 10-stage lifecycle (brainstorm → design → spec → p
 
 ### Step 1.6: Workflow Stage Delegation (opt-in only)
 
-*Active only when the session was started with `--workflow-delegation` (setting `workflow_delegation_opt_in: true` in `execution-state.yaml`) **and** the mode is exactly `interactive`. Any other mode skips this entire section — no probe runs, no subprocess launches, and no telemetry is written. `interactive` is an allowlist of one, not a denylist of `automated` and `yolo`: a mode this section has never heard of is refused, not permitted. `uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/workflow_eligibility.py" --gate` applies that same rule and is the authority; the sentence here only saves the call. Nothing in a plan or a descriptor can turn this on; only the session flag can.*
+*Active only when the session was started with `--workflow-delegation` (setting `workflow_delegation_opt_in: true` in `execution-state.yaml`) **and** the mode is exactly `interactive`. Any other mode skips this entire section — no probe runs, no subprocess launches, and no telemetry is written. `interactive` is an allowlist of one, not a denylist of `automated` and `yolo`: a mode this section has never heard of is refused, not permitted. `uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/workflow_eligibility.py" --gate` applies that same rule and is the authority; the sentence here only saves the call. Nothing in a plan or a descriptor can turn this on; only the session flag can.*
 
 This section runs once per wave, after Step 1.5 assigns DPOs to waves and before that wave's DPOs are dispatched. It changes nothing about Step 1.5 itself — it is a pre-dispatch offer layered in front of the unchanged wave-dispatch rules above.
 
@@ -138,7 +138,7 @@ This section runs once per wave, after Step 1.5 assigns DPOs to waves and before
 2. **Run the gate and obey its exit code.** Run this through `Bash`:
 
    ```bash
-   uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/workflow_eligibility.py" --gate \
+   uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/workflow_eligibility.py" --gate \
      --plan .mission-control/plans/{goal-slug}-plan.yaml \
      --mission-dir {mission_dir} --mode {mode} \
      --opt-in {workflow_delegation_opt_in} \
@@ -178,7 +178,7 @@ This section runs once per wave, after Step 1.5 assigns DPOs to waves and before
 5. **Re-check.** On accept, re-read each accepted stage's `fan_out_over` path and confirm it still exists, still parses, still holds at least one record, still holds no more than `max_items` records, and still holds no more than `max_items` x 320 bytes — the same five checks the probe made, run once more immediately before the call. The emptiness check matters as much here as at step 2: `0` is not more than `max_items`, so the count clause cannot catch an artifact that SHRANK to nothing since the offer, and a fan-out over an empty record set returns a payload rather than a null, which `dpo-worker` Step 0b consumes as the stage's output — the stage then reports complete having invoked no skill. The byte check here cannot unread an artifact that grew since step 2, but it still refuses the spend.
 6. **Assemble, mark, and call.** Build `args` from the record set that step 5's re-check already validated — do not read the file a second time — using `assemble_args` of `${CLAUDE_PLUGIN_ROOT}/lib/workflow_args.py`. A `MalformedWorkList` here means the artifact parsed as an array but its records are not records: record `strategy: disqualified`, `reason: artifact_unparseable`, and move on.
    Then, **before** the call, call `record_decision` of `${CLAUDE_PLUGIN_ROOT}/lib/workflow_staging.py` to write the staging file with `strategy: workflow` and `result: null` — never a raw `Write`, which omits `recorded_at` and loses both the atomicity and the write-once refusal that make the ordering guarantee real. The call is the moment spend becomes irreversible, and nothing recorded before it means a crash between the call returning and step 9's write is indistinguishable from a stage that never ran — so the resume offers and bills it a second time. A record with a null result says the run started; step 9 fills it in. On resume, a stage whose record carries `strategy: workflow` and `result: null` is treated as billed and is not re-offered.
-   Run each library call of steps 6 to 9 inline, for example `uv run --quiet --no-project --with pyyaml python -c "import sys; sys.path.insert(0, '${CLAUDE_PLUGIN_ROOT}/lib'); from workflow_staging import record_decision; record_decision('<mission_dir>', dpo_index=<N>, stage='<stage>', strategy='workflow')"`.
+   Run each library call of steps 6 to 9 inline, for example `uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" --no-project --with pyyaml python -I -c "import sys; sys.dont_write_bytecode = True; sys.path.insert(0, '${CLAUDE_PLUGIN_ROOT}/lib'); import caller_folder; caller_folder.enter(); from workflow_staging import record_decision; record_decision('<mission_dir>', dpo_index=<N>, stage='<stage>', strategy='workflow')"`.
    Then call `Workflow(scriptPath: "${CLAUDE_PLUGIN_ROOT}/workflows/dpo-stage-fanout.js", args: args)`.
 7. **The script measures and refuses.** `dpo-stage-fanout.js` shapes and returns each item's result; if the combined result exceeds its byte ceiling it returns `{oversized: true, bytes: N}` instead of the payload.
 8. **Oversized.** When the script returns `oversized`, call `finalize_decision` of `${CLAUDE_PLUGIN_ROOT}/lib/workflow_staging.py` on the record step 6 staged — `strategy: disqualified`, `reason: result_oversized`, `spent: true` — and move on — the run already billed, so the verdict is remembered rather than re-derived.

@@ -18,7 +18,7 @@ adds one Run page, found again by its `run_id`. A Dpo page is found again by its
 The command line decides the mode from `--automated`. Only the value `false` writes pages. Any
 other value, or no value, adds the pages to `brain-proposals.json` and writes no graph file.
 
-usage: uv run --quiet "<plugin root>/lib/mission_to_graph.py" --mission-dir D --root R --automated true|false
+usage: uv run --quiet --directory "<plugin root>" "<plugin root>/lib/mission_to_graph.py" --mission-dir D --root R --automated true|false
 
 It prints one JSON object: `mode`, `written` (the pages, relative to R), `queued` (the new
 proposals), `run` (the ID of the Run page, or null) and `line` (one line for the person).
@@ -696,4 +696,6 @@ def main(argv) -> int:
 
 
 if __name__ == "__main__":
+    import caller_folder
+    caller_folder.enter()
     sys.exit(main(sys.argv[1:]))

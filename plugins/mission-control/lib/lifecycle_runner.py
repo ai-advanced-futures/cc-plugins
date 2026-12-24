@@ -30,6 +30,9 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the imports write no cache file into the plugin folder
+
 import descriptor_file
 import schema_version as sv  # bare import — runner invoked as python3 lifecycle_runner.py
 import yaml
@@ -2009,6 +2012,8 @@ def _load_skip_stages(state: dict) -> set[str] | None:
 
 
 if __name__ == "__main__":
+    import caller_folder
+    caller_folder.enter()
     main()
 
 

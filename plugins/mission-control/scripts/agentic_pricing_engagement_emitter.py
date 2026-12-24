@@ -11,7 +11,8 @@ validates it against the shipped schema (uuid/date-time enforced), and atomic-wr
 to <engagement_root>/.mission-control/agentic-pricing-transition-phase-status.json.
 
 Exit codes: 0 success (advancement allowed) | 1 blocked (Phase-3 held at phase_2;
-status still written) | 2 error (bad input or output schema-validation failure).
+status still written) | 2 error (bad input, output schema-validation failure, or
+an unknown caller folder).
 
 Direct script path (mc scripts/ is not a package). Reaches lib + sibling scripts via
 sys.path.insert + bare import.
@@ -26,6 +27,9 @@ sys.path.insert(0, str(_PLUGIN_ROOT / "lib"))
 sys.path.insert(0, str(_PLUGIN_ROOT / "scripts"))
 
 import jsonschema  # noqa: E402
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the imports write no cache file into the plugin folder
+
 from _jsonschema_formats import FORMAT_CHECKER, SCHEMAS_DIR  # noqa: E402
 from agentic_pricing_engagement import (  # noqa: E402
     build_transition_phase_status,
@@ -83,4 +87,6 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    import caller_folder
+    caller_folder.enter(2)
     sys.exit(main())

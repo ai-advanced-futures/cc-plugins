@@ -49,21 +49,21 @@ For each DPO index N in `wave_dpos`:
 
 0. Write the DPO descriptor from the plan:
    ```bash
-   uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/dpo_descriptor.py" materialize \
+   uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/dpo_descriptor.py" materialize \
        --plan <plan file> --mission-dir <mission_dir> --dpo ${N}
    ```
    It prints `{"descriptors": [{"dpo_index": N, "path": P}]}`. `<descriptor>` below is P, the DPO's `descriptor.yaml`. Show each `WARN:` line and go on: the file is written. On exit 1 or 2, stop and show the `ERROR:` or usage line: no later step can run without the file.
 
    Then check the routes of the DPO: their kind, and the layers they need.
    ```bash
-   uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/route_kind.py" --root . check --mission-dir <mission_dir> --dpo ${N}
-   uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/route_kind.py" --root . layers --mission-dir <mission_dir> --dpo ${N}
+   uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/route_kind.py" --root . check --mission-dir <mission_dir> --dpo ${N}
+   uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/route_kind.py" --root . layers --mission-dir <mission_dir> --dpo ${N}
    ```
    A non-zero exit stops the DPO. Show the `ERROR:` lines to the person. Skip the later steps for that DPO, because each of them needs routes that can run.
 
 1. Call `explain-mode`:
    ```bash
-   uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/lifecycle_router.py" explain-mode \
+   uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/lifecycle_router.py" explain-mode \
        --dpo-descriptor <descriptor> \
        --mission-dir <mission_dir> \
        --dpo-index ${N}
@@ -101,7 +101,7 @@ For each DPO index N in `wave_dpos`:
      flags decisions as human-immutable, so recording a decision-agent answer
      under `source=user` would incorrectly protect a machine-made decision).
    ```bash
-   uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/lifecycle_router.py" record-user-override \
+   uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/lifecycle_router.py" record-user-override \
        --mission-dir <mission_dir> \
        --dpo-index ${N} \
        --derived-mode <derived_mode> \
@@ -112,14 +112,13 @@ For each DPO index N in `wave_dpos`:
 
 5. Compute + record dispatch plan hash:
    ```bash
-   PLAN_HASH=$(uv run --quiet --no-project --with pyyaml --with ruamel.yaml python -c "
-   import json, sys
-   sys.path.insert(0, '${CLAUDE_PLUGIN_ROOT}/lib')
+   PLAN_HASH=$(uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" --no-project --with pyyaml --with ruamel.yaml python -I -c "import sys; sys.dont_write_bytecode = True; sys.path.insert(0, '${CLAUDE_PLUGIN_ROOT}/lib'); import caller_folder; caller_folder.enter()
+   import json
    from lifecycle_router import compute_dispatch_plan_hash
    # <dispatch_plan dict> comes from step 1 explain-mode output
    print(compute_dispatch_plan_hash(<dispatch_plan dict>))
    ")
-   uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/lifecycle_router.py" record-dispatch-plan-hash \
+   uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/lifecycle_router.py" record-dispatch-plan-hash \
        --mission-dir <mission_dir> \
        --dpo-index ${N} \
        --hash "$PLAN_HASH" \
@@ -128,7 +127,7 @@ For each DPO index N in `wave_dpos`:
 
 6. Initialize lifecycle state for the DPO. `dpo_step.py` reads this state on its first `step`:
    ```bash
-   uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/lifecycle_runner.py" init-state \
+   uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/lifecycle_runner.py" init-state \
        --dpo-index ${N} \
        --dpo-descriptor <descriptor> \
        --mission-dir <mission_dir> \
@@ -137,7 +136,7 @@ For each DPO index N in `wave_dpos`:
 
 7. Call `mark-lifecycle-dispatched` for DPO N (sets `lifecycle_dispatch_verified=true` in `execution-state.yaml`, enabling Phase B dispatch via the `write-heartbeat.sh` Fix 3e guard):
    ```bash
-   uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/lifecycle_router.py" mark-lifecycle-dispatched \
+   uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/lifecycle_router.py" mark-lifecycle-dispatched \
        --mission-dir <mission_dir> \
        --dpo-index ${N}
    ```
@@ -150,13 +149,13 @@ A script holds the rules of each DPO. Call it, do what it says, and call it agai
 
 Once in a session, before the first `next_wave.py next`, run:
 ```bash
-uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/dpo_step.py" begin --mission-dir <mission_dir> --plan <plan file> --mode <mode>
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/dpo_step.py" begin --mission-dir <mission_dir> --plan <plan file> --mode <mode>
 ```
 `<mode>` is `interactive`, `automated`, or `yolo` for a run with `--auto-continue`. When the answer holds a `notice`, show it to the person.
 
 For each DPO N of the wave, run:
 ```bash
-uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/dpo_step.py" step --mission-dir <mission_dir> --dpo ${N} --mode <mode>
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/dpo_step.py" step --mission-dir <mission_dir> --dpo ${N} --mode <mode>
 ```
 It prints one JSON object. Do what its `action` says:
 
@@ -169,7 +168,7 @@ It prints one JSON object. Do what its `action` says:
 | `done` | The DPO ended. `result` is `complete`, `partial`, `rejected` or `escalated`, and `reason` says why. |
 
 Start every entry of `starts` in one message, and pass `prompt` as it is.
-Each start of a `mission-control:` agent needs a dispatch line as the first line of its prompt, or the start hook refuses it. `step`, `prepare` and `prepare-replan` put the line in the prompts they print. For a start outside them, run `uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/plan_revalidation.py" line --mission-dir <mission_dir> --stage <stage> --agent <subagent_type>`, and put the `line` it prints first in the prompt.
+Each start of a `mission-control:` agent needs a dispatch line as the first line of its prompt, or the start hook refuses it. `step`, `prepare` and `prepare-replan` put the line in the prompts they print. For a start outside them, run `uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/plan_revalidation.py" line --mission-dir <mission_dir> --stage <stage> --agent <subagent_type>`, and put the `line` it prints first in the prompt.
 A start runs in the background. What comes back at once is a launch receipt, not a result.
 Wait for its completion notice, then call `step` for that DPO with `--returned <start_id>`.
 When the start failed, pass `--returned <start_id>=failed:<cause>`.
@@ -181,7 +180,7 @@ When a start of `mission-control:planner` returns, show the person the path in i
 
 To see what is out, after a compaction or when you are not sure, run:
 ```bash
-uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/dpo_step.py" status --mission-dir <mission_dir> --wave <ids>
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/dpo_step.py" status --mission-dir <mission_dir> --wave <ids>
 ```
 `<ids>` is the DPO ids of the wave, with commas. It prints one line per DPO, with the age of each open start in minutes.
 A start that never stops ends only on the person's word: then pass `--returned <start_id>=failed:<cause>`.
@@ -190,7 +189,7 @@ When each DPO of the wave is `done`, take the next wave from `next_wave.py next`
 
 You never read a stage artifact (`brainstorm.md`, `spec.md`, `plan.md`, `simulation.md`, `eval_memo.md`), a plugin result file, an answers file, a DPO descriptor, an agent transcript, `subagent-events.jsonl`, `mission-assessment.md`, a revalidation input file, or the plan YAML after Step 1.5 built the waves.
 
-**Resume semantics:** On `/mission-control:resume`, run the `begin` command of Phase B, then `uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/next_wave.py" next --plan <plan file> --mission-dir <mission_dir>`. A start that was out when the session stopped is lost. So for each DPO under `running` or `owed`, run `uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/dpo_step.py" step --mission-dir <mission_dir> --dpo ${N} --mode <mode> --reissue`, and do what it says. Run Phase A for each DPO in `wave`. For a DPO with a recorded `lifecycle_mode`, run step 0 only, then skip the rest of Phase A's checkpoint and keep its mode.
+**Resume semantics:** On `/mission-control:resume`, run the `begin` command of Phase B, then `uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/next_wave.py" next --plan <plan file> --mission-dir <mission_dir>`. A start that was out when the session stopped is lost. So for each DPO under `running` or `owed`, run `uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/dpo_step.py" step --mission-dir <mission_dir> --dpo ${N} --mode <mode> --reissue`, and do what it says. Run Phase A for each DPO in `wave`. For a DPO with a recorded `lifecycle_mode`, run step 0 only, then skip the rest of Phase A's checkpoint and keep its mode.
 
 **Announcement pattern** (before every Task dispatch):
 
@@ -207,7 +206,7 @@ sequence. **There is no direct DPO execution path.**
 1. **Reset lifecycle state.** It clears `lifecycle_dispatch_verified`, so the start hook
    blocks the DPO until Phase A runs again. It also clears the DPO's end, so `step` runs it again:
    ```bash
-   uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/lifecycle_runner.py" reset-to-stage \
+   uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/lifecycle_runner.py" reset-to-stage \
        --state <mission_dir>/dpo-<N>/dpo-lifecycle-state.json \
        --target-stage brainstorm \
        --execution-state <mission_dir>/execution-state.yaml \
@@ -223,7 +222,7 @@ sequence. **There is no direct DPO execution path.**
 
 3. **Call `mark-lifecycle-dispatched`** after Phase A confirmation:
    ```bash
-   uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/lifecycle_router.py" mark-lifecycle-dispatched \
+   uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/lifecycle_router.py" mark-lifecycle-dispatched \
        --mission-dir <mission_dir> \
        --dpo-index <N>
    ```
@@ -240,14 +239,14 @@ When `next_wave.py next` lists ids under `revalidate`, check the rest of the pla
 A wave is revalidated once, when each of its DPOs has ended. `<ids>` is the list under `revalidate`, with commas.
 
 ```bash
-uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/plan_revalidation.py" prepare --mission-dir <mission_dir> --plan <plan file> --after-dpos <ids> --mode <mode>
-uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/plan_revalidation.py" record --mission-dir <mission_dir> --plan <plan file> --after-dpos <ids> --mode <mode>
-uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/plan_revalidation.py" apply-gap-fill --mission-dir <mission_dir> --plan <plan file> --after-dpo <gap_fill_after>
-uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/plan_revalidation.py" prepare-replan --mission-dir <mission_dir> --plan <plan file>
-uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/plan_revalidation.py" check-replan --mission-dir <mission_dir> --plan <plan file> --candidate <candidate_path>
-uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/plan_revalidation.py" apply-replan --mission-dir <mission_dir> --plan <plan file> --candidate <candidate_path> --approved-by <human|rule>
-uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/plan_revalidation.py" drop-replan --mission-dir <mission_dir> --reason "<why>"
-uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/plan_revalidation.py" end-mission --mission-dir <mission_dir> --plan <plan file> --reason "<reason>"
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/plan_revalidation.py" prepare --mission-dir <mission_dir> --plan <plan file> --after-dpos <ids> --mode <mode>
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/plan_revalidation.py" record --mission-dir <mission_dir> --plan <plan file> --after-dpos <ids> --mode <mode>
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/plan_revalidation.py" apply-gap-fill --mission-dir <mission_dir> --plan <plan file> --after-dpo <gap_fill_after>
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/plan_revalidation.py" prepare-replan --mission-dir <mission_dir> --plan <plan file>
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/plan_revalidation.py" check-replan --mission-dir <mission_dir> --plan <plan file> --candidate <candidate_path>
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/plan_revalidation.py" apply-replan --mission-dir <mission_dir> --plan <plan file> --candidate <candidate_path> --approved-by <human|rule>
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/plan_revalidation.py" drop-replan --mission-dir <mission_dir> --reason "<why>"
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/plan_revalidation.py" end-mission --mission-dir <mission_dir> --plan <plan file> --reason "<reason>"
 ```
 
 1. Run `prepare`. Start the judge, `mission-control:mission-adapter`, with the `subagent_type`, `model` and `prompt` of `start` in its answer. Wait for its completion notice.
@@ -859,7 +858,7 @@ Execute DPO {dpo.id}: {dpo.pathway}
 {dpo.verification_criteria}
 
 **Outputs:** record each file you write or change:
-uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/dpo_descriptor.py" add-outputs --mission-dir {mission_dir} --dpo {dpo.id} --plan {plan_path} --path <file> [--path <file> ...]
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/dpo_descriptor.py" add-outputs --mission-dir {mission_dir} --dpo {dpo.id} --plan {plan_path} --path <file> [--path <file> ...]
         """
     )
 
@@ -1248,8 +1247,8 @@ Determine entry point based on state.
    b. Read enriched plan YAML → extract only DPO id list + DPO names (≈200 tokens):
       ```bash
       # Example — parse ids and names only
-      uv run --quiet --no-project --with pyyaml python -c "
-      import yaml, sys
+      uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" --no-project --with pyyaml python -I -c "import sys; sys.dont_write_bytecode = True; sys.path.insert(0, '${CLAUDE_PLUGIN_ROOT}/lib'); import caller_folder; caller_folder.enter()
+      import yaml
       plan = yaml.safe_load(open(sys.argv[1]))
       for k, v in plan.items():
           if not k.startswith('_'):
@@ -1271,7 +1270,7 @@ Determine entry point based on state.
 
    d. **Gates whose plugin is absent.** Run:
       ```bash
-      uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/capability_resolver.py" \
+      uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/capability_resolver.py" \
         --plugin-paths .mission-tmp/plugin-paths.json \
         --gate-protocol "${CLAUDE_PLUGIN_ROOT}/gate-protocol.yaml" \
         --output .mission-NNN/capability-map.yaml \
@@ -1407,10 +1406,8 @@ This checklist is not optional. Skipping it disables drift detection for this se
    (anchor already exists), this is a restart — skip and continue.
 
    ```bash
-   uv run --quiet --no-project --with pyyaml python -c "
-   import sys
+   uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" --no-project --with pyyaml python -I -c "import sys; sys.dont_write_bytecode = True; sys.path.insert(0, '${CLAUDE_PLUGIN_ROOT}/lib'); import caller_folder; caller_folder.enter()
    from pathlib import Path
-   sys.path.insert(0, '${CLAUDE_PLUGIN_ROOT}/lib')
    from dpo_anchor_manager import DPOAnchor, write_anchor
    from datetime import datetime, timezone
    anchor = DPOAnchor(
@@ -1431,7 +1428,7 @@ This checklist is not optional. Skipping it disables drift detection for this se
    Before executing each DPO, load its gate slice (~400 tokens). Drop the previous DPO's slice.
 
    ```bash
-   uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/get_dpo_gates.py" \
+   uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/get_dpo_gates.py" \
      --plan {plan_path} \
      --dpo-id {current_dpo_id}
    ```
@@ -1448,7 +1445,7 @@ This checklist is not optional. Skipping it disables drift detection for this se
    **Step 1 — Lazy enrichment check**
    If `gates_enriched: false` in the DPO slice:
    ```bash
-   uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/capability_resolver.py" \
+   uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/capability_resolver.py" \
      --plugin-paths .mission-tmp/plugin-paths.json \
      --gate-protocol "${CLAUDE_PLUGIN_ROOT}/gate-protocol.yaml" \
      --output .mission-NNN/capability-map.yaml \
@@ -1551,8 +1548,8 @@ This checklist is not optional. Skipping it disables drift detection for this se
 
    Delegate cost/duration re-estimation to the Python lib:
    ```
-   Bash("uv run --quiet --no-project python -c \"
-   import json, sys
+   Bash("uv run --quiet --directory \"${CLAUDE_PLUGIN_ROOT}\" --no-project python -I -c \"import sys; sys.dont_write_bytecode = True; sys.path.insert(0, '${CLAUDE_PLUGIN_ROOT}/lib'); import caller_folder; caller_folder.enter()
+   import json
    dpus = json.loads(sys.argv[1])
    vf = float(sys.argv[2])
    cvar = float(sys.argv[3])
@@ -1654,7 +1651,7 @@ This checklist is not optional. Skipping it disables drift detection for this se
    Skill("superpowers:brainstorm", "Design dependency injection pattern for authentication module")
    ```
 
-   Record each file the step wrote or changed as an output of the DPO: `uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/dpo_descriptor.py" add-outputs --mission-dir {mission_dir} --dpo {dpo_index} --plan {plan_path} --path <file>`
+   Record each file the step wrote or changed as an output of the DPO: `uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/dpo_descriptor.py" add-outputs --mission-dir {mission_dir} --dpo {dpo_index} --plan {plan_path} --path <file>`
 
 5. **Log Step Execution**
    ```markdown
@@ -2381,7 +2378,7 @@ After the revalidation of the last wave, dispatch synthesizer-agent.
 
 **Normal dispatch.** `{line}` is the `line` that this command prints. When it exits 1, the revalidation of the last wave is owed: run it first.
 ```bash
-uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/plan_revalidation.py" line --mission-dir <mission_dir> --stage mission-end --agent mission-control:synthesizer-agent
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/plan_revalidation.py" line --mission-dir <mission_dir> --stage mission-end --agent mission-control:synthesizer-agent
 ```
 ```
 Task(subagent_type="mission-control:synthesizer-agent", prompt="""{line}
@@ -2402,7 +2399,7 @@ automated: {automated}
 
 Then check the summary before the completion steps (ADR-070):
 ```bash
-uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/completion_artifact.py" --mission-dir {mission_dir} --stage mission-end
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/completion_artifact.py" --mission-dir {mission_dir} --stage mission-end
 ```
 Exit 0: the mission is complete. Exit 1: stdout gives the reason. Show it to the person.
 

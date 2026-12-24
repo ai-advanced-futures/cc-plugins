@@ -4,8 +4,8 @@
 # ///
 """The next wave of a mission (ADR-071, decision 9; ADR-072).
 
-usage: uv run --quiet "<plugin root>/lib/next_wave.py" next --plan <plan file> --mission-dir <mission folder>
-       uv run --quiet "<plugin root>/lib/next_wave.py" run-anyway --plan <plan file> --mission-dir <mission folder> [--dpo N]...
+usage: uv run --quiet --directory "<plugin root>" "<plugin root>/lib/next_wave.py" next --plan <plan file> --mission-dir <mission folder>
+       uv run --quiet --directory "<plugin root>" "<plugin root>/lib/next_wave.py" run-anyway --plan <plan file> --mission-dir <mission folder> [--dpo N]...
 
 `next` reads the plan's `dpos` and the folder of each DPO, and prints one JSON object:
 
@@ -65,6 +65,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the imports write no cache file into the plugin folder
 
 from dpo_path_resolver import DPONotFoundError, DPOPathError, canonical_dpo_dir, resolve_dpo_dir  # noqa: E402
 from dpo_plan_validator import _SUMMARY_PATTERN as SUMMARY_PATTERN  # noqa: E402
@@ -300,4 +303,6 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    import caller_folder
+    caller_folder.enter()
     raise SystemExit(main())

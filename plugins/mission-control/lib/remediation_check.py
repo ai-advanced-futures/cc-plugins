@@ -4,7 +4,7 @@
 # ///
 """Check that each remediation of a DPO's accumulated register was applied (ADR-027).
 
-usage: uv run --quiet "<plugin root>/lib/remediation_check.py" --mission-dir <mission folder> --dpo N
+usage: uv run --quiet --directory "<plugin root>" "<plugin root>/lib/remediation_check.py" --mission-dir <mission folder> --dpo N
 
 Reads the active rules with `remediation_register.read_register` (superseded rules are left out)
 and checks them with `remediation_verifier.verify_remediations`. Prints its result as one JSON
@@ -19,6 +19,9 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the imports write no cache file into the plugin folder
 
 from dpo_path_resolver import DPONotFoundError  # noqa: E402
 from remediation_register import read_register  # noqa: E402
@@ -40,4 +43,6 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    import caller_folder
+    caller_folder.enter()
     sys.exit(main())

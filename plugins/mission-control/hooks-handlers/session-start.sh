@@ -204,8 +204,8 @@ PYTHON_EOF
     # A compaction does not stop the agents that run in the background. The path of a new
     # session (step --reissue) would give each open start out again (ADR-072).
     CONTEXT+="\nMISSION IN PROGRESS — the context was compacted. The agents you started still run.\n"
-    CONTEXT+="Run: uv run --quiet \"$PLUGIN_DIR/lib/dpo_step.py\" status --mission-dir \"$LATEST_MISSION\"\n"
-    CONTEXT+="Then: uv run --quiet \"$PLUGIN_DIR/lib/next_wave.py\" next --plan <plan file> --mission-dir \"$LATEST_MISSION\"\n"
+    CONTEXT+="Run: uv run --quiet --directory \"$PLUGIN_DIR\" \"$PLUGIN_DIR/lib/dpo_step.py\" status --mission-dir \"$LATEST_MISSION\"\n"
+    CONTEXT+="Then: uv run --quiet --directory \"$PLUGIN_DIR\" \"$PLUGIN_DIR/lib/next_wave.py\" next --plan <plan file> --mission-dir \"$LATEST_MISSION\"\n"
     CONTEXT+="Go on with Phase B of $PLUGIN_DIR/agents/orchestrator.md: wait for the completion notice of each start that is out.\n"
   elif [ "$STATUS" = "executing_dpo" ]; then
     CONTEXT+="\nMISSION IN PROGRESS — Action required.\n"

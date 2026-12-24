@@ -55,10 +55,8 @@ Append each event with this command. It locks the file, because other workers of
 write to it too:
 
 ```bash
-uv run --quiet --no-project --with pyyaml python -c "
-import sys
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" --no-project --with pyyaml python -I -c "import sys; sys.dont_write_bytecode = True; sys.path.insert(0, '${CLAUDE_PLUGIN_ROOT}/lib'); import caller_folder; caller_folder.enter()
 from pathlib import Path
-sys.path.insert(0, '${CLAUDE_PLUGIN_ROOT}/lib')
 from state_file_writer import locked_append
 with locked_append(Path(sys.argv[1])) as f:
     f.write(sys.argv[2].strip() + '\n')
@@ -85,7 +83,7 @@ Record each file that you or a skill wrote or changed as an output of the DPO. T
 gate rejects a DPO with no outputs:
 
 ```bash
-uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/dpo_descriptor.py" add-outputs --mission-dir {mission_dir} --dpo {dpo_index} --path <file> [--path <file> ...]
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/dpo_descriptor.py" add-outputs --mission-dir {mission_dir} --dpo {dpo_index} --path <file> [--path <file> ...]
 ```
 
 ## When a call fails

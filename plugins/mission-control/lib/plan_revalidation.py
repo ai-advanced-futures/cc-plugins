@@ -9,7 +9,7 @@ mission's WHY, WHAT and WHEN before a DPO that has not begun may start. The judg
 mission-control:mission-adapter. This script prepares its input, records its verdict, applies
 the change the verdict asks for, and guards the next start.
 
-Command line (exit 0; 1 with `ERROR: ` lines on stderr and nothing written; 2: usage):
+Command line (exit 0; 1 with `ERROR: ` lines on stderr and nothing written; 2: usage or an unknown caller folder):
   plan_revalidation.py guard          --mission-dir <dir> [--dpo <N>]
   plan_revalidation.py when           --mission-dir <dir> --plan <plan>
   plan_revalidation.py prepare        --mission-dir <dir> --plan <plan> --after-dpos <N,N> --mode <mode>
@@ -51,6 +51,9 @@ from enum import Enum
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the imports write no cache file into the plugin folder
 
 import descriptor_file  # noqa: E402
 import dispatch_events  # noqa: E402
@@ -127,7 +130,7 @@ APPROVE, KEEP = "Approve the new plan", "Keep the current plan"
 CONTINUE, PAST_TIME = "Continue anyway", "Go on past the time limit"
 ANSWERS = {ADD_GAP_FILL: "GAP_FILL", GO_ON: "PROCEED", ABORT_IT: "ABORT", APPROVE: "REPLAN", KEEP: "PROCEED",
            CONTINUE: "PROCEED", PAST_TIME: "PROCEED"}
-RUN = 'uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/plan_revalidation.py"'
+RUN = 'uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/plan_revalidation.py"'
 
 
 class RevalidationError(Exception):
@@ -1350,4 +1353,6 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
+    import caller_folder
+    caller_folder.enter(2)
     sys.exit(main())

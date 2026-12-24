@@ -42,8 +42,8 @@ Before advancing to or dispatching any DPO (whether on initial execution or
 resume), read `pending_checkpoints` from `execution-state.yaml`:
 
 ```bash
-uv run --quiet --no-project --with pyyaml python -c "
-import yaml, sys
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" --no-project --with pyyaml python -I -c "import sys; sys.dont_write_bytecode = True; sys.path.insert(0, '${CLAUDE_PLUGIN_ROOT}/lib'); import caller_folder; caller_folder.enter()
+import yaml
 state = yaml.safe_load(open(sys.argv[1]))
 pending = state.get('pending_checkpoints') or []
 if pending:

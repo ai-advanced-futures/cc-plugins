@@ -118,7 +118,7 @@ If prior attempt signals found:
 2. For every DPO of type `design`, `architecture`, or `strategy` in the recommended approach, build a descriptor JSON and run:
 
 ```bash
-uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/second_pass_scorer.py" '<dpo_descriptor_json>'
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/second_pass_scorer.py" '<dpo_descriptor_json>'
 ```
 
 Use descriptor: `{"dpo_index": N, "dpo_type": "<type>", "spec_quality": "medium", "prior_attempt_detected": true, "risk_score": 0.0, "downstream_dependency_count": 0, "gate_sequence": [], "plugin_skills_to_invoke": []}` (update `spec_quality`, `risk_score`, and `downstream_dependency_count` from the DPO if known).
@@ -486,7 +486,7 @@ Valid agent refs: `"plugin-name:agent-name"` for agents, `"plugin-name:skill-nam
 Run this script. It writes the paths of the plugins installed for this project, and leaves out the disabled ones and the ones installed for another project:
 
 ```bash
-uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/installed_plugins.py" --project "$PWD" > .mission-tmp/plugin-paths.json
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/installed_plugins.py" --project "$PWD" > .mission-tmp/plugin-paths.json
 ```
 
 This list decides which lifecycle stages run their native agent: a stage whose provider's plugin is not in the list runs the mission-control agent.
@@ -494,7 +494,7 @@ This list decides which lifecycle stages run their native agent: a stage whose p
 ### Phase 3b — Resolve the capabilities (Tier 1 + 2 + 4)
 
 ```bash
-uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/capability_resolver.py" \
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/capability_resolver.py" \
   --plugin-paths .mission-tmp/plugin-paths.json \
   --gate-protocol "${CLAUDE_PLUGIN_ROOT}/gate-protocol.yaml" \
   --output .mission-NNN/capability-map.yaml
@@ -527,7 +527,7 @@ Write inferences to `.mission-tmp/tier3-overrides.json`:
 Re-run resolver with Tier 3 overrides to merge:
 
 ```bash
-uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/capability_resolver.py" \
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/capability_resolver.py" \
   --plugin-paths .mission-tmp/plugin-paths.json \
   --gate-protocol "${CLAUDE_PLUGIN_ROOT}/gate-protocol.yaml" \
   --tier3-overrides .mission-tmp/tier3-overrides.json \

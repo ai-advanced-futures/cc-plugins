@@ -102,8 +102,8 @@ Dispatch map:
                         discoverer's Phase 3a runs it.
                         Python runs through uv: each runnable script names
                         its packages in a PEP 723 header, and the hooks and
-                        agents run it as `uv run --quiet <script>`, not
-                        `uv run python3`. A hook asks for a block with
+                        agents run the script itself with uv, not
+                        `python3 <script>`. A hook asks for a block with
                         Python exit 3 and turns it into 2, because uv uses
                         exit 2 for its own errors
                         (`enforce-lifecycle-state.sh`, `write-heartbeat.sh`).

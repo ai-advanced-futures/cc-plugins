@@ -27,7 +27,7 @@ Run `git rev-parse --show-toplevel` once. Its output is `<repo_root>`. When it f
 
 ### Step 1: check for a graph
 
-Run `uv run --quiet "${CLAUDE_PLUGIN_ROOT}/scripts/brain_read.py" status --root "<repo_root>"`.
+Run `uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/scripts/brain_read.py" status --root "<repo_root>"`.
 
 Step 2 is skipped when `cause` is `no-registry`, or when `found` is true and `graphs` is empty. Then keep this line for the last message, and go to Step 3:
 
@@ -37,13 +37,13 @@ Any other answer goes to Step 2. The build reads each manifest itself when the k
 
 ### Step 2: build the queue
 
-Run `uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/brain_proposals.py" build --mission-dir "<mission_dir>" --root "<repo_root>"`.
+Run `uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/brain_proposals.py" build --mission-dir "<mission_dir>" --root "<repo_root>"`.
 
 On exit 1, keep the `ERROR:` line of stderr for the last message. On any other exit that is not 0, keep the last line of stderr. Then go to Step 3: the save does not need the queue. A missing queue loses no work, because the outputs stay in the DPO folders.
 
 ### Step 3: save the mission
 
-Run `uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/mission_to_graph.py" --mission-dir "<mission_dir>" --root "<repo_root>" --automated <automated>`.
+Run `uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/mission_to_graph.py" --mission-dir "<mission_dir>" --root "<repo_root>" --automated <automated>`.
 
 It prints JSON with `written` (the pages it wrote), `queued` (the pages it added to the queue), `line` and `findings`. After it writes pages, the script runs the check of the mission graph and the general check itself, and `findings` holds their lines. Keep `line` and each line of `findings` for the last message.
 
@@ -53,7 +53,7 @@ On exit 1, keep `line` when the JSON has it, and each `ERROR:` line of stderr. O
 
 Run this step when Step 2 ended with exit 0, or when `queued` of Step 3 is above 0:
 
-Run `uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/mission_progress_writer.py" brain-proposals-line --mission-dir "<mission_dir>"`. It puts one line in `mission-summary.md`: `Brain proposals: N pending in brain-proposals.json`.
+Run `uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/mission_progress_writer.py" brain-proposals-line --mission-dir "<mission_dir>"`. It puts one line in `mission-summary.md`: `Brain proposals: N pending in brain-proposals.json`.
 
 On exit 1, keep the `ERROR:` line of stderr for the last message. On any other exit that is not 0, keep the last line of stderr. In both cases, do not say the line was written, because the summary does not hold it.
 

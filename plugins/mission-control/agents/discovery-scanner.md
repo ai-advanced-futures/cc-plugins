@@ -19,7 +19,7 @@ A mission `goal` string (provided in the dispatch context).
 ## Workflow
 
 1. **Recall (deterministic).** Run:
-   `Bash: uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/scan_cli.py" --goal "<goal>"`
+   `Bash: uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/scan_cli.py" --goal "<goal>"`
    (uses the default registry `~/.claude/plugins/installed_plugins.json`).
    Parse the JSON: `candidates` ([{ref, kind, desc}]), `keywords_used`,
    `registry_count`, `plugins_scanned`, `agents_scanned`.

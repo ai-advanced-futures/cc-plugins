@@ -39,9 +39,8 @@ again. Then read `responses.json` in the same folder first.
 Run the following Bash command to determine whether this DPO requires prior-mission context. The agent calls `detect_prior_context_required()` directly via inline Python (option (b) per ADR-040 — self-contained, no orchestrator wiring required):
 
 ```bash
-DPO_RECORD_JSON='{the dpo_record dict, JSON-encoded}' uv run --quiet --no-project python -c "
-import os, sys, json
-sys.path.insert(0, '${CLAUDE_PLUGIN_ROOT}/lib')
+DPO_RECORD_JSON='{the dpo_record dict, JSON-encoded}' uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" --no-project python -I -c "import sys; sys.dont_write_bytecode = True; sys.path.insert(0, '${CLAUDE_PLUGIN_ROOT}/lib'); import caller_folder; caller_folder.enter()
+import os, json
 from risk_policy import detect_prior_context_required
 dpo = json.loads(os.environ.get('DPO_RECORD_JSON', '{}'))
 required, entities = detect_prior_context_required(dpo)

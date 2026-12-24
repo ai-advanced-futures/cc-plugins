@@ -114,7 +114,7 @@ def _plan_path(mission_dir: Path, plan_id: str) -> str:
 
 def next_wave_line(mission_dir: Path, plan_id: str) -> str:
     """The command that says what runs, what is owed and what to revalidate (ADR-072)."""
-    return ('After the compaction, run: uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/next_wave.py" next '
+    return ('After the compaction, run: uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/next_wave.py" next '
             f"--plan {_plan_path(mission_dir, plan_id)} --mission-dir {mission_dir.absolute()}")
 
 

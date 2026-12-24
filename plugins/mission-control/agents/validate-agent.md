@@ -186,7 +186,7 @@ If the preceding devils-advocate stage produced `findings_list` with `remediatio
 
 **Source of truth (F1):** Verify against the ACCUMULATED register, not just the current-pass `remediation_plan`. This command reads the active rules of the register, leaves out the superseded rules, and checks each one:
 ```bash
-uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/remediation_check.py" --mission-dir {mission_dir} --dpo {dpo_id}
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/remediation_check.py" --mission-dir {mission_dir} --dpo {dpo_id}
 ```
 It prints `all_verified`, `failures` and `detail`. A single un-verified rule blocks the DPO outcome (I-R2).
 

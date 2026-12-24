@@ -11,7 +11,7 @@ to preserve the thin coordinator context budget.
 Exit codes:
   0 — success (stdout is JSON)
   1 — unknown DPO id
-  2 — plan file not found or unreadable
+  2 — plan file not found or unreadable, or an unknown caller folder
 """
 from __future__ import annotations
 
@@ -91,4 +91,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the import writes no cache file into the plugin folder
+    import caller_folder
+    caller_folder.enter(2)
     main()

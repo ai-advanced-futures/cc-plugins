@@ -43,7 +43,7 @@ Check dispatch context for `automated: true` before proceeding.
 3. **Assess goal framing** — classify as decision-gate vs activity-phrased (silent, no output)
 4. **WHY + SMART hard block** — ask for both in one question; validate; inline coaching if either fails (max 2 rounds); hard block until both pass *(skip in automated/YOLO mode)*
 5. **Save state** — write `.mission-control/pre-flight.yaml` with goal, WHY, completion criterion, timestamp; also write per-mission copy to `.mission-NNN/pre-flight.yaml`
-6. **Write context artifacts** — run `uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/mission_history_writer.py" write-placeholder` and `uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/mission_claude_md_writer.py" write` (non-fatal; see agent spec), then run `uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/pre_flight.py" brains --root <repo_root>`, where `<repo_root>` is the current working directory, and show its `line` (never blocks)
+6. **Write context artifacts** — run `uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/mission_history_writer.py" write-placeholder` and `uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/mission_claude_md_writer.py" write` (non-fatal; see agent spec), then run `uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/pre_flight.py" brains --root <repo_root>`, where `<repo_root>` is the current working directory, and show its `line` (never blocks)
 7. **Route** — In automated mode: call `Skill("mission-control:discover", args='automated=true')` — forward the flag so the discoverer subagent receives it in its fresh context. In interactive mode: call `Skill("mission-control:discover")` — always Structured DPO
 
 ## WHY Statement Format (Sinek)

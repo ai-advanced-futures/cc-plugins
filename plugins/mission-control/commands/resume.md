@@ -19,8 +19,8 @@ When `.mission-NNN/execution-state.yaml` exists without `dpo-{N}/dpo-lifecycle-s
 2. For DPOs with `status: complete`: treat as lifecycle-complete; do not backfill, because a backfill sets `current_stage = validate` (step 3), which would re-run validate on a complete DPO.
 3. For the `current_dpo` with status `in_progress` or `pending`: write its descriptor from the plan, then call `init-state` with the path `materialize` prints. `<dpo folder>` is the folder of that path:
    ```
-   uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/dpo_descriptor.py" materialize --plan <plan file> --mission-dir <path> --dpo <N>
-   uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/lifecycle_runner.py" init-state --dpo-index <N> --dpo-descriptor <printed path> --mission-dir <path> --state <dpo folder>/dpo-lifecycle-state.json --backfill-from-legacy
+   uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/dpo_descriptor.py" materialize --plan <plan file> --mission-dir <path> --dpo <N>
+   uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/lifecycle_runner.py" init-state --dpo-index <N> --dpo-descriptor <printed path> --mission-dir <path> --state <dpo folder>/dpo-lifecycle-state.json --backfill-from-legacy
    ```
    This marks stages `brainstorm → execute` as skipped with rationale `"pre-ADR-023 legacy execution"` and sets `current_stage = validate`. Resume proceeds at `validate`.
 4. For pending DPOs not yet started: no backfill — `init-state` runs normally when they dispatch.

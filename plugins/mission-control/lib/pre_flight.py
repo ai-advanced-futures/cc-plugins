@@ -22,7 +22,7 @@ Usage:
     brains = check_brains(project_root)   # the `brains` item: ok, missing or wrong
 
 Command line (the pre-flight agent runs it; it prints the `brains` item as JSON, exit 0):
-    uv run --quiet "<plugin root>/lib/pre_flight.py" brains --root <project root>
+    uv run --quiet --directory "<plugin root>" "<plugin root>/lib/pre_flight.py" brains --root <project root>
 """
 
 import argparse
@@ -31,12 +31,16 @@ import os
 import shutil
 import signal
 import subprocess
+import sys
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Optional
 
 import yaml
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the imports write no cache file into the plugin folder
+
 from time_utils import utc_now_iso
 
 try:
@@ -548,5 +552,6 @@ def _main(argv=None) -> int:
 
 
 if __name__ == "__main__":
-    import sys
+    import caller_folder
+    caller_folder.enter()
     sys.exit(_main())

@@ -9,7 +9,7 @@ At the end of a mission, `build` reads the `outputs` of each DPO and writes
 each one later. This script writes to no brain: the owner of a brain writes it,
 through its own `learn` skill.
 
-usage: uv run --quiet "<plugin root>/lib/brain_proposals.py" <operation> --mission-dir D [options]
+usage: uv run --quiet --directory "<plugin root>" "<plugin root>/lib/brain_proposals.py" <operation> --mission-dir D [options]
 
 Operations:
   build    --mission-dir D [--root R]
@@ -61,6 +61,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import yaml  # noqa: E402
 from jsonschema import Draft7Validator  # noqa: E402
+
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the imports write no cache file into the plugin folder
 
 import descriptor_file  # noqa: E402
 from atomic_write import atomic_write_json  # noqa: E402
@@ -825,4 +828,6 @@ def main(argv) -> int:
 
 
 if __name__ == "__main__":
+    import caller_folder
+    caller_folder.enter()
     sys.exit(main(sys.argv[1:]))

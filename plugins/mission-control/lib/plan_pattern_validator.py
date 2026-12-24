@@ -6,7 +6,7 @@
 
 Scans a mission plan YAML for DPO steps that contain comparison signals
 but lack downstream integration signals. Emits violations as JSON.
-Exit code is always 0 — advisory only, never blocks execution.
+Exit code is 0 — advisory only, never blocks execution. It is 1 only for an unknown caller folder.
 """
 from __future__ import annotations
 
@@ -110,4 +110,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the import writes no cache file into the plugin folder
+    import caller_folder
+    caller_folder.enter()
     main()

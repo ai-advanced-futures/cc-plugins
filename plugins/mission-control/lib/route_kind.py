@@ -20,7 +20,7 @@ The plugin folders come from `<root>/.mission-tmp/plugin-paths.json`, the list t
 writes. A folder belongs to the plugin that its `.claude-plugin/plugin.json` names, else to the
 plugin of its folder name.
 
-Command line (exit 0 clean; 1 with one `ERROR: <problem>` line on stderr for each problem; 2 usage):
+Command line (exit 0 clean; 1 with one `ERROR: <problem>` line on stderr for each problem; 2 usage or an unknown caller folder):
   route_kind.py --root <root> resolve <route>
   route_kind.py --root <root> check  --mission-dir <dir> --dpo <N> [--plugin-paths F]
   route_kind.py --root <root> layers --mission-dir <dir> --dpo <N> [--plugin-paths F] [--claude-home D]
@@ -39,6 +39,9 @@ import sys
 from pathlib import Path
 
 import yaml
+
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the imports write no cache file into the plugin folder
 
 try:
     from lib import descriptor_file, plugin_map
@@ -336,4 +339,6 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
+    import caller_folder
+    caller_folder.enter(2)
     sys.exit(main())

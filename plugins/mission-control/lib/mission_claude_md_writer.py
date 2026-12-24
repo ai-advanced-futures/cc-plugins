@@ -16,6 +16,9 @@ import re
 import sys
 from pathlib import Path
 
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the imports write no cache file into the plugin folder
+
 from mission_directory import MissionDirectory
 from utils import derive_short_title
 
@@ -83,6 +86,8 @@ def update_status(mission_dir: Path, new_status: str) -> None:
 
 
 if __name__ == "__main__":
+    import caller_folder
+    caller_folder.enter()
     if len(sys.argv) < 3:
         print(f"Usage: {sys.argv[0]} <mission_dir> write|update-status ...", file=sys.stderr)
         sys.exit(1)

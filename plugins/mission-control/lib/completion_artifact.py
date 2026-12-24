@@ -20,7 +20,7 @@ it at every stop of a subagent. The PEP 723 header with no dependencies makes
 
 Usage:
   completion_artifact.py --mission-dir D --dpo N --stage S
-      exit 0 complete; 1 not complete, with the reason on stdout; 2 usage.
+      exit 0 complete; 1 not complete, with the reason on stdout; 2 usage, or an unknown caller folder.
   completion_artifact.py --mission-dir D --stage mission-end
   completion_artifact.py --hook
       reads the SubagentStop input on stdin; exit 3 with the reason on stderr
@@ -37,6 +37,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the imports write no cache file into the plugin folder
 
 import dispatch_line  # noqa: E402
 from dpo_path_resolver import DPOPathError, resolve_dpo_dir  # noqa: E402
@@ -418,4 +421,6 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    import caller_folder
+    caller_folder.enter(2)
     sys.exit(main())

@@ -5,7 +5,7 @@
 # ///
 """Read the brains of a project for mission-control. It writes nothing.
 
-usage: uv run --quiet "${CLAUDE_PLUGIN_ROOT}/scripts/brain_read.py" <operation> --root <git root> [options]
+usage: uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/scripts/brain_read.py" <operation> --root <git root> [options]
 
 Operations:
   status    which graphs the project registers, and whether the knowledge plugin can read them
@@ -379,4 +379,6 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    import caller_folder
+    caller_folder.enter()
     sys.exit(main(sys.argv[1:]))

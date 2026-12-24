@@ -9,7 +9,7 @@ Invoked by agents (orchestrator) that need to update mission-status.json
 from a shell context.
 
 Usage:
-  uv run python3 scripts/mission-status-write.py \\
+  uv run --quiet --directory "<plugin root>" "<plugin root>/scripts/mission-status-write.py" \\
       --mission-dir .mission-012 \\
       --writer-role orchestrator \\
       --field mission_id=012 \\
@@ -21,6 +21,9 @@ from pathlib import Path
 
 _PLUGIN_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(_PLUGIN_ROOT / "lib"))
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the imports write no cache file into the plugin folder
+
 from mission_status import write_status  # noqa: E402
 
 
@@ -56,4 +59,6 @@ def main():
 
 
 if __name__ == "__main__":
+    import caller_folder
+    caller_folder.enter()
     sys.exit(main())

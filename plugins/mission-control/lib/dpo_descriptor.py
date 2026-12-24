@@ -7,9 +7,9 @@
 The plan YAML holds the data of each DPO. `materialize` copies a plan entry into
 `<dpo folder>/descriptor.yaml`, so the scripts, hooks and agents of a DPO read one file.
 
-usage: uv run --quiet "<plugin root>/lib/dpo_descriptor.py" materialize \
+usage: uv run --quiet --directory "<plugin root>" "<plugin root>/lib/dpo_descriptor.py" materialize \
            --plan <plan file> --mission-dir <mission folder> (--dpo N | --all)
-       uv run --quiet "<plugin root>/lib/dpo_descriptor.py" add-outputs \
+       uv run --quiet --directory "<plugin root>" "<plugin root>/lib/dpo_descriptor.py" add-outputs \
            --mission-dir <mission folder> --dpo N [--plan <plan file>] --path <file> [--path <file> ...]
 
 `materialize` takes the plan entry whose `id` is N, writes `id` as `dpo_index`, and adds
@@ -47,6 +47,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import yaml  # noqa: E402
+
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the imports write no cache file into the plugin folder
 
 from atomic_write import atomic_write_text  # noqa: E402
 from descriptor_file import (  # noqa: E402
@@ -320,4 +323,6 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
+    import caller_folder
+    caller_folder.enter()
     sys.exit(main())

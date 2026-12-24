@@ -60,14 +60,14 @@ Derive `<repo_root>` as the current working directory (parent of `.mission-NNN/`
 
 ```bash
 # Write mission history placeholder (ADR-032)
-uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/mission_history_writer.py" \
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/mission_history_writer.py" \
     <repo_root> write-placeholder <mission_id> "<goal_one_sentence>" "<why_statement>" <date>
 
 # Write per-mission CLAUDE.md (ADR-033)
-uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/mission_claude_md_writer.py" \
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/mission_claude_md_writer.py" \
     <mission_dir> write <mission_id> "<goal>" "<why_statement>" "<completion_criterion>" <date>
 ```
 
-Then run `uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/pre_flight.py" brains --root <repo_root>` and show the person its `line`, so the person knows whether planning can read the decisions and knowledge of the project. Route to discover whatever the item says, because it is advice for the person and not a gate.
+Then run `uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/pre_flight.py" brains --root <repo_root>` and show the person its `line`, so the person knows whether planning can read the decisions and knowledge of the project. Route to discover whatever the item says, because it is advice for the person and not a gate.
 
 Then route to discover.

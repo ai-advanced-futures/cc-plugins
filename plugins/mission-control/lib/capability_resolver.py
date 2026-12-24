@@ -24,6 +24,9 @@ from pathlib import Path
 from typing import Optional
 
 import yaml
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the imports write no cache file into the plugin folder
+
 from atomic_write import atomic_write_yaml
 
 try:
@@ -395,4 +398,6 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    import caller_folder
+    caller_folder.enter()
     main()

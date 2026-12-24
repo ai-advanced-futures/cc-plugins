@@ -16,6 +16,9 @@ import re
 import sys
 from pathlib import Path
 
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the imports write no cache file into the plugin folder
+
 from utils import truncate_at_word_boundary
 
 HISTORY_LIMIT = 10
@@ -154,6 +157,8 @@ def read_history(repo_root: Path) -> list[dict]:
 
 
 if __name__ == "__main__":
+    import caller_folder
+    caller_folder.enter()
     if len(sys.argv) < 3:
         print(f"Usage: {sys.argv[0]} <repo_root> write-placeholder|update-status ...", file=sys.stderr)
         sys.exit(1)

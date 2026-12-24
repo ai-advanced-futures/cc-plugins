@@ -14,11 +14,15 @@ import hashlib
 import json
 import json as _json_rtr
 import os
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Optional, cast
 
 import yaml as _yaml
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the imports write no cache file into the plugin folder
+
 from capability_map_loader import load_capability_map
 from descriptor_file import DescriptorError
 from descriptor_file import load as load_descriptor
@@ -857,4 +861,6 @@ def main():
 
 
 if __name__ == "__main__":
+    import caller_folder
+    caller_folder.enter()
     main()

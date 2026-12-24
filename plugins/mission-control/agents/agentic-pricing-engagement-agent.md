@@ -43,7 +43,7 @@ Check dispatch context for `automated: true` before proceeding.
 1. Gather `engagement_id`, `produced_at`, `target_phase` (Mode Detection governs interactive vs automated).
 2. Write the engagement-context JSON to a temp file.
 3. Invoke the emitter (direct script path):
-   `uv run --quiet "${CLAUDE_PLUGIN_ROOT}/scripts/agentic_pricing_engagement_emitter.py" --input <ctx.json> --engagement-root <root>`
+   `uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/scripts/agentic_pricing_engagement_emitter.py" --input <ctx.json> --engagement-root <root>`
 4. Read the emitter's exit code + the written `.mission-control/agentic-pricing-transition-phase-status.json`:
    - **exit 0 (success):** advancement allowed — report the confirmed phase + reversibility.
    - **exit 1 (blocked):** Phase-3 gate not satisfied — the status was held at `phase_2_pilot`; surface which preconditions are `fail`/`unverified` from `phase_gate_checks`, and that gtm's `cliff_recommendation` was not `proceed`.

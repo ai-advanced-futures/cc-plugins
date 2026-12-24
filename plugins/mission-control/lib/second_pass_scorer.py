@@ -10,7 +10,7 @@ would benefit from a second independent attempt. Thresholds:
   0.65+ -> advisory
   <0.65 -> none
 
-Exit code always 0 — advisory only, never blocks execution.
+Exit code is 0 — advisory only, never blocks execution. It is 1 only for an unknown caller folder.
 
 Input: DPO descriptor JSON with fields:
   dpo_index (int), dpo_type (str), spec_quality (str: high|medium|low),
@@ -128,4 +128,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the import writes no cache file into the plugin folder
+    import caller_folder
+    caller_folder.enter()
     main()

@@ -50,7 +50,7 @@ per line, append-only). Do not overwrite or replace prior rules, because the reg
 1. Read all execute-stage artifacts.
 2. Read `ACCUMULATED-REMEDIATIONS.jsonl` (if present) and note binding rules.
 3. **Adversarial-coverage self-check (ADR-042).** See section below.
-4. **Accepted ADRs.** Run `uv run --quiet "${CLAUDE_PLUGIN_ROOT}/scripts/brain_read.py" constraints --root <git root>` once, where the git root is the folder that holds `mission_dir`. When `found` is `true`, add a finding with `severity: important` for each accepted ADR that the execute artifacts break, and name that ADR by its `id` and title in `rationale`, because an accepted ADR is a decision the project already made. Judge each ADR from its `title`, `description` and `summary`. Read its `file` only when they do not settle it, and only the first 80 lines, because the decision of an ADR comes first. When `capped` is `true`, check only the ADRs listed and run no second query, because the reader keeps the first 60 of `total`. When `found` is `false`, for any cause, go on with the critique and add no finding about it, because a missing list is not a defect of the work.
+4. **Accepted ADRs.** Run `uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/scripts/brain_read.py" constraints --root <git root>` once, where the git root is the folder that holds `mission_dir`. When `found` is `true`, add a finding with `severity: important` for each accepted ADR that the execute artifacts break, and name that ADR by its `id` and title in `rationale`, because an accepted ADR is a decision the project already made. Judge each ADR from its `title`, `description` and `summary`. Read its `file` only when they do not settle it, and only the first 80 lines, because the decision of an ADR comes first. When `capped` is `true`, check only the ADRs listed and run no second query, because the reader keeps the first 60 of `total`. When `found` is `false`, for any cause, go on with the critique and add no finding about it, because a missing list is not a defect of the work.
 5. Perform adversarial critique: identify concrete findings.
 6. For each finding, produce a remediation and apply it to the artifact.
 7. Write the updated artifact to disk.
@@ -77,7 +77,7 @@ agents that were installed the whole time.
   `adversarial|challenger|challenges|simulator|attack|critic|stress-test|stress-tests`).
   All eight tokens must be cited verbatim, because the prose grep recall must equal
   the lib frozenset's recall.
-  The call: `uv run --quiet --no-project --with pyyaml python -c "import sys; from pathlib import Path; sys.path.insert(0, '${CLAUDE_PLUGIN_ROOT}/lib'); from subagent_scanner import build_inventory_from_registry, find_adversarial_agents; inventory, _ = build_inventory_from_registry(Path.home() / '.claude/plugins/installed_plugins.json'); print(chr(10).join(e.qualified_name for e in find_adversarial_agents(inventory)))"`.
+  The call: `uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" --no-project --with pyyaml python -I -c "import sys; sys.dont_write_bytecode = True; sys.path.insert(0, '${CLAUDE_PLUGIN_ROOT}/lib'); import caller_folder; caller_folder.enter(); from pathlib import Path; from subagent_scanner import build_inventory_from_registry, find_adversarial_agents; inventory, _ = build_inventory_from_registry(Path.home() / '.claude/plugins/installed_plugins.json'); print(chr(10).join(e.qualified_name for e in find_adversarial_agents(inventory)))"`.
 
 **Procedure**
 
@@ -183,7 +183,7 @@ If you cannot apply a recommended remediation (conflicting design decision, ambi
 - API: `${CLAUDE_PLUGIN_ROOT}/lib/remediation_register.read_register(mission_dir, dpo_id)`. This command prints the rules:
 
   ```bash
-  uv run --quiet --no-project python -c "import sys, json; from pathlib import Path; sys.path.insert(0, '${CLAUDE_PLUGIN_ROOT}/lib'); from remediation_register import read_register; print(json.dumps(read_register(Path('<mission_dir>'), <dpo_id>)))"
+  uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" --no-project python -I -c "import sys; sys.dont_write_bytecode = True; sys.path.insert(0, '${CLAUDE_PLUGIN_ROOT}/lib'); import caller_folder; caller_folder.enter(); import json; from pathlib import Path; from remediation_register import read_register; print(json.dumps(read_register(Path('<mission_dir>'), <dpo_id>)))"
   ```
 
 Treat every ACTIVE rule as binding. New findings extend the register and leave prior rules in place.

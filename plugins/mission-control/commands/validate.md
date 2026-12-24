@@ -2,7 +2,7 @@
 name: mission-control:validate
 description: DPO state reconciliation — detects GHOST/ORPHAN DPOs and reconciles execution-state.yaml
 agent: validate-agent
-allowed-tools: Read(*), Write(*), AskUserQuestion(*), Task(*), Bash(find *), Bash(uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/plan_revalidation.py" *)
+allowed-tools: Read(*), Write(*), AskUserQuestion(*), Task(*), Bash(find *), Bash(uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/plan_revalidation.py" *)
 ---
 
 ## Validate Mission State
@@ -19,7 +19,7 @@ You have been invoked via `/mission-control:validate`. Your job is to reconcile 
 
 3. **If active mission found**: Read `execution-state.yaml`. Identify `plan_path` from `.mission-control/pre-flight.yaml` or by listing `.mission-control/plans/*-plan.yaml` with `find '.mission-control/plans' -name '*-plan.yaml'` through Bash and taking the most recent file.
 
-4. **Dispatch `validate-agent`.** Each start of a `mission-control:` agent here needs a dispatch line as the first line of its prompt, or the start hook refuses it. Get it with `uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/plan_revalidation.py" line --mission-dir <mission_dir> --stage reconcile --agent <subagent_type>`, and put the `line` it prints first. Then give:
+4. **Dispatch `validate-agent`.** Each start of a `mission-control:` agent here needs a dispatch line as the first line of its prompt, or the start hook refuses it. Get it with `uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/plan_revalidation.py" line --mission-dir <mission_dir> --stage reconcile --agent <subagent_type>`, and put the `line` it prints first. Then give:
    ```json
    {
      "mission_dir": "<absolute path to .mission-NNN/>",

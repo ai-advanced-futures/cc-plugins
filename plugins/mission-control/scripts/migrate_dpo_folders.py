@@ -6,7 +6,7 @@
 """Migrate legacy dpoN-slug/ folders to canonical-suffix dpo-N-slug/.
 
 Usage:
-  uv run python3 plugins/mission-control/scripts/migrate_dpo_folders.py \
+  uv run --quiet --directory "<plugin root>" "<plugin root>/scripts/migrate_dpo_folders.py" \
       <repo_root> [--dry-run] [--mission MISSION_NNN] [--yes] [--rollback] \
       [--slug-override 'dpoN=slug' ...]
 
@@ -33,6 +33,9 @@ import yaml
 
 PLUGIN_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PLUGIN_DIR / "lib"))
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the imports write no cache file into the plugin folder
+
 from dpo_path_resolver import SLUG_PATTERN  # type: ignore  # noqa: E402
 
 LEGACY_RE = re.compile(r"^dpo(\d+)-([A-Za-z0-9][A-Za-z0-9-]*)$")
@@ -158,7 +161,8 @@ def apply_plan(mission: Path, plan: list[dict], dry_run: bool) -> None:
     ledger = {
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "renames": [{"from": op["from"], "to": op["to"]} for op in plan],
-        "rollback_command": f"uv run python3 {Path(__file__).name} <repo_root> --rollback",
+        "rollback_command": (f'uv run --quiet --directory "{PLUGIN_DIR}" "{PLUGIN_DIR}/scripts/migrate_dpo_folders.py" '
+                             "<repo_root> --rollback"),
     }
     (mission / LEDGER_NAME).write_text(json.dumps(ledger, indent=2))
     print(f"  WROTE ledger {LEDGER_NAME}")
@@ -211,4 +215,6 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    import caller_folder
+    caller_folder.enter()
     raise SystemExit(main())

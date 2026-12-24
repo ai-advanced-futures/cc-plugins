@@ -16,8 +16,12 @@ never `from lib.X import Y` outside a try/except ImportError
 """
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass, field
 from typing import Any, Callable
+
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the imports write no cache file into the plugin folder
 
 import routing_telemetry
 import work_list_probe
@@ -880,7 +884,7 @@ def se_stage(dpo: dict) -> str:
 #
 #   exit 0  at least one stage may be offered (offers on stdout)
 #   exit 1  nothing may be offered (short_circuit / reasons on stdout)
-#   exit 2  malformed input (reason on stderr)
+#   exit 2  malformed input, or an unknown caller folder (reason on stderr)
 #
 # Exit 1 is a NORMAL outcome, not an error: most waves have no workflow stage.
 # stderr stays empty for it, so a caller can tell "nothing to offer" from
@@ -1109,7 +1113,7 @@ def _main(argv: list[str]) -> int:
     outcome for most waves, not an error". Two reachable triggers were
     measured: `yaml.safe_load` raises `RecursionError` on deep nesting, which
     is none of the exceptions the plan read caught; and PyYAML missing from
-    whatever environment `uv run python3` resolves in the user's repo raises
+    whatever environment uv resolves in the user's repo raises
     `ImportError` before any handler exists. The second disables the feature
     permanently and silently for that install.
     """
@@ -1124,7 +1128,7 @@ def _main(argv: list[str]) -> int:
         # `Exception`, deliberately, NOT `BaseException`. Every fault this
         # contract exists to convert is an `Exception` subclass — including
         # `RecursionError` from a deep-nested plan and `ImportError` from a
-        # PyYAML missing in the environment `uv run python3` resolves, which
+        # PyYAML missing in the environment that uv resolves, which
         # are the two triggers measured. `MemoryError` is one too.
         #
         # `KeyboardInterrupt` must NOT be caught. Widening to `BaseException`
@@ -1328,6 +1332,6 @@ def _run_gate(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    import sys
-
+    import caller_folder
+    caller_folder.enter(2)
     sys.exit(_main(sys.argv[1:]))

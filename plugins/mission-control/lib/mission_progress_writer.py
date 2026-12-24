@@ -15,7 +15,7 @@ And write_brain_proposals_line(), the one line of the contribution step in
 mission-summary.md (ADR-068). synthesizer-agent writes the summary (ADR-015);
 this function adds its own line, or replaces it, and keeps each other line.
 
-usage: uv run --quiet "<plugin root>/lib/mission_progress_writer.py" brain-proposals-line --mission-dir D
+usage: uv run --quiet --directory "<plugin root>" "<plugin root>/lib/mission_progress_writer.py" brain-proposals-line --mission-dir D
 
 It prints {"file", "line"} as JSON. Exit 0 ok. Exit 1 for a data error, with
 `ERROR: <file>:1 [<rule>] <message>` on stderr. Exit 2 for wrong arguments.
@@ -196,4 +196,7 @@ def main(argv) -> int:
 
 
 if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the import writes no cache file into the plugin folder
+    import caller_folder
+    caller_folder.enter()
     sys.exit(main(sys.argv[1:]))

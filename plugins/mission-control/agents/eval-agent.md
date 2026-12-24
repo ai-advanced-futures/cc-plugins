@@ -132,7 +132,7 @@ The validate stage-signal exposes three fields consumed by the outer-loop confid
 **Step 2 — Bash-invoke the helper (script-path, not `-m`):**
 
 ```bash
-uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/dod_severity.py" \
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/dod_severity.py" \
   --dod-eval    {mission_dir}/dpo-{dpo_index}/stages/validate/dod_eval.json \
   --dod-def     {mission_dir}/dpo-{dpo_index}/stages/spec/definition_of_done.json \
   --eval-signal {mission_dir}/dpo-{dpo_index}/stages/validate/eval-agent-signal.json \

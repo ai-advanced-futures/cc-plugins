@@ -17,6 +17,9 @@ import json
 import sys
 from pathlib import Path
 
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the imports write no cache file into the plugin folder
+
 from subagent_scanner import (
     ADVERSARIAL_KEYWORDS,
     build_inventory_from_registry,
@@ -67,4 +70,6 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    import caller_folder
+    caller_folder.enter()
     sys.exit(main())

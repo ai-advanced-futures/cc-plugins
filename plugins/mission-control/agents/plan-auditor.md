@@ -50,7 +50,7 @@ For each DPO in the plan, evaluate:
 
 7. **Comparison-Integration Pattern** — Run:
 ```bash
-uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/plan_pattern_validator.py" {plan_path}
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/plan_pattern_validator.py" {plan_path}
 ```
 Parse JSON output. For each violation in `violations[]`, append to `warnings`:
 `"Step {step_id} ({step_name}) has comparison signals but no downstream integration step"`.
@@ -60,7 +60,7 @@ Advisory only — no rigor escalation.
 8. **Second-Pass Quality Scan** — For each DPO of type `design`, `architecture`, `strategy`,
 or `analysis`: build a descriptor JSON and run:
 ```bash
-uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/second_pass_scorer.py" '<dpo_descriptor_json>'
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/second_pass_scorer.py" '<dpo_descriptor_json>'
 ```
 DPO descriptor JSON fields: `dpo_index` (int), `dpo_type` (str), `spec_quality` (str),
 `prior_attempt_detected` (bool — read from existing watchlist entry if present, else false),
@@ -97,7 +97,7 @@ entries:
 (Preserve any pre-existing entries at the top of `entries:` before appending the new one.)
 Advisory only — no rigor escalation.
 
-9. **Accepted ADRs** — Run `uv run --quiet "${CLAUDE_PLUGIN_ROOT}/scripts/brain_read.py" constraints --root <git root>` once per audit, where the git root is the folder that holds `mission_dir`. When `found` is `true`, for each DPO that breaks an accepted ADR that `constraints` lists, append to `warnings` one line that names the DPO and the ADR by its `id` and title, because an accepted ADR is a decision the project already made. Judge each ADR from its `title`, `description` and `summary`. Read its `file` only when they do not settle it, and only the first 80 lines, because the decision of an ADR comes first. When `capped` is `true`, also append one line to `warnings` that says only the first 60 of `total` accepted ADRs were checked, because the reader drops the rest. When `found` is `false`, for any cause, go on with the audit and write nothing about it, because a missing list is not a defect of the plan.
+9. **Accepted ADRs** — Run `uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/scripts/brain_read.py" constraints --root <git root>` once per audit, where the git root is the folder that holds `mission_dir`. When `found` is `true`, for each DPO that breaks an accepted ADR that `constraints` lists, append to `warnings` one line that names the DPO and the ADR by its `id` and title, because an accepted ADR is a decision the project already made. Judge each ADR from its `title`, `description` and `summary`. Read its `file` only when they do not settle it, and only the first 80 lines, because the decision of an ADR comes first. When `capped` is `true`, also append one line to `warnings` that says only the first 60 of `total` accepted ADRs were checked, because the reader drops the rest. When `found` is `false`, for any cause, go on with the audit and write nothing about it, because a missing list is not a defect of the plan.
 Advisory only — no rigor escalation.
 
 ## Escalation Process
@@ -168,7 +168,7 @@ For each DPO, compare the planner's declared `lifecycle_mode` against the router
 
 First, write each DPO's plan fields `dpo_type`, `spec_quality`, `risk_score` and `stage_overrides` from `plan.yaml` as JSON to `<mission_dir>/plan-audit/dpo-<N>-descriptor.json`. Leave out a field the plan does not set. The two router commands below read this file.
 
-1. Compute `derived` with `uv run --quiet "${CLAUDE_PLUGIN_ROOT}/lib/lifecycle_router.py" explain-mode --dpo-descriptor <mission_dir>/plan-audit/dpo-<N>-descriptor.json --mission-dir <mission_dir> --dpo-index <N>`: `derived` is its `derived_mode`.
+1. Compute `derived` with `uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/lib/lifecycle_router.py" explain-mode --dpo-descriptor <mission_dir>/plan-audit/dpo-<N>-descriptor.json --mission-dir <mission_dir> --dpo-index <N>`: `derived` is its `derived_mode`.
 2. If `MODE_STRENGTH[declared] < MODE_STRENGTH[derived]`, ratchet up:
    - Set the DPO's `lifecycle_mode = derived`.
    - Compute the ratcheted stages via `resolve_stages(derived)`.
@@ -182,7 +182,7 @@ First, write each DPO's plan fields `dpo_type`, `spec_quality`, `risk_score` and
 
 For each DPO, evaluate the planner's declared `model_tier` against the router-derived tier:
 
-1. Compute `derived_tier` with `derive_model_tier` of `${CLAUDE_PLUGIN_ROOT}/lib/lifecycle_router.py`: `uv run --quiet --no-project --with pyyaml --with ruamel.yaml python -c "import json, sys; sys.path.insert(0, '${CLAUDE_PLUGIN_ROOT}/lib'); from lifecycle_router import derive_model_tier, _descriptor_to_namespace; print(derive_model_tier(_descriptor_to_namespace(json.load(open(sys.argv[1])))))" <mission_dir>/plan-audit/dpo-<N>-descriptor.json`.
+1. Compute `derived_tier` with `derive_model_tier` of `${CLAUDE_PLUGIN_ROOT}/lib/lifecycle_router.py`: `uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" --no-project --with pyyaml --with ruamel.yaml python -I -c "import sys; sys.dont_write_bytecode = True; sys.path.insert(0, '${CLAUDE_PLUGIN_ROOT}/lib'); import caller_folder; caller_folder.enter(); import json; from lifecycle_router import derive_model_tier, _descriptor_to_namespace; print(derive_model_tier(_descriptor_to_namespace(json.load(open(sys.argv[1])))))" <mission_dir>/plan-audit/dpo-<N>-descriptor.json`.
 2. If the planner's `model_tier` is **weaker** than `derived_tier` (i.e.,
    `MODEL_TIER_STRENGTH[declared] < MODEL_TIER_STRENGTH[derived]`), ratchet up:
    - Set `model_tier = derived_tier` in `plan.yaml` for the affected DPO.
