@@ -274,6 +274,12 @@
       "description": "Guides you through the setup of the built-in SDLC features of Claude Code, 1 step at a time: base setup, run and check, review, shipping, and merge gate. Use setup, check, and recommend.",
       "source": "./plugins/sdlc",
       "strict": false
+    },
+    {
+      "name": "rtk",
+      "description": "Compresses the output of Bash commands with rtk after they run, and never changes a command. So auto mode refuses no call because of a rewrite. /rtk:setup installs rtk and configures it, 1 step at a time.",
+      "source": "./plugins/rtk",
+      "strict": false
     }
   ]
 }

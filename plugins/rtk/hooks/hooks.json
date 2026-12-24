@@ -1,0 +1,28 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ \"${CC_PLUGINS_RTK_COMPRESS_OUTPUT_ENABLED:-1}\" = 0 ] || \"${CLAUDE_PLUGIN_ROOT}/hooks/compress-output.sh\"",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "startup",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ \"${CC_PLUGINS_RTK_SETUP_CHECK_ENABLED:-1}\" = 0 ] || \"${CLAUDE_PLUGIN_ROOT}/hooks/setup-check.sh\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

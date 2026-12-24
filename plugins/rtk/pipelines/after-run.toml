@@ -1,0 +1,13 @@
+# The pipeline of the Claude Code plugin rtk (cc-plugins). /rtk:setup installs it.
+# It turns off the command rewrite of rtk and compresses the output after the run.
+# Why: a rewrite changes a command after auto mode reviewed it, so Claude Code
+# refuses the call and the model sends it again.
+# Undo: delete this file.
+schema_version = 1
+
+[pipeline]
+name    = "after-run"
+extends = "rtk:posthook"
+
+[override.rtk-rewrite]
+enabled = false

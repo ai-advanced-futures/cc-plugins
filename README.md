@@ -51,6 +51,7 @@ claude plugin install <name>@cc-plugins
 | `mission-control` | Runs a goal as a mission. Finds the plugins that fit, plans the work as DPOs (duration, pathway, outcome), runs each DPO through a checked lifecycle, and writes a summary. Use start, discover, plan, execute, and resume. |
 | `tech-contracts` | Reviews, drafts, negotiates and audits technology contracts (SaaS, PaaS, licensed, AI-first, consulting) with compliance checks built into every workflow. Use review, draft, negotiate, audit, triage-nda, and setup-playbook. |
 | `sdlc` | Guides you through the setup of the built-in SDLC features of Claude Code, 1 step at a time: base setup, run and check, review, shipping, and merge gate. Use setup, check, and recommend. |
+| `rtk` | Compresses the output of Bash commands with rtk after they run, and never changes a command. So auto mode refuses no call because of a rewrite. /rtk:setup installs rtk and configures it, 1 step at a time. |
 
 The Brain Studio is the set of plugins that people use to build and shape the brains of a project. The tag `brain-studio` in `.claude-plugin/marketplace.json` marks its members. See [the Brain Studio page](plugins/knowledge/docs/brain-studio.md).
 
