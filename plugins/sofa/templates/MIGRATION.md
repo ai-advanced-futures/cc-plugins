@@ -8,6 +8,17 @@ When a step adds a row to section 9, write the date of today in the column `Date
 
 The floor configuration `.claude/sofa-floor.json` has its own revision, not a step of this file. To move it from revision 1 to revision 2 (sofa 22.6.131, PLAN-STORY-667): first update the sofa plugin on each station of the factory, because an older plugin stops on a revision 2 file. Then run `sofa-state floor migrate --write` in a worktree, and merge the file in a PR.
 
+## 57 → 58
+<!-- step: decision-log-no-source -->
+
+A past decision of the decision log is no longer a source for a later decision. The team takes its rules only from its graphs. This step changes only "Ask the Rule", the line of section 4 on the decision tables, the role file `docs/adlc/roles/decision-judge.md` when present, and section 9. It starts no session.
+
+1. First make the list of the past decisions that still guide the team, because item 2 takes the log away as a source. Read `<skill folder>/scripts/sofa-state --db <main folder>/.sofa/state.db decision list --json`. Take each row with `decided_by` `hitl`, `decision-judge` or `human:<login>` and no `vetoed_at` and no `superseded_by`, whose `kind` is not `veto`. Keep the rows that work outside their own story must follow. For each one, name the graph page that holds the rule, or the text or code on `main` that states it, or the reason that the rule is over. Send each row with none of these to the owner of its graph (section 3, "Who writes which file") in the first `TASK`s after the start. When the log has no such row, go on.
+2. "Ask the Rule", item 5 (`docs/adlc/rules/ask-the-rule.md`, or section 4 when the text is still there): replace the item with the template item. When the item holds text of this repository, remove only the words that name the decision log as a source, and add the template sentence that starts with `A past decision of the decision log`. In section 4, when the line `Use the decision tables of section 4 of docs/adlc.md.` has the words `<ADR or D-id>`, replace them with `<ADR, or a person and the date>`.
+3. `docs/adlc/roles/decision-judge.md`: change each sentence that decides from an earlier decision or from `sofa-state decision list`, so that it names a graph page or the spec of the story, because a repository role wins over the plugin role. When its line `Use the decision tables of section 4 of docs/adlc.md.` names a D-id, put the ADR in its place, or the person who decided and the date, because decision-judge does not use the tables of a line that names only a D-id.
+4. Section 9: add the row `Migrated to sofa template version 58; the decision log is no source for a later decision`.
+5. Set `<!-- sofa-template-version: 58 -->`.
+
 ## 56 → 57
 <!-- step: no-page-score -->
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.12.11
+
+- A past decision of the decision log is no source for a later decision (PLAN-STORY-1362). `sofa-state decision log` refuses a D-id as `--basis`: name the graph page that holds the rule, or ask decision-judge. `sofa-state decision check` refuses a `· judge <D-id>` mark of a decision for another story. Rows from before the update keep the old rule. decision-judge decides from the graphs and from the facts of the task, and sends each answer that later work must follow to the graph that owns it. A repository that used the log as a memory of rules moves those rules into its graphs first: the template step names how.
+
 ## 22.12.10
 
 - No text of sofa gives a page of a brain a score, because no brain can store one. After a veto, an undo, or an answer against the pick, scribe corrects the text of the pages with the new task `correct`. The monthly staleness pass finds old pages by their date only. The planner writes a product fact that a person confirms into the PRD. `/sofa:maturity` measures how recent the pages of the brains are. The assessor of decision-judge gives medium confidence at most when the evidence is in pages that nobody compared with `main`, so more questions can go to a person while that compare fails. The template has a new step, which `/sofa:start` applies: it changes the scribe row, 1 writer row and 2 lines of the decision flow, and shows you each text about scores in `docs/adlc/roles/`.
