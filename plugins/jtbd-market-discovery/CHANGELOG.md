@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.12.40
+
+- The graph commands write only inside the bundle. Each file and folder of a bundle must be the real file or folder: a write command stops and names the first one that is not, with the count, so put the real one in its place. When the bundle folder is the project root, this holds for the full project: put the real file or folder in place, or move the bundle to a folder below the root.
+
 ## 1.12.39
 
 - Removed `scripts/jtbdlib/knowledge_client.py`, because no code used it (PLAN-STORY-937). No command changes.

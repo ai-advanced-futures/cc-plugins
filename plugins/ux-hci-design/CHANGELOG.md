@@ -2,6 +2,10 @@
 
 This file records the changes of the ux-hci-design plugin. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/). The version numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 1.10.18 - 2026-12-24
+
+- The graph commands write only inside the bundle. Each file and folder of a bundle must be the real file or folder: a write command stops and names the first one that is not, with the count, so put the real one in its place.
+
 ## 1.10.17 - 2026-12-24
 
 - `/ux-hci-design:setup` no longer needs `bash` or `python3` on `PATH` to find the knowledge plugin, and the save of the design tokens no longer needs `bash` or `python3` on `PATH` to find the system-design plugin. It uses `scripts/plugin_finder.py` in place of `probe-plugin.sh` (PLAN-STORY-937). The setup starts `uv` in the folder of the plugin, so it runs no Python of your project. When it finds no plugin, the message names each place that it read and why that place gave no plugin. When it cannot read a place, the message says that the search is not complete, not that the plugin is not installed.

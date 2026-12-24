@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.12.33
+
+- The graph commands write only inside the bundle. Each file and folder of a bundle must be the real file or folder: a write command stops and names the first one that is not, with the count, so put the real one in its place.
+
 ## 1.12.32
 
 - Removed `scripts/cilib/knowledge_client.py`, because no code used it (PLAN-STORY-937). No command changes.
