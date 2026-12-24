@@ -188,7 +188,7 @@ def create_locked(root: Path, type_name: str, title: str, description: str,
     text = body or description
     page = Page(path=path, frontmatter=frontmatter,
                 body=f"\n# {page_id}: {title}\n\n{text}\n")
-    write_page(page)
+    write_page(root, page)
     # A bundle from an older release has no `experiences` in `id_folders`, so
     # the first page of a new folder would fail K-id (row 9 of the spec).
     from . import standard  # local import: standard imports regen

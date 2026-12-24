@@ -3,8 +3,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from bundle_files import write_text
 from cilib import DataError
-from cilib.page import dump, parse, write_text
+from cilib.page import dump, parse
 
 NAME = "manifest.md"
 BODY = ("\n# The competitive-intelligence brain\n\nAsk with `/competitive-intelligence:ask`. Learn with "
@@ -45,13 +46,13 @@ def read(directory) -> dict | None:
     return page.frontmatter
 
 
-def write(directory, data, body=BODY) -> None:
-    write_text(Path(directory) / NAME, dump(data, body))
+def write(root, directory, data, body=BODY) -> None:
+    write_text(root, Path(directory) / NAME, dump(data, body))
 
 
-def retire(directory, key) -> None:
+def retire(root, directory, key) -> None:
     page = parse(Path(directory) / NAME)
     retired = list(page.frontmatter.get("retired_ids") or [])
     if key not in retired:
         page.frontmatter["retired_ids"] = retired + [key]
-        write_text(page.path, dump(page.frontmatter, page.body))
+        write_text(root, page.path, dump(page.frontmatter, page.body))

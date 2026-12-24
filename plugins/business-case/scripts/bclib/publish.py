@@ -9,6 +9,7 @@ no read function with a stable shape (the jsonl logs, the evidence pages, the re
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -18,11 +19,12 @@ import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from bundle_files import make_folder, remove_file, write_text
 from bclib import DataError, UsageError, logbook, manifest, regen, schema, writer
 from bclib.bundle import DEFAULT_DIR, GRAPH, bundle_dir, has_entry, read
 from bclib.ids import next_id
 from bclib.mapping import SECTION_PART, SECTIONS
-from bclib.page import dump, ordered, read_text, write_text
+from bclib.page import dump, ordered, read_text
 
 try:  # Windows has no fcntl; the lock is then skipped
     import fcntl
@@ -613,20 +615,31 @@ def _first_error(issues) -> str:
     return "the check failed"
 
 
+@contextlib.contextmanager
+def _lock(folder):
+    """Hold the lock of `folder`. It leaves no file, and no write puts a new folder in its place.
+
+    A system with no `fcntl` cannot open a folder: the run goes on without a lock."""
+    if fcntl is None:
+        yield
+        return
+    fd = os.open(folder, os.O_RDONLY)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
 def _init_once(root) -> bool:
     """Make the bundle when no other process made it first. Return True when this process made it."""
     parent = root / Path(DEFAULT_DIR).parent
-    parent.mkdir(parents=True, exist_ok=True)
-    fd = os.open(parent, os.O_RDONLY)
-    try:
-        if fcntl is not None:
-            fcntl.flock(fd, fcntl.LOCK_EX)
+    make_folder(root, parent)
+    with _lock(parent):
         if has_entry(root):
             return False
         writer.init(root, DEFAULT_DIR)
         return True
-    finally:
-        os.close(fd)
 
 
 def publish(root, case_dir) -> dict:
@@ -651,13 +664,11 @@ def publish(root, case_dir) -> dict:
         result["init"] = f"INIT: {DEFAULT_DIR}/"
     folder = bundle_dir(root)
     items = plan(case_dir, rel)
-    lock = open(folder / manifest.NAME, "r+", encoding="utf-8")
-    try:
-        if fcntl is not None:
-            fcntl.flock(lock, fcntl.LOCK_EX)
+    if not (folder / manifest.NAME).is_file():
+        raise DataError(f"{folder.relative_to(root).as_posix()}/{manifest.NAME} is missing, so nothing is written. "
+                        "Run upgrade first.")
+    with _lock(folder.parent):
         result.update(_write_all(root, folder, items, check))
-    finally:
-        lock.close()
     return result
 
 
@@ -690,8 +701,8 @@ def _remove_closed(folder, work, existing, items) -> tuple[list, list]:
             kept.append(aliases[0] if aliases else path.name)
             continue
         target = work / path.relative_to(folder)
-        target.unlink(missing_ok=True)
-        manifest.retire(work, path.stem)  # as `remove` does: the ID is not given again (section 3)
+        remove_file(work, target, missing_ok=True)
+        manifest.retire(work, work, path.stem)  # as `remove` does: the ID is not given again (section 3)
         removed.append(target)
     return removed, kept
 
@@ -707,7 +718,7 @@ def _refresh_manifest(work) -> list[str]:
     changed = sorted(key for key, value in wanted.items()
                      if key not in ("generated", "retired_ids") and current.get(key) != value)
     if changed:
-        manifest.write(work, {**current, **{key: wanted[key] for key in changed}, "generated": wanted["generated"]})
+        manifest.write(work, work, {**current, **{key: wanted[key] for key in changed}, "generated": wanted["generated"]})
     return changed
 
 
@@ -719,7 +730,8 @@ def _write_all(root, folder, items, check) -> dict:
     # the page, so the copy needs the same depth as the bundle, or the moved page would hold a wrong link.
     with tempfile.TemporaryDirectory(prefix=".bc-publish-", dir=folder.parent) as tmp:
         work = Path(tmp)
-        shutil.copytree(folder, work, dirs_exist_ok=True)
+        # `symlinks`: a link in a hidden folder of the bundle stays a link in the copy.
+        shutil.copytree(folder, work, dirs_exist_ok=True, symlinks=True)
         paths = {}  # alias (folded) -> path in the work copy
         created = 0
         for item in items:  # pass 1: a path for each item; a new page gets a placeholder so the next ID moves on
@@ -728,7 +740,7 @@ def _write_all(root, folder, items, check) -> dict:
                 paths[key] = work / by_alias[key].relative_to(folder)
             else:
                 target = work / schema.types()[item.type]["directory"] / f"{next_id(work, item.type)}.md"
-                write_text(target, "placeholder\n")
+                write_text(work, target, "placeholder\n")
                 paths[key] = target
                 created += 1
         refs = {key: "/" + path.relative_to(work).as_posix() for key, path in paths.items()}
@@ -777,7 +789,7 @@ def _write_all(root, folder, items, check) -> dict:
             problems = schema.validate(item.type, frontmatter)
             if problems:
                 raise DataError(f"the page {item.alias} is not valid, so nothing is written: " + "; ".join(problems))
-            write_text(paths[key], dump(frontmatter, body))
+            write_text(work, paths[key], dump(frontmatter, body))
         refreshed = _refresh_manifest(work)
         removed, kept = _remove_closed(folder, work, existing, items)
         # a placeholder that was never replaced cannot stay (a new page is always written in pass 2)
@@ -787,15 +799,17 @@ def _write_all(root, folder, items, check) -> dict:
             raise DataError("the check of the new pages found an error, so nothing is written. " + _first_error(issues))
         moved = []
         for page_path in removed:  # the page of a closed open item goes from the bundle too
-            (folder / page_path.relative_to(work)).unlink(missing_ok=True)
+            target = folder / page_path.relative_to(work)
+            remove_file(root, target, missing_ok=True)
         for path in sorted(work.rglob("*")):
-            if not path.is_file():
+            hidden = any(part.startswith(".") for part in path.relative_to(work).parts[:-1])
+            if hidden or not path.is_file():
                 continue
             target = folder / path.relative_to(work)
             if path.name == "log.md" and target.parent == folder:
                 continue
             if not target.is_file() or read_text(target) != read_text(path):
-                write_text(target, read_text(path))
+                write_text(root, target, read_text(path))
                 moved.append(target)
         case_page = next(i for i in items if i.type == "Case")
         result = {"case": case_page.alias, "case_page": refs[case_page.alias.casefold()], "created": created,
@@ -805,7 +819,7 @@ def _write_all(root, folder, items, check) -> dict:
         if refreshed:
             result["manifest"] = "updated " + ", ".join(refreshed) + " of manifest.md"
         if created or updated or removed or refreshed:
-            logbook.append(folder / "log.md", "Publish",
+            logbook.append(root, folder / "log.md", "Publish",
                            f"published the case {case_page.alias}: {created} new pages, {updated} changed pages, "
                            f"{len(removed)} removed pages",
                            version)

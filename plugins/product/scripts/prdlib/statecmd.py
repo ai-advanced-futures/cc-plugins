@@ -160,14 +160,14 @@ def apply_change(root: Path, identifier: str, wanted: str, actor: str,
         # The end date belongs to the delivered states. A person who reopens
         # an item must not leave a finish date on open work.
         page.frontmatter.pop("actual_end_date", None)
-    write_page(page)
+    write_page(root, page)
     if tree is not None and path in tree:
         bundle, _old_fm, body = tree[path]
         tree[path] = (bundle, page.frontmatter, body)
 
     bundle_root = bundle_dir(root, "roadmap")
     append_entry(
-        bundle_root / "log.md",
+        root, bundle_root / "log.md",
         state_line(path.stem, posix(path.relative_to(bundle_root)),
                    old, wanted, actor, now, approved_by),
         now)

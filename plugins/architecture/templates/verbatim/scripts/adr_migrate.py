@@ -13,6 +13,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import adr_lib  # noqa: E402
+from bundle_files import LinkRefused, move, write_text  # noqa: E402
 
 RENAME_RE = re.compile(r"^(?:ADR-)?0*([0-9]+)-(.+)\.md$", re.IGNORECASE)
 
@@ -77,8 +78,8 @@ def fold(path: Path, corpus, *, text=None, known=None) -> tuple:
 
     body = "\n".join(line for index, line in enumerate(lines)
                      if index not in drop_indices)
-    path.write_text("---\n" + adr_lib.dump_frontmatter(meta) + "---\n\n"
-                    + body.lstrip("\n"), encoding="utf-8")
+    write_text(corpus.root, path, "---\n" + adr_lib.dump_frontmatter(meta) + "---\n\n" + body.lstrip("\n"),
+               newline=None)
     return True, unresolved
 
 
@@ -110,13 +111,13 @@ def apply_renames(corpus, renames: dict) -> None:
         register_text = corpus.register.read_text(encoding="utf-8")
 
     for old_name, new_name in renames.items():
-        (corpus.dir / old_name).rename(corpus.dir / new_name)
+        move(corpus.root, corpus.dir / old_name, corpus.dir / new_name)
         print(f"renamed: {old_name} -> {new_name}")
         if register_text is not None:
             register_text = register_text.replace(f"(./{old_name})", f"(./{new_name})")
 
     if register_text is not None:
-        corpus.register.write_text(register_text, encoding="utf-8")
+        write_text(corpus.root, corpus.register, register_text, newline=None)
 
     for path in adr_lib.discover(corpus):
         text = path.read_text(encoding="utf-8")
@@ -125,7 +126,7 @@ def apply_renames(corpus, renames: dict) -> None:
             for old_name, new_name in renames.items():
                 changed = adr_lib.rename_list_item(changed, key, old_name, new_name)
         if changed != text:
-            path.write_text(changed, encoding="utf-8")
+            write_text(corpus.root, path, changed, newline=None)
 
 
 DRAFT_COMMENT = "draft"
@@ -162,7 +163,7 @@ def report_descriptions(plan, *, dry_run: bool) -> None:
     print(f"descriptions: {len(to_write)} to write, {len(no_text)} with no text")
 
 
-def apply_descriptions(plan) -> None:
+def apply_descriptions(root, plan) -> None:
     """Insert one `description` line in each ADR of the plan. `set_scalar`
     puts the key at its place in KEY_ORDER, which is after `title`, and it
     keeps every other line and every inline comment."""
@@ -170,9 +171,7 @@ def apply_descriptions(plan) -> None:
         if not draft:
             continue
         text = path.read_text(encoding="utf-8")
-        path.write_text(
-            adr_lib.set_scalar(text, "description", draft, comment=DRAFT_COMMENT),
-            encoding="utf-8")
+        write_text(root, path, adr_lib.set_scalar(text, "description", draft, comment=DRAFT_COMMENT), newline=None)
 
 
 def lifecycle_text(text: str, lifecycle: str) -> str:
@@ -195,13 +194,22 @@ def migrate_lifecycle(corpus, apply: bool) -> int:
             print(f"lifecycle: {adr.relative_path}: status {adr.status} -> "
                   f"status {adr_lib.OKF_STATUS_OF[adr.status]}, lifecycle {adr.status}")
             if apply:
-                adr.path.write_text(lifecycle_text(adr.path.read_text(encoding="utf-8"), adr.status), encoding="utf-8")
+                write_text(corpus.root, adr.path,
+                           lifecycle_text(adr.path.read_text(encoding="utf-8"), adr.status), newline=None)
             changed += 1
     print(f"{changed} ADRs {'changed' if apply else 'to change'}")
     return 0
 
 
 def main() -> int:
+    try:
+        return run()
+    except LinkRefused as error:
+        print(f"ERROR: {error}", file=sys.stderr)
+        return 1
+
+
+def run() -> int:
     parser = argparse.ArgumentParser(description="Migrate a legacy ADR corpus to frontmatter")
     parser.add_argument("--frontmatter", action="store_true",
                         help="fold bold-key headers into frontmatter (the default)")
@@ -218,6 +226,8 @@ def main() -> int:
     parser.add_argument("--repo-root")
     args = parser.parse_args()
 
+    if args.apply if args.lifecycle or args.descriptions else not args.dry_run:
+        adr_lib.refuse_links(args.repo_root, args.config)
     corpus = adr_lib.load_corpus(args.repo_root, args.config)
     if not corpus.dir.is_dir():
         print(f"ERROR: corpus directory {corpus.dir} does not exist", file=sys.stderr)
@@ -233,7 +243,7 @@ def main() -> int:
             return 2
         plan = description_plan(adr_lib.discover(corpus), corpus.id_scheme)
         if args.apply:
-            apply_descriptions(plan)
+            apply_descriptions(corpus.root, plan)
         report_descriptions(plan, dry_run=not args.apply)
         return 0
 

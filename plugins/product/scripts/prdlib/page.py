@@ -6,6 +6,8 @@ from pathlib import Path
 
 import yaml
 
+from bundle_files import write_text
+
 from . import DataError
 from .textsafe import escape_controls
 
@@ -161,6 +163,5 @@ def dump_page(page: Page) -> str:
     return f"---\n{text.rstrip()}\n---\n\n{body}"
 
 
-def write_page(page: Page) -> None:
-    page.path.parent.mkdir(parents=True, exist_ok=True)
-    page.path.write_text(dump_page(page), encoding="utf-8", newline="\n")
+def write_page(root: Path, page: Page) -> None:
+    write_text(root, page.path, dump_page(page))

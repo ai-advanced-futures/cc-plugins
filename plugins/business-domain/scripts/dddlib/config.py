@@ -2,9 +2,12 @@
 import json
 from pathlib import Path, PurePosixPath
 
+from bundle_files import check_bundle, write_text
+
 from . import UsageError
 
 CONFIG = Path(".claude") / "ddd.json"
+REGISTRY = Path(".claude") / "knowledge.json"
 DEFAULT_DIR = "docs/domain"
 OKF_VERSION = "0.2"
 
@@ -53,6 +56,21 @@ def write_config(root: Path, directory: str, plugin_version: str) -> Path:
     path = config_path(root)
     data = {"dir": check_dir(directory), "okf_version": OKF_VERSION,
             "plugin_version": plugin_version}
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8", newline="\n")
+    write_text(root, path, json.dumps(data, indent=2) + "\n")
     return path
+
+
+def refuse_links(root: Path, directory: str | None = None, settings: bool = False) -> None:
+    """Refuse a link in the bundle, before the first write of a command
+    (INTERFACE-09). `directory` is the `--dir` of `init`: it counts only when
+    there is no config. `settings`: the command also writes the config and the
+    registry. A wrong or missing value gets the error of the command itself."""
+    paths = [config_path(root), root / REGISTRY] if settings else []
+    try:
+        if directory is None or config_path(root).is_file():
+            paths.append(root / read_config(root)["dir"])
+        else:
+            paths.append(root / check_dir(directory))
+    except UsageError:
+        pass
+    check_bundle(root, *paths)

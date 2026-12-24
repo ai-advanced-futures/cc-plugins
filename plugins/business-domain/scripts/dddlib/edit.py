@@ -7,12 +7,13 @@ from pathlib import Path
 
 import yaml
 
+from bundle_files import remove_file, write_text
 from dddlib import DataError, UsageError, logbook, regen, schema, standard
 from dddlib.bundle import PAGE_REF_RE, read_whole, ref_of
 from dddlib.config import bundle_dir
 from dddlib.ids import resolve
 from dddlib.links import END, START
-from dddlib.page import dump, load_set_value, order_keys, parse, write_text
+from dddlib.page import dump, load_set_value, order_keys, parse
 
 PROTECTED = ("type", "generated", "protected")
 
@@ -39,7 +40,7 @@ def _save(root, path, page, frontmatter, actor) -> Path:
     if problems:
         raise DataError("the page is not valid, so nothing is written: " +
                         "; ".join(f"{field}: {message}" for field, message in problems))
-    write_text(path, dump(order_keys(frontmatter), page.body))
+    write_text(root, path, dump(order_keys(frontmatter), page.body))
     regen.write(root)
     return path
 
@@ -255,15 +256,15 @@ def link(root, key, field, target, actor, remove=False) -> Path:
     return _save(root, path, page, frontmatter, actor)
 
 
-def retire(directory: Path, page_id: str) -> None:
+def retire(root: Path, directory: Path, page_id: str) -> None:
     path = directory / "manifest.md"
     if not path.is_file():
         # A full manifest, so the general check finds no missing field.
-        standard.write_manifest(directory)
+        standard.write_manifest(root, directory)
     head, body = path.read_text("utf-8").split("---\n", 2)[1:]
     data = yaml.safe_load(head)
     data["retired_ids"] = sorted(set(data.get("retired_ids") or []) | {page_id})
-    path.write_text("---\n" + yaml.safe_dump(data, sort_keys=False, width=1000) + "---\n" + body, encoding="utf-8", newline="\n")
+    write_text(root, path, "---\n" + yaml.safe_dump(data, sort_keys=False, width=1000) + "---\n" + body)
 
 
 def remove(root, key, actor) -> Path:
@@ -271,9 +272,9 @@ def remove(root, key, actor) -> Path:
     if page.frontmatter.get("protected") is True:
         raise DataError(f"{key} is protected. Only a person can remove protected: true.")
     page_ref = ref_of(bundle, path)
-    path.unlink()
-    retire(bundle_dir(root), path.stem)
+    remove_file(root, path)
+    retire(root, bundle_dir(root), path.stem)
     when = logbook.now()
-    logbook.append(bundle_dir(root) / "log.md", logbook.entry("Forget", f"removed {page_ref}", actor, when), when)
+    logbook.append(root, bundle_dir(root) / "log.md", logbook.entry("Forget", f"removed {page_ref}", actor, when), when)
     regen.write(root)
     return path

@@ -7,13 +7,15 @@ from pathlib import Path
 
 import yaml
 
+from bundle_files import remove_file, write_text
+
 from . import logbook, regen
 from .lock import write_lock
 from .page import load_page, split_frontmatter, write_page
 from .registry import DIRECTORY_ORDER
 from .schema import plugin_actor
 from .textsafe import escape_controls
-from .tree import BUNDLES, bundle_dir, iter_pages
+from .tree import BUNDLES, REGISTRY, bundle_dir, iter_pages
 
 ACTOR = "process:prd-upgrade"
 PATTERNS = {"prd": r"^[A-Z]+-\d{2,}\.md$", "roadmap": r"^[A-Z]+-[0-9A-Za-z-]+\.md$"}
@@ -50,9 +52,9 @@ def write_manifest(root, bundle) -> bool:
         # `edit.remove` (Task 61) recorded retired IDs here before a manifest existed; this is
         # the first manifest write for the bundle, so fold the record in and drop the file. [inferred]
         data["retired_ids"] = json.loads(retired_file.read_text("utf-8"))
-        retired_file.unlink()
-    path.write_text("---\n" + yaml.safe_dump(data, sort_keys=False, width=1000) + "---\n\n"
-                    f"# The {bundle} brain\n\nAsk with `/product:ask`. Learn with `/product:learn`.\n", encoding="utf-8", newline="\n")
+        remove_file(root, retired_file)
+    write_text(root, path, "---\n" + yaml.safe_dump(data, sort_keys=False, width=1000) + "---\n\n"
+               f"# The {bundle} brain\n\nAsk with `/product:ask`. Learn with `/product:learn`.\n")
     return True
 
 
@@ -110,15 +112,14 @@ def refresh_id_folders(root, bundle) -> bool:
 
 
 def registry_add(root) -> bool:
-    file = Path(root) / ".claude" / "knowledge.json"
+    file = Path(root) / REGISTRY
     data = json.loads(file.read_text("utf-8")) if file.is_file() else {"graphs": {}}
     graphs = data.setdefault("graphs", {})
     wanted = {b: {"path": bundle_dir(root, b).relative_to(root).as_posix()} for b in BUNDLES}
     if all(graphs.get(b) == entry for b, entry in wanted.items()):
         return False
     graphs.update(wanted)
-    file.parent.mkdir(parents=True, exist_ok=True)
-    file.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8", newline="\n")
+    write_text(root, file, json.dumps(data, indent=2) + "\n")
     return True
 
 
@@ -138,7 +139,7 @@ def backfill(root, actor) -> list[str]:
             if not isinstance(page.frontmatter.get("generated"), dict):
                 when = datetime.fromtimestamp(path.stat().st_mtime, timezone.utc).replace(microsecond=0)
                 page.frontmatter["generated"] = {"by": actor, "at": logbook.timestamp(when)}
-                write_page(page)
+                write_page(root, page)
                 changes.append("updated " + escape_controls(
                     path.relative_to(root).as_posix()))
     return changes
@@ -158,7 +159,7 @@ def _upgrade(root) -> list[str]:
     for bundle in BUNDLES:
         log = bundle_dir(root, bundle) / "log.md"
         if not log.exists():
-            log.write_text(logbook.HEADER + "\n", encoding="utf-8", newline="\n")
+            logbook.init_log(root, log)
             changes.append(f"added {bundle}/log.md")
     changes += ["regenerated " + escape_controls(p.relative_to(root).as_posix())
                 for p in regen.write_locked(root)]
@@ -166,7 +167,7 @@ def _upgrade(root) -> list[str]:
     if changes:
         when = datetime.now(timezone.utc)
         for bundle in BUNDLES:
-            logbook.append_entries(bundle_dir(root, bundle) / "log.md", [
+            logbook.append_entries(root, bundle_dir(root, bundle) / "log.md", [
                 f"* **Upgrade**: brought the bundle to the brain standard ({len(changes)} changes), by {ACTOR}, "
                 f"at {logbook.timestamp(when)}"], when)
     return changes

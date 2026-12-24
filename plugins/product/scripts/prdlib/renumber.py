@@ -8,6 +8,8 @@ import re
 from datetime import datetime, timezone
 from pathlib import Path
 
+from bundle_files import move, write_text
+
 from . import UsageError, idclash, ids, logbook, regen
 from .lock import write_lock
 from .page import load_page
@@ -76,7 +78,7 @@ def renumber(root: Path, old: str, new: str | None, ref: str,
                         f"{escape_controls(ref)}")
 
         new_path = path.with_name(f"{new}.md")
-        path.rename(new_path)
+        move(root, path, new_path)
         changed = [new_path]
         target = re.compile(r"(?<=/)" + re.escape(old) + r"\.md\b")
         local = re.compile(r"\]\(" + re.escape(old) + r"\.md\)")
@@ -88,13 +90,13 @@ def renumber(root: Path, old: str, new: str | None, ref: str,
             if page == new_path:
                 updated = title.sub(f"# {new}:", updated, count=1)
             if updated != text:
-                page.write_text(updated, encoding="utf-8", newline="\n")
+                write_text(root, page, updated)
                 if page not in changed:
                     changed.append(page)
         changed.extend(p for p in regen.write_locked(root) if p not in changed)
         when = datetime.now(timezone.utc)
         log = bundle_dir(root, bundle) / "log.md"
-        logbook.append_entries(log, [
+        logbook.append_entries(root, log, [
             f"* **Renumber**: {old} -> {new}, by {actor}, at "
             f"{logbook.timestamp(when)}"], when)
         changed.append(log)

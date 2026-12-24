@@ -3,11 +3,13 @@ from pathlib import Path
 
 import yaml
 
+from bundle_files import write_text
+
 from . import DataError, UsageError
 from . import logbook, regen
 from .bundle import read_whole
 from .ids import next_id, require_type
-from .page import dump, load_set_value, normalise, write_text
+from .page import dump, load_set_value, normalise
 from .schema import plugin_actor, validate_frontmatter
 
 
@@ -44,6 +46,6 @@ def create(root: Path, type_name: str, title: str, description: str,
         # Rule W3 warns until the section has one item.
         body += "\n## Invariants\n"
     path = bundle.dir / spec["directory"] / f"{page_id}.md"
-    write_text(path, dump(frontmatter, body))
+    write_text(root, path, dump(frontmatter, body))
     regen.write(root)
     return path

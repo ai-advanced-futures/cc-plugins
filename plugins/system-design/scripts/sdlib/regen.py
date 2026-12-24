@@ -5,9 +5,10 @@ import os
 import re
 from pathlib import Path
 
+from bundle_files import write_text
 from sdlib import schema, system_blocks
 from sdlib.bundle import read, read_registry, read_whole, ref
-from sdlib.page import read_text, write_text
+from sdlib.page import read_text
 
 LINKS_START = "<!-- LINKS:START (generated, do not edit) -->"
 LINKS_END = "<!-- LINKS:END -->"
@@ -142,5 +143,5 @@ def write(root, directory=None) -> list[Path]:
     plan = expected(root, directory, stop="files")
     changed = _stale(plan)
     for path in changed:
-        write_text(path, plan[path])
+        write_text(root, path, plan[path])
     return changed

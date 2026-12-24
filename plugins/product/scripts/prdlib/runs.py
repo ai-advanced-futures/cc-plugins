@@ -114,11 +114,11 @@ def run_checks(root: Path, identifier: str, actor: str,
     with write_lock(root):
         page_id = new_run_id(ended)
         path = bundle_root / "runs" / f"{page_id}.md"
-        write_page(Page(path=path, frontmatter=frontmatter,
-                        body=_body(page_id, frontmatter["title"], item.stem,
-                                   results)))
+        write_page(root, Page(path=path, frontmatter=frontmatter,
+                              body=_body(page_id, frontmatter["title"],
+                                         item.stem, results)))
         append_entry(
-            bundle_root / "log.md",
+            root, bundle_root / "log.md",
             entry_line("Run", page_id,
                        posix(path.relative_to(bundle_root)),
                        f"{outcome}, {len(results)} criteria", actor, ended),

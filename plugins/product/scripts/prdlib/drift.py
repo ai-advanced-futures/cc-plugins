@@ -124,7 +124,7 @@ def _flag(root: Path, found: list[tuple[Path, str]]) -> list[Path]:
         new = current + [t for t in targets if t not in current]
         if new != current:
             page.frontmatter["drifted"] = new
-            write_page(page)
+            write_page(root, page)
             changed.append(path)
     return sorted(changed)
 
@@ -151,7 +151,7 @@ def accept(root: Path, identifier: str, target: str, actor: str) -> Path:
             t for t in (page.frontmatter.get("drifted") or []) if t != target]
         if not page.frontmatter["drifted"]:
             del page.frontmatter["drifted"]
-        write_page(page)
+        write_page(root, page)
         write_locked(root)
     return path
 

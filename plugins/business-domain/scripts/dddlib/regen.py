@@ -6,10 +6,12 @@ these. It stops only at a folder or a page file that it cannot read
 (STORY-231). regen writes a file only when its new bytes differ from the bytes on
 disk, so a run with no drift touches no file.
 """
+from bundle_files import remove_file, write_text
+
 from .bundle import Bundle, read_whole
 from .indexes import directory_index, links_tsv, root_index
 from .links import incoming, page_text
-from .page import read_text, write_text
+from .page import read_text
 from .schema import types
 
 
@@ -56,10 +58,10 @@ def write(root) -> list:
         if _current(bundle, path) == text:
             continue
         if text is None:
-            path.unlink()
+            remove_file(root, path)
             if path.parent != bundle.dir and not any(path.parent.iterdir()):
                 path.parent.rmdir()
         else:
-            write_text(path, text)
+            write_text(root, path, text)
         changed.append(path)
     return sorted(changed)

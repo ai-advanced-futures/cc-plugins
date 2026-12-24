@@ -234,7 +234,7 @@ their ordering, and inline comments.
 `scripts/adr.py` is the one script that writes a change to the corpus: `init`, `upgrade`, `new`,
 `set`, `link`, `unlink`, `remove`, `resolve`, `regen`, `check`, and `log`.
 `map` reads coverage and `pages` lists the ADR pages, without writing files; `required-areas` saves an explicit required-area selection. It imports `adr_lib.py`,
-`adr_index.py`, `adr_lint.py`, and `adr_migrate.py` from `templates/verbatim/scripts`, so it runs
+`adr_index.py`, `adr_lint.py`, `adr_migrate.py`, and `bundle_files.py` from `templates/verbatim/scripts`, so it runs
 the same code as the CI copy and the hook below. `upgrade` brings an old corpus to the brain
 standard: it moves `status` to `lifecycle`, adds a `generated` stamp to each ADR that has none,
 writes `log.md` when it is missing, and writes `manifest.md`. It checks all pages first: when it
@@ -418,7 +418,7 @@ standalone deterministic CI gate, while ordinary setup and adoption do not copy 
 
 | Destination | Origin |
 |---|---|
-| `scripts/adr/adr_lib.py`, `adr_new.py`, `adr_index.py`, `adr_lint.py`, `adr_migrate.py` | copied |
+| `scripts/adr/adr_lib.py`, `adr_new.py`, `adr_index.py`, `adr_lint.py`, `adr_migrate.py`, `bundle_files.py` | copied |
 | `scripts/adr/requirements.txt` | copied (dev-only — `pytest`, never installed at runtime) |
 | `schemas/adr/adr.schema.json` | copied |
 | `tests/adr/conftest.py`, `test_adr_lib.py`, `test_adr_new.py`, `test_adr_index.py`, `test_adr_lint.py`, `test_adr_migrate.py` | copied |

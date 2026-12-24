@@ -9,6 +9,7 @@ from pathlib import Path, PurePosixPath
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import adr_lib  # noqa: E402
+from bundle_files import LinkRefused, write_text  # noqa: E402
 
 SEP = " — "
 BEGIN = "<!-- ADR-INDEX:BEGIN (generated — do not edit) -->"
@@ -654,8 +655,7 @@ def write_navigation_files(corpus, navigation) -> int:
     """Write each generated file that changed and print its receipt line."""
     for relative, _state in stale_files(corpus, navigation):
         path = corpus.root / relative
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(navigation.files[relative], encoding="utf-8")
+        write_text(corpus.root, path, navigation.files[relative], newline=None)
         print(f"wrote {relative}")
     return 0
 
@@ -1042,6 +1042,14 @@ def write_stops(corpus, *, register=True, vendored=True) -> tuple:
 
 
 def main() -> int:
+    try:
+        return run()
+    except LinkRefused as error:
+        print(f"ERROR: {error}", file=sys.stderr)
+        return 1
+
+
+def run() -> int:
     parser = argparse.ArgumentParser(description="Regenerate the ADR register")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--write", action="store_true")
@@ -1055,7 +1063,12 @@ def main() -> int:
     if args.nav and not args.write:
         parser.error("--nav is a modifier of --write")
 
+    if args.write:
+        adr_lib.refuse_links(args.repo_root, args.config)
     corpus = adr_lib.load_corpus(args.repo_root, args.config)
+    if args.write and not corpus.dir.is_dir():
+        print(f"ERROR: corpus directory {corpus.dir} does not exist", file=sys.stderr)
+        return 1
     # Run the stops before the register is written, so a stop of section 13.1
     # writes no file.
     navigation_context = None
@@ -1088,7 +1101,6 @@ def main() -> int:
         print("register up to date")
         return check_navigation(corpus) if navigation_is_on(corpus) else 0
 
-    corpus.register.parent.mkdir(parents=True, exist_ok=True)
     bounds = _bounds(current)
     body = block.rstrip("\n")  # inject re-adds the seams; SEED keeps the file-final newline
     fresh = (
@@ -1097,7 +1109,7 @@ def main() -> int:
         else inject(current, body, "") if current else SEED + block
     )
     if fresh != current:
-        corpus.register.write_text(fresh, encoding="utf-8")
+        write_text(corpus.root, corpus.register, fresh, newline=None)
     removed = dropped_rows(sections, records)
     unreadable = unparsed_rows(current)
     # The receipt is the only report that the skill reads, so a lost hand

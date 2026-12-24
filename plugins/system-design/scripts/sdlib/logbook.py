@@ -5,6 +5,8 @@ import secrets
 from datetime import datetime, timezone
 from pathlib import Path
 
+from bundle_files import create_text, make_folder
+
 HEADER = "# Log"
 OPERATIONS = ("Setup", "Learn", "Settle", "Forget", "Upgrade", "Migrate", "Report")
 
@@ -17,7 +19,7 @@ def stamp(when=None) -> str:
 LOG_DIR = "log"
 
 
-def append(path, operation, text, actor) -> Path:
+def append(root, path, operation, text, actor) -> Path:
     """Write 1 entry file `log/<YYYY-MM-DD>/<HHMMSS>-<4 hex>.md` next to `path` (PLAN-STORY-926, ADR-0041).
 
     `path` is `<bundle>/log.md`. That file is frozen and gets no line, so 2 branches that each write
@@ -25,13 +27,12 @@ def append(path, operation, text, actor) -> Path:
     when = stamp()
     line = f"* **{operation}**: {' '.join(str(text).split())}, by {actor}, at {when}\n"
     day = Path(path).parent / LOG_DIR / when[:10]
-    day.mkdir(parents=True, exist_ok=True)
+    make_folder(root, day)
     clock = when[11:19].replace(":", "")
     while True:
         entry = day / f"{clock}-{secrets.token_hex(2)}.md"
         try:
-            with entry.open("x", encoding="utf-8", newline="\n") as handle:
-                handle.write(line)
+            create_text(root, entry, line)
             return entry
         except FileExistsError:
             continue

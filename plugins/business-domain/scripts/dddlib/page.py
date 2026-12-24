@@ -56,12 +56,6 @@ def read_text(path: Path) -> str:
         return handle.read().replace("\r\n", "\n")
 
 
-def write_text(path: Path, text: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "w", encoding="utf-8", newline="\n") as handle:
-        handle.write(text)
-
-
 class _TextTimeLoader(yaml.SafeLoader):
     """A SafeLoader that reads a date or a time as the text that the person gave (STORY-276, as STORY-186).
 

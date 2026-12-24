@@ -7,6 +7,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from bundle_files import check_bundle, write_text
 from sdlib import DataError, UsageError
 from sdlib.page import Page, parse
 
@@ -51,18 +52,36 @@ def registry_add(root, name, path) -> bool:
     if data["graphs"].get(name) == {"path": path}:
         return False
     data["graphs"][name] = {"path": path}
-    file.parent.mkdir(parents=True, exist_ok=True)
-    file.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8", newline="\n")
+    write_text(root, file, json.dumps(data, indent=2) + "\n")
     return True
 
 
+def check_dir(directory) -> str:
+    value = str(directory).strip()
+    if not value or value.startswith("/") or ".." in Path(value).parts:
+        raise UsageError(f"the folder must be relative to the project root and stay inside it: {directory!r}")
+    while value.startswith("./"):
+        value = value[2:].lstrip("/")
+    return value.rstrip("/")
+
+
+def folder_of(root, directory=None, default=None) -> str | None:
+    """The bundle folder as text, for a command and for its first check: `directory` (the value of `--dir`), or the
+    folder of the registry entry, or `default` when there is no entry. An entry with an empty text is an entry: it
+    names the project root."""
+    if directory:
+        return check_dir(directory)
+    path = (read_registry(root).get(GRAPH) or {}).get("path")
+    return default if path is None else path
+
+
 def bundle_dir(root) -> Path:
-    entry = read_registry(root).get(GRAPH)
-    if not entry:
+    path = folder_of(root)
+    if path is None:
         raise UsageError(f"the system-design graph is not in {REGISTRY}. Run /system-design:setup first.")
-    directory = Path(root) / entry["path"]
+    directory = Path(root) / path
     if not directory.is_dir():
-        raise UsageError(f"the folder {entry['path']} does not exist. Run /system-design:setup first.")
+        raise UsageError(f"the folder {path} does not exist. Run /system-design:setup first.")
     return directory
 
 
@@ -79,6 +98,20 @@ def _walk(directory, unreadable):
         for name in files:
             if name.endswith(".md"):
                 yield Path(folder) / name
+
+
+def refuse_links(root, directory=None, settings=False) -> None:
+    """Refuse a link in the bundle folder, before the first write of a command (INTERFACE-09).
+
+    `directory` is the value of `--dir`; without it, the folder is the one of the registry entry. `settings`: the
+    command writes the registry too, and it uses the default folder when the registry has no entry.
+    A `--dir` that is not a path below the project stops with the error of `check_dir`. A registry entry has no such
+    error of its own, so the check refuses it."""
+    paths = [Path(root) / REGISTRY] if settings else []
+    folder = folder_of(root, directory, DEFAULT_DIR if settings else None)
+    if folder is not None:
+        paths.append(Path(root) / folder)
+    check_bundle(root, *paths)
 
 
 def page_files(directory, unreadable=None) -> list[Path]:

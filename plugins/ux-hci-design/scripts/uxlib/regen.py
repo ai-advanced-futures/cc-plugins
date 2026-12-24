@@ -4,9 +4,10 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+from bundle_files import write_text
 from uxlib import schema
 from uxlib.bundle import read, read_registry, ref
-from uxlib.page import read_text, write_text
+from uxlib.page import read_text
 
 LINKS_START = "<!-- LINKS:START (generated, do not edit) -->"
 LINKS_END = "<!-- LINKS:END -->"
@@ -119,5 +120,5 @@ def write(root, directory=None) -> list[Path]:
     plan = expected(root, directory)
     changed = _stale(plan)
     for path in changed:
-        write_text(path, plan[path])
+        write_text(root, path, plan[path])
     return changed

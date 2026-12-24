@@ -11,7 +11,7 @@ from . import UsageError
 from .logbook import init_log
 from .page import Page, write_page
 from .schema import single_line_problems
-from .tree import (BUNDLES, PRODUCT_DIR, V3_PRD, V3_ROADMAP, bundle_dir,
+from .tree import (BUNDLES, PRODUCT_DIR, REGISTRY, V3_PRD, V3_ROADMAP, bundle_dir,
                    product_dir)
 
 def _refuse_existing(root: Path) -> None:
@@ -24,12 +24,6 @@ def _refuse_existing(root: Path) -> None:
             raise UsageError(
                 f"{PRODUCT_DIR}/{name} is a v3 file. Run /product:migrate, "
                 f"not init: init would make a second source of truth.")
-
-
-def _root_index(path: Path) -> None:
-    """The directory alone. `regen` at the end of init is the one writer of
-    the bundle-root index, so init does not write a header that regen flips."""
-    path.parent.mkdir(parents=True, exist_ok=True)
 
 
 def init(root: Path, title: str | None = None,
@@ -52,9 +46,10 @@ def init(root: Path, title: str | None = None,
         raise UsageError(f"init writes nothing: {'; '.join(problems)}")
 
     written = []
-    _root_index(bundle_dir(root, "prd") / "index.md")
+    # `regen` at the end of init is the one writer of the 2 bundle-root
+    # indexes, so init does not write a header that regen flips.
     written.append(bundle_dir(root, "prd") / "index.md")
-    init_log(bundle_dir(root, "prd") / "log.md")
+    init_log(root, bundle_dir(root, "prd") / "log.md")
     written.append(bundle_dir(root, "prd") / "log.md")
 
     product = Page(
@@ -64,12 +59,11 @@ def init(root: Path, title: str | None = None,
                      "created": today, "updated": today},
         body=f"\n# {title}\n\n{description}\n\nRun /product:explore to fill the lenses.\n",
     )
-    write_page(product)
+    write_page(root, product)
     written.append(product.path)
 
-    _root_index(bundle_dir(root, "roadmap") / "index.md")
     written.append(bundle_dir(root, "roadmap") / "index.md")
-    init_log(bundle_dir(root, "roadmap") / "log.md")
+    init_log(root, bundle_dir(root, "roadmap") / "log.md")
     written.append(bundle_dir(root, "roadmap") / "log.md")
 
     project = Page(
@@ -81,7 +75,7 @@ def init(root: Path, title: str | None = None,
               f"One roadmap bundle is one GitHub Project. Add the `github` "
               f"field when the Project exists.\n"),
     )
-    write_page(project)
+    write_page(root, project)
     written.append(project.path)
 
     from . import standard  # local import: standard imports regen, which imports page
@@ -96,5 +90,5 @@ def init(root: Path, title: str | None = None,
         if standard.write_manifest(root, bundle):
             written.append(bundle_dir(root, bundle) / "manifest.md")
     if standard.registry_add(root):
-        written.append(Path(root) / ".claude" / "knowledge.json")
+        written.append(Path(root) / REGISTRY)
     return written

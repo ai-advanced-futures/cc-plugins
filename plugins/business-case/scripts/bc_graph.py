@@ -20,8 +20,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 # lib/ of the plugin holds the readers of the case folder; it never imports bclib.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from bundle_files import LinkRefused  # noqa: E402
 from bclib import DataError, UsageError, check, regen, schema, writer  # noqa: E402
-from bclib.bundle import DEFAULT_DIR, read, ref, shown  # noqa: E402
+from bclib.bundle import DEFAULT_DIR, read, ref, refuse_links, shown  # noqa: E402
 from bclib.issues import report  # noqa: E402
 
 
@@ -217,23 +218,24 @@ def add_select(parser) -> None:
     parser.add_argument("--part", choices=("job", "market", "competition", "price", "gtm", "finance", "baseline", "strategy"))
 
 
+# (name, add arguments, run, help, writes): a command that writes checks the bundle for a link first.
 COMMANDS = [
-    ("init", add_init, cmd_init, "make the bundle, the manifest, the log, and the registry entry"),
-    ("upgrade", add_upgrade, cmd_upgrade, "bring an existing bundle to the standard"),
-    ("new", add_new, cmd_new, "make a page with the next ID"),
-    ("set", add_set, cmd_set, "change fields of a page"),
-    ("body", add_body, cmd_body, "write the text of a page above its LINKS block"),
-    ("link", add_link, cmd_link, "add a typed link"),
-    ("unlink", add_link, cmd_unlink, "remove a typed link"),
-    ("remove", add_key, cmd_remove, "delete a page and retire its ID"),
-    ("resolve", add_key, cmd_resolve, "print the path of a page"),
-    ("select", add_select, cmd_select, "read one exact case and its selected parts"),
-    ("verify", add_verify, cmd_verify, "a person confirms a page: status stable and one more verified entry"),
-    ("verify-case", add_verify_case, cmd_verify_case, "a person confirms a case: its pages get status stable and a verified entry"),
-    ("regen", add_regen, cmd_regen, "write the indexes, the LINKS blocks, and links.tsv"),
-    ("check", add_check, cmd_check, "run the brain check of business-case"),
-    ("log", add_log, cmd_log, "write one log.md entry"),
-    ("publish", add_publish, cmd_publish, "write the pages of one case folder, then run the check"),
+    ("init", add_init, cmd_init, "make the bundle, the manifest, the log, and the registry entry", True),
+    ("upgrade", add_upgrade, cmd_upgrade, "bring an existing bundle to the standard", True),
+    ("new", add_new, cmd_new, "make a page with the next ID", True),
+    ("set", add_set, cmd_set, "change fields of a page", True),
+    ("body", add_body, cmd_body, "write the text of a page above its LINKS block", True),
+    ("link", add_link, cmd_link, "add a typed link", True),
+    ("unlink", add_link, cmd_unlink, "remove a typed link", True),
+    ("remove", add_key, cmd_remove, "delete a page and retire its ID", True),
+    ("resolve", add_key, cmd_resolve, "print the path of a page", False),
+    ("select", add_select, cmd_select, "read one exact case and its selected parts", False),
+    ("verify", add_verify, cmd_verify, "a person confirms a page: status stable and one more verified entry", True),
+    ("verify-case", add_verify_case, cmd_verify_case, "a person confirms a case: its pages get status stable and a verified entry", True),
+    ("regen", add_regen, cmd_regen, "write the indexes, the LINKS blocks, and links.tsv", True),
+    ("check", add_check, cmd_check, "run the brain check of business-case", False),
+    ("log", add_log, cmd_log, "write one log.md entry", True),
+    ("publish", add_publish, cmd_publish, "write the pages of one case folder, then run the check", True),
 ]
 
 
@@ -241,12 +243,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="bc_graph.py", description=__doc__.split("\n\n")[0])
     parser.add_argument("--root", type=Path, default=Path.cwd(), help="the project root")
     sub = parser.add_subparsers(dest="subcommand", required=True)
-    for name, add, run, help_text in COMMANDS:
+    for name, add, run, help_text, writes in COMMANDS:
         command = sub.add_parser(name, help=help_text)
         add(command)
         if name == "select":
             command.add_argument("--root", type=Path, default=argparse.SUPPRESS, help="the project root")
-        command.set_defaults(run_command=run)
+        command.set_defaults(run_command=run, writes=writes)
     return parser
 
 
@@ -254,11 +256,14 @@ def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     args.root = args.root.resolve()
     try:
+        if args.writes and not getattr(args, "check", False):  # `regen --check` writes nothing
+            refuse_links(args.root, getattr(args, "dir", None), settings=args.subcommand in ("init", "upgrade"),
+                         first_run=args.subcommand == "publish")
         return args.run_command(args)
     except UsageError as error:
         print(f"ERROR: {error}", file=sys.stderr)
         return 2
-    except DataError as error:
+    except (DataError, LinkRefused) as error:
         print(f"ERROR: {error}", file=sys.stderr)
         return 1
 

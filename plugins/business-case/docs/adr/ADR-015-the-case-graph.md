@@ -1,6 +1,6 @@
 # ADR-015 — The case graph
 
-**Status:** Accepted · **Date:** 2026-11-09
+**Status:** Accepted · **Date:** 2026-11-09 · **Amended:** 2026-12-23 (the lock target of publish)
 
 ## Context
 
@@ -46,8 +46,9 @@ status of the handoff.
 
 `publish` works on a copy of the bundle, runs `regen` and the brain check on
 the copy, and moves the pages in only when the check finds no error. It
-holds a lock on the manifest while it writes. It finds a page by its alias
-and writes only a page whose value changed, so a second `publish` writes
+holds a lock on the folder above the bundle while it writes, because a write
+can replace the manifest file. It finds a page by its alias and writes only
+a page whose value changed, so a second `publish` writes
 nothing. A new page and a changed page get `status: draft`. `publish` keeps
 the note of a person on a `Case` page: each paragraph after the first one is
 the text of the person, and it is not a difference.

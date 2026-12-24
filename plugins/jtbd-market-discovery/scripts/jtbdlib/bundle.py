@@ -7,6 +7,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from bundle_files import check_bundle, write_text
 from jtbdlib import DataError, UsageError
 from jtbdlib.page import parse
 
@@ -48,8 +49,7 @@ def registry_add(root, name, path) -> bool:
     if data["graphs"].get(name) == {"path": path}:
         return False
     data["graphs"][name] = {"path": path}
-    file.parent.mkdir(parents=True, exist_ok=True)
-    file.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    write_text(root, file, json.dumps(data, indent=2) + "\n", newline=None)
     return True
 
 
@@ -65,19 +65,41 @@ def check_dir(directory) -> str:
     if not re.fullmatch(r"[A-Za-z0-9._/-]{1,100}", value):
         raise UsageError(f"the folder name may hold only letters, digits, and the characters . _ / - (at most 100): {directory!r}")
     while value.startswith("./"):
-        value = value[2:]
+        value = value[2:].lstrip("/")
     return value.rstrip("/")
 
 
+def folder_of(root, directory=None) -> str | None:
+    """The bundle folder as text, for a command and for its first check: `directory` (the value of `--dir`), or the
+    folder of the registry entry. None: there is no entry."""
+    path = directory or (read_registry(root).get(GRAPH) or {}).get("path")
+    return None if path is None else check_dir(path)
+
+
 def bundle_dir(root) -> Path:
-    entry = read_registry(root).get(GRAPH)
-    if not entry:
+    path = folder_of(root)
+    if path is None:
         raise UsageError(f"the jtbd graph is not in {REGISTRY}. "
                          "Run /jtbd-market-discovery:setup first.")
-    directory = Path(root) / check_dir(entry["path"])
+    directory = Path(root) / path
     if not directory.is_dir():
-        raise UsageError(f"the folder {entry['path']} does not exist. Run /jtbd-market-discovery:setup first.")
+        raise UsageError(f"the folder {path} does not exist. Run /jtbd-market-discovery:setup first.")
     return directory
+
+
+def refuse_links(root, directory=None, settings=False, first_run=False) -> None:
+    """Refuse a link in the bundle folder, before the first write of a command (INTERFACE-09).
+
+    `directory` is the value of `--dir`; without it, the folder is the one of the registry entry. `settings`: the
+    command writes the registry too. `first_run`: the command makes the bundle itself when there is no entry.
+    A folder that is not a path below the project stops with the error of `check_dir`."""
+    folder = folder_of(root, directory)
+    if first_run and folder is None:
+        folder, settings = DEFAULT_DIR, True
+    paths = [Path(root) / REGISTRY] if settings else []
+    if folder is not None:
+        paths.append(Path(root) / folder)
+    check_bundle(root, *paths)
 
 
 def page_files(directory, unreadable=None) -> list[Path]:

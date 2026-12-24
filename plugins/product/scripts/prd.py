@@ -32,6 +32,7 @@ except ImportError:
     )
     sys.exit(2)
 
+from bundle_files import LinkRefused  # noqa: E402
 from prdlib import DataError, UsageError  # noqa: E402
 from prdlib import check as check_mod  # noqa: E402
 from prdlib import claims  # noqa: E402
@@ -644,6 +645,28 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _drift_writes(args) -> bool:
+    """In the order of `cmd_drift`: --accept writes, --show only reads, then --write."""
+    return bool(args.accept or (args.write and not args.show))
+
+
+# Each subcommand, and if it writes: a command that writes checks the bundles
+# for a link first.
+WRITES = {
+    "init": True, "upgrade": True, "new": True, "renumber": True, "set": True,
+    "link": True, "unlink": True, "remove": True, "state": True, "claim": True,
+    "heartbeat": True, "release": True, "expire": True, "run-checks": True,
+    "regen": lambda args: not args.check,
+    "migrate": lambda args: not (args.scan or args.dry_run),
+    "log": lambda args: args.operation is not None,
+    "drift": _drift_writes,
+    "github": lambda args: args.github_command == "pull" or (
+        args.github_command == "apply" and not args.dry_run),
+    "check": False, "hash": False, "resolve": False, "list": False,
+    "stage": False, "ready": False,
+}
+
+
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     args.root = args.root.resolve()
@@ -655,11 +678,17 @@ def main(argv=None) -> int:
         # `main` keeps its own `require_actor` call.
         if getattr(args, "actor", None) is not None:
             statecmd.require_actor(args.actor)
+        writes = WRITES[args.subcommand]
+        if writes(args) if callable(writes) else writes:
+            tree.refuse_links(
+                args.root, settings=args.subcommand in ("init", "upgrade"),
+                makes=args.subcommand == "init" or (
+                    args.subcommand == "migrate" and not args.finish))
         return args.run(args)
     except UsageError as error:
         print(f"ERROR: {error}", file=sys.stderr)
         return 2
-    except DataError as error:
+    except (DataError, LinkRefused) as error:
         print(f"ERROR: {error}", file=sys.stderr)
         return 1
 

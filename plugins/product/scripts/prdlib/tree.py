@@ -1,10 +1,13 @@
 """Where the two bundles are, below the root directory."""
 from pathlib import Path
 
+from bundle_files import check_bundle
+
 from . import UsageError
 
 PRODUCT_DIR = "docs/product"
 BUNDLES = ("prd", "roadmap")
+REGISTRY = ".claude/knowledge.json"
 # The standard reserves index.md, log.md, and manifest.md. closed.md is a
 # generated page with `type: ClosedItems`, so the checker reads it like any
 # other page.
@@ -20,6 +23,16 @@ def product_dir(root: Path) -> Path:
 
 def bundle_dir(root: Path, bundle: str) -> Path:
     return product_dir(root) / bundle
+
+
+def refuse_links(root: Path, makes: bool = False, settings: bool = False) -> None:
+    """Refuse a link in the two bundles, before the first write of a command
+    (INTERFACE-09). `makes`: the command makes the bundles, so it writes beside
+    them too. `settings`: the command writes the registry."""
+    paths = [product_dir(root)] if makes else [bundle_dir(root, b) for b in BUNDLES]
+    if settings:
+        paths.append(root / REGISTRY)
+    check_bundle(root, *paths)
 
 
 def require_bundles(root: Path) -> None:

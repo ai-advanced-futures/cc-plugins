@@ -7,11 +7,13 @@ of INTO to itself goes.
 """
 from pathlib import Path
 
+from bundle_files import write_text
+
 from . import DataError, UsageError
 from . import logbook, regen
 from .bundle import read_whole, ref_of
 from .ids import resolve
-from .page import dump, write_text
+from .page import dump
 from .schema import edges
 
 
@@ -86,14 +88,14 @@ def merge(root: Path, source_key: str, into_key: str, actor: str) -> list:
                     changed = True
             frontmatter["aliases"] = aliases
         if changed:
-            write_text(path, dump(frontmatter, page.body))
+            write_text(root, path, dump(frontmatter, page.body))
             written.append(path)
     frontmatter = dict(source.frontmatter, status="deprecated")
-    write_text(source_path, dump(frontmatter, source.body))
+    write_text(root, source_path, dump(frontmatter, source.body))
     written.append(source_path)
 
     when = logbook.now()
-    written.append(logbook.append(bundle.dir / "log.md", logbook.entry(
+    written.append(logbook.append(root, bundle.dir / "log.md", logbook.entry(
         "Merge", f"{source.id} ({source.title}) into {into.id} ({into.title})",
         actor, when), when))
     for path in regen.write(root):

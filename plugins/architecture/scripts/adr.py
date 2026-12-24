@@ -25,7 +25,7 @@ import subprocess
 import sys
 import tempfile
 from collections import Counter
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout, suppress
 from dataclasses import replace
 from datetime import datetime, timezone
 from itertools import takewhile
@@ -42,6 +42,8 @@ import adr_lib  # noqa: E402
 import adr_lint  # noqa: E402
 import adr_migrate  # noqa: E402
 import adr_new  # noqa: E402
+from bundle_files import (LinkRefused, create_text, make_folder, move, remove_file,  # noqa: E402
+                          write_bytes, write_text)
 
 GRAPH = "adr"
 OPERATIONS = ("Setup", "Learn", "Forget", "Upgrade", "Migrate", "Report")
@@ -49,7 +51,7 @@ ID_PATTERNS = {"sequential": r"^\d{4}[-_].+\.md$", "date": r"^\d{4}-\d{2}-\d{2}-
 GATE_MODES = ("plugin", "plugin+repo", "repo")
 # The runtime files of the vendored copy that the vendored-drift warning compares (806 decision 7).
 VENDORED_RUNTIME = {f"scripts/adr/{name}": f"scripts/{name}" for name in
-                    ("adr_lib.py", "adr_new.py", "adr_index.py", "adr_lint.py", "adr_migrate.py")}
+                    ("adr_lib.py", "adr_new.py", "adr_index.py", "adr_lint.py", "adr_migrate.py", "bundle_files.py")}
 VENDORED_RUNTIME["schemas/adr/adr.schema.json"] = "schemas/adr.schema.json"
 # The link rule of okf.frontmatter_links in the knowledge plugin (K-links-block), which adr.py cannot import.
 GRAPH_LINK_RE = re.compile(r"^([a-z][a-z0-9-]*):(/[^/\s]\S*)$")
@@ -112,12 +114,11 @@ def log(c, operation, text, who) -> None:
     now = stamp()
     entry = f"* **{operation}**: {' '.join(text.split())}, by {who}, at {now}\n"
     day = c.dir / LOG_DIR / now[:10]
-    day.mkdir(parents=True, exist_ok=True)
+    make_folder(c.root, day)
     clock = now[11:19].replace(":", "")
     while True:
         try:
-            with (day / f"{clock}-{secrets.token_hex(2)}.md").open("x", encoding="utf-8", newline="\n") as handle:
-                handle.write(entry)
+            create_text(c.root, day / f"{clock}-{secrets.token_hex(2)}.md", entry)
             return
         except FileExistsError:
             continue
@@ -185,7 +186,8 @@ def write_manifest(c) -> bool:
         if {k: v for k, v in old.items() if k != "generated"} == {k: v for k, v in fields.items() if k != "generated"}:
             return False
     head = yaml.safe_dump(fields, sort_keys=False, width=1000)
-    path.write_text(f"---\n{head}---\n\n# The adr brain\n\nAsk with `/architecture:ask`. Learn with `/architecture:learn`.\n", encoding="utf-8")
+    write_text(c.root, path, f"---\n{head}---\n\n# The adr brain\n\nAsk with `/architecture:ask`. "
+               "Learn with `/architecture:learn`.\n", newline=None)
     return True
 
 
@@ -208,8 +210,7 @@ def registry_add(root, path) -> bool:
     if data.setdefault("graphs", {}).get(GRAPH) == {"path": path}:
         return False
     data["graphs"][GRAPH] = {"path": path}
-    file.parent.mkdir(parents=True, exist_ok=True)
-    file.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    write_text(root, file, json.dumps(data, indent=2) + "\n", newline=None)
     return True
 
 
@@ -333,15 +334,13 @@ def repo_regen(root) -> None:
     c = corpus(root)
     files = repo_nav_files(c)
     for name, _state in adr_index.stale_files(c, adr_index.Navigation(files=files, cycles=[])):
-        path = c.root / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(files[name], encoding="utf-8")
+        write_text(c.root, c.root / name, files[name], newline=None)
     if register_is_root_index(c) and c.register.is_file():
         text = c.register.read_text("utf-8")
         if not text.startswith("---"):
-            c.register.write_text(f"{adr_index.INDEX_FRONTMATTER}\n\n{text}", encoding="utf-8")
+            write_text(c.root, c.register, f"{adr_index.INDEX_FRONTMATTER}\n\n{text}", newline=None)
     if not (c.dir / "log.md").exists():
-        (c.dir / "log.md").write_text("# Log\n", encoding="utf-8")
+        write_text(c.root, c.dir / "log.md", "# Log\n", newline=None)
     for record in adr_index.nav_context(c).by_path.values():
         text = record.path.read_text("utf-8")
         if adr_index.LINKS_START in text:
@@ -355,7 +354,7 @@ def repo_regen(root) -> None:
             meta = adr_lib.load_frontmatter(head)
         if has_link(meta):
             block = f"{adr_index.LINKS_START}\n{adr_index.LINKS_END}\n"
-            record.path.write_text(text.rstrip("\n") + "\n\n" + block, encoding="utf-8")
+            write_text(c.root, record.path, text.rstrip("\n") + "\n\n" + block, newline=None)
 
 
 def regen_write(root) -> None:
@@ -387,7 +386,7 @@ def seed(root) -> bool:
     if register_is_root_index(c):
         return False  # the root index of the bundle allows only okf_version (K-root-index)
     text = (PLUGIN_ROOT / "templates" / "register-seed.md").read_text("utf-8")
-    return adr_lib.seed_register(c.register, c.dir, text, stamp()[:10])
+    return adr_lib.seed_register(c.root, c.register, c.dir, text, stamp()[:10])
 
 
 def rewrite_generated_by(text, value):
@@ -515,7 +514,7 @@ def save_mapping(root, path, meta, original) -> None:
     candidate, _body = adr_lib.split_frontmatter(text)
     if adr_lib.load_frontmatter(candidate) != meta:
         raise UsageError("set with map_area cannot preserve this metadata. " + batch_limit)
-    path.write_bytes(text.encode("utf-8"))
+    write_bytes(root, path, text.encode("utf-8"))
     regen_write(root)
 
 
@@ -523,7 +522,7 @@ def save(root, path, meta, body, who) -> None:
     meta["generated"] = {"by": who, "at": stamp()}
     if meta.get("lifecycle") in adr_lib.OKF_STATUS_OF:
         meta["status"] = adr_lib.OKF_STATUS_OF[meta["lifecycle"]]
-    path.write_text("---\n" + adr_lib.dump_frontmatter(meta) + "---\n" + body, encoding="utf-8")
+    write_text(root, path, "---\n" + adr_lib.dump_frontmatter(meta) + "---\n" + body, newline=None)
     regen_write(root)
 
 
@@ -557,7 +556,7 @@ def cmd_init(args) -> int:
     if not c.dir.is_dir():
         raise UsageError(f"{c.dir} does not exist. Run /architecture:setup first.")
     if not (c.dir / "log.md").exists():
-        (c.dir / "log.md").write_text("# Log\n", encoding="utf-8")
+        write_text(c.root, c.dir / "log.md", "# Log\n", newline=None)
         log(c, "Setup", f"made the bundle {rel(args.root, c.dir)}", actor(args))
     regen_write(args.root)
     write_manifest(c)
@@ -569,6 +568,8 @@ def cmd_init(args) -> int:
 def upgrade_stops(c):
     """Raise the error of each stop that a later step of `upgrade` has, or return the navigation context.
     It writes nothing."""
+    if not c.dir.is_dir():
+        raise UsageError(f"{c.dir} does not exist. Run /architecture:setup first.")
     check_log_folder(c)
     if gate_mode(c) == "plugin+repo":
         vendored_script(c.root, "adr_index.py")
@@ -653,13 +654,13 @@ def cmd_upgrade(args) -> int:
     for record in records:
         text, page_changes, page_notes = upgraded(c, record)
         if text is not None:
-            record.path.write_bytes(text.encode("utf-8"))
+            write_bytes(c.root, record.path, text.encode("utf-8"))
         changes += page_changes
         notes += page_notes
     if seed(args.root):
         changes.append("added the register frontmatter")
     if not (c.dir / "log.md").exists():
-        (c.dir / "log.md").write_text("# Log\n", encoding="utf-8")
+        write_text(c.root, c.dir / "log.md", "# Log\n", newline=None)
         changes.append("added log.md")
     regen_write(args.root)
     if write_manifest(c):
@@ -813,12 +814,13 @@ def cmd_remove(args) -> int:
         return 1
     c = corpus(args.root)
     name = path.name
-    path.unlink()
+    remove_file(args.root, path)
     manifest_path = c.dir / "manifest.md"
     front, body = adr_lib.split_frontmatter(manifest_path.read_text("utf-8"))
     data = yaml.safe_load(front)
     data["retired_ids"] = sorted(set(data.get("retired_ids") or []) | {path.stem})
-    manifest_path.write_text("---\n" + yaml.safe_dump(data, sort_keys=False, width=1000) + "---\n" + body, encoding="utf-8")
+    write_text(c.root, manifest_path, "---\n" + yaml.safe_dump(data, sort_keys=False, width=1000) + "---\n" + body,
+               newline=None)
     log(c, "Forget", f"removed /{name}", actor(args))
     regen_write(args.root)
     print(f"removed {name}")
@@ -982,21 +984,7 @@ def cmd_required_areas(args) -> int:
         changed = "required_areas" not in raw or c.config["required_areas"] != selected
         raw["required_areas"] = selected
     if changed:
-        # Stage in the same folder, then replace the complete file. A failed
-        # write leaves the old configuration in place and removes the stage.
-        staged = None
-        try:
-            with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent,
-                                             prefix=".adr-", suffix=".tmp", delete=False) as stream:
-                staged = Path(stream.name)
-                stream.write(json.dumps(raw, indent=2, ensure_ascii=False) + "\n")
-                stream.flush()
-                os.fsync(stream.fileno())
-            staged.chmod(path.stat().st_mode & 0o777)
-            os.replace(staged, path)
-        finally:
-            if staged is not None:
-                staged.unlink(missing_ok=True)
+        write_text(args.root, path, json.dumps(raw, indent=2, ensure_ascii=False) + "\n", newline=None)
     print(rel(args.root, path))
     return 0
 
@@ -1088,7 +1076,10 @@ def cmd_log(args) -> int:
         raise UsageError("--since and --limit work only with no OPERATION")
     if args.operation not in OPERATIONS:
         raise UsageError(f"{args.operation!r} is not an operation: use {', '.join(OPERATIONS)}")
-    log(corpus(args.root), args.operation, args.text, actor(args))
+    c = corpus(args.root)
+    if not c.dir.is_dir():
+        raise UsageError(f"{c.dir} does not exist. Run /architecture:setup first.")
+    log(c, args.operation, args.text, actor(args))
     return 0
 
 
@@ -1152,7 +1143,7 @@ def copy_repo(root, copy) -> tuple[dict, list]:
         link = link_above(root, name)
         if link not in (None, name) or not (link or source.is_file()):
             continue
-        target.parent.mkdir(parents=True, exist_ok=True)
+        make_folder(copy, target.parent)
         if link:
             os.symlink(os.readlink(source), target)
             links.append(name)
@@ -1500,7 +1491,7 @@ def write_planned_setup(copy, config) -> None:
     configuration the later steps would run on the default folder (PLAN-BUG-93)."""
     import scaffold
 
-    scaffold.write_config(copy / CLAUDE_FILES[0], config)
+    scaffold.write_config(copy, config)
     tokens = {"DIR": config["dir"], "REGISTER": config["register"]["path"], "TODAY": ""}
     with redirect_stdout(io.StringIO()):
         scaffold.stage_gate(copy, config["gate"], tokens, verb="wrote")
@@ -1654,29 +1645,50 @@ def print_report(plan) -> None:
 
 def write_files(root, writes, base) -> None:
     """Write each file, or none: after an error the old files are back."""
-    old, made = {}, []
     for name in writes:
-        old[name] = (root / name).read_bytes() if (root / name).is_file() else None
-        if old[name] is not None and name in base and sha256(old[name]) != base[name]:
+        if name in base and (root / name).is_file() and sha256((root / name).read_bytes()) != base[name]:
             raise DataError(STALE_DIGEST)
-    done = []
+    # The copies are on the disk of the project before the first write, so to put a file back is 1 rename: it needs
+    # no free space.
+    kept = Path(tempfile.mkdtemp(prefix=".adr-import-", dir=root))
+    old: dict[str, Path] = {}
+    made: list[Path] = []
+    done: list[str] = []
+    failed: list[str] = []
     try:
+        for name in writes:
+            if (root / name).is_file():
+                old[name] = kept / name
+                old[name].parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(root / name, old[name])
         for name, data in writes.items():
             path = root / name
             made += [folder for folder in path.parents if not folder.exists()]
-            path.parent.mkdir(parents=True, exist_ok=True)
             done.append(name)
-            path.write_bytes(data)
-    except BaseException:
+            write_bytes(root, path, data)
+    except BaseException as error:
         for name in done:
-            if old[name] is None:
-                (root / name).unlink(missing_ok=True)
-            else:
-                (root / name).write_bytes(old[name])
+            try:
+                if name in old:
+                    move(root, old[name], root / name)
+                else:
+                    remove_file(root, root / name, missing_ok=True)
+            except (OSError, LinkRefused):  # go on: each other file still gets its old text
+                # A write that failed keeps the old file, so there is nothing to put back.
+                with suppress(OSError):
+                    if name in old and (root / name).read_bytes() == old[name].read_bytes():
+                        continue
+                failed.append(name)
         for folder in sorted(set(made), key=lambda item: len(item.parts), reverse=True):
-            if folder.is_dir():
+            with suppress(OSError):
                 folder.rmdir()
+        if failed:
+            raise UsageError(f"import stopped ({error}), and these files are not as before: {', '.join(failed)}. "
+                             f"The old text of each one is in {kept.name}, at the same path") from error
         raise
+    finally:
+        if not failed:
+            shutil.rmtree(kept, ignore_errors=True)
 
 
 def cmd_import(args) -> int:
@@ -1797,6 +1809,16 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+# Each subcommand, and if it writes: a command that writes checks the bundle for a link first.
+# `import` has a check of its own, with a rule for each path that it writes.
+WRITES = {"init": True, "upgrade": True, "new": True, "set": True, "link": True, "unlink": True, "remove": True,
+          "required-areas": True, "regen": lambda args: not args.check,
+          "log": lambda args: args.operation is not None,
+          "import": False, "resolve": False, "map": False, "pages": False, "check": False}
+# The settings files that a command writes.
+SETTINGS = {"init": CLAUDE_FILES[1:], "upgrade": CLAUDE_FILES[1:], "required-areas": CLAUDE_FILES[:1]}
+
+
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     args.root = args.root.resolve()
@@ -1804,12 +1826,15 @@ def main(argv=None) -> int:
         by = getattr(args, "by", None)
         if by is not None and not adr_lib.is_actor(by):
             raise UsageError(f"--by {by!r} is not an actor: {adr_lib.ACTOR_FORMS}")
+        writes = WRITES[args.command]
+        if writes(args) if callable(writes) else writes:
+            adr_lib.refuse_links(args.root, settings=SETTINGS.get(args.command, ()))
         gate_mode(corpus(args.root))
         return args.run(args)
     except (UsageError, adr_lib.CorpusError, adr_lib.FrontmatterError, yaml.YAMLError) as error:
         print(f"ERROR: {error}", file=sys.stderr)
         return 2
-    except (DataError, OSError, UnicodeDecodeError) as error:
+    except (DataError, LinkRefused, OSError, UnicodeDecodeError) as error:
         print(f"ERROR: {error}", file=sys.stderr)
         return 1
 

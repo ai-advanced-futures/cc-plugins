@@ -10,6 +10,8 @@ from pathlib import Path
 
 import yaml
 
+from bundle_files import check_path, make_folder, move, write_text
+
 from . import DataError, UsageError, git
 from .logbook import init_log
 from .migrate_blocks import (first_sentence, parse_blocks, recipe_hash,
@@ -342,11 +344,11 @@ def build_prd(tree, root, text: str, blocks, types: dict, ids: dict) -> list:
     pages.extend(_decision_pages(tree, lines, start))
     pages.extend(_question_pages(tree, lines, start))
     for page in pages:
-        write_page(page)
+        write_page(tree, page)
     # OKF reserves log.md in every bundle, as `init` writes it in both. Without
     # it the PRD bundle has no Event log between step 2 and step 4, and a skill
     # that appends a Save line there writes into a file that does not exist.
-    init_log(tree / "prd" / "log.md")
+    init_log(tree, tree / "prd" / "log.md")
     return [page.path for page in pages]
 
 
@@ -572,8 +574,8 @@ def build_roadmap(tree, text: str | None, items, ids: dict) -> list:
                                          f"CRITERION-{criteria:02d}",
                                          _roadmap_path(new_id)))
     for page in pages:
-        write_page(page)
-    init_log(tree / "roadmap" / "log.md")
+        write_page(tree, page)
+    init_log(tree, tree / "roadmap" / "log.md")
     return [page.path for page in pages]
 
 
@@ -637,7 +639,6 @@ def write_archive(tree: Path, ids: dict, mapping: dict | None) -> None:
     """archive/id-map.md and the copy of the migration map. The map is a
     record of the type decisions, so the user can read them later."""
     archive = tree / "archive"
-    archive.mkdir(parents=True, exist_ok=True)
     lines = ["# The ID map", "",
              "Each ID of the v3 files, and the page that holds it now.", "",
              "| Old ID | New ID | Path |", "|---|---|---|"]
@@ -646,13 +647,11 @@ def write_archive(tree: Path, ids: dict, mapping: dict | None) -> None:
         spec = BY_PREFIX[new_id.split("-")[0]]
         lines.append(f"| {old_id} | {new_id} | "
                      f"{spec.bundle}/{spec.directory}/{new_id}.md |")
-    (archive / "id-map.md").write_text("\n".join(lines) + "\n",
-                                       encoding="utf-8", newline="\n")
+    write_text(tree, archive / "id-map.md", "\n".join(lines) + "\n")
     if mapping is not None:
-        (archive / "migrate-map.yaml").write_text(
-            safe_dump(mapping, sort_keys=False, allow_unicode=True,
-                           default_flow_style=False),
-            encoding="utf-8", newline="\n")
+        write_text(tree, archive / "migrate-map.yaml",
+                   safe_dump(mapping, sort_keys=False, allow_unicode=True,
+                             default_flow_style=False))
 
 
 def write_drift_record(tree: Path, ids: dict, items, blocks,
@@ -674,12 +673,9 @@ def write_drift_record(tree: Path, ids: dict, items, blocks,
             entries.append({"item": roadmap_ids[item.id], "to": trace["to"],
                             "drifted": recipe_hash(by_id[name], recipe)
                             != digest})
-    archive = tree / "archive"
-    archive.mkdir(parents=True, exist_ok=True)
-    (archive / "migrate-drift.yaml").write_text(
-        safe_dump(entries, sort_keys=False, allow_unicode=True,
-                       default_flow_style=False),
-        encoding="utf-8", newline="\n")
+    write_text(tree, tree / "archive" / "migrate-drift.yaml",
+               safe_dump(entries, sort_keys=False, allow_unicode=True,
+                         default_flow_style=False))
 
 
 def _require_clean_product(root: Path) -> bool:
@@ -723,7 +719,7 @@ def _move_into_place(root: Path, tree: Path) -> None:
     """Move the built bundles and the archive into docs/product/. This is
     the one action that changes the repository."""
     destination = product_dir(root)
-    destination.mkdir(parents=True, exist_ok=True)
+    make_folder(root, destination)
     for name in MOVED:
         source = tree / name
         if not source.is_dir():
@@ -735,9 +731,9 @@ def _move_into_place(root: Path, tree: Path) -> None:
             # repository that already holds an archive directory. Move the
             # entries, so the new files land beside the old ones.
             for entry in sorted(source.iterdir()):
-                shutil.move(str(entry), str(target / entry.name))
+                move(root, entry, target / entry.name, made=tree)
             continue
-        shutil.move(str(source), str(target))
+        move(root, source, target, made=tree)
 
 
 def _archive_v3_files(root: Path) -> None:
@@ -747,15 +743,17 @@ def _archive_v3_files(root: Path) -> None:
     repository, and when git refuses, the file moves all the same.
     """
     archive = product_dir(root) / "archive"
-    archive.mkdir(parents=True, exist_ok=True)
+    make_folder(root, archive)
     for name, archive_name in ARCHIVE_NAMES:
         source = product_dir(root) / name
         if not source.is_file():
             continue
         target = archive / archive_name
+        check_path(root, source)
+        check_path(root, target)
         if not git.ok(root, "mv", f"{PRODUCT_DIR}/{name}",
                     f"{PRODUCT_DIR}/archive/{archive_name}"):
-            source.replace(target)
+            move(root, source, target)
 
 
 def run(root: Path, report, mapping=None, dry_run: bool = False,

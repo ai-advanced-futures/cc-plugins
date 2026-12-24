@@ -7,6 +7,8 @@ from pathlib import Path
 
 import yaml
 
+from bundle_files import remove_file, write_text
+
 from . import DataError, UsageError, ids, logbook, regen
 from .hashing import is_id_heading
 from .graph import check_targets
@@ -68,11 +70,11 @@ def _save(root, key, change, actor) -> Path:
         # after the schema check, so a wrong form gets the text of the schema.
         check_targets(root, bundle, frontmatter, written)
         page.frontmatter = frontmatter
-        write_page(page)
+        write_page(root, page)
         if agent:
             base = bundle_dir(root, bundle)
             kind, text = entry
-            logbook.append_entries(base / "log.md", [logbook.entry_line(
+            logbook.append_entries(root, base / "log.md", [logbook.entry_line(
                 kind, path.stem, path.relative_to(base).as_posix(), text,
                 agent, when)], when)
         regen.write_locked(root)
@@ -168,17 +170,17 @@ def _remove(root, key, actor) -> Path:
         head, body = split_frontmatter(manifest.read_text("utf-8"))
         data = yaml.safe_load(head)
         data["retired_ids"] = sorted(set(data.get("retired_ids") or []) | {path.stem})
-        manifest.write_text("---\n" + yaml.safe_dump(data, sort_keys=False, width=1000) + "---\n" + body, encoding="utf-8", newline="\n")
+        write_text(root, manifest, "---\n" + yaml.safe_dump(data, sort_keys=False, width=1000) + "---\n" + body)
     else:
         # Before Task 62 writes a manifest, `remove` keeps its own record of retired IDs, so
         # `next_id` never gives one out again here. Task 62's `write_manifest` folds this file
         # into `retired_ids` the first time it writes a manifest, and removes the file. [inferred]
         retired_file = base / ".retired-ids.json"
         existing = json.loads(retired_file.read_text("utf-8")) if retired_file.is_file() else []
-        retired_file.write_text(json.dumps(sorted(set(existing) | {path.stem})), encoding="utf-8", newline="\n")
+        write_text(root, retired_file, json.dumps(sorted(set(existing) | {path.stem})))
     link_text = "/" + path.relative_to(base).as_posix()
-    path.unlink()
-    logbook.append_entries(base / "log.md", [logbook.entry_line(
+    remove_file(root, path)
+    logbook.append_entries(root, base / "log.md", [logbook.entry_line(
         "Forget", path.stem, link_text.lstrip("/"), "removed", actor or plugin_actor(),
         datetime.now(timezone.utc))], datetime.now(timezone.utc))
     regen.write_locked(root)
@@ -198,4 +200,4 @@ def log(root, operation, text, bundle="prd", actor=None) -> None:
     when = datetime.now(timezone.utc)
     line = f"* **{operation}**: {text}, by {actor or plugin_actor()}, at {logbook.timestamp(when)}"
     with write_lock(root):
-        logbook.append_entries(bundle_dir(root, bundle) / "log.md", [line], when)
+        logbook.append_entries(root, bundle_dir(root, bundle) / "log.md", [line], when)

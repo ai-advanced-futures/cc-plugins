@@ -7,11 +7,12 @@ from pathlib import Path
 
 import yaml
 
+from bundle_files import make_folder, write_text
 from sdlib import DataError, UsageError, logbook, manifest, regen, schema
-from sdlib.bundle import DEFAULT_DIR, GRAPH, bundle_dir, page_files, read_registry, registry_add
+from sdlib.bundle import DEFAULT_DIR, GRAPH, bundle_dir, folder_of, page_files, registry_add
 from sdlib.ids import next_id
-from sdlib.page import dump, ordered, parse, write_text
-from sdlib.writer import check_dir, stamp
+from sdlib.page import dump, ordered, parse
+from sdlib.writer import stamp
 
 ACTOR = "process:system-design-upgrade"
 SECTION_RE = re.compile(r"^## (.+)$", re.MULTILINE)
@@ -26,39 +27,38 @@ QUALITY_WORDS = {"performance": "performance-efficiency", "latency": "performanc
 
 
 def upgrade(root, directory=None) -> list[str]:
-    entry = read_registry(root).get(GRAPH) or {}
-    directory = check_dir(directory) if directory else entry.get("path") or DEFAULT_DIR
+    directory = folder_of(root, directory, DEFAULT_DIR)
     folder = Path(root) / directory
     if not folder.is_dir():
         raise UsageError(f"{directory} does not exist. Run init.")
     changes = []
     for spec in schema.types().values():
         if spec["directory"]:
-            (folder / spec["directory"]).mkdir(exist_ok=True)
+            make_folder(root, folder / spec["directory"])
     for path in page_files(folder):
         page = parse(path)
         if page.error:
             raise DataError(f"{path}: {page.error}. Correct the page, then run upgrade again.")
         if not isinstance(page.frontmatter.get("generated"), dict):
             when = datetime.fromtimestamp(path.stat().st_mtime, timezone.utc).replace(microsecond=0)
-            write_text(path, dump({**page.frontmatter, "generated": {"by": ACTOR, "at": logbook.stamp(when)}}, page.body))
+            write_text(root, path, dump({**page.frontmatter, "generated": {"by": ACTOR, "at": logbook.stamp(when)}}, page.body))
             changes.append(f"updated {path.relative_to(root).as_posix()}")
     if not (folder / "log.md").exists():
-        (folder / "log.md").write_text(logbook.HEADER + "\n", encoding="utf-8", newline="\n")
+        write_text(root, folder / "log.md", logbook.HEADER + "\n")
         changes.append("added log.md")
     changes += [f"regenerated {p.relative_to(root).as_posix()}" for p in regen.write(root, folder)]
     data = manifest.read(folder)
     if data is None:
-        manifest.write(folder, manifest.fields())
+        manifest.write(root, folder, manifest.fields())
         changes.append("wrote manifest.md")
     elif data.get("plugin_version") != schema.plugin_version():
         data["plugin_version"] = schema.plugin_version()
-        manifest.write(folder, data)
+        manifest.write(root, folder, data)
         changes.append("updated manifest.md")
     if registry_add(root, GRAPH, directory):
         changes.append("wrote the registry entry system-design")
     if changes:
-        logbook.append(folder / "log.md", "Upgrade", f"brought {directory} to the brain standard ({len(changes)} changes)", ACTOR)
+        logbook.append(root, folder / "log.md", "Upgrade", f"brought {directory} to the brain standard ({len(changes)} changes)", ACTOR)
     return changes
 
 
@@ -105,14 +105,14 @@ class Writer:
             return problems
         page_id = Path(link).stem
         heading = f"# {page_id}: {title}" if schema.types()[type_name]["prefix"] else f"# {title}"
-        write_text(self.folder / link.lstrip("/"), dump(fm, f"\n{heading}\n\n{body or description}\n"))
+        write_text(self.root, self.folder / link.lstrip("/"), dump(fm, f"\n{heading}\n\n{body or description}\n"))
         self.written.add(link)
         return []
 
     def update(self, link, changes, body=None) -> None:
         page = parse(self.folder / link.lstrip("/"))
         fm = {**page.frontmatter, **changes, "generated": stamp(self.actor)}
-        write_text(page.path, dump(fm, body if body is not None else page.body))
+        write_text(self.root, page.path, dump(fm, body if body is not None else page.body))
 
 
 def migrate(root, old_path, actor=None) -> list[str]:
@@ -237,6 +237,6 @@ def migrate(root, old_path, actor=None) -> list[str]:
                             "title": fm.get("title", "System design")},
              f"\n# {fm.get('title', 'System design')}\n\n## Summary\n\n{summary}\n")
     regen.write(root)
-    logbook.append(w.folder / "log.md", "Migrate",
+    logbook.append(root, w.folder / "log.md", "Migrate",
                    f"migrated {old_path} ({len(ids)} items, {len(report)} not migrated); the old file stays", w.actor)
     return report + [f"kept {old_path}: delete it when you no longer need it"]

@@ -87,11 +87,11 @@ def _finish(root: Path) -> int:
             trace["hash"] = body_hash(load_page(target).body, target.stem)
         if drifted:
             page.frontmatter["drifted"] = drifted
-        write_page(page)
+        write_page(root, page)
     now = datetime.now(timezone.utc)
     for bundle in BUNDLES:
         page_id, link = LOG_SUBJECT[bundle]
-        append_entry(bundle_dir(root, bundle) / "log.md",
+        append_entry(root, bundle_dir(root, bundle) / "log.md",
                      entry_line("Migrate", page_id, link,
                                 "the v3 files became this bundle", ACTOR, now),
                      now)

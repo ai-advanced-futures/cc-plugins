@@ -9,6 +9,8 @@ from pathlib import Path
 
 import yaml
 
+from bundle_files import remove_file, write_text
+
 from . import DataError
 from . import linkstsv
 from . import status as status_mod
@@ -332,15 +334,14 @@ def write_locked(root: Path) -> list[Path]:
             state_line(path.stem, posix(path.relative_to(base)),
                        before[path], wanted, REGEN_ACTOR, now))
     for base, lines in by_bundle.items():
-        append_entries(base / "log.md", lines, now)
+        append_entries(root, base / "log.md", lines, now)
     written = []
     for path in stale(root, planned):
-        path.unlink()
+        remove_file(root, path)
         written.append(path)
     for path, text in planned.items():
         if not path.exists() or path.read_bytes() != text.encode("utf-8"):
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(text, encoding="utf-8", newline="\n")
+            write_text(root, path, text)
             written.append(path)
     from . import standard
     for bundle in BUNDLES:

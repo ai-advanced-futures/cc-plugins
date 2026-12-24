@@ -49,7 +49,7 @@ def is_live(claim: object, now: datetime) -> bool:
 def _log(root: Path, page, text: str, actor: str, now: datetime) -> None:
     bundle_root = bundle_dir(root, "roadmap")
     append_entry(
-        bundle_root / "log.md",
+        root, bundle_root / "log.md",
         entry_line("Claim", page.path.stem,
                    posix(page.path.relative_to(bundle_root)), text, actor, now),
         now)
@@ -124,7 +124,7 @@ def claim(root: Path, identifier: str | list[str], actor: str,
                 page.frontmatter["owner"] = actor
             # The claim is on the page before the state change, because
             # apply_change reads the page again.
-            write_page(page)
+            write_page(root, page)
             apply_change(root, page.path.stem, "claimed", actor, now=now,
                          tree=tree)
             _log(root, page,
@@ -161,7 +161,7 @@ def heartbeat(root: Path, identifier: str, actor: str,
                 f"{escape_controls(held.get('by'))}, not {actor}")
         held["heartbeat_at"] = timestamp(now)
         held["lease_expires_at"] = timestamp(now + timedelta(seconds=seconds))
-        write_page(page)
+        write_page(root, page)
     return path
 
 
@@ -178,7 +178,7 @@ def release_page(root: Path, page, actor: str, now: datetime,
     bundle as `tree`, so the ready-or-blocked computation below does not
     read every page again for each item."""
     held = page.frontmatter.pop("claim", None)
-    write_page(page)
+    write_page(root, page)
     if page.frontmatter.get("state") in RELEASABLE_STATES:
         apply_change(root, page.path.stem, "ready", actor, now=now, tree=tree)
     holder = (held or {}).get("by", "no one")

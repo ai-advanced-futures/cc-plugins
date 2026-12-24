@@ -10,11 +10,12 @@ import re
 from pathlib import Path
 
 import evc_inputs
+from bundle_files import write_text
 from jtbdlib import DataError, UsageError, check, logbook, regen, schema, writer
 from jtbdlib.bundle import DEFAULT_DIR, Bundle, bundle_dir, has_entry, read, ref
 from jtbdlib.ids import fold, next_id
 from jtbdlib.issues import ERROR
-from jtbdlib.page import dump, ordered, write_text
+from jtbdlib.page import dump, ordered
 from jtbdlib.rules import RESULT_ABOUT, moved_fields
 
 # A step text that starts with its number: "7. Check ...", "7) Check ...", "7: Check ...", "Step 7: Check ..." (STORY-278).
@@ -177,7 +178,7 @@ class Writer:
         if problems:
             raise DataError("a page is not valid, so nothing is written: " + "; ".join(problems))
         for page in self.pages:
-            write_text(page.path, self.text(page))
+            write_text(self.root, page.path, self.text(page))
 
 
 def steps_of(p2):
@@ -709,7 +710,7 @@ def write_one(root, session_dir, result, actor, lines, command=None):
         (session_dir / "state.json").write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
     regen.write(root, w.dir)
     where = session_dir.name if session_dir else "a result file"
-    logbook.append(w.dir / "log.md", "Ingest", f"wrote {run_ref} and {len(w.pages) - 1} more pages from {where}", actor)
+    logbook.append(root, w.dir / "log.md", "Ingest", f"wrote {run_ref} and {len(w.pages) - 1} more pages from {where}", actor)
     mapping = {"run": run_ref}
     if build.job:
         mapping["job"] = w.ref(build.job)

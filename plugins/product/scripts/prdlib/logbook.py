@@ -10,6 +10,8 @@ import secrets
 from datetime import datetime
 from pathlib import Path
 
+from bundle_files import create_text, make_folder, write_text
+
 from .textsafe import escape_controls
 
 HEADER = "# Log"
@@ -19,9 +21,8 @@ def timestamp(when: datetime) -> str:
     return when.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def init_log(path: Path) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(HEADER + "\n", encoding="utf-8", newline="\n")
+def init_log(root: Path, path: Path) -> None:
+    write_text(root, path, HEADER + "\n")
 
 
 def state_line(page_id: str, link: str, old: str, new: str,
@@ -44,14 +45,14 @@ def entry_line(kind: str, page_id: str, link: str, text: str,
             f"{text}, by {actor}, at {timestamp(when)}")
 
 
-def append_entry(path: Path, line: str, when: datetime):
-    return append_entries(path, [line], when)
+def append_entry(root: Path, path: Path, line: str, when: datetime):
+    return append_entries(root, path, [line], when)
 
 
 ENTRY_DIR = "log"
 
 
-def append_entries(path: Path, new_lines: list, when: datetime):
+def append_entries(root: Path, path: Path, new_lines: list, when: datetime):
     """Write 1 entry file that holds the lines of the call, newest first, and
     return its path (STORY-109, ADR-0041). `path` is the `log.md` of the
     bundle: the file goes in `log/<YYYY-MM-DD>/<HHMMSS>-<4 hex>.md` next to
@@ -65,13 +66,12 @@ def append_entries(path: Path, new_lines: list, when: datetime):
     # that read a value from a person refuse it first, with a clean message.
     new_lines = [escape_controls(line) for line in new_lines]
     day = path.parent / ENTRY_DIR / when.strftime("%Y-%m-%d")
-    day.mkdir(parents=True, exist_ok=True)
+    make_folder(root, day)
     text = "\n".join(reversed(new_lines)) + "\n"
     while True:
         entry = day / f"{when.strftime('%H%M%S')}-{secrets.token_hex(2)}.md"
         try:
-            with entry.open("x", encoding="utf-8", newline="\n") as handle:
-                handle.write(text)
+            create_text(root, entry, text)
             return entry
         except FileExistsError:
             continue

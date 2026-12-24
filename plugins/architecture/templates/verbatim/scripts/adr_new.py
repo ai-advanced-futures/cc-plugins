@@ -13,6 +13,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import adr_lib  # noqa: E402
+from bundle_files import LinkRefused, write_text  # noqa: E402
 
 BODY_HEADINGS = ("## Context", "## Decision", "## Why",
                  "## Alternatives considered", "## Consequences")
@@ -51,7 +52,7 @@ def main() -> int:
     except (adr_lib.CorpusError, adr_lib.FrontmatterError) as error:
         print(f"ERROR: {error}", file=sys.stderr)
         return 2
-    except (OSError, UnicodeDecodeError) as error:
+    except (LinkRefused, OSError, UnicodeDecodeError) as error:
         print(f"ERROR: {error}", file=sys.stderr)
         return 1
 
@@ -81,6 +82,7 @@ def create() -> int:
     parser.add_argument("--repo-root")
     args = parser.parse_args()
 
+    adr_lib.refuse_links(args.repo_root, args.config)
     corpus = adr_lib.load_corpus(args.repo_root, args.config)
     if not corpus.dir.is_dir():
         print(f"ERROR: corpus directory {corpus.dir} does not exist", file=sys.stderr)
@@ -154,8 +156,7 @@ def create() -> int:
     if args.map_area is not None and adr_lib.load_frontmatter(frontmatter) != meta:
         print("ERROR: cannot preserve supplied metadata as ADR frontmatter", file=sys.stderr)
         return 2
-    path.write_text("---\n" + frontmatter + "---\n\n"
-                    + body_for(prefix, args.title), encoding="utf-8")
+    write_text(corpus.root, path, "---\n" + frontmatter + "---\n\n" + body_for(prefix, args.title), newline=None)
     print(path.relative_to(corpus.root).as_posix())
     return 0
 

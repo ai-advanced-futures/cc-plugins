@@ -20,8 +20,9 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from bundle_files import LinkRefused  # noqa: E402
 from viplib import DataError, UsageError, check, ingest, regen, view, writer  # noqa: E402
-from viplib.bundle import DEFAULT_DIR, shown  # noqa: E402
+from viplib.bundle import DEFAULT_DIR, refuse_links, shown  # noqa: E402
 from viplib.issues import report  # noqa: E402
 
 
@@ -202,24 +203,25 @@ def add_key(parser) -> None:
     parser.add_argument("--by", help="the actor")
 
 
+# (name, add arguments, run, help, writes): a command that writes checks the bundle for a link first.
 COMMANDS = [
-    ("init", add_init, cmd_init, "make the bundle, the manifest, the log, and the registry entry"),
-    ("upgrade", add_upgrade, cmd_upgrade, "bring an existing bundle to the standard"),
-    ("new", add_new, cmd_new, "make a page with the next ID"),
-    ("set", add_set, cmd_set, "change fields of a page"),
-    ("body", add_body, cmd_body, "write the text of a page above its LINKS block"),
-    ("link", add_link, cmd_link, "add a typed link"),
-    ("unlink", add_link, cmd_unlink, "remove a typed link"),
-    ("remove", add_key, cmd_remove, "delete a page and retire its ID"),
-    ("resolve", add_key, cmd_resolve, "print the path of a page"),
-    ("ingest", add_ingest, cmd_ingest, "make the pages of one result file of value-ip:analyze"),
-    ("pending", add_pending, cmd_pending, "list the result files of .value-ip/results/ and the run that holds each"),
-    ("results", add_results, cmd_results, "read the pages of one run, the latest by default"),
-    ("verify", add_verify, cmd_verify, "a person confirms a page: status stable and one more verified entry"),
-    ("verify-run", add_verify_run, cmd_verify_run, "a person confirms a run: its pages get status stable and a verified entry"),
-    ("regen", add_regen, cmd_regen, "write the indexes, the LINKS blocks, and links.tsv"),
-    ("check", add_check, cmd_check, "run the brain check of value-ip"),
-    ("log", add_log, cmd_log, "write one log.md entry"),
+    ("init", add_init, cmd_init, "make the bundle, the manifest, the log, and the registry entry", True),
+    ("upgrade", add_upgrade, cmd_upgrade, "bring an existing bundle to the standard", True),
+    ("new", add_new, cmd_new, "make a page with the next ID", True),
+    ("set", add_set, cmd_set, "change fields of a page", True),
+    ("body", add_body, cmd_body, "write the text of a page above its LINKS block", True),
+    ("link", add_link, cmd_link, "add a typed link", True),
+    ("unlink", add_link, cmd_unlink, "remove a typed link", True),
+    ("remove", add_key, cmd_remove, "delete a page and retire its ID", True),
+    ("resolve", add_key, cmd_resolve, "print the path of a page", False),
+    ("ingest", add_ingest, cmd_ingest, "make the pages of one result file of value-ip:analyze", True),
+    ("pending", add_pending, cmd_pending, "list the result files of .value-ip/results/ and the run that holds each", False),
+    ("results", add_results, cmd_results, "read the pages of one run, the latest by default", False),
+    ("verify", add_verify, cmd_verify, "a person confirms a page: status stable and one more verified entry", True),
+    ("verify-run", add_verify_run, cmd_verify_run, "a person confirms a run: its pages get status stable and a verified entry", True),
+    ("regen", add_regen, cmd_regen, "write the indexes, the LINKS blocks, and links.tsv", True),
+    ("check", add_check, cmd_check, "run the brain check of value-ip", False),
+    ("log", add_log, cmd_log, "write one log.md entry", True),
 ]
 
 
@@ -227,12 +229,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="vip_graph.py", description=__doc__.split("\n\n")[0])
     parser.add_argument("--root", type=Path, default=Path.cwd(), help="the project root")
     sub = parser.add_subparsers(dest="subcommand", required=True)
-    for name, add, run, help_text in COMMANDS:
+    for name, add, run, help_text, writes in COMMANDS:
         command = sub.add_parser(name, help=help_text)
         add(command)
         if name == "results":
             command.add_argument("--root", type=Path, default=argparse.SUPPRESS, help="the project root")
-        command.set_defaults(run_command=run)
+        command.set_defaults(run_command=run, writes=writes)
     return parser
 
 
@@ -240,11 +242,13 @@ def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     args.root = args.root.resolve()
     try:
+        if args.writes and not getattr(args, "check", False):  # `regen --check` writes nothing
+            refuse_links(args.root, getattr(args, "dir", None), settings=args.subcommand in ("init", "upgrade"))
         return args.run_command(args)
     except UsageError as error:
         print(f"ERROR: {error}", file=sys.stderr)
         return 2
-    except DataError as error:
+    except (DataError, LinkRefused) as error:
         print(f"ERROR: {error}", file=sys.stderr)
         return 1
 

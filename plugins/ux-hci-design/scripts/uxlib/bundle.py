@@ -7,6 +7,7 @@ import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from bundle_files import check_bundle, write_text
 from uxlib import UsageError
 from uxlib.page import parse
 
@@ -53,8 +54,7 @@ def registry_add(root, name, path, git=None) -> bool:
     if data["graphs"].get(name) == entry:
         return False
     data["graphs"][name] = entry
-    file.parent.mkdir(parents=True, exist_ok=True)
-    file.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    write_text(root, file, json.dumps(data, indent=2) + "\n", newline=None)
     return True
 
 
@@ -110,6 +110,20 @@ def bundle_dir(root) -> Path:
     if not directory.is_dir():
         raise UsageError(f"the folder {entry['path']} does not exist. Run /ux-hci-design:setup first.")
     return directory
+
+
+def refuse_links(root, directory=None, settings=False) -> None:
+    """Refuse a link in the bundle folder, before the first write of a command (INTERFACE-09).
+
+    `directory` is the value of `--dir`; without it, the folder is the one of the registry entry. `settings`: the
+    command writes the registry too.
+    A folder that is not a path below the project gets no check here: the command gives its own error."""
+    directory = directory or (read_registry(root).get(GRAPH) or {}).get("path")
+    given = Path(str(directory or ""))
+    paths = [Path(root) / REGISTRY] if settings else []
+    if directory and not given.is_absolute() and ".." not in given.parts:
+        paths.append(Path(root) / given)
+    check_bundle(root, *paths)
 
 
 def page_files(directory) -> list[Path]:

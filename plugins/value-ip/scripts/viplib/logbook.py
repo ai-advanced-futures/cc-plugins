@@ -4,6 +4,8 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from pathlib import Path
 
+from bundle_files import write_text
+
 HEADER = "# Log"
 OPERATIONS = ("Setup", "Learn", "Publish", "Forget", "Upgrade", "Report")
 
@@ -13,7 +15,7 @@ def stamp(when=None) -> str:
     return when.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def append(path, operation, text, actor) -> None:
+def append(root, path, operation, text, actor) -> None:
     when = stamp()
     line = f"* **{operation}**: {' '.join(str(text).split())}, by {actor}, at {when}"
     path = Path(path)
@@ -28,4 +30,4 @@ def append(path, operation, text, actor) -> None:
         lines.insert(at, line)
     else:
         lines[1:1] = ["", heading, line]
-    path.write_text("\n".join(lines).rstrip("\n") + "\n", encoding="utf-8")
+    write_text(root, path, "\n".join(lines).rstrip("\n") + "\n", newline=None)

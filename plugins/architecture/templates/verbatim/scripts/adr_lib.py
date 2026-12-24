@@ -8,9 +8,14 @@ field is ever read or written.
 import copy
 import datetime as _dt
 import json
+import os
 import re
+import sys
 from dataclasses import dataclass
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from bundle_files import check_bundle, write_bytes  # noqa: E402
 
 # The actor pattern of `generated.by`: the same text as the schema and the knowledge check.
 ACTOR_RE = re.compile(r"^(human:[A-Za-z0-9._-]+|process:[A-Za-z0-9._-]+|[A-Za-z0-9._-]+/[A-Za-z0-9._-]+)$")
@@ -346,7 +351,7 @@ def set_scalar(text: str, key: str, value: str, comment: str = None) -> str:
     return "".join(lines)
 
 
-def seed_register(register: Path, bundle_dir: Path, seed_text: str, today: str) -> bool:
+def seed_register(root: Path, register: Path, bundle_dir: Path, seed_text: str, today: str) -> bool:
     """Put the frontmatter of the seed in front of a register that has none.
 
     Only for a register file in the bundle folder. Keep each byte of its body.
@@ -358,7 +363,7 @@ def seed_register(register: Path, bundle_dir: Path, seed_text: str, today: str) 
     if body.startswith("---"):
         return False
     head = seed_text.split("---\n", 2)[1].replace("{{TODAY}}", today)
-    register.write_bytes(f"---\n{head}---\n\n{body}".encode("utf-8"))
+    write_bytes(root, register, f"---\n{head}---\n\n{body}".encode("utf-8"))
     return True
 
 
@@ -956,7 +961,8 @@ def find_repo_root(start=None) -> Path:
     return start
 
 
-def load_corpus(repo_root=None, config_path=None) -> Corpus:
+def _read_config(repo_root, config_path) -> tuple:
+    """The repository root, and the object of the ADR config (an empty one when there is no file)."""
     root = Path(repo_root).resolve() if repo_root else find_repo_root()
     path = Path(config_path) if config_path else root / ".claude" / "adr.json"
     if not path.is_absolute():
@@ -967,12 +973,39 @@ def load_corpus(repo_root=None, config_path=None) -> Corpus:
             raw = json.loads(path.read_text(encoding="utf-8"))
         except json.JSONDecodeError as error:
             raise CorpusError(f"invalid ADR config: {path}") from error
-    return corpus_of(root, raw)
+    return root, raw
+
+
+def load_corpus(repo_root=None, config_path=None) -> Corpus:
+    return corpus_of(*_read_config(repo_root, config_path))
 
 
 def corpus_of(root, raw) -> Corpus:
     """The corpus of a configuration, also of one that is not on disk yet."""
     return Corpus(root=Path(root).resolve(), config=_normalize_config(raw))
+
+
+def refuse_links(repo_root=None, config_path=None, settings=()) -> None:
+    """Refuse a link in the ADR folder or at the register, before the first write of a command.
+
+    `settings`: the settings files that the command writes too. `Corpus` resolves each path, and a
+    resolved path hides the link, so this reads the paths as the config gives them. A config that is
+    not correct, or a path that is not below the repository, gets no check: `Corpus` gives its error."""
+    root = Path(repo_root).resolve() if repo_root else find_repo_root()
+    check_bundle(root, *(root / name for name in settings))
+    try:
+        config = _normalize_config(_read_config(root, config_path)[1])
+    except (CorpusError, OSError, UnicodeDecodeError):
+        return
+    folder, archive = config["dir"], config.get("archive_dir")
+    given = [folder, config["register"]["path"]]
+    if isinstance(folder, str) and isinstance(archive, str):
+        given.append(f"{folder}/{archive}")  # a hidden archive folder is not in the walk of the ADR folder
+    # Each path as the text gives it, which shows a link, and as `Corpus` resolves it: a text with `..` can name
+    # another folder there.
+    texts = [root / name for name in given if isinstance(name, str) and not Path(name).is_absolute()]
+    paths = dict.fromkeys(Path(real(text)) for text in texts for real in (os.path.normpath, os.path.realpath))
+    check_bundle(root, *(path for path in paths if path.is_relative_to(root)))
 
 
 def discover_active(corpus: Corpus):

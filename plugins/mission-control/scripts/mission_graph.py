@@ -37,8 +37,9 @@ def missing(error: ImportError) -> int:
 
 
 try:
+    from bundle_files import LinkRefused  # noqa: E402
     from missionlib import DataError, UsageError, check, read, regen, writer  # noqa: E402
-    from missionlib.bundle import DEFAULT_DIR, bundle_dir, lock, shown  # noqa: E402
+    from missionlib.bundle import DEFAULT_DIR, bundle_dir, lock, refuse_links, shown  # noqa: E402
     from missionlib.issues import report  # noqa: E402
 except ImportError as _error:
     sys.exit(missing(_error))
@@ -264,12 +265,14 @@ def main(argv=None) -> int:
         # writes nothing, so it holds the shared lock: the general check of the knowledge plugin runs it
         # while run_checks of a save holds the shared lock, and the exclusive lock would wait forever.
         reads = not args.writes or getattr(args, "check", False) is True
+        if not reads:
+            refuse_links(args.root, getattr(args, "dir", None), settings=args.subcommand in ("init", "upgrade"))
         with lock(args.root, shared=reads):
             return args.run_command(args)
     except UsageError as error:
         print(f"ERROR: {error}", file=sys.stderr)
         return 2
-    except DataError as error:
+    except (DataError, LinkRefused) as error:
         print(f"ERROR: {error}", file=sys.stderr)
         return 1
     except ImportError as error:

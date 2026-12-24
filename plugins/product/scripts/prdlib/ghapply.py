@@ -613,7 +613,7 @@ def _write_ids(root, page_id, issue, run):
     field.update(number=issue["number"], node_id=issue["id"],
                  url=issue["url"])
     page.frontmatter["github"] = field
-    write_page(page)
+    write_page(root, page)
     run.pushed[page_id] = path
 
 
@@ -648,7 +648,7 @@ def _write_back(root, change, snapshot, run, synced=None):
     if synced is not None:
         field["synced"] = synced
     page.frontmatter["github"] = field
-    write_page(page)
+    write_page(root, page)
     run.pushed[change.page] = path
 
 
@@ -659,13 +659,13 @@ def _store_synced(root, page_id, key, value, run):
     field = dict(page.frontmatter.get("github") or {})
     field["synced"] = dict(field.get("synced") or {}, **{key: value})
     page.frontmatter["github"] = field
-    write_page(page)
+    write_page(root, page)
     run.pushed[page_id] = path
 
 
 def _log(root, pushed, now):
     bundle = bundle_dir(root, "roadmap")
-    append_entries(bundle / "log.md", [
+    append_entries(root, bundle / "log.md", [
         entry_line("Sync", page_id, posix(path.relative_to(bundle)),
                    "pushed to GitHub", "process:github", now)
         for page_id, path in sorted(pushed.items())], now)

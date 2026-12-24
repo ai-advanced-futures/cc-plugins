@@ -129,7 +129,7 @@ def run(root, file, actor=None) -> list[Path]:
         if run_ref is None:
             run_ref = ref(bundle_dir(root), written[0])
     counts = {name: sum(1 for p in pages if p[0] == name) for name in ("Differentiator", "Verdict", "Gap")}
-    logbook.append(bundle_dir(root) / "log.md", "Learn",
+    logbook.append(root, bundle_dir(root) / "log.md", "Learn",
                    f"ingested {rel}: {counts['Differentiator']} differentiators, {counts['Verdict']} verdicts, {counts['Gap']} gaps",
                    actor or schema.plugin_actor())
     regen.write(root)

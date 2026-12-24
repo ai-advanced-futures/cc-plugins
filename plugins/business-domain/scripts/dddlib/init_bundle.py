@@ -5,9 +5,11 @@ finds each file and changes no byte.
 """
 from pathlib import Path
 
+from bundle_files import make_folder, write_text
+
 from . import UsageError
 from . import logbook, regen, standard
-from .config import DEFAULT_DIR, bundle_dir, check_dir, config_path, read_config, write_config
+from .config import DEFAULT_DIR, REGISTRY, bundle_dir, check_dir, config_path, read_config, write_config
 from .schema import plugin_actor, plugin_version
 
 
@@ -24,13 +26,13 @@ def init(root: Path, directory: str | None) -> list:
         directory = check_dir(directory or DEFAULT_DIR)
         written.append(write_config(root, directory, plugin_version()))
     bundle = root / directory
-    bundle.mkdir(parents=True, exist_ok=True)
+    make_folder(root, bundle)
     log = bundle / "log.md"
     if not log.exists():
-        log.write_text(logbook.HEADER + "\n", encoding="utf-8", newline="\n")
+        write_text(root, log, logbook.HEADER + "\n")
         written.append(log)
         when = logbook.now()
-        written.append(logbook.append(log, logbook.entry(
+        written.append(logbook.append(root, log, logbook.entry(
             "Setup", f"made the bundle {directory}", plugin_actor(), when), when))
     for path in regen.write(root):
         if path not in written:
@@ -39,5 +41,5 @@ def init(root: Path, directory: str | None) -> list:
     if "wrote manifest.md" in changes:
         written.append(bundle_dir(root) / "manifest.md")
     if "wrote the registry entry ddd" in changes:
-        written.append(root / ".claude" / "knowledge.json")
+        written.append(root / REGISTRY)
     return written

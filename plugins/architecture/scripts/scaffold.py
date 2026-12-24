@@ -20,6 +20,7 @@ adr_index.py --write owns the generated block otherwise).
 import argparse
 import difflib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -35,6 +36,7 @@ VERBATIM = TEMPLATES / "verbatim"
 sys.path.insert(0, str(VERBATIM / "scripts"))
 import adr_index  # noqa: E402  (the plugin copy, never a vendored one)
 import adr_lib  # noqa: E402  (the same)
+from bundle_files import LinkRefused, check_bundle, check_path, make_folder, write_bytes, write_text  # noqa: E402
 
 
 def register_needs_seed(target: Path, dir_: str, register: str) -> bool:
@@ -46,7 +48,7 @@ def register_needs_seed(target: Path, dir_: str, register: str) -> bool:
 def seed_adopted_register(target: Path, dir_: str, register: str, today) -> bool:
     day = today or datetime.now(timezone.utc).strftime("%Y-%m-%d")
     seed = (TEMPLATES / "register-seed.md").read_text(encoding="utf-8")
-    return adr_lib.seed_register(target / register, target / dir_, seed, day)
+    return adr_lib.seed_register(target, target / register, target / dir_, seed, day)
 
 
 TOKEN_NAMES = ("DIR", "REGISTER", "TODAY")
@@ -57,7 +59,8 @@ VENDOR_DEST = {"scripts": "scripts/adr", "schemas": "schemas/adr", "tests": "tes
 
 VERBATIM_FILES = [
     "scripts/adr_lib.py", "scripts/adr_new.py", "scripts/adr_index.py",
-    "scripts/adr_lint.py", "scripts/adr_migrate.py", "requirements.txt",
+    "scripts/adr_lint.py", "scripts/adr_migrate.py", "scripts/bundle_files.py",
+    "requirements.txt",
     "schemas/adr.schema.json",
     "tests/conftest.py", "tests/test_adr_lib.py", "tests/test_adr_new.py",
     "tests/test_adr_index.py", "tests/test_adr_lint.py", "tests/test_adr_migrate.py",
@@ -67,6 +70,7 @@ RENDERED_FILES = {"{{DIR}}/README.md": "register-seed.md"}
 DEFAULT_GATE = {"deterministic": False, "model": False, "proposed_verdict": "error"}
 GATE_TEMPLATE = TEMPLATES / "gate" / "adr-gate.yml"
 GATE_DEST = ".github/workflows/adr-gate.yml"
+CONFIG = ".claude/adr.json"
 GATE_JOB_MARKERS = {
     "deterministic": ("# ADR-GATE:DETERMINISTIC:BEGIN", "# ADR-GATE:DETERMINISTIC:END"),
     "model": ("# ADR-GATE:MODEL:BEGIN", "# ADR-GATE:MODEL:END"),
@@ -127,7 +131,7 @@ def manifest(dir_: str, register: str, gate=None) -> list:
     """Every repo-relative path this script writes for a fresh (non-refresh,
     non-adopt) run. A greenfield corpus starts with navigation on, so the 2
     generated files are part of the manifest (section 13.2)."""
-    return [register, ".claude/adr.json",
+    return [register, CONFIG,
             f"{dir_}/index.md", f"{dir_}/links.tsv"] + gate_rows(gate)
 
 
@@ -151,24 +155,22 @@ def config_payload(dir_: str, register: str, id_scheme: str, gate: dict,
     }
 
 
-def write_config(path: Path, payload: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+def write_config(target: Path, payload: dict) -> None:
+    write_text(target, target / CONFIG, json.dumps(payload, indent=2) + "\n", newline=None)
 
 
-def write_if_changed(path: Path, text: str) -> bool:
+def write_if_changed(target: Path, path: Path, text: str) -> bool:
     """Write text only when it differs from what is already on disk. Returns
     True when the file was written. A file with non-UTF-8 bytes counts as
     different, so a corrupted or hand-edited file gets rewritten cleanly
     instead of raising."""
-    path.parent.mkdir(parents=True, exist_ok=True)
     if path.is_file():
         try:
             if path.read_text(encoding="utf-8") == text:
                 return False
         except UnicodeDecodeError:
             pass
-    path.write_text(text, encoding="utf-8")
+    write_text(target, path, text, newline=None)
     return True
 
 
@@ -197,7 +199,7 @@ def write_gate_workflow(target: Path, gate: dict, tokens: dict):
     text = build_gate_workflow(gate, tokens)
     if text is None:
         return None
-    if write_if_changed(target / GATE_DEST, text):
+    if write_if_changed(target, target / GATE_DEST, text):
         return GATE_DEST
     return None
 
@@ -212,8 +214,7 @@ def copy_vendored(target: Path) -> list:
         src_bytes = src.read_bytes()
         if dst.is_file() and dst.read_bytes() == src_bytes:
             continue
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        dst.write_bytes(src_bytes)
+        write_bytes(target, dst, src_bytes)
         written.append(dest_for(rel))
     return written
 
@@ -235,8 +236,7 @@ def refresh_vendored(target: Path, force: bool) -> list:
             if not force:
                 differ.append(dest_for(rel))
                 continue
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        dst.write_bytes(src_bytes)
+        write_bytes(target, dst, src_bytes)
         written.append(dest_for(rel))
     if differ:
         print(f"{len(differ)} vendored files differ: pass --force to write them")
@@ -285,7 +285,37 @@ def adopt_stops(target: Path, payload: dict) -> list:
 
 def adopt_manifest(gate: dict) -> list:
     """Files adoption writes without modifying an existing corpus."""
-    return [".claude/adr.json"] + gate_rows(gate)
+    return [CONFIG] + gate_rows(gate)
+
+
+def refresh_manifest(register: str, gate: dict, new_config: bool) -> list:
+    """Files that --refresh can write. It takes the vendored files from the gate mode, as `stage_gate` does."""
+    rows = [register] + ([CONFIG] if new_config else [])
+    if gate_mode_of(gate) == "plugin+repo":
+        rows += [dest_for(rel) for rel in VERBATIM_FILES]
+    return rows + [rel for rel in gate_rows(gate) if rel == GATE_DEST]
+
+
+CLAUDE_MD = "CLAUDE.md"
+INSTRUCTION_FILES = (CLAUDE_MD, "AGENTS.md")
+
+
+def refuse_claude_link(target: Path) -> None:
+    """Refuse a link at the repo CLAUDE.md. A link to an instruction file of the project is a usual setup: follow it."""
+    real = Path(os.path.realpath(target / CLAUDE_MD))
+    if not (real.name in INSTRUCTION_FILES and real.is_relative_to(target) and real.is_file()):
+        check_path(target, target / CLAUDE_MD)
+
+
+def refuse_links(target: Path, dir_: str, rows: list) -> None:
+    """Refuse a link at each file that the run can write, and in the ADR folder, before the first write."""
+    folder = [target / dir_]
+    if not Path(dir_).parts:
+        # The ADR folder is the project root. refuse_claude_link has the rule of the CLAUDE.md there, and the walk
+        # enters no hidden folder.
+        folder = [path for path in target.iterdir()
+                  if path.name != CLAUDE_MD and (path.is_symlink() or not path.name.startswith("."))]
+    check_bundle(target, *folder, *(target / rel for rel in rows))
 
 
 def exclusion_candidates(target: Path, dir_: str, register: str) -> list:
@@ -309,7 +339,7 @@ ROUTER_MARKERS = ("<!-- adr:router start -->", "<!-- adr:router end -->")
 def check_root_markers(target: Path) -> None:
     """Raise ValueError when the repo CLAUDE.md holds a broken adr marker pair.
     Run it before any write, so a broken pair leaves no half-written corpus."""
-    claude_md_router.merge(claude_md_router.read_text(target / "CLAUDE.md"), "adr", "")
+    claude_md_router.merge(claude_md_router.read_text(target / CLAUDE_MD), "adr", "")
 
 
 def append_root_block(target: Path, dir_: str, register: str, tokens: dict) -> str:
@@ -321,7 +351,7 @@ def append_root_block(target: Path, dir_: str, register: str, tokens: dict) -> s
     leaves out the line that links to it. Returns 'wrote' (a fresh CLAUDE.md
     had to be created), 'appended', 'replaced', or 'already present'. Raises
     ValueError on a broken marker pair."""
-    claude_md_path = target / "CLAUDE.md"
+    claude_md_path = target / CLAUDE_MD
     body = render((TEMPLATES / "claude-md-root-block.md").read_text(encoding="utf-8"), tokens)
     legacy = f"[`{dir_}/CLAUDE.md`]({dir_}/CLAUDE.md)"
     if not (target / dir_ / "CLAUDE.md").is_file():
@@ -417,10 +447,8 @@ def stage_corpus_files(target: Path, register: str, tokens: dict, verb: str) -> 
     if register_path.is_file():
         print(f"already present: {register}")
     else:
-        register_path.parent.mkdir(parents=True, exist_ok=True)
-        register_path.write_text(
-            render((TEMPLATES / "register-seed.md").read_text(encoding="utf-8"), tokens),
-            encoding="utf-8")
+        write_text(target, register_path,
+                   render((TEMPLATES / "register-seed.md").read_text(encoding="utf-8"), tokens), newline=None)
         print(f"{verb} {register}")
         written.append(register)
 
@@ -479,14 +507,21 @@ def sweep_leftover_tokens(target: Path, rendered_paths) -> list:
 
 
 def main() -> int:
-    args = build_parser().parse_args()
+    try:
+        return run(build_parser().parse_args())
+    except LinkRefused as error:
+        print(f"ERROR: {error}", file=sys.stderr)
+        return 1
 
+
+def run(args) -> int:
     target = Path(args.target).resolve()
     if not target.is_dir():
         print(f"ERROR: --target '{target}' is not a directory", file=sys.stderr)
         return 1
     if args.router_only:
-        return router_only(target, target / ".claude" / "adr.json")
+        refuse_claude_link(target)
+        return router_only(target, target / CONFIG)
 
     try:
         dir_ = normalize_dir(args.dir)
@@ -497,7 +532,7 @@ def main() -> int:
     today = args.today
 
     tokens = {"DIR": dir_, "REGISTER": register, "TODAY": today or ""}
-    config_path = target / ".claude" / "adr.json"
+    config_path = target / CONFIG
     mode = args.gate_mode or ("plugin+repo" if args.gate_deterministic else "plugin")
     if args.gate_deterministic and mode != "plugin+repo":
         print("ERROR: --gate-deterministic is --gate-mode plugin+repo", file=sys.stderr)
@@ -547,18 +582,22 @@ def main() -> int:
             return 1
         register_path = register["path"]
         tokens = {"DIR": dir_, "REGISTER": register_path, "TODAY": today or ""}
+        gate = dict(config.get("gate") or {})
+        old_mode = gate_mode_of(gate)
+        new_mode = args.gate_mode or old_mode
+        new_config = bool(args.gate_mode or args.gate_command)
+        if new_config:
+            gate["mode"] = new_mode
+            gate["deterministic"] = new_mode == "plugin+repo"
+        refuse_claude_link(target)
+        refuse_links(target, dir_, refresh_manifest(register_path, gate, new_config))
         try:
             check_root_markers(target)
         except ValueError as e:
             print(f"ERROR: {e}", file=sys.stderr)
             return 1
         stage_corpus_files(target, register_path, tokens, verb="refreshed")
-        gate = dict(config.get("gate") or {})
-        old_mode = gate_mode_of(gate)
-        if args.gate_mode or args.gate_command:
-            new_mode = args.gate_mode or old_mode
-            gate["mode"] = new_mode
-            gate["deterministic"] = new_mode == "plugin+repo"
+        if new_config:
             if new_mode != "repo":
                 gate.pop("command", None)
                 if args.gate_command:
@@ -567,8 +606,8 @@ def main() -> int:
             elif args.gate_command:
                 gate["command"] = args.gate_command
             config["gate"] = gate
-            config_path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
-            print("refreshed .claude/adr.json")
+            write_config(target, config)
+            print(f"refreshed {CONFIG}")
             if old_mode == "plugin+repo" and new_mode != "plugin+repo":
                 kept = "scripts/adr, schemas/adr and tests/adr"
                 if not gate.get("model") and (target / GATE_DEST).is_file():
@@ -580,6 +619,7 @@ def main() -> int:
         return 0
 
     if args.adopt:
+        refuse_links(target, dir_, [register, *adopt_manifest(gate)])
         if config_path.exists():
             print(f"ERROR: {config_path} already exists; refusing to overwrite", file=sys.stderr)
             return 1
@@ -589,7 +629,7 @@ def main() -> int:
             adr_index.print_errors(
                 [*stops, "nothing was written; repair the pages and run --adopt again"])
             return 1
-        write_config(config_path, payload)
+        write_config(target, payload)
         print(f"wrote {config_path.relative_to(target).as_posix()}")
         stage_gate(target, gate, tokens, verb="wrote")
         # Navigation is always on (spec 9.1, D2), also for an adopted corpus.
@@ -606,6 +646,8 @@ def main() -> int:
 
     # Fresh, greenfield run.
     rows = manifest(dir_, register, gate)
+    refuse_claude_link(target)
+    refuse_links(target, dir_, rows)
     existing = [rel for rel in rows if (target / rel).exists()]
     if existing:
         print("ERROR: refusing to overwrite existing files:", file=sys.stderr)
@@ -623,12 +665,12 @@ def main() -> int:
         print(f"ERROR: {e}", file=sys.stderr)
         return 1
 
-    (target / dir_).mkdir(parents=True, exist_ok=True)
+    make_folder(target, target / dir_)
     written = stage_corpus_files(target, register, tokens, verb="wrote")
     written.extend(stage_gate(target, gate, tokens, verb="wrote"))
-    write_config(config_path, config_payload(dir_, register, args.id_scheme, gate))
-    print("wrote .claude/adr.json")
-    written.append(".claude/adr.json")
+    write_config(target, config_payload(dir_, register, args.id_scheme, gate))
+    print(f"wrote {CONFIG}")
+    written.append(CONFIG)
     root_result = append_root_block(target, dir_, register, tokens)
 
     if build_index(target, gate) != 0:

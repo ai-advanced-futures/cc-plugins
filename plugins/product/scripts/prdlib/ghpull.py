@@ -11,6 +11,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
+from bundle_files import write_text
+
 from . import DataError, ghmodel, ghplan, ghsnapshot, logbook
 from .ids import resolve
 from .lock import write_lock
@@ -106,9 +108,9 @@ def _pull(root: Path, snapshot: dict, login: str, adopt: bool = False,
         # `_pull_state` may have written the page, so it is read once here
         # and the two writers below share that one copy.
         page = load_page(resolve(root, page_id, tree))
-        if _pull_owner(page, page_id, issue, report):
+        if _pull_owner(root, page, page_id, issue, report):
             agreed.add("owner")
-        _store_synced(page, agreed)
+        _store_synced(root, page, agreed)
         try:
             mine = ghplan.stored_payload(page_id, frontmatter, body, mode,
                                          refs, criteria)
@@ -233,11 +235,11 @@ def _mark_pulled(root, page_id):
         for index, line in enumerate(lines):
             if line.startswith(f"* **State**: [{page_id}]"):
                 lines[index] = line + PULLED
-                path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+                write_text(root, path, "\n".join(lines) + "\n")
                 return
 
 
-def _pull_owner(page, page_id, issue, report):
+def _pull_owner(root, page, page_id, issue, report):
     """True when the two sides now name the same owner."""
     frontmatter = page.frontmatter
     owner = frontmatter.get("owner") or ""
@@ -257,14 +259,14 @@ def _pull_owner(page, page_id, issue, report):
             ghmodel.conflict_line(page_id, "owner", owner, live))
         return False
     frontmatter["owner"] = live
-    write_page(page)
+    write_page(root, page)
     report.applied.append(f"{escape_controls(page_id)}: owner "
                           f"{escape_controls(owner) if owner else '-'} -> "
                           f"{escape_controls(live)}")
     return True
 
 
-def _store_synced(page, agreed):
+def _store_synced(root, page, agreed):
     """Move the marker for each field that the pull put in agreement, and
     leave the others where they are. A field where the bundle moved is still
     waiting for `apply`: a marker that moved with the page would make the
@@ -282,7 +284,7 @@ def _store_synced(page, agreed):
         return
     field["synced"] = synced
     page.frontmatter["github"] = field
-    write_page(page)
+    write_page(root, page)
 
 
 def _adopt(root, snapshot, report, adopt, stored, mode):
@@ -334,7 +336,7 @@ def _adopt(root, snapshot, report, adopt, stored, mode):
         page.frontmatter["github"]["pushed_hash"] = ghmodel.push_hash(
             live_payload(root, snapshot, issue, path.stem, page.frontmatter,
                          mode))
-        write_page(page)
+        write_page(root, page)
         known.add(issue["number"])
         report.applied.append(
             f"{escape_controls(path.stem)}: adopted issue "

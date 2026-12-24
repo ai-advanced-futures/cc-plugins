@@ -6,10 +6,11 @@ from pathlib import Path
 
 import yaml
 
+from bundle_files import make_folder, remove_file, write_text
 from cilib import DataError, UsageError, logbook, manifest, regen, schema
 from cilib.bundle import DEFAULT_DIR, DIR_RE, GRAPH, bundle_dir, read, ref, registry_add
 from cilib.ids import next_id, require_type, resolve
-from cilib.page import dump, ordered, parse, write_text
+from cilib.page import dump, ordered, parse
 
 PROTECTED_KEYS = ("type", "generated", "protected")
 
@@ -26,13 +27,13 @@ def check_dir(directory) -> str:
     if not value or value.startswith("/") or ".." in Path(value).parts:
         raise UsageError(f"the folder must be relative to the project root and stay inside it: {directory!r}")
     while value.startswith("./"):
-        value = value[2:]
+        value = value[2:].lstrip("/")
     return value.rstrip("/")
 
 
-def make_folders(folder) -> None:
+def make_folders(root, folder) -> None:
     for spec in schema.types().values():
-        (folder / spec["directory"]).mkdir(parents=True, exist_ok=True)
+        make_folder(root, folder / spec["directory"])
 
 
 def init(root, directory=DEFAULT_DIR, actor=None) -> Path:
@@ -42,11 +43,11 @@ def init(root, directory=DEFAULT_DIR, actor=None) -> Path:
         raise UsageError(f"{directory} already has a manifest.md. Run upgrade, not init.")
     if folder.is_dir() and any(folder.iterdir()):
         raise UsageError(f"{directory} is not empty. Run upgrade on an existing bundle.")
-    make_folders(folder)
+    make_folders(root, folder)
     registry_add(root, GRAPH, directory)
-    logbook.append(folder / "log.md", "Setup", f"made the bundle {directory}", actor or schema.plugin_actor())
+    logbook.append(root, folder / "log.md", "Setup", f"made the bundle {directory}", actor or schema.plugin_actor())
     regen.write(root, folder)
-    manifest.write(folder, manifest.fields())
+    manifest.write(root, folder, manifest.fields())
     return folder
 
 
@@ -64,12 +65,12 @@ def upgrade(root, directory=None) -> list[str]:
     for spec in schema.types().values():
         target = folder / spec["directory"]
         if not target.is_dir():
-            target.mkdir(parents=True)
+            make_folder(root, target)
             changes.append(f"made the folder {spec['directory']}/")
     current = manifest.read(folder)
     wanted = manifest.fields()
     if current is None:
-        manifest.write(folder, wanted)
+        manifest.write(root, folder, wanted)
         changes.append("wrote manifest.md")
     else:
         merged = dict(current)
@@ -80,19 +81,19 @@ def upgrade(root, directory=None) -> list[str]:
                 merged[key] = value
         if merged != current:
             merged["generated"] = wanted["generated"]
-            manifest.write(folder, merged)
+            manifest.write(root, folder, merged)
             changes.append("updated manifest.md")
     if regen.write(root, folder):
         changes.append("wrote the generated files")
     if changes:
-        logbook.append(folder / "log.md", "Upgrade", "; ".join(changes), schema.plugin_actor())
+        logbook.append(root, folder / "log.md", "Upgrade", "; ".join(changes), schema.plugin_actor())
     return changes
 
 
 def log(root, operation, text, actor=None) -> None:
     if operation not in logbook.OPERATIONS:
         raise UsageError(f"{operation!r} is not an operation: use {', '.join(logbook.OPERATIONS)}")
-    logbook.append(bundle_dir(root) / "log.md", operation, text, actor or schema.plugin_actor())
+    logbook.append(root, bundle_dir(root) / "log.md", operation, text, actor or schema.plugin_actor())
 
 
 class _TextTimeLoader(yaml.SafeLoader):
@@ -136,7 +137,7 @@ def write_page(root, path, frontmatter, body, type_name, *, regenerate=True) -> 
     problems = schema.validate(type_name, frontmatter)
     if problems:
         raise DataError("the page is not valid, so nothing is written: " + "; ".join(problems))
-    write_text(path, dump(frontmatter, body))
+    write_text(root, path, dump(frontmatter, body))
     if regenerate:
         regen.write(root)
 
@@ -268,9 +269,9 @@ def remove(root, key, actor=None) -> Path:
     if page.frontmatter.get("protected") is True:
         raise DataError(f"{key} is protected. Only a person can remove protected: true.")
     page_ref = ref(bundle.dir, path)
-    path.unlink()
-    manifest.retire(bundle.dir, path.stem)
-    logbook.append(bundle.dir / "log.md", "Forget", f"removed {page_ref}", actor or schema.plugin_actor())
+    remove_file(root, path)
+    manifest.retire(root, bundle.dir, path.stem)
+    logbook.append(root, bundle.dir / "log.md", "Forget", f"removed {page_ref}", actor or schema.plugin_actor())
     regen.write(root)
     return path
 
@@ -308,8 +309,8 @@ def _confirm(root, bundle, pages, by, what) -> list[Path]:
                             + "; ".join(problems))
         updated.append((other, item, frontmatter))
     for other, item, frontmatter in updated:
-        write_text(other, dump(frontmatter, item.body))
-    logbook.append(bundle.dir / "log.md", "Learn", f"{by} confirmed {what}", by)
+        write_text(root, other, dump(frontmatter, item.body))
+    logbook.append(root, bundle.dir / "log.md", "Learn", f"{by} confirmed {what}", by)
     regen.write(root)
     return [other for other, _item, _frontmatter in updated]
 

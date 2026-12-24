@@ -42,12 +42,6 @@ def read_text(path) -> str:
         return handle.read().replace("\r\n", "\n")
 
 
-def write_text(path, text) -> None:
-    Path(path).parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "w", encoding="utf-8", newline="\n") as handle:
-        handle.write(text)
-
-
 def normalise(value):
     if isinstance(value, (_dt.datetime, _dt.date)):
         return value.isoformat()

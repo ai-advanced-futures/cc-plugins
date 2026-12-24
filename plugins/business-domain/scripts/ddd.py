@@ -27,13 +27,14 @@ except ImportError:
           "`uv run`, or install it: pip install pyyaml", file=sys.stderr)
     sys.exit(2)
 
+from bundle_files import LinkRefused  # noqa: E402
 from dddlib import DataError, UsageError  # noqa: E402
 from dddlib import edit, ids, init_bundle, logbook, regen  # noqa: E402
 from dddlib import new_page  # noqa: E402
 from dddlib import check as check_mod  # noqa: E402
 from dddlib import merge as merge_mod  # noqa: E402
 from dddlib.bundle import read_whole  # noqa: E402
-from dddlib.config import bundle_dir  # noqa: E402
+from dddlib.config import DEFAULT_DIR, bundle_dir, refuse_links  # noqa: E402
 from dddlib.lock import write_lock  # noqa: E402
 from dddlib.schema import plugin_actor  # noqa: E402
 
@@ -131,7 +132,7 @@ def cmd_log(args) -> int:
     with write_lock(args.root):
         log = bundle_dir(args.root) / "log.md"
         when = logbook.now()
-        written = logbook.append(log, logbook.entry(operation, args.text, args.by, when), when)
+        written = logbook.append(args.root, log, logbook.entry(operation, args.text, args.by, when), when)
     _show(args.root, [written])
     return 0
 
@@ -231,17 +232,27 @@ def cmd_body(args) -> int:
     return 0
 
 
+# Each subcommand, and if it writes: a command that writes checks the bundle for a link first.
+WRITES = {"init": True, "upgrade": True, "new": True, "merge": True, "set": True, "link": True, "unlink": True,
+          "body": True, "remove": True, "regen": lambda args: not args.check,
+          "log": lambda args: args.operation is not None, "check": False, "resolve": False}
+
+
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     args.root = args.root.resolve()
     if getattr(args, "by", "") is None:
         args.by = plugin_actor()
     try:
+        writes = WRITES[args.command]
+        if writes(args) if callable(writes) else writes:
+            directory = (args.dir or DEFAULT_DIR) if args.command == "init" else None
+            refuse_links(args.root, directory, settings=args.command in ("init", "upgrade"))
         return args.func(args)
     except UsageError as error:
         print(f"ERROR: {error}", file=sys.stderr)
         return 2
-    except DataError as error:
+    except (DataError, LinkRefused) as error:
         print(f"ERROR: {error}", file=sys.stderr)
         return 1
 

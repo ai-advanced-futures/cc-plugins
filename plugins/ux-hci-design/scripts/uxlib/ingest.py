@@ -22,6 +22,7 @@ import shutil
 import tempfile
 from pathlib import Path
 
+from bundle_files import LinkRefused, check_path, move
 from uxlib import DataError, UsageError, check, logbook, regen, schema, writer
 from uxlib.bundle import REGISTRY, bundle_dir, page_files, ref
 from uxlib.ids import fold, next_id
@@ -621,7 +622,8 @@ def temp_root(root):
     tmp = Path(tempfile.mkdtemp(prefix="ingest-", dir=Path(root) / ARTIFACTS))
     (tmp / ".claude").mkdir()
     shutil.copy(Path(root) / REGISTRY, tmp / REGISTRY)
-    shutil.copytree(folder, tmp / folder.relative_to(root))
+    # `symlinks`: a link in a hidden folder of the bundle stays a link.
+    shutil.copytree(folder, tmp / folder.relative_to(root), symlinks=True)
     return tmp
 
 
@@ -630,14 +632,15 @@ def swap(root, tmp) -> None:
     fresh, old = folder.with_name(folder.name + ".new"), folder.with_name(folder.name + ".old")
     # A `.new` or `.old` folder of an earlier stop would make the move put the new folder inside it.
     for stale in (fresh, old):
+        check_path(root, stale)
         if stale.exists():
             shutil.rmtree(stale)
-    shutil.move(tmp / folder.relative_to(root), fresh)
-    folder.rename(old)
+    move(root, tmp / folder.relative_to(root), fresh, made=tmp)
+    move(root, folder, old)
     try:
-        fresh.rename(folder)
-    except OSError:
-        old.rename(folder)  # the second rename failed: put the bundle back
+        move(root, fresh, folder)
+    except (OSError, LinkRefused):  # the second move failed: put the bundle back
+        move(root, old, folder)
         raise
     shutil.rmtree(old)
 
@@ -725,7 +728,7 @@ def run(root, output, phase, actor=None, new_run=False) -> list[str]:
             ing.run_p.dirty = True
             ing.write_all()
             regen.write(ing.root)
-            logbook.append(ing.dir / "log.md", "Ingest",
+            logbook.append(ing.root, ing.dir / "log.md", "Ingest",
                            f"ingested the phase {phase} as {ing.run_ref}: {len(present)} files, "
                            f"{sum(1 for p in ing.pages.values() if p.dirty)} pages", actor)
             issues = check.run(ing.root)

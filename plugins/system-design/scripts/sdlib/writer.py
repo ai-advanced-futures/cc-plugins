@@ -6,26 +6,18 @@ from pathlib import Path
 
 import yaml
 
+from bundle_files import make_folder, remove_file, write_text
 from sdlib import DataError, UsageError, logbook, manifest, regen, schema
 from sdlib import body as text
-from sdlib.bundle import AREA_TITLES, DEFAULT_DIR, GRAPH, bundle_dir, read_whole, ref, registry_add
+from sdlib.bundle import AREA_TITLES, DEFAULT_DIR, GRAPH, bundle_dir, check_dir, read_whole, ref, registry_add
 from sdlib.ids import next_id, resolve
-from sdlib.page import dump, ordered, parse, write_text
+from sdlib.page import dump, ordered, parse
 
 PROTECTED_KEYS = ("type", "generated", "protected")
 
 
 def stamp(actor=None) -> dict:
     return {"by": actor or schema.plugin_actor(), "at": logbook.stamp()}
-
-
-def check_dir(directory) -> str:
-    value = str(directory).strip()
-    if not value or value.startswith("/") or ".." in Path(value).parts:
-        raise UsageError(f"the folder must be relative to the project root and stay inside it: {directory!r}")
-    while value.startswith("./"):
-        value = value[2:]
-    return value.rstrip("/")
 
 
 def init(root, directory=DEFAULT_DIR, title="System design", actor=None) -> Path:
@@ -37,31 +29,31 @@ def init(root, directory=DEFAULT_DIR, title="System design", actor=None) -> Path
         raise UsageError(f"{directory} is not empty. Run upgrade on an existing bundle.")
     for spec in schema.types().values():
         if spec["directory"]:
-            (folder / spec["directory"]).mkdir(parents=True, exist_ok=True)
+            make_folder(root, folder / spec["directory"])
     when = stamp(actor)
-    write_text(folder / "system.md", dump(
+    write_text(root, folder / "system.md", dump(
         {"type": "System", "title": title, "description": "The system in scope and the root of the design.",
          "status": "draft", "design_state": "draft", "version": 1, "generated": when},
         f"\n# {title}\n\n## Summary\n\nNo summary yet.\n"))
     for slug in schema.areas():
         name = AREA_TITLES[slug]
-        write_text(folder / "areas" / f"{slug}.md", dump(
+        write_text(root, folder / "areas" / f"{slug}.md", dump(
             {"type": "Area", "title": name, "description": f"The {name.lower()} area of the design.",
              "status": "draft", "area": slug, "area_state": "open", "anchor": schema.anchors()[slug],
              "generated": when}, f"\n# {name}\n"))
     registry_add(root, GRAPH, directory)
     if not (folder / "log.md").exists():
-        (folder / "log.md").write_text(logbook.HEADER + "\n", encoding="utf-8", newline="\n")
-    logbook.append(folder / "log.md", "Setup", f"made the bundle {directory}", actor or schema.plugin_actor())
+        write_text(root, folder / "log.md", logbook.HEADER + "\n")
+    logbook.append(root, folder / "log.md", "Setup", f"made the bundle {directory}", actor or schema.plugin_actor())
     regen.write(root, folder)
-    manifest.write(folder, manifest.fields())
+    manifest.write(root, folder, manifest.fields())
     return folder
 
 
 def log(root, operation, text, actor=None) -> None:
     if operation not in logbook.OPERATIONS:
         raise UsageError(f"{operation!r} is not an operation: use {', '.join(logbook.OPERATIONS)}")
-    logbook.append(bundle_dir(root) / "log.md", operation, text, actor or schema.plugin_actor())
+    logbook.append(root, bundle_dir(root) / "log.md", operation, text, actor or schema.plugin_actor())
 
 
 class _TextTimeLoader(yaml.SafeLoader):
@@ -102,7 +94,7 @@ def _write(root, path, frontmatter, body, type_name) -> None:
     problems = schema.validate(type_name, frontmatter)
     if problems:
         raise DataError("the page is not valid, so nothing is written: " + "; ".join(problems))
-    write_text(path, dump(frontmatter, body))
+    write_text(root, path, dump(frontmatter, body))
     regen.write(root)
 
 
@@ -205,9 +197,9 @@ def remove(root, key, actor=None) -> Path:
     if page.frontmatter.get("protected") is True:
         raise DataError(f"{key} is protected. Only a person can remove protected: true.")
     page_ref = ref(bundle.dir, path)
-    path.unlink()
-    manifest.retire(bundle.dir, path.stem)
-    logbook.append(bundle.dir / "log.md", "Forget", f"removed {page_ref}", actor or schema.plugin_actor())
+    remove_file(root, path)
+    manifest.retire(root, bundle.dir, path.stem)
+    logbook.append(root, bundle.dir / "log.md", "Forget", f"removed {page_ref}", actor or schema.plugin_actor())
     regen.write(root)
     return path
 

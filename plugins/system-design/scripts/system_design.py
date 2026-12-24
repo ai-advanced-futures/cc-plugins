@@ -18,8 +18,9 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from bundle_files import LinkRefused  # noqa: E402
 from sdlib import DataError, UsageError, check, logbook, migrate, regen, writer  # noqa: E402
-from sdlib.bundle import DEFAULT_DIR, shown  # noqa: E402
+from sdlib.bundle import DEFAULT_DIR, refuse_links, shown  # noqa: E402
 from sdlib.issues import report  # noqa: E402
 
 
@@ -208,20 +209,21 @@ def add_migrate(parser) -> None:
     parser.add_argument("--by", help="the actor")
 
 
+# (name, add arguments, run, help, writes): a command that writes checks the bundle for a link first.
 COMMANDS = [
-    ("init", add_init, cmd_init, "make the bundle, the manifest, the log, and the registry entry"),
-    ("upgrade", add_upgrade, cmd_upgrade, "bring an existing bundle to the standard"),
-    ("migrate-file", add_migrate, cmd_migrate, "write one page for each item of the old system-design.md"),
-    ("new", add_new, cmd_new, "make a page with the next ID"),
-    ("set", add_set, cmd_set, "change fields of a page"),
-    ("body", add_body, cmd_body, "write the text of a page above its generated blocks"),
-    ("link", add_link, cmd_link, "add a typed link"),
-    ("unlink", add_link, cmd_unlink, "remove a typed link"),
-    ("remove", add_key, cmd_remove, "delete a page and retire its ID"),
-    ("resolve", add_key, cmd_resolve, "print the path of a page"),
-    ("regen", add_regen, cmd_regen, "write the indexes, the LINKS blocks, links.tsv, and the system.md blocks"),
-    ("check", add_check, cmd_check, "run the brain check of system-design"),
-    ("log", add_log, cmd_log, "list the log entries, newest first; with OPERATION TEXT, write 1 entry file in log/"),
+    ("init", add_init, cmd_init, "make the bundle, the manifest, the log, and the registry entry", True),
+    ("upgrade", add_upgrade, cmd_upgrade, "bring an existing bundle to the standard", True),
+    ("migrate-file", add_migrate, cmd_migrate, "write one page for each item of the old system-design.md", True),
+    ("new", add_new, cmd_new, "make a page with the next ID", True),
+    ("set", add_set, cmd_set, "change fields of a page", True),
+    ("body", add_body, cmd_body, "write the text of a page above its generated blocks", True),
+    ("link", add_link, cmd_link, "add a typed link", True),
+    ("unlink", add_link, cmd_unlink, "remove a typed link", True),
+    ("remove", add_key, cmd_remove, "delete a page and retire its ID", True),
+    ("resolve", add_key, cmd_resolve, "print the path of a page", False),
+    ("regen", add_regen, cmd_regen, "write the indexes, the LINKS blocks, links.tsv, and the system.md blocks", True),
+    ("check", add_check, cmd_check, "run the brain check of system-design", False),
+    ("log", add_log, cmd_log, "list the log entries, newest first; with OPERATION TEXT, write 1 entry file in log/", True),
 ]
 
 
@@ -229,10 +231,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="system_design.py", description=__doc__.split("\n\n")[0])
     parser.add_argument("--root", type=Path, default=Path.cwd(), help="the project root")
     sub = parser.add_subparsers(dest="command", required=True)
-    for name, add, run, help_text in COMMANDS:
+    for name, add, run, help_text, writes in COMMANDS:
         command = sub.add_parser(name, help=help_text)
         add(command)
-        command.set_defaults(run=run)
+        command.set_defaults(run=run, writes=writes)
     return parser
 
 
@@ -240,11 +242,14 @@ def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     args.root = args.root.resolve()
     try:
+        reads = not args.writes or getattr(args, "check", False) or (args.command == "log" and args.operation is None)
+        if not reads:
+            refuse_links(args.root, getattr(args, "dir", None), settings=args.command in ("init", "upgrade"))
         return args.run(args)
     except UsageError as error:
         print(f"ERROR: {error}", file=sys.stderr)
         return 2
-    except DataError as error:
+    except (DataError, LinkRefused) as error:
         print(f"ERROR: {error}", file=sys.stderr)
         return 1
 

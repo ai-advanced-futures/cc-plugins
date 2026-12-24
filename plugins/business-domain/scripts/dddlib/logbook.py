@@ -14,6 +14,8 @@ import secrets
 from datetime import datetime, timezone
 from pathlib import Path
 
+from bundle_files import create_text, make_folder
+
 HEADER = "# Log"
 OPERATIONS = ("Setup", "Apply", "Merge", "Learn", "Forget", "Upgrade", "Report")
 ENTRY_DIR = "log"
@@ -31,17 +33,16 @@ def entry(operation: str, text: str, actor: str, when: datetime) -> str:
     return f"* **{operation}**: {' '.join(text.split())}, by {actor}, at {timestamp(when)}"
 
 
-def append(path: Path, line: str, when: datetime) -> Path:
+def append(root: Path, path: Path, line: str, when: datetime) -> Path:
     """Write `line` as 1 entry file and return its path. `path` is the
     `log.md` of the bundle; it is not read or changed."""
     utc = when.astimezone(timezone.utc)
     day = path.parent / ENTRY_DIR / utc.strftime("%Y-%m-%d")
-    day.mkdir(parents=True, exist_ok=True)
+    make_folder(root, day)
     while True:
         target = day / f"{utc.strftime('%H%M%S')}-{secrets.token_hex(2)}.md"
         try:
-            with target.open("x", encoding="utf-8", newline="\n") as handle:
-                handle.write(line + "\n")
+            create_text(root, target, line + "\n")
             return target
         except FileExistsError:
             continue
