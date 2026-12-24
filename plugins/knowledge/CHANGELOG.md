@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.3.8
+
+- `docs/brain-studio.md` says that no page has a score. The decision judge of `sofa` reads no score: it trusts the pages that an owner role writes, and a `knowledge` page needs a confirmation by a person or the ID of a decision.
+
 ## 2.3.7
 
 - Section 9 of the brain standard names `scripts/plugin_finder.py` as the script that finds another plugin, and gives the meaning of its exit codes. Before, it named `probe-plugin.sh`, which no plugin runs now (PLAN-STORY-937).

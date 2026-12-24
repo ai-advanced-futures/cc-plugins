@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.12.10
+
+- No text of sofa gives a page of a brain a score, because no brain can store one. After a veto, an undo, or an answer against the pick, scribe corrects the text of the pages with the new task `correct`. The monthly staleness pass finds old pages by their date only. The planner writes a product fact that a person confirms into the PRD. `/sofa:maturity` measures how recent the pages of the brains are. The assessor of decision-judge gives medium confidence at most when the evidence is in pages that nobody compared with `main`, so more questions can go to a person while that compare fails. The template has a new step, which `/sofa:start` applies: it changes the scribe row, 1 writer row and 2 lines of the decision flow, and shows you each text about scores in `docs/adlc/roles/`.
+
 ## 22.12.9
 
 - In a story station, the specifier, architect, designer, implementer and tester can now write a file and run a test in 1 call, also when the text of the file names a command that the station hook refuses, such as `dispatch.sh` or `claude -p`. The same holds for 1 or more `python3 -` heredocs that only edit files. The hook still refuses a real start, a call that writes a shell script and runs it with `bash`, and Python code that can start a program. Python code next to a script can write only to literal file names. When only the text of a heredoc is the cause of a refusal, the refusal now names the form with 2 calls. The reviewer, verifier, security and code-quality roles keep the old check.
