@@ -5,11 +5,11 @@
 """CLI emitter for vendor-archetype-classification.
 
 Run by path with uv. The script finds its own `scripts` package:
-    uv run ${CLAUDE_PLUGIN_ROOT}/scripts/vendor_archetype_emitter.py \
+    uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/vendor_archetype_emitter.py \
         --input <input.json> --output-dir ${CLAUDE_PROJECT_DIR:-.}
 
 Exit codes: 1 = input/validation/unclassified error (before any classification-artifact
-write); 2 = write error. Handoff states: success | blocked (unclassified) | error
+write); 2 = write error, usage or an unknown caller folder. Handoff states: success | blocked (unclassified) | error
 (input-validation or write failure). On unclassified, NO classification artifact is
 written — only a blocked handoff naming the reason. When the error handoff cannot be
 written, stderr names both failures and the path of the handoff file, because that file
@@ -24,8 +24,11 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-if __package__ in (None, ""):  # run by path: uv run "<plugin root>/scripts/<file>.py"
+if __package__ in (None, ""):  # run by path: uv run --quiet --directory "<plugin root>" "<plugin root>/scripts/<file>.py"
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # its own package, never the cwd
+
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the imports write no cache file into the plugin folder
 
 from jsonschema import Draft7Validator  # noqa: E402
 from jsonschema.exceptions import ValidationError  # noqa: E402
@@ -140,4 +143,7 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
+    sys.path.append(str(Path(__file__).resolve().parent))  # a start with python -m does not look in this folder
+    import caller_folder
+    caller_folder.enter(2)
     raise SystemExit(main())

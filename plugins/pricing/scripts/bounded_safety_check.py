@@ -4,7 +4,7 @@
 # ///
 """Print the bounded-product safety-check row for one class match and one cost ratio.
 
-    uv run "${CLAUDE_PLUGIN_ROOT}/scripts/bounded_safety_check.py" <class slug | None> <ratio | None>
+    uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/scripts/bounded_safety_check.py" <class slug | None> <ratio | None>
 
 Prints `<determination>|<matched_row>|<reason>`. Exits 1 with the message on a bad value.
 """
@@ -12,8 +12,11 @@ Prints `<determination>|<matched_row>|<reason>`. Exits 1 with the message on a b
 import sys
 from pathlib import Path
 
-if __package__ in (None, ""):  # run by path: uv run "<plugin root>/scripts/<file>.py"
+if __package__ in (None, ""):  # run by path: uv run --quiet --directory "<plugin root>" "<plugin root>/scripts/<file>.py"
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # its own package, never the cwd
+
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the imports write no cache file into the plugin folder
 
 from pricing.lib.bounded_product_safety_check import apply_matrix  # noqa: E402
 
@@ -34,4 +37,7 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    sys.path.append(str(Path(__file__).resolve().parent))  # Python with -I does not look in this folder
+    import caller_folder
+    caller_folder.enter()
     sys.exit(main(sys.argv[1:]))

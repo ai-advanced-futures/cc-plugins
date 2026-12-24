@@ -3,6 +3,7 @@
 **Status:** Accepted
 **Date:** 2026-03-03
 **Plugin Version:** v0.3.0, amended in v0.4.0 and v0.11.0
+**Amended:** 2026-12-24 (PLAN-STORY-1384: the form of the script command in decision 2)
 
 ---
 

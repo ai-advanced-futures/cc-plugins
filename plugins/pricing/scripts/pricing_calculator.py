@@ -680,7 +680,7 @@ def validate_tier_complexity(benefits_per_tier: dict[str, list]) -> list[str]:
 
 # ---------------------------------------------------------------------------
 # Command line — what the price skill runs:
-#   uv run ${CLAUDE_PLUGIN_ROOT}/scripts/pricing_calculator.py <function> '<JSON object of arguments>'
+#   uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/pricing_calculator.py <function> '<JSON object of arguments>'
 # Prints the result as JSON. Exit 0 ok, 1 a ValueError (message on stderr), 2 bad use.
 # ---------------------------------------------------------------------------
 
@@ -749,4 +749,8 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the import writes no cache file into the plugin folder
+    sys.path.append(str(Path(__file__).resolve().parent))  # Python with -I does not look in this folder
+    import caller_folder
+    caller_folder.enter()
     sys.exit(main(sys.argv))

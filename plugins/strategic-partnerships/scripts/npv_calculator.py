@@ -4,7 +4,7 @@
 # ///
 """NPV calculator for the monetize phase of strategic-partnerships.
 
-Run: uv run ${CLAUDE_PLUGIN_ROOT}/scripts/npv_calculator.py <model.json> [--out FILE]
+Run: uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/npv_calculator.py <model.json> [--out FILE]
 The file holds `cash_flows`, `discount_rate` and `program_cost`. The script prints `npv`,
 `roi_multiple` (`npv / program_cost`) and `verdict`. A negative `roi_multiple` gives `NO_GO`.
 
@@ -125,4 +125,7 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the import writes no cache file into the plugin folder
+    import caller_folder
+    caller_folder.enter()
     sys.exit(main())

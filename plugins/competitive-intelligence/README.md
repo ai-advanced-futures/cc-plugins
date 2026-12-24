@@ -205,10 +205,10 @@ A plugin run of this plugin gets no permission from its own tools list. The sess
 
 <!-- caller-grants:start -->
 ```
-Bash(uv run <plugin root>/scripts/ci_graph.py*)
-Bash(uv run "<plugin root>/scripts/ci_graph.py*)
-Bash(uv run <plugin root>/scripts/result_name.py*)
-Bash(uv run "<plugin root>/scripts/result_name.py*)
+Bash(uv run --quiet --directory <plugin root> <plugin root>/scripts/ci_graph.py*)
+Bash(uv run --quiet --directory "<plugin root>" "<plugin root>/scripts/ci_graph.py*)
+Bash(uv run --quiet --directory <plugin root> <plugin root>/scripts/result_name.py*)
+Bash(uv run --quiet --directory "<plugin root>" "<plugin root>/scripts/result_name.py*)
 Edit(/.competitive-intelligence/**)
 Read(/<plugin root>/**)
 Read(/<answers path>)
@@ -230,8 +230,8 @@ A caller that starts an agent or a skill of this plugin outside the `build` comm
 
 <!-- script-routes:start -->
 ```
-Bash(uv run <plugin root>/scripts/vendor_archetype_emitter.py*)
-Bash(uv run "<plugin root>/scripts/vendor_archetype_emitter.py*)
+Bash(uv run --quiet --directory <plugin root> <plugin root>/scripts/vendor_archetype_emitter.py*)
+Bash(uv run --quiet --directory "<plugin root>" "<plugin root>/scripts/vendor_archetype_emitter.py*)
 ```
 <!-- script-routes:end -->
 

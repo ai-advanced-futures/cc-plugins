@@ -2,14 +2,14 @@
 description: Sets up the value-ip graph of this repository - the bundle at docs/value-ip/, the manifest, the registry entry, and the router block in CLAUDE.md - and offers to save the result files that earlier runs of value-ip:analyze wrote. Use for "/value-ip:setup".
 argument-hint: "[bundle folder]"
 disable-model-invocation: true
-allowed-tools: Read, Skill, AskUserQuestion, Bash(git rev-parse *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/vip_graph.py *), Bash(uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} --no-project ${CLAUDE_PLUGIN_ROOT}/scripts/claude_md_router.py *)
+allowed-tools: Read, Skill, AskUserQuestion, Bash(git rev-parse *), Bash(uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/vip_graph.py *), Bash(uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} --no-project ${CLAUDE_PLUGIN_ROOT}/scripts/claude_md_router.py *)
 ---
 
 # Set up the value-ip graph
 
 Run `git rev-parse --show-toplevel` on its own. Its output is `<git root>`. When that command fails, stop with: "This is not a git repository." Write that path itself in each command, and not a command or a variable, because Claude Code cannot check such a command before it runs, and it then asks the person or refuses the command.
 Run each command on its own: one command per Bash call, with no pipe (`|`), no `;` and no `&&`.
-`V` is `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/vip_graph.py --root "<git root>"`.
+`V` is `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/vip_graph.py --root "<git root>"`.
 
 ## Step 1: make or upgrade the bundle
 

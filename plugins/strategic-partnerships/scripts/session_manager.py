@@ -6,14 +6,14 @@
 
 Run it with uv, from the folder of the person. It reads and writes `.sp-tmp/<session_id>/`.
 
-    uv run ${CLAUDE_PLUGIN_ROOT}/scripts/session_manager.py --init [--session-id ID]
-    uv run ${CLAUDE_PLUGIN_ROOT}/scripts/session_manager.py --sweep [--max-age-minutes 60]
-    uv run ${CLAUDE_PLUGIN_ROOT}/scripts/session_manager.py --update-preflight --session-id ID --phase P --confidence HIGH|MEDIUM|LOW [--missing a,b]
-    uv run ${CLAUDE_PLUGIN_ROOT}/scripts/session_manager.py --update-preflight --session-id ID --phase P --from-file FILE
-    uv run ${CLAUDE_PLUGIN_ROOT}/scripts/session_manager.py --update-evaluator --session-id ID --phase P --result PASS|FAIL [--gaps a,b]
-    uv run ${CLAUDE_PLUGIN_ROOT}/scripts/session_manager.py --update-evaluator --session-id ID --phase P --from-file FILE
-    uv run ${CLAUDE_PLUGIN_ROOT}/scripts/session_manager.py --complete-phase --session-id ID --phase P
-    uv run ${CLAUDE_PLUGIN_ROOT}/scripts/session_manager.py --complete --session-id ID
+    uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/session_manager.py --init [--session-id ID]
+    uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/session_manager.py --sweep [--max-age-minutes 60]
+    uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/session_manager.py --update-preflight --session-id ID --phase P --confidence HIGH|MEDIUM|LOW [--missing a,b]
+    uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/session_manager.py --update-preflight --session-id ID --phase P --from-file FILE
+    uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/session_manager.py --update-evaluator --session-id ID --phase P --result PASS|FAIL [--gaps a,b]
+    uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/session_manager.py --update-evaluator --session-id ID --phase P --from-file FILE
+    uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/session_manager.py --complete-phase --session-id ID --phase P
+    uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/session_manager.py --complete --session-id ID
 
 With `--from-file`, the values come from the JSON file that `simulate_phase.py --out` or
 `evaluate_phase.py --out` wrote (`confidence` and `missing`, or `result` and `gaps`), so no
@@ -284,4 +284,7 @@ def main(argv: Optional[list[str]] = None) -> int:
 
 
 if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the import writes no cache file into the plugin folder
+    import caller_folder
+    caller_folder.enter()
     sys.exit(main())

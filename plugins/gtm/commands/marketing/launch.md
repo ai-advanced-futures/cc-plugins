@@ -1,11 +1,11 @@
 ---
 description: Build launch plan and go-to-market campaign with channel strategy, content calendar, and MQL criteria
-allowed-tools: ["Read(*)", "Write(*)", "Agent", "Glob(*)", "Grep(*)", "WebSearch(*)", "AskUserQuestion(*)", "Bash(date *)", "Bash(git rev-parse *)", "Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/result_name.py *)", "mcp__ahrefs__get_keyword_ideas", "mcp__ahrefs__get_search_volume", "mcp__canva__generate_design", "mcp__canva__autofill_template", "mcp__notion__notion-create-page", "mcp__slack__slack_post_message"]
+allowed-tools: ["Read(*)", "Write(*)", "Agent", "Glob(*)", "Grep(*)", "WebSearch(*)", "AskUserQuestion(*)", "Bash(date *)", "Bash(git rev-parse *)", "Bash(uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/result_name.py *)", "mcp__ahrefs__get_keyword_ideas", "mcp__ahrefs__get_search_volume", "mcp__canva__generate_design", "mcp__canva__autofill_template", "mcp__notion__notion-create-page", "mcp__slack__slack_post_message"]
 ---
 
 # /gtm:marketing:launch
 
-Run only this plugin's own scripts, as `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/<file>.py ...`, one command per Bash call. The permission rule matches only that command line, so inline code (`python3 -c`, `node -e`, a heredoc) and scripts of your own fail. Write each file with the Write tool.
+Run only this plugin's own scripts, as `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/<file>.py ...`, one command per Bash call. The permission rule matches only that command line, so inline code (`python3 -c`, `node -e`, a heredoc) and scripts of your own fail. Write each file with the Write tool.
 Run each agent you dispatch in the foreground and wait for it to finish, because the result file is written after the agent ends.
 This plugin's root is `${CLAUDE_PLUGIN_ROOT}`; wherever a file you read writes `${CLAUDE_PLUGIN_ROOT}`, use that path.
 Use `AskUserQuestion` [q: none] for every question to the person, including numbers and free text. Offer only options that are real values or actions; the person can enter another value through **Other**. Never offer a placeholder such as "Type amount", because selecting it gives no value.
@@ -36,7 +36,7 @@ Ask only for an input the run does not have yet, one question at a time:
 
 ## Process
 
-0. **Read the start time and the version** — run `date -u +%Y-%m-%dT%H:%M:%SZ` on its own and keep it as `started_at`, and keep the `version` of `${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json`. When a `date` call is denied or fails, run `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/result_name.py now` on its own and use its output as that time. The result file needs both.
+0. **Read the start time and the version** — run `date -u +%Y-%m-%dT%H:%M:%SZ` on its own and keep it as `started_at`, and keep the `version` of `${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json`. When a `date` call is denied or fails, run `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/result_name.py now` on its own and use its output as that time. The result file needs both.
 
 1. **Load brand artifacts** — read `brand-identity.json` and `messaging-architecture.json`. If either is missing, ask user to run `/gtm:marketing:brand` first or provide a product description to scaffold minimal brand context.
 

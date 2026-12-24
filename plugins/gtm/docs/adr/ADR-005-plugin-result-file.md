@@ -4,6 +4,7 @@
 **Date:** 2026-11-01
 **Updated:** 2026-11-05 (port to this marketplace)
 **Updated:** 2026-11-07 (STORY-146: the 3 routes are skills, and "publishes nothing" holds by the skill text and `disallowed-tools`)
+**Updated:** 2026-12-24 (PLAN-STORY-1384: the form of the script command)
 **Plugin:** gtm
 
 ---
@@ -33,7 +34,7 @@ Four facts shaped the decision:
 
 5. **A runner publishes nothing.** The `allowed-tools` of a runner skill hold no Canva, Notion and Slack tool that creates or posts, and its `disallowed-tools` name the 4 publishing tools. Each runner skips those steps. The text of the skill and the live check of STORY-146 back this up, because a skill that runs in the session of a coach cannot be sure that the removal of a tool lasts. The read-only tools stay: `ahrefs` for launch, and `google-analytics` and `hubspot` for funnel. A server is optional. When it is missing, the step uses its fallback.
 
-6. **The scripts run with `uv`.** A runner skill and a command call `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/result_name.py` for the file name and the time. The `allowed-tools` of a runner skill name that one script. The text of each file says to run only the scripts of this plugin, one for each `Bash` call, with no inline code. No agent has `Bash`: the runner skill, in the main conversation, follows the shell steps of the `## Result file` section.
+6. **The scripts run with `uv`.** A runner skill and a command call `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/result_name.py` for the file name and the time. The `allowed-tools` of a runner skill name that one script. The text of each file says to run only the scripts of this plugin, one for each `Bash` call, with no inline code. No agent has `Bash`: the runner skill, in the main conversation, follows the shell steps of the `## Result file` section.
 
 ## Consequences
 

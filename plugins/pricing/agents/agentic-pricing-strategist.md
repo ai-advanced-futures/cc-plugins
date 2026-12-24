@@ -48,7 +48,7 @@ You run as a subagent and cannot ask the person. Take each answer from the dispa
     - **N.3 Call the matrix script** with the class slug (or `None`) and the ratio (or `None`):
 
         ```bash
-        uv run "${CLAUDE_PLUGIN_ROOT}/scripts/bounded_safety_check.py" perplexity-class 4.0
+        uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/scripts/bounded_safety_check.py" perplexity-class 4.0
         ```
 
         When the call is refused, exits with a code that is not 0, or prints no result, stop and report a gap that names the call and its message; a made-up output would look like a real result.
@@ -67,7 +67,7 @@ You run as a subagent and cannot ask the person. Take each answer from the dispa
 3c. **Telemetry-enriched archetype baseline (sub-spec 4c)** — if the dispatch fields hold an `archetype_baseline_telemetry_path`, or a `.aiml/archetype-baseline-telemetry.json` file exists at the engagement root, load it. It overrides the inferred baseline of the 3 inferred-cost archetypes. This is how the `inferred_v1_4_0 → telemetry_v1_4_1` provenance changes at run time. Run the script by its path with one JSON object of arguments:
 
     ```bash
-    uv run "${CLAUDE_PLUGIN_ROOT}/scripts/telemetry_effective_cost.py" '{"archetype": "<archetype>", "headline_price": <hp>, "p75": <p75>, "p95": <p95>, "present_amplifiers": [...], "telemetry_path": "<archetype_baseline_telemetry_path>"}'
+    uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/scripts/telemetry_effective_cost.py" '{"archetype": "<archetype>", "headline_price": <hp>, "p75": <p75>, "p95": <p95>, "present_amplifiers": [...], "telemetry_path": "<archetype_baseline_telemetry_path>"}'
     ```
 
     Before you build the command, test each value for a `'`, and write each `'` as `'\''`, because a `'` ends the quotes and the shell runs the rest of the value.

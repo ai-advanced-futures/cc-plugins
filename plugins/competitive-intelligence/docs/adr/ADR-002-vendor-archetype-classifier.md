@@ -2,7 +2,7 @@
 
 **Status:** Accepted
 **Date:** 2026-06-01
-**Plugin:** competitive-intelligence 1.2.0 (amended 1.7.0)
+**Plugin:** competitive-intelligence 1.2.0 (amended 1.7.0; section 4 amended 2026-12-24, PLAN-STORY-1384)
 
 ---
 
@@ -72,7 +72,7 @@ The emitter writes its result to `.competitive-intelligence/vendor-archetype-han
 (the `_OUT_SUBDIR` and `_HANDOFF` constants in `vendor_archetype_emitter.py`). The path
 is fixed, so the skill `vendor-archetype-classify` always knows where to read the
 `state`. The skill runs the emitter with
-`uv run ${CLAUDE_PLUGIN_ROOT}/scripts/vendor_archetype_emitter.py`. The script lists its
+`uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/vendor_archetype_emitter.py`. The script lists its
 package in a PEP 723 block, so `uv` installs the package when the script starts.
 
 ### 5. `audience: mixed` = routing metadata + field-level filtering (no stored customer summary)

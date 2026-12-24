@@ -1,7 +1,7 @@
 ---
 description: Answers a question about the competitors of a market from the competitive-intelligence graph - which competitors a market has, what a run found, which evidence supports a finding - and follows links into the other graphs. Use for "/competitive-intelligence:ask" and "who are the competitors of X".
 argument-hint: "<question>"
-allowed-tools: Read, Grep, Glob, Skill(knowledge:ask), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/ci_graph.py pages *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/ci_graph.py results *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/ci_graph.py view *), Bash(uv run "${CLAUDE_PLUGIN_ROOT}/scripts/ci_graph.py" pages *), Bash(uv run "${CLAUDE_PLUGIN_ROOT}/scripts/ci_graph.py" results *), Bash(uv run "${CLAUDE_PLUGIN_ROOT}/scripts/ci_graph.py" view *), Bash(git rev-parse --show-toplevel)
+allowed-tools: Read, Grep, Glob, Skill(knowledge:ask), Bash(uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/ci_graph.py pages *), Bash(uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/ci_graph.py results *), Bash(uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/ci_graph.py view *), Bash(uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/scripts/ci_graph.py" pages *), Bash(uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/scripts/ci_graph.py" results *), Bash(uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/scripts/ci_graph.py" view *), Bash(git rev-parse --show-toplevel)
 ---
 
 # Ask the competitive intelligence
@@ -36,11 +36,11 @@ Use only the check that fits the question. Read the selected pages to verify the
 
 | Question | Command |
 |---|---|
-| Which competitors does market X have? | `uv run "${CLAUDE_PLUGIN_ROOT}/scripts/ci_graph.py" pages Competitor --root '<git root>'`. Keep each page whose `market` is the page of X. |
-| What did the latest run find? | `uv run "${CLAUDE_PLUGIN_ROOT}/scripts/ci_graph.py" results --latest --root '<git root>'`. |
+| Which competitors does market X have? | `uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/scripts/ci_graph.py" pages Competitor --root '<git root>'`. Keep each page whose `market` is the page of X. |
+| What did the latest run find? | `uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/scripts/ci_graph.py" results --latest --root '<git root>'`. |
 | What does the evidence say about competitor X? | `grep -F '/competitors/<ID>.md' '<git root>/<dir>/links.tsv'`. Keep the rows whose target is that page and whose source is in `/findings/` (type Finding). Read each source page. |
-| What are the strengths and weaknesses of competitor X? | `uv run "${CLAUDE_PLUGIN_ROOT}/scripts/ci_graph.py" pages SwotItem --root '<git root>'`. Keep each page whose `competitor` is the page of X. |
-| What did a run say, as the file it made? | `uv run "${CLAUDE_PLUGIN_ROOT}/scripts/ci_graph.py" view <RUN ID> <file name> --root '<git root>'`. |
+| What are the strengths and weaknesses of competitor X? | `uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/scripts/ci_graph.py" pages SwotItem --root '<git root>'`. Keep each page whose `competitor` is the page of X. |
+| What did a run say, as the file it made? | `uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/scripts/ci_graph.py" view <RUN ID> <file name> --root '<git root>'`. |
 
 ## Answer
 

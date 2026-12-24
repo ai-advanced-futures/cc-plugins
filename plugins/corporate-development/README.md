@@ -209,8 +209,8 @@ C4Container
 The scripts run the engine with the full input in one JSON file. The input of a script is 1 flat object with the fields of all phases and no `phase_N` key. It is not the shape of `pipeline_inputs.json`. To make it from a `pipeline_inputs.json`, take the object of `phase_0` with no `company_name`, and add the objects of `phase_1` to `phase_6` to it. The engine then reads the `company_name` of the target. The scripts need `uv`:
 
 ```bash
-uv run ${CLAUDE_PLUGIN_ROOT}/scripts/run_pipeline.py <input_file.json>
-uv run ${CLAUDE_PLUGIN_ROOT}/scripts/run_investigation.py <input_file.json>
+uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/run_pipeline.py <input_file.json>
+uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/run_investigation.py <input_file.json>
 ```
 
 Each script prints the `PipelineResult.to_summary()` JSON. The two scripts call the same engine function, and `uv` installs `pydantic` and `pandas` for them. The slash commands do not call the scripts.

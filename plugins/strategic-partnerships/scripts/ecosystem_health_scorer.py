@@ -7,7 +7,7 @@ ecosystem_health_scorer.py — Jansen's 5-dimension ecosystem health model.
 
 Used in the discover phase to assess partner ecosystem viability.
 
-Run: uv run ${CLAUDE_PLUGIN_ROOT}/scripts/ecosystem_health_scorer.py <scores.json> [--out FILE]
+Run: uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/ecosystem_health_scorer.py <scores.json> [--out FILE]
 The file holds an object with the 5 dimensions. The script prints the result.
 
 Formula: (sum of dimension scores / 5) × 4
@@ -98,4 +98,7 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the import writes no cache file into the plugin folder
+    import caller_folder
+    caller_folder.enter()
     sys.exit(main())

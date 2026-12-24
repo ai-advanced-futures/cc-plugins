@@ -21,7 +21,7 @@ The runs of the plugin are saved as pages in `docs/jtbd/`. `jtbd_graph.py` is th
 - `write-run --result-file F [--session-dir D] [--by ACTOR]` writes all pages of one run. It runs `init` first when the project has no graph. It prints one JSON object with the path of each page.
 - `results (--run KEY | --run-id R | --latest) [--command C] [--case C]` prints the `Result` pages of one run in the shape of a result file.
 - `pages TYPE [--run KEY]` prints the pages of one type.
-- Exit code 0 means done, 1 means a data error or a failed check, and 2 means wrong input.
+- Exit code 0 means done, 1 means a data error or a failed check, and 2 means wrong input or an unknown caller folder.
 - `gen-schema.sh` makes `schema/jtbd.schema.json` and `schema/jtbd.slots.json` from `schema/jtbd.yaml`. Run it after each change of the schema.
 - `verify-run KEY --by ACTOR` sets `status: stable` and one `verified` entry on a `Run` page and on each page of the run.
 - `probe-plugin.sh` and `claude_md_router.py` are copies of the files in `plugins/system-design/scripts`. Each copy must stay the same, byte for byte. A test of the `knowledge` plugin compares the copies. Change all copies together.

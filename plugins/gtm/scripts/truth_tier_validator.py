@@ -5,7 +5,7 @@
 """Score the claims of one integrity audit.
 
 Run it by its path. It puts its own plugin folder on sys.path, never the cwd:
-    uv run "${CLAUDE_PLUGIN_ROOT}/scripts/truth_tier_validator.py" --root <project> --agent <agent>
+    uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/scripts/truth_tier_validator.py" --root <project> --agent <agent>
 
 It reads .gtm/audit/<agent>-integrity.json, which holds a list `claims`. It adds
 `integrity_score`, `total_claims`, `tier5_blocked`, `by_tier`, `floor_breached`,
@@ -37,8 +37,11 @@ from enum import Enum
 from pathlib import Path
 from typing import Any
 
-if __package__ in (None, ""):  # run by path: uv run "<plugin root>/scripts/<file>.py"
+if __package__ in (None, ""):  # run by path: uv run --quiet --directory "<plugin root>" "<plugin root>/scripts/<file>.py"
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # its own package, never the cwd
+
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the imports write no cache file into the plugin folder
 
 from scripts.gtm_constants import INTEGRITY_AGENTS, INTEGRITY_FLOOR, INTEGRITY_TARGET  # noqa: E402
 from scripts.integrity_manifest import AGENT_MANIFESTS  # noqa: E402
@@ -337,4 +340,6 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
+    import caller_folder
+    caller_folder.enter()
     sys.exit(main(sys.argv[1:]))

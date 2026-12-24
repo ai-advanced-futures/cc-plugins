@@ -5,7 +5,7 @@
 # ///
 """Read the jtbd graph and the competitive-intelligence graph for pricing.
 
-usage: uv run "${CLAUDE_PLUGIN_ROOT}/scripts/brain_read.py" <operation> --root <git root> [options]
+usage: uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/scripts/brain_read.py" <operation> --root <git root> [options]
 
 Operations:
   wtp       the willingness-to-pay results of the newest jtbd run that holds any.
@@ -497,4 +497,6 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    import caller_folder
+    caller_folder.enter()
     sys.exit(main(sys.argv[1:]))

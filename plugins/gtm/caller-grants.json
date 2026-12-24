@@ -2,8 +2,8 @@
   "schema": "plugin-caller-grants/1",
   "plugin": "gtm",
   "grants": [
-    "Bash(uv run <plugin root>/scripts/result_name.py*)",
-    "Bash(uv run \"<plugin root>/scripts/result_name.py*)",
+    "Bash(uv run --quiet --directory <plugin root> <plugin root>/scripts/result_name.py*)",
+    "Bash(uv run --quiet --directory \"<plugin root>\" \"<plugin root>/scripts/result_name.py*)",
     "Edit(/.gtm/**)",
     "Read(/<plugin root>/**)",
     "Read(/<answers path>)",

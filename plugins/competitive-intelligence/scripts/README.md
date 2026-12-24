@@ -12,8 +12,8 @@ Two scripts have a command line. A skill or an agent runs them with `uv`. Each s
 | `vendor_archetype_emitter.py` | Classifies one vendor and writes the artifact and the handoff file. | `jsonschema` |
 
 ```bash
-uv run ${CLAUDE_PLUGIN_ROOT}/scripts/result_name.py now
-uv run ${CLAUDE_PLUGIN_ROOT}/scripts/vendor_archetype_emitter.py --input .competitive-intelligence/vendor-archetype-input.json --output-dir .
+uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/result_name.py now
+uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/vendor_archetype_emitter.py --input .competitive-intelligence/vendor-archetype-input.json --output-dir .
 ```
 
 ## Library modules

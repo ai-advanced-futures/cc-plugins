@@ -5,7 +5,7 @@
 """Entry point: run M&A pipeline (Phase 0–6) using PipelineOrchestrator.
 
 Usage:
-    uv run ${CLAUDE_PLUGIN_ROOT}/scripts/run_investigation.py <input_file.json>
+    uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/run_investigation.py <input_file.json>
 
 Input: JSON file with all phase inputs.
 Output: PipelineResult.to_summary() printed as JSON to stdout.
@@ -18,14 +18,21 @@ import json
 import sys
 from pathlib import Path
 
+# These 2 packages come before the stop of the cache files, so uv keeps their cache files and the next start is faster.
+import pandas  # noqa: F401
+import pydantic  # noqa: F401
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the imports write no cache file into the plugin folder
 
 from corporate_development.main import run_pipeline  # noqa: E402
 
 
 def main() -> None:
     if len(sys.argv) < 2:
-        print("Usage: uv run ${CLAUDE_PLUGIN_ROOT}/scripts/run_investigation.py <input_file.json>", file=sys.stderr)
+        print("Usage: uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/run_investigation.py <input_file.json>", file=sys.stderr)
         sys.exit(1)
 
     try:
@@ -44,4 +51,6 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    import caller_folder
+    caller_folder.enter()
     main()

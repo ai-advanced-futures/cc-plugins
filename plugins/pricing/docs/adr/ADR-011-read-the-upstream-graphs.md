@@ -1,7 +1,7 @@
 # ADR-011: Read the upstream graphs
 
 **Status:** Accepted
-**Date:** 2026-11-06
+**Date:** 2026-11-06. Amended 2026-12-24 (PLAN-STORY-1384: the form of the `uv` command in decision 3).
 **Decides:** how `pricing` reads the data of `jtbd-market-discovery` and `competitive-intelligence`
 **Related:** ADR-010 (the plugin result file)
 
@@ -17,7 +17,7 @@
 
 2. **The script reads through the save script of the writer.** It finds the plugin with `scripts/probe-plugin.sh` (a byte copy of the file in the other plugins), runs `jtbd_graph.py` or `ci_graph.py` with `--root <git root>`, and reads the JSON that it prints. It reads no page file. It starts the probe from the folder of the `pricing` plugin and gives it that folder as the project folder, so a planted module in the project does not run, and the probe skips the candidate `<project>/.claude/plugins/<name>`: the save script of a project that was just opened never runs with no prompt. So a writer plugin that is installed only in `<project>/.claude/plugins/<name>` is not found: the reader gives `no-plugin`. Pricing finds a writer plugin as a sibling folder, in the home install, or in the plugin cache.
 
-3. **The interpreter.** `PRICING_GRAPH_PYTHON` first, then `uv run --quiet`, then `python3`. `status` adds `--offline`, so the session-start hook never fetches a package.
+3. **The interpreter.** `PRICING_GRAPH_PYTHON` first, then `uv run --quiet --directory <plugin folder of the save script>`, then `python3`. `status` adds `--offline`, so the session-start hook never fetches a package.
 
 4. **No graph is a plain message.** Each operation prints `found: false`, a `cause` word and a `why` text, and exits 0. The prompt shows the `why` and goes on with no input (Path B, or no moat context).
 

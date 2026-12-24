@@ -56,7 +56,7 @@ Check dispatch context for `automated: true` before proceeding.
 
 Check for upstream data first:
 - If `.pricing/audit-data.json` exists -> import feature list and any prior classifications
-- When `pricing:price` runs this skill, take jtbd data only from what its price gate accepted, and none when the gate accepted nothing. In a standalone run, run `uv run "${CLAUDE_PLUGIN_ROOT}/scripts/brain_read.py" outcomes --root <git root>` on its own. When `found` is `true`, import the opportunity scores as classification signal. When `found` is `false`, show its `why` and go on.
+- When `pricing:price` runs this skill, take jtbd data only from what its price gate accepted, and none when the gate accepted nothing. In a standalone run, run `uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/scripts/brain_read.py" outcomes --root <git root>` on its own. When `found` is `true`, import the opportunity scores as classification signal. When `found` is `false`, show its `why` and go on.
 
 If upstream data found, present it:
 

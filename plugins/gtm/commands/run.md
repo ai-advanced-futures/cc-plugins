@@ -1,6 +1,6 @@
 ---
 description: Full GTM build — asks your role, stage and goal, runs all agents in sequence, produces complete GTM package
-allowed-tools: ["Read(*)", "Write(*)", "Edit(*)", "Agent", "Glob(*)", "Grep(*)", "AskUserQuestion", "Skill", "Bash(git rev-parse *)", "Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/plugin_integrator.py *)", "Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/truth_tier_validator.py *)", "Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/output_check.py *)"]
+allowed-tools: ["Read(*)", "Write(*)", "Edit(*)", "Agent", "Glob(*)", "Grep(*)", "AskUserQuestion", "Skill", "Bash(git rev-parse *)", "Bash(uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/plugin_integrator.py *)", "Bash(uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/truth_tier_validator.py *)", "Bash(uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/output_check.py *)"]
 ---
 
 # /gtm:run
@@ -43,7 +43,7 @@ A flag answers its question. Skip that question, because the person already answ
 
 5. **Find the plugin outputs** — run `git rev-parse --show-toplevel` on its own. Its output is `<project>`. Then run this command on its own, with nothing before or after it (no `cd`, no `;`, no `echo $?`):
 
-   `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/plugin_integrator.py --root '<project>' --out '<project>/.gtm/plugin-outputs.json'`
+   `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/plugin_integrator.py --root '<project>' --out '<project>/.gtm/plugin-outputs.json'`
 
    Keep the single quotes, and write each `'` in the path as `'\''`. The script writes one JSON object to the file (each key is a plugin, and each value is a list of paths) and prints one line. If it fails, say so in the final summary, give the orchestrator no `plugin_outputs_path`, and go on.
 
@@ -104,7 +104,7 @@ Wave 0 — knowledge and codebase (if applicable):
 INTEGRITY PASS of <agent> (brand | marketing | sales | funnel), 3 steps:
   1. Agent call to integrity-agent with this prompt: {"target_agent": "<agent>", "phase": "audit"}
   2. Run this command alone, with nothing before or after it (no cd, no ;, no echo $?):
-       uv run ${CLAUDE_PLUGIN_ROOT}/scripts/truth_tier_validator.py --root '<project>' --agent <agent>
+       uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/truth_tier_validator.py --root '<project>' --agent <agent>
      (<project> is the git root. Keep the single quotes, and write each ' in the path as '\''.) The script writes integrity_score and band into
      .gtm/audit/<agent>-integrity.json and prints 1 line. The Bash tool shows "Exit code <n>" for an exit
      that is not 0. With no such line, the exit is 0.
@@ -129,7 +129,7 @@ INTEGRITY PASS of <agent> (brand | marketing | sales | funnel), 3 steps:
 
 SCHEMA CHECK: after each integrity pass whose flag is true, and 1 time at Final:
   → Run this command alone, with nothing before or after it (no cd, no ;, no echo $?):
-    uv run ${CLAUDE_PLUGIN_ROOT}/scripts/output_check.py --root '<project>' --agent <agent>
+    uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/output_check.py --root '<project>' --agent <agent>
     (<project> as in step 5; at Final, --context in place of --agent <agent>).
     The Bash tool shows "Exit code <n>" for an exit that is not 0. With no such line, the exit is 0.
   → Exit 0: go on.

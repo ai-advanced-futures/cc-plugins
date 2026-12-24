@@ -208,8 +208,8 @@ A plugin run of this plugin gets no permission from its own tools list. The sess
 
 <!-- caller-grants:start -->
 ```
-Bash(uv run <plugin root>/scripts/result_name.py*)
-Bash(uv run "<plugin root>/scripts/result_name.py*)
+Bash(uv run --quiet --directory <plugin root> <plugin root>/scripts/result_name.py*)
+Bash(uv run --quiet --directory "<plugin root>" "<plugin root>/scripts/result_name.py*)
 Edit(/.gtm/**)
 Read(/<plugin root>/**)
 Read(/<answers path>)

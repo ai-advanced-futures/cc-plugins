@@ -5,8 +5,8 @@
 """Check the JSON outputs of one integrity pass against their schemas.
 
 Run it by its path. It puts its own plugin folder on sys.path, never the cwd:
-    uv run "${CLAUDE_PLUGIN_ROOT}/scripts/output_check.py" --root <project> --agent brand|marketing|sales|funnel
-    uv run "${CLAUDE_PLUGIN_ROOT}/scripts/output_check.py" --root <project> --context
+    uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/scripts/output_check.py" --root <project> --agent brand|marketing|sales|funnel
+    uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/scripts/output_check.py" --root <project> --context
 
 `--agent` checks the files of gtm-output/ that the pass of that agent wrote (the funnel pass
 also checks consolidated-audit.json). `--context` checks gtm-context.json. The schema of
@@ -20,6 +20,7 @@ Exit 0: no schema error. Exit 1: 1 or more schema errors, with that last line.
 Exit 2: any other failure (a file that is absent, cannot be read or is not JSON, an
 exception, a bad argument). It prints 1 line `output_check.py: <the error>` for each
 failure, after the error lines of the files that it could check, and no last line.
+Exit 2 also for an unknown caller folder, with 1 line on standard error.
 """
 from __future__ import annotations
 
@@ -29,8 +30,11 @@ import sys
 from pathlib import Path
 from typing import Any
 
-if __package__ in (None, ""):  # run by path: uv run "<plugin root>/scripts/<file>.py"
+if __package__ in (None, ""):  # run by path: uv run --quiet --directory "<plugin root>" "<plugin root>/scripts/<file>.py"
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # its own package, never the cwd
+
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the imports write no cache file into the plugin folder
 
 from jsonschema.validators import validator_for  # noqa: E402
 
@@ -86,4 +90,6 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
+    import caller_folder
+    caller_folder.enter(2)
     sys.exit(main(sys.argv[1:]))

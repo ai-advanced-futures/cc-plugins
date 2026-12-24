@@ -2,7 +2,7 @@
 name: pattern-selection-agentic
 description: Take a value-metric-tree-walk diagnosis, filter pattern_catalogue by ACV band, and recommend a pattern bundle — produces pattern-selection.json with customer_facing_name for each selected pattern.
 model: sonnet
-allowed-tools: AskUserQuestion, Bash(uv run "${CLAUDE_PLUGIN_ROOT}/scripts/pattern_selection.py" *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/pattern_selection.py *), Edit(/.pricing/**)
+allowed-tools: AskUserQuestion, Bash(uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/scripts/pattern_selection.py" *), Bash(uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/pattern_selection.py *), Edit(/.pricing/**)
 audience: mixed
 ---
 
@@ -10,7 +10,7 @@ audience: mixed
 
 > Based on JustKeenAI Agentic Pricing Framework v2.1 (2026-05-13). See ${CLAUDE_PLUGIN_ROOT}/ATTRIBUTION.md.
 
-Run only the script of this skill, as `uv run "${CLAUDE_PLUGIN_ROOT}/scripts/pattern_selection.py" ...`, one command per Bash call. Never run inline code in any language (`python3 -c`, `python3 -`, a heredoc), never write a script of your own and run it, and write every file with the Write tool, never with a shell command, because the Bash grant covers only that script. Do not read a file of the plugin, because this page holds each rule and the script holds the library and the schema.
+Run only the script of this skill, as `uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/scripts/pattern_selection.py" ...`, one command per Bash call. Never run inline code in any language (`python3 -c`, `python3 -`, a heredoc), never write a script of your own and run it, and write every file with the Write tool, never with a shell command, because the Bash grant covers only that script. Do not read a file of the plugin, because this page holds each rule and the script holds the library and the schema.
 
 ## Mode Detection
 
@@ -31,7 +31,7 @@ Take the value-metric-tree-walk output (terminal node + recommended_pattern_ids)
 2. **Filter pattern_catalogue** — print the catalogue rows of the recommended patterns. Give each `pattern_id` of the bundle as one argument:
 
    ```bash
-   uv run "${CLAUDE_PLUGIN_ROOT}/scripts/pattern_selection.py" --catalogue P4 P9 P15
+   uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/scripts/pattern_selection.py" --catalogue P4 P9 P15
    ```
 
    The script reads `PATTERNS[pattern_id]` from `pricing.lib.pattern_catalogue` and prints one line `<pattern_id>|<acv_band>|<audience_default>|<name>` for each pattern. With no pattern id, it prints each pattern of the catalogue. Reject each pattern whose `acv_band` is incompatible with the portco's ACV (`any` is compatible with each ACV).
@@ -59,7 +59,7 @@ Take the value-metric-tree-walk output (terminal node + recommended_pattern_ids)
 6. **Emit JSON** — run this command one time:
 
    ```bash
-   uv run "${CLAUDE_PLUGIN_ROOT}/scripts/pattern_selection.py" --input .pricing/pattern-selection-input.json --out .pricing/pattern-selection.json
+   uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/scripts/pattern_selection.py" --input .pricing/pattern-selection-input.json --out .pricing/pattern-selection.json
    ```
 
    The script takes `acv_band` of each pattern from the catalogue. It checks the result against the Charter schema `pattern-selection.schema.json` and writes `.pricing/pattern-selection.json` with `selected_patterns: [{pattern_id, acv_band, rationale}]`, `customer_facing_name` and `dependencies`. It prints `selected=<ids> name=<customer_facing_name>`, then the `engagement_id`, then `wrote <file>`. On exit code 1, it prints one line that names the error and writes no file: correct the input file and run the command again. Do not write the selection file yourself, because only the script checks it against the schema.

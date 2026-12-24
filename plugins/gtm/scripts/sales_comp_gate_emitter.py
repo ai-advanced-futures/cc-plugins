@@ -5,7 +5,7 @@
 """CLI emitter for the sales-comp-precondition-gate file.
 
 Run it by its path. It puts its own plugin folder on sys.path, never the cwd:
-    uv run "${CLAUDE_PLUGIN_ROOT}/scripts/sales_comp_gate_emitter.py" \
+    uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/scripts/sales_comp_gate_emitter.py" \
         --input <gate-input.json> --output-dir "${CLAUDE_PROJECT_DIR:-.}"
 
 Two-phase exit codes: 1 = input/validation error, 2 = write error.
@@ -19,8 +19,11 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-if __package__ in (None, ""):  # run by path: uv run "<plugin root>/scripts/<file>.py"
+if __package__ in (None, ""):  # run by path: uv run --quiet --directory "<plugin root>" "<plugin root>/scripts/<file>.py"
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # its own package, never the cwd
+
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the imports write no cache file into the plugin folder
 
 from jsonschema import Draft7Validator  # noqa: E402
 from jsonschema.exceptions import ValidationError  # noqa: E402
@@ -94,4 +97,7 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
+    sys.path.append(str(Path(__file__).resolve().parent))  # a start with python -m does not look in this folder
+    import caller_folder
+    caller_folder.enter()
     raise SystemExit(main())

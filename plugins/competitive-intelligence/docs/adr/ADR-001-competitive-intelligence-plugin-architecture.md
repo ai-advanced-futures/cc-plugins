@@ -198,7 +198,7 @@ Python scripts do the deterministic operations. LLM agents do the reasoning.
 
 ### Decision 8: Script Calls With uv (1.7.0)
 
-A skill or an agent runs a plugin script as `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/<file>.py <args>`. Each of the two scripts that a prompt runs starts with a PEP 723 block that lists `requires-python` and its packages, so `uv` installs the packages when the script starts. The other modules of `scripts/` are a library with tests. No prompt runs them. The agent text holds the thresholds of `confidence_scoring.py`.
+A skill or an agent runs a plugin script as `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/<file>.py <args>`. Each of the two scripts that a prompt runs starts with a PEP 723 block that lists `requires-python` and its packages, so `uv` installs the packages when the script starts. The other modules of `scripts/` are a library with tests. No prompt runs them. The agent text holds the thresholds of `confidence_scoring.py`.
 
 ---
 
@@ -260,3 +260,4 @@ We applied `thinktank:debate` to this question: *"Is this architecture as simple
 | 2026-06-11 | Accepted | 1.3.0 (F74) — Decision 1 amended: synthesizer sonnet → opus (role-tier rule for the synthesis role); all other agents remain sonnet |
 | 2026-06-12 | Accepted | 1.5.0 (F67) — Decision 6 trigger taxonomy aligned to canonical prose values + optional analysis_mode (ADR-003) |
 | 2026-11-05 | Accepted | 1.7.0 (port) — Decision 1: the coordinator is the skill `competitive-intelligence`; Decision 2: the lens executor reads each lens skill; Decision 6: only skills ask questions, and agents take answers from dispatch fields; Decision 8: script calls with `uv run` |
+| 2026-12-24 | Accepted | Decision 8 amended: the form of the script command (PLAN-STORY-1384) |

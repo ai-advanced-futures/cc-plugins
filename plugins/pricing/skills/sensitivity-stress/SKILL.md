@@ -2,7 +2,7 @@
 name: sensitivity-stress
 description: Apply the S1-S5 sensitivity matrix stress test to a portco's pricing model + composite cost amplifier — produces sensitivity-stress.json feeding product-finance cost-coverage-readout. Internal-only diagnostic.
 model: sonnet
-allowed-tools: AskUserQuestion, Bash(uv run "${CLAUDE_PLUGIN_ROOT}/scripts/sensitivity_stress.py" *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/sensitivity_stress.py *), Edit(/.pricing/**)
+allowed-tools: AskUserQuestion, Bash(uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/scripts/sensitivity_stress.py" *), Bash(uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/sensitivity_stress.py *), Edit(/.pricing/**)
 audience: internal
 ---
 
@@ -10,7 +10,7 @@ audience: internal
 
 > Based on JustKeenAI Agentic Pricing Framework v2.1 (2026-05-13). See ${CLAUDE_PLUGIN_ROOT}/ATTRIBUTION.md.
 
-Run only the script of this skill, as `uv run "${CLAUDE_PLUGIN_ROOT}/scripts/sensitivity_stress.py" ...`, one command per Bash call. Never run inline code in any language (`python3 -c`, `python3 -`, a heredoc), never write a script of your own and run it, and write every file with the Write tool, never with a shell command, because the Bash grant covers only that script. Do not read a file of the plugin, because this page holds each rule and the script holds the library.
+Run only the script of this skill, as `uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/scripts/sensitivity_stress.py" ...`, one command per Bash call. Never run inline code in any language (`python3 -c`, `python3 -`, a heredoc), never write a script of your own and run it, and write every file with the Write tool, never with a shell command, because the Bash grant covers only that script. Do not read a file of the plugin, because this page holds each rule and the script holds the library.
 
 ## Mode Detection
 
@@ -43,7 +43,7 @@ Apply framework Table §3.3's 5-scenario stress matrix (S1 base, S2 inference +5
 3. **Stress and emit JSON** — run this command one time:
 
    ```bash
-   uv run "${CLAUDE_PLUGIN_ROOT}/scripts/sensitivity_stress.py" --input .pricing/sensitivity-stress-input.json --out .pricing/sensitivity-stress.json
+   uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/scripts/sensitivity_stress.py" --input .pricing/sensitivity-stress-input.json --out .pricing/sensitivity-stress.json
    ```
 
    The script calls `pricing.lib.sensitivity_matrix.compute_sensitivity(archetype, pricing_model, composite_amplifier)` and writes `.pricing/sensitivity-stress.json` with full S1S5Result + per-scenario narrative_md. It prints `s1=<m> s2=<m> s3=<m> s4=<m> s5=<m> baseline=<b> source=<s>` (effective margin % per scenario), then `wrote <file>`. On exit code 1, it prints one line that names the field with the error and writes no file: correct the input file and run the command again. Do not write the stress file yourself, because only the script calls the library.

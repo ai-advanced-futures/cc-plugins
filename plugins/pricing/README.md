@@ -51,7 +51,7 @@ An agent runs as a subagent. It cannot ask the person. It takes each answer from
 | `new-offering-pricer` | `offering`; for Path B also `bargain_price` and `expensive_price`; for an `autonomous` offering also `hours_per_task`, `hourly_cost` and `wtp_max`; for a `fully_agentic` offering also `annual_salary`, `automation_rate` and `wtp_max`, and with an `automation_rate` below 0.8 also `hours_per_task` and `hourly_cost` |
 | `pricing-auditor` | `feature_list` |
 
-A dispatch with no `plugin-run` block can give `jtbd_result`: the path of the jtbd result to use, a file under `.pricing/`. The caller writes it with `uv run "${CLAUDE_PLUGIN_ROOT}/scripts/brain_read.py" wtp --root <git root> --out <run folder>/upstream`.
+A dispatch with no `plugin-run` block can give `jtbd_result`: the path of the jtbd result to use, a file under `.pricing/`. The caller writes it with `uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/scripts/brain_read.py" wtp --root <git root> --out <run folder>/upstream`.
 
 The file has this shape:
 
@@ -116,7 +116,7 @@ When `automation_rate` is below the threshold, the result is reclassified to Aut
 The calculations run in `scripts/pricing_calculator.py`. The skill runs it with `uv run`:
 
 ```bash
-uv run "${CLAUDE_PLUGIN_ROOT}/scripts/pricing_calculator.py" <function> '<JSON object of arguments>'
+uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/scripts/pricing_calculator.py" <function> '<JSON object of arguments>'
 ```
 
 Write each `'` in a value as `'\''`.
@@ -198,12 +198,12 @@ A plugin run of this plugin gets no permission from its own tools list. The sess
 
 <!-- caller-grants:start -->
 ```
-Bash(uv run <plugin root>/scripts/brain_read.py*)
-Bash(uv run "<plugin root>/scripts/brain_read.py*)
-Bash(uv run <plugin root>/scripts/pricing_calculator.py*)
-Bash(uv run "<plugin root>/scripts/pricing_calculator.py*)
-Bash(uv run <plugin root>/scripts/result_name.py*)
-Bash(uv run "<plugin root>/scripts/result_name.py*)
+Bash(uv run --quiet --directory <plugin root> <plugin root>/scripts/brain_read.py*)
+Bash(uv run --quiet --directory "<plugin root>" "<plugin root>/scripts/brain_read.py*)
+Bash(uv run --quiet --directory <plugin root> <plugin root>/scripts/pricing_calculator.py*)
+Bash(uv run --quiet --directory "<plugin root>" "<plugin root>/scripts/pricing_calculator.py*)
+Bash(uv run --quiet --directory <plugin root> <plugin root>/scripts/result_name.py*)
+Bash(uv run --quiet --directory "<plugin root>" "<plugin root>/scripts/result_name.py*)
 Edit(/.pricing/**)
 Read(/<plugin root>/**)
 Read(/<answers path>)
@@ -224,10 +224,10 @@ Skill(pricing:pattern-selection-agentic)
 Skill(pricing:pattern-selection-agentic *)
 Skill(pricing:sensitivity-stress)
 Skill(pricing:sensitivity-stress *)
-Bash(uv run <plugin root>/scripts/bounded_safety_check.py*)
-Bash(uv run "<plugin root>/scripts/bounded_safety_check.py*)
-Bash(uv run <plugin root>/scripts/telemetry_effective_cost.py*)
-Bash(uv run "<plugin root>/scripts/telemetry_effective_cost.py*)
+Bash(uv run --quiet --directory <plugin root> <plugin root>/scripts/bounded_safety_check.py*)
+Bash(uv run --quiet --directory "<plugin root>" "<plugin root>/scripts/bounded_safety_check.py*)
+Bash(uv run --quiet --directory <plugin root> <plugin root>/scripts/telemetry_effective_cost.py*)
+Bash(uv run --quiet --directory "<plugin root>" "<plugin root>/scripts/telemetry_effective_cost.py*)
 Edit(/.pricing/open-questions.json)
 Edit(/.pricing/agentic-pricing-strategy.md)
 ```

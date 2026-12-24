@@ -1,7 +1,7 @@
 ---
 description: Saves the result file of a value-ip:analyze run in the value-ip graph after the person accepts it, and records the person's confirmation of its pages, through vip_graph.py, then runs both checks and reports. Use for "/value-ip:learn" and the "Learn these results?" offer after /value-ip:analyze.
 argument-hint: "[result file | RUN ID]"
-allowed-tools: Read, Skill, AskUserQuestion, Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/vip_graph.py *), Bash(git rev-parse *), Bash(gh api user *), Bash(gh issue create --repo ai-advanced-futures/cc-plugins *)
+allowed-tools: Read, Skill, AskUserQuestion, Bash(uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/vip_graph.py *), Bash(git rev-parse *), Bash(gh api user *), Bash(gh issue create --repo ai-advanced-futures/cc-plugins *)
 ---
 
 # Learn into the value-ip graph
@@ -10,11 +10,11 @@ Use `AskUserQuestion` for every question and confirmation, including approval of
 
 Run `git rev-parse --show-toplevel` on its own. Its output is `<git root>`. When that command fails, stop with: "This is not a git repository." Write that path itself in each command, and not a command or a variable, because Claude Code cannot check such a command before it runs, and it then asks the person or refuses the command.
 Run each command on its own: one command per Bash call, with no pipe (`|`), no `;` and no `&&`.
-`V` is `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/vip_graph.py --root "<git root>"`.
+`V` is `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/vip_graph.py --root "<git root>"`.
 
 ## Step 0: the guards
 
-1. Run `$V regen --check`. When it exits 2, stop with: "This repository has no value-ip graph. Run `/value-ip:setup` first." Exit 0 and exit 1 are not a stop, because Step 5 runs the checks.
+1. Run `$V regen --check`. When it exits 2 because the graph is missing, stop with: "This repository has no value-ip graph. Run `/value-ip:setup` first." Exit 0 and exit 1 are not a stop, because Step 5 runs the checks.
 2. Run `gh api user --jq .login`. The output is `<login>`. When the command fails, ask for the GitHub login through **Other** in `AskUserQuestion`. A login is safe in a command only when it matches `[A-Za-z0-9-]{1,39}`. When it does not match, stop and show it.
 
 ## Step 1: choose the work

@@ -4,6 +4,7 @@
 **Date:** 2026-06-01
 **Updated:** 2026-11-05 (port to this marketplace)
 **Updated:** 2026-11-07 (STORY-146: the gate agent has no shell tool; the skill or the caller runs the emitter)
+**Updated:** 2026-12-24 (PLAN-STORY-1384: the form of the emitter command)
 **Plugin:** gtm
 **Version introduced:** 1.4.0
 
@@ -80,7 +81,7 @@ The agent sits above the modules. It gives judgment only for the story of the fi
 
 **Context:** The gate is a skill, `sales-comp-gate-review`. The skill reads the gate agent file and follows it in the main conversation, so it can ask the person the five preconditions. A dispatched run cannot ask.
 
-**Decision:** The gate agent has the tools `Read, Write` and no shell tool. In the main conversation, the skill asks the five preconditions, writes `.gtm/sales-comp-gate-input.json`, and runs `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/sales_comp_gate_emitter.py`, which writes `.gtm/sales-comp-precondition-gate.json` and the handoff file `.gtm/sales-comp-gate-handoff.json`. The skill approves only that one script in its `allowed-tools`. In a dispatched run, the agent takes the preconditions from the dispatch fields, writes `.gtm/sales-comp-gate-input.json`, and ends with the line `INPUT: .gtm/sales-comp-gate-input.json`. The caller then runs the emitter. The `completed_skills` value of the emitter is `gtm:sales-comp-gate-review`.
+**Decision:** The gate agent has the tools `Read, Write` and no shell tool. In the main conversation, the skill asks the five preconditions, writes `.gtm/sales-comp-gate-input.json`, and runs `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/sales_comp_gate_emitter.py`, which writes `.gtm/sales-comp-precondition-gate.json` and the handoff file `.gtm/sales-comp-gate-handoff.json`. The skill approves only that one script in its `allowed-tools`. In a dispatched run, the agent takes the preconditions from the dispatch fields, writes `.gtm/sales-comp-gate-input.json`, and ends with the line `INPUT: .gtm/sales-comp-gate-input.json`. The caller then runs the emitter. The `completed_skills` value of the emitter is `gtm:sales-comp-gate-review`.
 
 **Consequence:** The handoff path is fixed and a program can read it. The gate produces a recommendation and has no side effect that is hard to undo.
 

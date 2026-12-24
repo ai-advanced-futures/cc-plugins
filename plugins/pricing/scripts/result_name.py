@@ -4,10 +4,10 @@
 # ///
 """Print the result file name for one run of an adopting command.
 
-usage: uv run ${CLAUDE_PLUGIN_ROOT}/scripts/result_name.py <finished_at> <command> <subject> [run_id]
-       uv run ${CLAUDE_PLUGIN_ROOT}/scripts/result_name.py now
-       uv run ${CLAUDE_PLUGIN_ROOT}/scripts/result_name.py run-id <value>
-       uv run ${CLAUDE_PLUGIN_ROOT}/scripts/result_name.py version
+usage: uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/result_name.py <finished_at> <command> <subject> [run_id]
+       uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/result_name.py now
+       uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/result_name.py run-id <value>
+       uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/result_name.py version
 
 The name is the one that result_file_name() of the checker
 tests/support/schemas/plugin-result/plugin_result_check.py builds. `now` prints the UTC time to the
@@ -96,4 +96,8 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the import writes no cache file into the plugin folder
+    sys.path.append(str(Path(__file__).resolve().parent))  # Python with -I does not look in this folder
+    import caller_folder
+    caller_folder.enter()
     sys.exit(main(sys.argv[1:]))

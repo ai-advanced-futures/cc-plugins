@@ -2,7 +2,7 @@
 name: cost-amplifier-diagnostic
 description: Run the 8-amplifier rule-of-thumb diagnostic — produce cost-amplifier-readout JSON for the portco engagement. Internal-only diagnostic; output feeds product-finance and architecture sub-specs.
 model: sonnet
-allowed-tools: Bash(uv run "${CLAUDE_PLUGIN_ROOT}/scripts/amplifier_readout.py" *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/amplifier_readout.py *), Edit(/.pricing/**)
+allowed-tools: Bash(uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/scripts/amplifier_readout.py" *), Bash(uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/amplifier_readout.py *), Edit(/.pricing/**)
 audience: internal
 ---
 
@@ -10,7 +10,7 @@ audience: internal
 
 > Based on JustKeenAI Agentic Pricing Framework v2.1 (2026-05-13). See ${CLAUDE_PLUGIN_ROOT}/ATTRIBUTION.md.
 
-Run only the script of this skill, as `uv run "${CLAUDE_PLUGIN_ROOT}/scripts/amplifier_readout.py" ...`, one command per Bash call. Never run inline code in any language (`python3 -c`, `python3 -`, a heredoc), never write a script of your own and run it, and write every file with the Write tool, never with a shell command, because the Bash grant covers only that script. Do not read a file of the plugin, because this page holds each rule and the script holds the library and the schema.
+Run only the script of this skill, as `uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/scripts/amplifier_readout.py" ...`, one command per Bash call. Never run inline code in any language (`python3 -c`, `python3 -`, a heredoc), never write a script of your own and run it, and write every file with the Write tool, never with a shell command, because the Bash grant covers only that script. Do not read a file of the plugin, because this page holds each rule and the script holds the library and the schema.
 
 ## Mode Detection
 
@@ -50,7 +50,7 @@ Diagnose which of the 8 framework cost amplifiers are present in the portco's ag
 3. **Compose and emit JSON** — run this command one time:
 
    ```bash
-   uv run "${CLAUDE_PLUGIN_ROOT}/scripts/amplifier_readout.py" --input .pricing/cost-amplifier-input.json --out .pricing/cost-amplifier-readout.json
+   uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/scripts/amplifier_readout.py" --input .pricing/cost-amplifier-input.json --out .pricing/cost-amplifier-readout.json
    ```
 
    The script calls `pricing.lib.amplifier_composer.compose_amplifiers()` with the readings (the closed-form LogNormal composition resolves Charter §14.1 deferred decision per ADR-002). It checks the result against the Charter schema `cost-amplifier-readout.schema.json` and writes `.pricing/cost-amplifier-readout.json` (audience: internal const). It prints `composite mean=<m> p50=<m> p75=<m> p95=<m> present=<ids>`, then the `engagement_id`, then `wrote <file>`. On exit code 1, it prints one line that names the field with the error and writes no file: correct the input file and run the command again. Do not write the readout file yourself, because only the script checks it against the schema.

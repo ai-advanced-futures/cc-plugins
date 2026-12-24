@@ -5,7 +5,7 @@
 """
 simulate_phase.py — Pre-flight simulator for strategic-partnerships phase dispatch.
 
-Run: uv run ${CLAUDE_PLUGIN_ROOT}/scripts/simulate_phase.py --phase P --session-id ID [--out FILE]
+Run: uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/simulate_phase.py --phase P --session-id ID [--out FILE]
 The script reads `.sp-tmp/<session_id>/` in the current folder. Each `<x>.md` file counts as
 the available input `<x>_output`. It prints the JSON result.
 
@@ -113,4 +113,7 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the import writes no cache file into the plugin folder
+    import caller_folder
+    caller_folder.enter()
     sys.exit(main())

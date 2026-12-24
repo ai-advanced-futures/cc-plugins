@@ -51,7 +51,7 @@ if found: import competitors → competitor moat kinds and strengths for Layer 1
 else: show why; go on with no moat comparison
 ```
 
-Run each as `uv run "${CLAUDE_PLUGIN_ROOT}/scripts/brain_read.py" <operation> --root <git root>`.
+Run each as `uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/scripts/brain_read.py" <operation> --root <git root>`.
 
 ### 3. Run `audit` Skill
 

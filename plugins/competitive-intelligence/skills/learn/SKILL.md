@@ -11,11 +11,11 @@ For unattended callers, report missing required input and return without waiting
 
 Run `git rev-parse --show-toplevel` on its own. Its output is `<git root>`. When that command fails, stop with: "This is not a git repository." Write that path itself in each command, and not a command or a variable, because Claude Code cannot check such a command before it runs, and it then asks the person or refuses the command.
 Run each command on its own: one command per Bash call, with no pipe (`|`), no `;` and no `&&`. Also, do not add an `echo` of the exit code, because the Bash tool shows the exit code of a command that fails.
-`C` is `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/ci_graph.py --root <git root>`.
+`C` is `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/ci_graph.py --root <git root>`.
 
 ## Step 0: the guard
 
-Run `$C resolve RUN-01`. When it exits 2, stop with: "This repository has no
+Run `$C resolve RUN-01`. When it exits 2 because the graph is missing, stop with: "This repository has no
 competitive-intelligence graph. Run `/competitive-intelligence:setup` first."
 
 ## Step 1: the person and the time

@@ -6,6 +6,7 @@
 **Updated:** 2026-11-05 (port to this marketplace: the run order, the optional tools)
 **Updated:** 2026-11-06 (STORY-177: the score and band come from truth_tier_validator.py; band choice holds the output)
 **Updated:** 2026-11-07 (STORY-187: an audit with 0 claims has no integrity score, and the run stops)
+**Updated:** 2026-12-24 (PLAN-STORY-1384: the form of the script command)
 **Updated:** 2026-11-07 (STORY-92: gtm reads the jtbd and competitive-intelligence graphs, not their files)
 **Updated:** 2026-11-07 (STORY-146: no agent starts an agent, calls a skill or runs a shell command; `/gtm:run` runs the waves)
 **Updated:** 2026-11-09 (STORY-146: only a command or a skill runs a script; a floor holds until the content agent writes new drafts)
@@ -71,7 +72,7 @@ The integrity score is `(total_claims - tier_5_blocked) / total_claims`. The flo
 
 ### Scripts for exact work
 
-Python scripts do the work that a model must not improvise. A command or a skill runs a script with `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/<file>.py`. No agent runs a script, because no agent has the `Bash` tool. Five scripts have a command line and a PEP 723 block: `result_name.py`, `plugin_integrator.py`, `sales_comp_gate_emitter.py`, `truth_tier_validator.py`, and `output_check.py`. The other scripts are library code with unit tests. Where a text once ran a library script, the text now gives a rule that the model applies from a file in `definitions/` or `schemas/`.
+Python scripts do the work that a model must not improvise. A command or a skill runs a script with `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/<file>.py`. No agent runs a script, because no agent has the `Bash` tool. Five scripts have a command line and a PEP 723 block: `result_name.py`, `plugin_integrator.py`, `sales_comp_gate_emitter.py`, `truth_tier_validator.py`, and `output_check.py`. The other scripts are library code with unit tests. Where a text once ran a library script, the text now gives a rule that the model applies from a file in `definitions/` or `schemas/`.
 
 ### The definitions folder
 

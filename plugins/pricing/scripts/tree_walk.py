@@ -4,7 +4,7 @@
 # ///
 """Walk the value-metric tree for the answers of the input file and write the agentic-pricing-diagnosis file.
 
-    uv run "${CLAUDE_PLUGIN_ROOT}/scripts/tree_walk.py" --input .pricing/tree-walk-input.json --out .pricing/agentic-pricing-diagnosis.json
+    uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/scripts/tree_walk.py" --input .pricing/tree-walk-input.json --out .pricing/agentic-pricing-diagnosis.json
 
 The input file holds `success_mode`, `branch_diagnostic` (true or false), `bounded_vs_unbounded` and
 `portco_arr_band`, and it can hold `value_metric_rationale` and `engagement_id`. The script calls `walk_tree` of
@@ -12,14 +12,17 @@ The input file holds `success_mode`, `branch_diagnostic` (true or false), `bound
 Prints `terminal_node=<t> archetype=<a> layer=<l> confidence=<c> patterns=<ids>`, then the `engagement_id` and
 its source, then `wrote <file>`.
 Each file is a `.json` file in the `.pricing` folder of the project.
-Exit 1: an input error (1 line on stderr, no file). Exit 2: usage.
+Exit 1: an input error (1 line on stderr, no file). Exit 2: usage or an unknown caller folder.
 """
 
 import sys
 from pathlib import Path
 
-if __package__ in (None, ""):  # run by path: uv run "<plugin root>/scripts/<file>.py"
+if __package__ in (None, ""):  # run by path: uv run --quiet --directory "<plugin root>" "<plugin root>/scripts/<file>.py"
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # its own package, never the cwd
+
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the imports write no cache file into the plugin folder
 
 from pricing.lib import handoff_file  # noqa: E402
 from pricing.lib.value_metric_tree import TreeAnswers, walk_tree  # noqa: E402
@@ -50,4 +53,7 @@ def build(data):
 
 
 if __name__ == "__main__":
+    sys.path.append(str(Path(__file__).resolve().parent))  # Python with -I does not look in this folder
+    import caller_folder
+    caller_folder.enter(2)
     sys.exit(handoff_file.run("tree_walk.py", sys.argv[1:], build))

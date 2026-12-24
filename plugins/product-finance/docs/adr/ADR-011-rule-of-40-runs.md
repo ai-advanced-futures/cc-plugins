@@ -2,6 +2,7 @@
 
 **Status:** Accepted (decided 2026-11-09; built in v0.16.0)
 **Date:** 2026-11-09
+**Amended:** 2026-12-24 (PLAN-STORY-1384: the form of the script command in decision 11)
 **Builds on:** ADR-010, `ADR-010-rule-of-40-targets.md` (Rule of 40 targets); ADR-008 (the shared input checker); ADR-007 and ADR-006 (the assumptions file and plugin runs); ADR-005 (Magic Number)
 **Plugin:** product-finance v0.16.0
 **Decided here:** D-1046 and D-1047, 2026-11-11 (Pilo: changes 1, 2 and 4 of source PR #345, with the port rules); D-1057 (the command runs the script before the dispatch)

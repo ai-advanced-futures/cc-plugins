@@ -1,7 +1,7 @@
 # ADR-002: From Skills Only to an 8-Agent Pipeline
 
 **Date:** 2026-03-04
-**Amended:** 2026-11-06
+**Amended:** 2026-11-06; 2026-12-24 (PLAN-STORY-1384: the form of the script command)
 **Status:** Accepted (amended for the marketplace port)
 **Supersedes:** Decision 1 of ADR-001 (Skill-Only Architecture)
 
@@ -128,7 +128,7 @@ The first agent version wrote a handoff file for a pipeline plugin of the source
 
 - Grants: no agent has `Bash`, `Agent`, `Skill` or a `mcp__<server>__*` wildcard in its `tools:` list. `tests/unit/test_agent_grants.py` checks this.
 - Context protection: the main conversation reads `session.json` and the last output file only, and never the phase content of the other phases.
-- Math and checks in Python: `partner_scorer`, `npv_calculator`, `ecosystem_health_scorer`, `power_dynamics_scorer`, `simulate_phase`, `evaluate_phase`, `apollo_extractor`, and `session_manager`. Only skills run them, as `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/<file>.py`.
+- Math and checks in Python: `partner_scorer`, `npv_calculator`, `ecosystem_health_scorer`, `power_dynamics_scorer`, `simulate_phase`, `evaluate_phase`, `apollo_extractor`, and `session_manager`. Only skills run them, as `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/<file>.py`.
 - Judgment and text in agents.
 - No agent has `AskUserQuestion` or `Task` in its `tools:` list.
 - The synthesizer ends with `DONE: strategic-partnerships` as its last line.

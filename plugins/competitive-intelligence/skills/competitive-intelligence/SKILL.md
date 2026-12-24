@@ -1,12 +1,12 @@
 ---
 name: competitive-intelligence
 description: Runs the full competitive analysis in 6 phases, from the first questions to the final deliverables. Use when the person asks for a competitive analysis, a competitor or market assessment, a feature check against competitors, a technology disruption review, win and loss patterns, or a response to a competitive threat.
-allowed-tools: Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/result_name.py *), Bash(uv run ${CLAUDE_PLUGIN_ROOT}/scripts/ci_graph.py *), Bash(git rev-parse *), Bash(date *), Skill, Edit(/.competitive-intelligence/**), Read(//**/skills/competitive-intelligence/reference/run-rules.md)
+allowed-tools: Bash(uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/result_name.py *), Bash(uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/ci_graph.py *), Bash(git rev-parse *), Bash(date *), Skill, Edit(/.competitive-intelligence/**), Read(//**/skills/competitive-intelligence/reference/run-rules.md)
 ---
 
 # Competitive intelligence: the full run
 
-Run only this plugin's own scripts, as `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/<file>.py <args>`, one command per Bash call. Never run inline code in any language (`python3 -c`, `python3 -`, `ruby -e`, `node -e`, a heredoc), never write a script of your own and run it, and write every file with the Write tool, never with a shell command, because only this plugin's scripts run with no question to the person.
+Run only this plugin's own scripts, as `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/<file>.py <args>`, one command per Bash call. Never run inline code in any language (`python3 -c`, `python3 -`, `ruby -e`, `node -e`, a heredoc), never write a script of your own and run it, and write every file with the Write tool, never with a shell command, because only this plugin's scripts run with no question to the person.
 Run every agent you dispatch in the foreground and wait for it to finish.
 This plugin's root is `${CLAUDE_PLUGIN_ROOT}`; wherever a file you read writes `${CLAUDE_PLUGIN_ROOT}`, use that path.
 Ask a number or a free-text input as a text question with `AskUserQuestion` [q: none], 1 question for each call, or offer options that are real values; never offer an option that only says to type, such as "Type amount", "Type it", "Enter figures" or "List them", because a person who picks such an option gives no value.
@@ -53,7 +53,7 @@ Offer Skip for a lens only, because a phase cannot be skipped.
 
 ### 0. Read the start time and the version
 
-1. Run `date -u +%Y-%m-%dT%H:%M:%SZ` on its own and keep the output as `started_at`; when `date` is denied or fails, run `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/result_name.py now` on its own and use its output. The session folder `{session}` is `started_at` written as `YYYYMMDDTHHMMSSZ`.
+1. Run `date -u +%Y-%m-%dT%H:%M:%SZ` on its own and keep the output as `started_at`; when `date` is denied or fails, run `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/result_name.py now` on its own and use its output. The session folder `{session}` is `started_at` written as `YYYYMMDDTHHMMSSZ`.
 2. Read `${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json` and keep its `version`.
 3. Run `git rev-parse --show-toplevel` on its own. Its output is the git root; when it fails, the git root is the working directory.
 
@@ -62,7 +62,7 @@ Offer Skip for a lens only, because a phase cannot be skipped.
 1. Read `.competitive-intelligence/{session}/session.json` if it exists, and use its `phases_complete` to find the next phase.
 2. If the folder `.competitive-intelligence/{session}/` does not exist but an older run left `.competitive-intel/{session}/session.json`, continue in that old folder. Use it wherever this skill says `.competitive-intelligence/{session}/`. New sessions never go in the old folder.
    - The old name is for old runs only, because the new name replaced it.
-3. Read the earlier analyses in both folders `.competitive-intelligence/` and `.competitive-intel/`, newest file first. Read a file of an earlier run through the graph: run `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/ci_graph.py --root <git root> pages Run`, take the newest run whose `file_meta` names the file, and run `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/ci_graph.py --root <git root> view <RUN ID> <file name>`, because `ingest` moves the files of a run into the graph. Read a file that is still in a session folder directly.
+3. Read the earlier analyses in both folders `.competitive-intelligence/` and `.competitive-intel/`, newest file first. Read a file of an earlier run through the graph: run `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/ci_graph.py --root <git root> pages Run`, take the newest run whose `file_meta` names the file, and run `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/ci_graph.py --root <git root> view <RUN ID> <file name>`, because `ingest` moves the files of a run into the graph. Read a file that is still in a session folder directly.
 4. If no session exists, create `.competitive-intelligence/{session}/session.json` and an empty `execution-log.md` in the same folder:
 
 ```json
@@ -108,7 +108,7 @@ CHECKPOINT - Synthesis: show the top recommendations and the SWOT headline, and 
 
 ### 6. Ingest the run
 
-1. Run `uv run ${CLAUDE_PLUGIN_ROOT}/scripts/ci_graph.py --root <git root> ingest .competitive-intelligence/{session}` on its own. `<git root>` is the output of step 0.3.
+1. Run `uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/ci_graph.py --root <git root> ingest .competitive-intelligence/{session}` on its own. `<git root>` is the output of step 0.3.
 2. When the output holds an `INIT:` line, show that line.
 3. When the command exits 1, show its errors, say that the results stay in the session folder, and report the run as not saved, because the graph has none of its pages. Then do only step 7, and do not write or change a file in `.competitive-intelligence/` or in the graph, and do not run `ingest` again in this turn, because the graph would then hold data that no step of this skill made.
 4. Else show the `ingested` line. Ask one question: "Learn these results?" Ask it with `AskUserQuestion` [q: none], with the options `Yes` and `No`, in this turn. On yes, run the skill `competitive-intelligence:learn` with `{session}`. When you have no `AskUserQuestion` tool, for example in `claude -p`, do not write the question as text, because the answer then comes in a new turn, and the new turn does not have the tools of this skill. Write this line in your reply, on its own line: `Next: /competitive-intelligence:learn {session}`.

@@ -1,7 +1,7 @@
 # ADR-010: Adopt the plugin result file
 
 **Status:** Accepted
-**Date:** 2026-11-01. Rewritten for the marketplace port (2026-11-06).
+**Date:** 2026-11-01. Rewritten for the marketplace port (2026-11-06). Amended 2026-12-24 (PLAN-STORY-1384: the form of the command in decision 7).
 **Adopts:** ADR-001 of the plugin result file standard (`tests/support/PLUGIN_RESULT_FILE.md`)
 
 ---
@@ -31,7 +31,7 @@ Four facts shaped the adoption:
 
 6. **The grade of a Path A price.** A Path A price is validated only when its willingness-to-pay result, and its customer-value result when it used one, has a `customer_data` or `published` source. Otherwise its confidence is `estimated`, and the result and the report call it "from jtbd" or "an estimate". The gate does not change: it accepts a matching result whatever its sources. A Path A price copies the sources and the defaults of each jtbd result it used and cites them, so a price built on estimated willingness to pay still says it rests on a default.
 
-7. **Scripts run with `uv run` from a rooted path.** Every command the runner or the skill gives the model is `uv run "${CLAUDE_PLUGIN_ROOT}/scripts/<file>.py" ...`, never `python3 -c` or `python3 -` in the working directory, where a planted module could run. Each script has a PEP 723 block that names its Python version and its packages. `pricing_calculator.py` has a command line for this: `<function> '<JSON arguments>'`, printing the result as JSON.
+7. **Scripts run with `uv run` from a rooted path.** Every command the runner or the skill gives the model is `uv run --quiet --directory "${CLAUDE_PLUGIN_ROOT}" "${CLAUDE_PLUGIN_ROOT}/scripts/<file>.py" ...`, never `python3 -c` or `python3 -` in the working directory, where a planted module could run. Each script has a PEP 723 block that names its Python version and its packages. `pricing_calculator.py` has a command line for this: `<function> '<JSON arguments>'`, printing the result as JSON.
 
 8. **The registry.** Seventeen defaults are registered: the four constants of `config/defaults.json` (`target_margin`, `value_capture_rate`, `overhead_rate`, `value_share`); the price skill's fallbacks for production cost, the AI multiplier, the moat multiplier and the pricing unit; the five Path A fallbacks (AI value, moat value, EVC, reference price, and which willingness-to-pay number caps the price), each a row of the price skill's sourcing table; and the package skill's fallbacks for the feature list, the classes, the tier feedback and the freemium gate. An input the answers file does not give is a `default` source, never `model`. The other leaves of `config/defaults.json` are not defaults: two thresholds are rules of the method, and two ranges are documentation bounds that no code reads. `result-file.json` says why for each.
 

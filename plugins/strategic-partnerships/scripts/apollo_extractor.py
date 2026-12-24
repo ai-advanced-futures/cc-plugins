@@ -5,7 +5,7 @@
 """
 apollo_extractor.py — Apollo MCP response context firewall for strategic-partnerships.
 
-Run: uv run ${CLAUDE_PLUGIN_ROOT}/scripts/apollo_extractor.py <raw.json> [--out FILE]
+Run: uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/apollo_extractor.py <raw.json> [--out FILE]
 The file holds the raw Apollo answer: a list of companies, or an object with an
 `organizations` or `companies` list. The script prints the markdown table. With `--out`, it
 writes the table to the file and prints `rows=<n>`.
@@ -158,4 +158,7 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
+    sys.dont_write_bytecode = True  # the import writes no cache file into the plugin folder
+    import caller_folder
+    caller_folder.enter()
     sys.exit(main())
