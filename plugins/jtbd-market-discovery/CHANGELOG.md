@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.12.43
+
+- Plugin scripts start in the plugin folder and work in the project folder.
+  
+  - The commands of this plugin have a new form. If you copied the rules of `caller-grants.json` into your settings, copy them again. An old rule does not permit the new command.
+  - A script stops with an error when it starts in the plugin folder and the shell gives no `PWD`.
+
 ## 1.12.42
 
 - Setup writes its block only into the real `CLAUDE.md` of the project, or into the `AGENTS.md` or other `CLAUDE.md` of the project that `CLAUDE.md` links to. For each other link, setup stops this step and names the file. Put the real file in its place and run setup again.
