@@ -10,8 +10,12 @@ Help the person make system-wide choices from evidence. The input is **$ARGUMENT
 A product requirements document (PRD), design graph, and assessment are optional.
 
 Explore asks; `architecture:learn` writes accepted architecture decision records (ADRs).
-Leave ADR bodies to Learn and deferred knowledge to its helper, because each graph has
-one writer. Leave detailed system-design pages and product requirements unchanged.
+Each graph has one writer, so make no Edit or Write of your own on an ADR file, frontmatter
+included: Learn and `architecture:amending-adrs` write it. Explore changes an ADR only
+through the 2 save commands below: `map_area`, and the approved conversion of a legacy ADR.
+This also holds when the person asks for an edit directly: leave the file unchanged, and
+name the skill or command that makes the change. Leave deferred knowledge to its helper.
+Leave detailed system-design pages and product requirements unchanged.
 Call no skill of `system-design`, `architecture-assess`, or `sofa`, because their
 interviews are outside this discovery. Use `knowledge:ask` for available registered graphs.
 
@@ -89,7 +93,8 @@ the records. Save a confirmed mapping through the save code:
 $ uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/adr.py --root ROOT set ADR_FILE map_area=AREA
 ```
 
-Replace `ADR_FILE` with the existing record and `AREA` with the confirmed area. If the
+Replace `ADR_FILE` with the existing record and `AREA` with the confirmed area. To clear a
+mapping at the person's request, use `map_area=null` in the same command. If the
 active schema rejects the mapping, report `/architecture:setup --refresh` or a custom
 schema update. Leave the refused record unchanged, because silently refreshing the schema,
 omitting the mapping, or hand-editing around refusal defeats the save guard.
@@ -131,6 +136,13 @@ Use the following routes for each answer:
   person confirms no area, omit `map_area` and report the ADR as unmapped. Learn writes
   `lifecycle: accepted`; only its saved path and check result count as a save. A failed
   save remains unsaved.
+- Accepted choice about an existing proposed ADR: use the same Learn route. Learn writes a
+  new accepted ADR. Leave the proposed ADR unchanged, and name it in the summary as still
+  proposed, because only a recorded accepted decision is amended.
+- Check error on an existing ADR: report the file and the error, and leave the file
+  unchanged. For a missing `generated` field, name `/architecture:migrate`, the command
+  that adds it, and leave its start to the person. Write no stamp by hand, because it
+  names a writer that did not run.
 - Rejected choice: create no ADR.
 - Deferred or “not sure” choice: keep the question, context, options, reason it remains
   open, source, and external-ADR identity when present. Create neither an accepted nor a
