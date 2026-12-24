@@ -79,7 +79,6 @@ CANNOT, LIVE, OPEN_PR, HELD_WORK, HOLDS, OUTSIDE, YOUNG, UNSAFE, DIRTY, LEFT_ORD
 GIT_SET = {"GIT_OPTIONAL_LOCKS": "0", "GIT_NO_LAZY_FETCH": "1", "GIT_NO_REPLACE_OBJECTS": "1", "GIT_TERMINAL_PROMPT": "0"}
 NUMBER = re.compile(r"(plan-)?(story|feature)-0*([0-9]+)", re.IGNORECASE)
 BARE_ROW = re.compile(r"(?:PLAN-)?(?:STORY|FEATURE|MILESTONE|EPIC)-[0-9]+")
-LOG_LINE = re.compile(r"([0-9a-f]{40,64}) ([0-9a-f]{40,64}) (.*?) ?<([^>]*)> ([0-9]+) [+-][0-9]{4}(?:\t(.*))?")
 UNFINISHED = (("MERGE_HEAD", "merge"), ("rebase-merge", "rebase"), ("rebase-apply", "rebase"),
               ("CHERRY_PICK_HEAD", "cherry-pick"), ("REVERT_HEAD", "revert"), ("sequencer", "cherry-pick or a revert"),
               ("BISECT_LOG", "bisect"))
@@ -340,7 +339,8 @@ class Worktree:
         self.name = os.path.basename(self.path)
         self.head, self.branch, self.locked = "", None, False
         self.admin = None        # the git folder of the worktree
-        self.maker = None        # (name, email) of the creation line of logs/HEAD, or None when git removed that line
+        self.maker = None        # (name, email) of the saved maker, else of the creation line of logs/HEAD, else None
+        self.saved = False       # the maker is the saved maker of `sofa-worktree`
         self.logged = set()      # each commit of logs/HEAD
         self.cut = False         # `git gc` removed the creation line of logs/HEAD, or each line
         self.changed = None      # the time of the last change
@@ -587,7 +587,7 @@ class Report:
             return
         try:
             with open(os.path.join(tree.admin, "logs", "HEAD"), encoding="utf-8", errors="surrogateescape") as handle:
-                found = [LOG_LINE.fullmatch(line) for line in handle.read().split("\n") if line]
+                found = [sofa_worktree.LOG_LINE.fullmatch(line) for line in handle.read().split("\n") if line]
         except OSError as error:
             tree.problem = f"logs/HEAD of a worktree cannot be read ({type(error).__name__})"
             return
@@ -598,9 +598,22 @@ class Report:
         # `git gc` removes old lines, also all of them: this is a normal state (D-12685). So the first line can be a later
         # action, also of another account. Only the creation line names the maker: its old commit is all zeros and its
         # message is empty. The rename of a branch also writes a line with zeros, and that line has a message.
-        if lines and not lines[0][1].strip("0") and not lines[0][6]:
-            tree.maker = (lines[0][3], lines[0][4])
+        tree.maker = sofa_worktree.maker_of(lines[0][0]) if lines else None
         tree.cut = tree.maker is None
+        # `sofa-worktree` saves a copy of the creation line, which stays after `git gc` (PLAN-STORY-1274). It wins over the
+        # log. `tree.cut` stays a fact of the log, because the older commits of a cut log were not checked.
+        # A bad saved maker is a failed read, as a bad log line is. The report never writes a saved maker.
+        path = os.path.join(tree.admin, sofa_worktree.MAKER_FILE)
+        try:
+            if os.path.lexists(path):
+                saved = sofa_worktree.maker_of(sofa_worktree.first_line(path))
+                if saved is None:
+                    tree.problem = "the saved maker of a worktree has a bad line"
+                    return
+                tree.maker, tree.saved = saved, True
+        except OSError as error:
+            tree.problem = f"the saved maker of a worktree cannot be read ({type(error).__name__})"
+            return
         tree.logged = {sha for m in lines for sha in (m[1], m[2]) if sha.strip("0")}
         times = [float(m[5]) for m in lines[-1:]]
         try:
@@ -724,7 +737,7 @@ class Report:
 
     def other_worktree(self, tree):
         """The count of a worktree that no rule gives to the team. With an App, the log can show its maker, and git can
-        have removed that line: the worktree can then be of the team or of a person (D-12685)."""
+        have removed that line before a save of the maker: the worktree can then be of the team or of a person (D-12685)."""
         shown = tree.maker or not self.values.get("R4") or not inside(tree.path, os.path.realpath(self.trees_root))
         return "worktree not of the team" if shown else "maker not known"
 
@@ -743,7 +756,7 @@ class Report:
 
         return self.any_rule(
             ("store row", lambda: any(identity(tree.path) in i["paths"] for i in self.get("R7")["items"])),
-            ("worktree log", made_by_app))
+            ("saved maker" if tree.saved else "worktree log", made_by_app))
 
     def build_branches(self, refs):
         names = []

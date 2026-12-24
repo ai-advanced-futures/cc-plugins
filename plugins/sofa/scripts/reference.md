@@ -288,7 +288,7 @@ Tests: `../tests/test_worktree.py`.
   A `..` part exits 2.
   The real path (`realpath` of the folder, else of the parent folder plus the last part) must start with the real path of `<repo>/.claude/worktrees` and `/`.
   Else exit 2.
-- Step 3: when the folder is there and the list has its block: with the line `branch refs/heads/<branch>`, print the real path and exit 0 with no other git call; else exit 4 (D-11300).
+- Step 3: when the folder is there and the list has its block: with the line `branch refs/heads/<branch>`, print the real path and exit 0 with no other git call than the local one of the saved maker; else exit 4 (D-11300).
 - Step 4: `git fetch origin` (a failure exits 3), then `git check-ref-format --branch <branch>` (a refusal exits 2).
 - Step 5: when the block of the path is `prunable`, run `git worktree prune` only when no other block is `prunable`.
   Else exit 4 and print the other blocks.
@@ -299,6 +299,13 @@ Tests: `../tests/test_worktree.py`.
   After the add, steps 1 to 3 run again; when the path is not in the list, exit 3.
 - Output: on exit 0 the last line of stdout is the real path and nothing else.
   Each failure writes 1 line `sofa-worktree: <step>: <cause>` to stderr, then the git output.
+- The saved maker (PLAN-STORY-1274, also for `scratch`): with exit 0, it copies the creation line of the log of the worktree to the file `sofa-maker` in `<git folder>/worktrees/<id>`.
+  The creation line is the first line of `logs/HEAD`, which `git worktree add` writes with the name and the email of the maker.
+  `git gc` removes that line later, the saved maker stays, and git removes it with the worktree.
+  It does the same for each other worktree of the clone that has a creation line and no good saved maker.
+  `sofa-leftovers` reads the saved maker.
+- A failed save does not change the exit code.
+  It gives 1 or 2 lines on stderr: `sofa-worktree: maker: not saved for <real path>: <cause>`, and `sofa-worktree: maker: not saved for <n> other worktrees: <class name of the last error>`.
 - The command never calls `git worktree remove`, `git branch -D`, a reset, or a forced add.
 
 `sofa-worktree scratch --repo <main folder> --name <name> --commit <commit>` makes a scratch worktree (station Rule 3b): a detached worktree of 1 commit, which a session uses by its path and does not enter.

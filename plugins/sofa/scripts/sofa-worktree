@@ -12,6 +12,7 @@ Usage: sofa-worktree add --repo <main folder> --branch <branch> [--path <path>]
 `add`: on exit 0 the last line of stdout is the real path of the worktree. Give it to `EnterWorktree`.
 `scratch`: makes a detached worktree of <commit> at <real path of /tmp>/sofa-worktrees/<name of the main
 folder>/<name>. On exit 0 the last line of stdout is its real path. Use it by path. Do not enter it.
+`add` and `scratch` also save the maker of each worktree of the clone (`save_makers`).
 `take-main`: fetches `main` and compares it with the branch of the worktree (the default is the current folder).
 On exit 0 the last line of stdout is the result: `up to date`, `no commit of your own`, `no conflict`, `conflict`,
 `merged`, `merge conflict`, `merge open` or `skipped: <cause>`. With `--merge` it also runs
@@ -29,11 +30,14 @@ import re
 import stat
 import subprocess
 import sys
+import tempfile
 
 SCRATCH_ROOT = "sofa-worktrees"
 SCRATCH_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
 # Line 1 of the output of `git merge-tree --write-tree`: a tree id of 40 characters (SHA-1) or 64 (SHA-256).
 TREE_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+LOG_LINE = re.compile(r"([0-9a-f]{40,64}) ([0-9a-f]{40,64}) (.*?) ?<([^>]*)> ([0-9]+) [+-][0-9]{4}(?:\t(.*))?")
+MAKER_FILE = "sofa-maker"
 
 
 class Stop(Exception):
@@ -197,6 +201,93 @@ def add(repo, branch, path):
     return real2
 
 
+def maker_of(line):
+    """(name, email) of the creation line of the log of a worktree, or None for each other line."""
+    m = LOG_LINE.fullmatch(line)
+    return (m[3], m[4]) if m and not m[1].strip("0") and not m[6] else None
+
+
+def first_line(path):
+    """The first line of the file, or "" when the file is not there."""
+    try:
+        with open(path, encoding="utf-8", errors="surrogateescape", newline="\n") as handle:
+            return handle.readline().rstrip("\n")
+    except FileNotFoundError:
+        return ""
+
+
+def save_maker(record):
+    """Copy the creation line of logs/HEAD to the saved maker of 1 record. True when it then has a good saved maker."""
+    path = os.path.join(record, MAKER_FILE)
+    if maker_of(first_line(path)):
+        return True
+    line = first_line(os.path.join(record, "logs", "HEAD"))
+    if not maker_of(line):
+        return False
+    handle, temp = tempfile.mkstemp(prefix=MAKER_FILE + ".", dir=record)
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8", errors="surrogateescape", newline="\n") as out:
+            out.write(line + "\n")
+        os.replace(temp, path)
+    except OSError:
+        os.unlink(temp)
+        raise
+    return True
+
+
+def save_makers(repo, real):
+    """Save the maker of the worktree <real>, and of each other worktree of the clone. Return <real>.
+
+    Only the creation line, the first line of `logs/HEAD` that `git worktree add` writes, shows the maker of a worktree,
+    and `git gc` removes that line later. So this function copies the line to the file `sofa-maker` in the record folder
+    of the worktree, `<git folder>/worktrees/<id>`. Git removes that folder with the worktree, so no code removes the
+    file, and a new worktree at the same path gets its own maker. `sofa-leftovers` reads the file.
+    A good saved maker never changes, and a bad one is written again from the log. The other worktrees get a saved maker
+    here because `sofa-worktree` does not make each worktree of the team: Claude Code makes some of them.
+    The saved maker is a record, not a security boundary: a program that can write to the git folder can write a false
+    one.
+
+    A failure never changes the exit code, because the worktree is made and usable. It gives a line on stderr:
+      `sofa-worktree: maker: not saved for <real>: <cause>`
+      `sofa-worktree: maker: not saved for <n> other worktrees: <class name of the last error>`
+    Another record with no creation line and no saved maker gives no line: this is the normal state after `git gc`.
+    """
+    common = git(repo, "rev-parse", "--path-format=absolute", "--git-common-dir").stdout.rstrip("\n")
+    records = os.path.join(common, "worktrees")
+    cause, others, last = "no record of the worktree", 0, ""
+    try:
+        names = os.listdir(records)
+    except OSError as error:
+        names, cause = [], type(error).__name__
+    for name in names:
+        record = os.path.join(records, name)
+        own = False
+        try:
+            # The path of the `.git` file of the worktree. A relative path (`worktree.useRelativePaths`) starts at the
+            # record folder. `git rev-parse --git-dir` in the worktree cannot find the own record: when the `.git` file
+            # is lost, it gives the git folder of the main checkout.
+            link = first_line(os.path.join(record, "gitdir"))
+            dot_git = os.path.realpath(os.path.join(record, link))
+            # Git deletes the folder of a worktree before its record, so a write with no `.git` file can meet a removal
+            # by another session.
+            if not link or not os.path.exists(dot_git):
+                continue
+            own = dot_git == os.path.join(real, ".git")
+            good = save_maker(record)
+            if own:
+                cause = "" if good else "its log has no creation line"
+        except OSError as error:
+            if own:
+                cause = type(error).__name__
+            elif os.path.isdir(record):
+                others, last = others + 1, type(error).__name__
+    if cause:
+        print("sofa-worktree: maker: not saved for %s: %s" % (real, cause), file=sys.stderr)
+    if others:
+        print("sofa-worktree: maker: not saved for %d other worktrees: %s" % (others, last), file=sys.stderr)
+    return real
+
+
 def merge_open(wt):
     """True when the worktree holds a merge that is not complete: `MERGE_HEAD` is there."""
     return git(wt, "rev-parse", "-q", "--verify", "MERGE_HEAD").returncode == 0
@@ -339,19 +430,19 @@ def main(argv):
     p = argparse.ArgumentParser(prog="sofa-worktree")
     sub = p.add_subparsers(dest="cmd", required=True)
     a = sub.add_parser("add")
-    a.add_argument("--repo", required=True)
+    a.add_argument("--repo", required=True, type=os.path.abspath)
     a.add_argument("--branch", required=True)
     a.add_argument("--path")
     c = sub.add_parser("scratch")
-    c.add_argument("--repo", required=True)
+    c.add_argument("--repo", required=True, type=os.path.abspath)
     c.add_argument("--name", required=True)
     c.add_argument("--commit", required=True)
     t = sub.add_parser("take-main")
     t.add_argument("--worktree", default=".")
     t.add_argument("--merge", action="store_true")
     # Each command gives the lines of stdout. `add` and `scratch` give 1 line: the real path of the worktree.
-    a.set_defaults(run=lambda ns: [add(os.path.abspath(ns.repo), ns.branch, ns.path)])
-    c.set_defaults(run=lambda ns: [scratch(os.path.abspath(ns.repo), ns.name, ns.commit)])
+    a.set_defaults(run=lambda ns: [save_makers(ns.repo, add(ns.repo, ns.branch, ns.path))])
+    c.set_defaults(run=lambda ns: [save_makers(ns.repo, scratch(ns.repo, ns.name, ns.commit))])
     t.set_defaults(run=lambda ns: take_main(os.path.abspath(ns.worktree), ns.merge))
     ns = p.parse_args(argv)
     try:
