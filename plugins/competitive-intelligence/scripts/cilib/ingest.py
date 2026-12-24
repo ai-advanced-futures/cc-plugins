@@ -18,7 +18,7 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-from bundle_files import LinkRefused, check_path, move
+from bundle_files import LinkRefused, check_path, move, write_text
 from cilib import DataError, UsageError, check, logbook, regen, schema, view, writer
 from cilib.bundle import DEFAULT_DIR, REGISTRY, bundle_dir, has_entry, inside, page_files, ref
 from cilib.ids import fold, next_id
@@ -26,6 +26,8 @@ from cilib.issues import ERROR
 from cilib.page import parse
 
 CI_DIR = ".competitive-intelligence"
+PAGES_FILE = "pages.json"
+LOCK_FILE = ".ingest.lock"
 MARK, COMPUTED = view.MARK, view.COMPUTED
 NO = object()
 
@@ -1076,8 +1078,9 @@ def run_notes(ing):
 @contextlib.contextmanager
 def lock(root):
     folder = Path(root) / CI_DIR
+    check_path(root, folder / LOCK_FILE)  # temp_root makes the work folder in this folder too
     folder.mkdir(exist_ok=True)
-    with open(folder / ".ingest.lock", "a") as handle:
+    with open(folder / LOCK_FILE, "a") as handle:
         try:
             import fcntl
 
@@ -1162,6 +1165,8 @@ def run(root, path=None, result_file=None, actor=None) -> list[str]:
     root = Path(root).resolve()
     actor = actor or schema.plugin_actor()
     session, files, result = inputs(root, path, result_file)
+    if session is not None:
+        check_path(root, session / PAGES_FILE)
     lines = []
     with lock(root):
         # Inside the lock, because 2 first runs at the same time must not both run init.
@@ -1204,11 +1209,11 @@ def run(root, path=None, result_file=None, actor=None) -> list[str]:
         halt.unlink()
         lines.append(f"removed {halt.relative_to(root).as_posix()}")
     if session is not None:
-        pages_path = session / "pages.json"
+        pages_path = session / PAGES_FILE
         known = read_json(pages_path).get("files", {}) if pages_path.is_file() else {}
         known.update(ing.touched)
-        pages_path.write_text(json.dumps({"run": ing.run_ref, "files": known}, indent=2, ensure_ascii=False) + "\n",
-                              encoding="utf-8")
+        write_text(root, pages_path, json.dumps({"run": ing.run_ref, "files": known}, indent=2, ensure_ascii=False) + "\n",
+                   newline=None)
     lines += notes
     lines += [f"NO PAGE: {name}: no page holds an item of the file, so ingest did not remove it" for name in no_page]
     unpaged = sorted(u for u in ing.unpaged if u[0] not in no_page)

@@ -170,7 +170,8 @@ graphs and inspect linked pages. They do not load a full graph into the reader.
   fields.
 
 Each brain's `setup` writes the brain's router block in `CLAUDE.md` with
-its copy of `claude_md_router.py`.
+its copy of `claude_md_router.py`. The script refuses a symbolic link there, except a
+link to an existing `CLAUDE.md` or `AGENTS.md` of the project, and the setup shows the refusal.
 
 ## 7. Skills
 

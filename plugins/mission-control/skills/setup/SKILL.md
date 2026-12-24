@@ -28,6 +28,8 @@ Call the `knowledge:checking` skill with the graph `mission`. Setup is done only
 
 ## Step 4: report
 
+When the router line is `FAILED`, write `setup is not complete` in place of `setup complete` in the first line, because the router block is not written.
+
     mission-control setup complete: <folder>
     graph: new | upgraded
     CLAUDE.md router: written | unchanged | FAILED <the ERROR line>

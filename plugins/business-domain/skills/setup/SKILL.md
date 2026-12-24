@@ -15,7 +15,8 @@ directory. If that command fails, tell the user: "This is not a git repository. 
 needs one." If `uv` is not installed, run `python3` with the same script path.
 
 When a command gives an exit code that is not 0, stop and show its output. Then do not report success,
-because the user must see the failure.
+because the user must see the failure. The router step is the exception: show its error line, do the
+next steps, and report the failure.
 
 ## Step 1: make the bundle
 
@@ -55,7 +56,8 @@ Show each `WARN:` line to the user.
 ## Report
 
 - The paths that `init` wrote, or that the bundle already existed.
-- The router line: `written <path>`, `unchanged <path>`, or `FAILED exit <n>`.
+- The router line: `written <path>`, `unchanged <path>`, or `FAILED exit <n>: <the error line of the script>`.
+  When the router line is `FAILED`, say that the setup is not complete, because the router block is not written.
 - The last line of the `check` output.
 - "Ask about the model with `/business-domain:ask`. To add a page, run
   `ddd.py new <Type> --title <title> --description <description>`. After each Write or Edit of

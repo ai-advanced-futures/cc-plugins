@@ -13,7 +13,10 @@ changes nothing and says so.
 
 The body comes from stdin. Exit 0 on success. Exit 2 when the input is wrong:
 a half marker pair, a duplicate pair, an empty body, a body that holds a marker,
-or a repo root that is not a directory. The script then writes nothing.
+a repo root that is not a directory, or a file that `check_target` refuses: a path
+that is not below the repo root, a symbolic link, or a path that is not a file. A
+CLAUDE.md that links to the CLAUDE.md or AGENTS.md of the project is followed. The
+script then writes nothing.
 
 Usage:
     claude_md_router.py --plugin adr --repo-root "$(git rev-parse --show-toplevel)" <<'EOF'
@@ -21,18 +24,23 @@ Usage:
     ...
     EOF
 
-This same file ships in four plugins: architecture, wiki, code-review, and product. Change all
-four copies together.
+To find the copies, run `ls plugins/*/scripts/claude_md_router.py`. Change them together.
 """
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import sys
 from pathlib import Path
 
 MARKER = re.compile(r"<!-- [a-z0-9-]+:router (start|end) -->")
 SLUG = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+INSTRUCTION_FILES = ("CLAUDE.md", "AGENTS.md")
+
+
+class LinkRefused(ValueError):
+    """The router block cannot go into this file. The text names the path and what to do."""
 
 
 def fail(message: str) -> int:
@@ -44,6 +52,53 @@ def render(plugin: str, body: str) -> str:
     return (f"<!-- {plugin}:router start -->\n"
             f"{body.strip()}\n"
             f"<!-- {plugin}:router end -->\n")
+
+
+def shown(name: Path) -> str:
+    """The path on 1 line: a control character or a line break shows in its escaped form."""
+    return "".join(c if c.isprintable() else c.encode("unicode_escape").decode("ascii")
+                   for c in name.as_posix())
+
+
+def is_link(path: Path) -> bool:
+    isjunction = getattr(os.path, "isjunction", None)  # Python 3.12 and later
+    return path.is_symlink() or bool(isjunction and isjunction(path))
+
+
+def is_instruction_file(root: Path, path: Path) -> bool:
+    """True when the real file of `path` is an existing CLAUDE.md or AGENTS.md below `root`."""
+    try:
+        real = path.resolve(strict=True)
+    except (OSError, RuntimeError):  # no such file, or a loop of links
+        return False
+    return real.name in INSTRUCTION_FILES and root.resolve() in real.parents and real.is_file()
+
+
+def check_target(root: Path, name: str) -> Path:
+    """Return root / name, or raise LinkRefused when the block must not go there. Change no file.
+
+    A link at CLAUDE.md is followed only to an instruction file of the project, because 2 tools can
+    read the same instructions. Each other link below the root is refused. A link at the root, or
+    above it, is followed. A target or a folder that does not exist is correct."""
+    given = Path(name)
+    if not given.parts or given.anchor or ".." in given.parts:
+        raise LinkRefused("--file must be a path below the project root with no '..', "
+                          f"so nothing is written: {name!r}")
+    for folder in reversed(list(given.parents)[:-1]):
+        if is_link(root / folder):
+            raise LinkRefused(f"{shown(folder)} is a symbolic link, so nothing is written. "
+                              "Put the folder itself there.")
+    path = root / given
+    if is_link(path):
+        if given.parts != ("CLAUDE.md",):
+            raise LinkRefused(f"{shown(given)} is a symbolic link, so nothing is written. "
+                              "Put the file itself there.")
+        if not is_instruction_file(root, path):
+            raise LinkRefused("CLAUDE.md is a symbolic link, so nothing is written. Put the file itself there, "
+                              "or link it to the CLAUDE.md or AGENTS.md of this project.")
+    if path.exists() and not path.is_file():
+        raise LinkRefused(f"{shown(given)} is not a file, so nothing is written. Put a file there, or remove it.")
+    return path
 
 
 def read_text(path: Path) -> str:
@@ -109,13 +164,16 @@ def main(argv: list[str] | None = None) -> int:
     root = Path(args.repo_root)
     if not root.is_dir():
         return fail(f"--repo-root is not a directory: {root}")
+    try:
+        path = check_target(root, args.file)
+    except LinkRefused as error:
+        return fail(str(error))
     body = sys.stdin.read()
     if not body.strip():
         return fail("the body on stdin is empty")
     if MARKER.search(body):
         return fail("the body must not hold a router marker")
 
-    path = root / args.file
     before = read_text(path)
     legacy = args.keep_if_contains
     if (legacy and legacy in before

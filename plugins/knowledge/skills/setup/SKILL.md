@@ -80,6 +80,7 @@ change" when no change is necessary. Then do Step 5.
    ```
 
    The script writes the router block. Skip Step 5.
+   When it exits 1, no graph is made. Show its error line. Say that the setup is not complete, and stop. Do not do Steps 5 to 7, because they need a graph.
 
 ## Step 5: the router block
 
@@ -135,9 +136,11 @@ stop: the registry stays with no `branch` key.
 
 Then report:
 
+When the router line is `FAILED`, write `setup is not complete` in place of `setup complete` in the first line, because the router block is not written.
+
     knowledge setup complete: <bundle>
     case: new | migrated | upgraded
-    CLAUDE.md router: written <path> | unchanged <path> | skipped (declined) | FAILED exit <n>
+    CLAUDE.md router: written <path> | unchanged <path> | skipped (declined) | FAILED exit <n>: <the error line of the script>
     line ends: <each line of eol, or "none">
     checks: <each ERROR, WARN, and SKIP line, or "none">
     storage: default branch | branch <name> (moved <files> files, commit <commit>) | out of git | unchanged

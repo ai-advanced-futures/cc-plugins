@@ -95,7 +95,10 @@ def cmd_router(args) -> int:
 
     folder = shown(args.root, bundle_dir(args.root))
     body = ROUTER_TEMPLATE.read_text(encoding="utf-8").replace("{{DIR}}", folder)
-    path = args.root / "CLAUDE.md"
+    try:
+        path = claude_md_router.check_target(args.root, "CLAUDE.md")
+    except claude_md_router.LinkRefused as error:
+        raise DataError(str(error)) from error
     before = claude_md_router.read_text(path)
     try:
         after = claude_md_router.merge(before, PLUGIN_NAME, claude_md_router.render(PLUGIN_NAME, body))

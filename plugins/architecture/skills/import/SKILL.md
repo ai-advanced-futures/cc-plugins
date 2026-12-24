@@ -48,5 +48,6 @@ is only for the files that the person saw in the report.
      --router-only
    ```
 
+   On an exit code that is not 0, show its stderr and say that the router block is not written.
    Then show `git diff --stat` and `git status --short`. Make no commit, because the person reviews
    the change.

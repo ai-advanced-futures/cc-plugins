@@ -99,7 +99,10 @@ Tell the user:
 
 - Whether the bundles were made in this run, or already existed.
 - One line for the router: `CLAUDE.md router: written <path>`,
-  `unchanged <path>`, `skipped (declined)`, or `FAILED exit <n>`.
+  `unchanged <path>`, `skipped (declined)`, or
+  `FAILED exit <n>: <the error line of the script>`.
+  When the router line is `FAILED`, say that the setup is not complete,
+  because the router block is not written.
 - When the bundles already existed, no question was asked, so the user had no
   way to decline. Say that, and say: to remove the block, delete the lines from
   `<!-- prd:router start -->` to `<!-- prd:router end -->`. Do not give line

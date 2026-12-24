@@ -189,7 +189,8 @@ no question was asked, so say: to remove the block, delete the lines from
 Close with a receipt on every path: what was written, the corpus path, the id scheme, the two gate
 commands' exit codes (on the already-configured path, say that no gate ran), and one line for the
 router -- `CLAUDE.md router: written <path>`, `unchanged <path>`, `skipped (declined)`,
-`skipped (gate red)`, or `FAILED exit <n>`.
+`skipped (gate red)`, or `FAILED exit <n>: <the error line of the script>`. When the router line
+is `FAILED`, say that the setup is not complete, because the router block is not written.
 
 ## The brain standard
 

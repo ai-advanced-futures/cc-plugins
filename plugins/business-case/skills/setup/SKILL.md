@@ -51,9 +51,11 @@ done only when it returns `CHECKS: PASSED`.
 
 ## Step 5: report
 
+When the router line is `FAILED`, write `setup is not complete` in place of `setup complete` in the first line, because the router block is not written.
+
     business-case setup complete: <folder>
     case: new | upgraded
-    CLAUDE.md router: written <path> | unchanged <path> | FAILED exit <n>
+    CLAUDE.md router: written <path> | unchanged <path> | FAILED exit <n>: <the error line of the script>
     cases published: <number> of <number>; <each case that failed or that git ignores, or "none">
     checks: <each ERROR, WARN, and SKIP line, or "none">
 

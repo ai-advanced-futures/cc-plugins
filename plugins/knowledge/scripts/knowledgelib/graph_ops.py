@@ -58,6 +58,8 @@ def _log(bundle, operation, text, actor) -> Path:
 def init(root, directory=DEFAULT_DIR, actor=None) -> Path:
     directory = registry.check_path(directory, GRAPH)
     bundle = Path(root) / directory
+    if os.path.lexists(bundle) and not bundle.is_dir():
+        raise UsageError(f"{directory} is not a folder. Put a folder there, or remove it.")
     if (bundle / manifest.NAME).exists():
         raise UsageError(f"{directory} already has a manifest.md. Run upgrade, not init.")
     if bundle.is_dir() and any(bundle.iterdir()):

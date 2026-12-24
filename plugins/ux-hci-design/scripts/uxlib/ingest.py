@@ -22,9 +22,10 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from bundle_files import LinkRefused, check_path, move
+from bundle_files import LinkRefused, check_path, move, write_text
+from claude_md_router import is_link
 from uxlib import DataError, UsageError, check, logbook, regen, schema, writer
-from uxlib.bundle import REGISTRY, bundle_dir, page_files, ref
+from uxlib.bundle import REGISTRY, bundle_dir, link_text, page_files, parts_below_root, ref
 from uxlib.ids import fold, next_id
 from uxlib.issues import ERROR
 from uxlib.page import parse
@@ -32,6 +33,7 @@ from uxlib.page import parse
 MARK = "@@"
 ARTIFACTS = ".ux-artifacts"
 PAGES_FILE = "pages.json"
+LOCK_FILE = ".ingest.lock"
 PHASES = {
     "empathize": ("research_findings.json",),
     "define": ("personas.json", "journey_maps.json", "mental_models.mmd"),
@@ -606,8 +608,9 @@ HANDLERS = {"research_findings.json": "h_research", "personas.json": "h_personas
 @contextlib.contextmanager
 def lock(root):
     folder = Path(root) / ARTIFACTS
+    check_path(root, folder / LOCK_FILE)  # temp_root makes the work folder in this folder too
     folder.mkdir(exist_ok=True)
-    with open(folder / ".ingest.lock", "a") as handle:
+    with open(folder / LOCK_FILE, "a") as handle:
         try:
             import fcntl
 
@@ -657,6 +660,29 @@ def output_folder(root, value) -> Path:
     return target
 
 
+def output_parts(root, output, action):
+    """(folder, parts, link): the output folder, the parts of its path below the root as given, and the first link of them.
+
+    output_folder resolves the path, which hides a link, so a caller needs the 3 values. It refuses `link` with its own
+    text. The error of output_folder names the link too, because the person sees only the path. `action` is the action
+    of parts_below_root."""
+    parts = parts_below_root(root, output, action)
+    clean = parts is not None and ".." not in parts
+    link = None
+    if clean:
+        places = (root.joinpath(*parts[:count]) for count in range(1, len(parts) + 1))
+        link = next((place for place in places if is_link(place)), None)
+    try:
+        folder = output_folder(root, output)
+    except UsageError as error:
+        if link is None:
+            raise
+        raise UsageError(f"{error} ({link_text(root, link)})") from None
+    if not clean:
+        raise UsageError(f"the output folder must be a path with no '..': {output!r}")
+    return folder, parts, link
+
+
 def read_pages_file(folder):
     path = folder / PAGES_FILE
     if not path.is_file():
@@ -685,7 +711,8 @@ def run(root, output, phase, actor=None, new_run=False) -> list[str]:
     actor = actor or schema.plugin_actor()
     if phase not in PHASES:
         raise UsageError(f"{phase!r} is not a phase: use {', '.join(PHASES)}")
-    folder = output_folder(root, output)
+    folder, parts, _ = output_parts(root, output, "give the path of the folder itself")
+    check_path(root, root.joinpath(*parts, PAGES_FILE))
     present = [name for name in PHASES[phase] if (folder / name).is_file()]
     if not present:
         raise DataError(f"{folder.name} has no file of the phase {phase}: {', '.join(PHASES[phase])}")
@@ -746,8 +773,8 @@ def run(root, output, phase, actor=None, new_run=False) -> list[str]:
         (folder / name).unlink()
     shutil.rmtree(folder / "inputs", ignore_errors=True)
     files = {**known, **ing.touched}
-    (folder / PAGES_FILE).write_text(json.dumps({"run": ing.run_ref, "files": files}, indent=2, ensure_ascii=False) + "\n",
-                                     encoding="utf-8")
+    write_text(root, folder / PAGES_FILE,
+               json.dumps({"run": ing.run_ref, "files": files}, indent=2, ensure_ascii=False) + "\n", newline=None)
     lines += [f"NO PAGE: {name}: no page holds an item of the file, so ingest did not remove it" for name in no_page]
     lines.append(f"ingested the phase {phase} as {ing.run_ref}: {len(present)} files, removed {len(removed)}"
                  + (f", no page {len(no_page)}" if no_page else ""))

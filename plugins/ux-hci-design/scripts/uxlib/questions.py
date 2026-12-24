@@ -15,8 +15,9 @@ import stat
 from pathlib import Path
 from typing import NamedTuple
 
+from claude_md_router import is_link
 from uxlib import DataError, UsageError
-from uxlib.bundle import shown
+from uxlib.bundle import link_text, shown
 
 QUESTIONS_FILE = "open-questions.md"
 REVIEWERS = ("accessibility-reviewer", "usability-reviewer", "ai-hci-reviewer")
@@ -39,44 +40,18 @@ def close(folder) -> None:
         os.close(folder.fd)
 
 
-def _is_link(path) -> bool:
-    return path.is_symlink() or (hasattr(os.path, "isjunction") and os.path.isjunction(path))
-
-
-def _link_text(root, link) -> str:
-    return f"{shown(root, link)} is a link to {shown(root, link.resolve())}"
-
-
 def _link_error(root, link, kind=DataError, base=None) -> Exception:
-    line = _link_text(root, link)
+    line = link_text(root, link)
     if base is not None:  # the folder of a reviewer keeps the words of STORY-343
         return kind(f"{shown(root, base)} is a symbolic link, or is in one: {line}. Remove the file yourself")
     return kind(f"{line}: remove the file yourself")
-
-
-def _parts_below_root(root, output) -> tuple[str, ...] | None:
-    """The parts of the output path below the root, as given. None when the path does not go into the root.
-
-    A link above the root is followed (for example /tmp -> /private/tmp). A link that goes into the root is refused.
-    """
-    given = Path(str(output))
-    if not given.is_absolute():
-        return given.parts
-    for count in range(1, len(given.parts) + 1):
-        prefix = Path(*given.parts[:count])
-        real = prefix.resolve()
-        if real == root:
-            return given.parts[count:]
-        if root in real.parents:
-            raise _link_error(root, prefix)
-    return None
 
 
 def _open_below(root, parent, part, kind=DataError, base=None) -> Folder | None:
     """Open the folder `part` in `parent` with no link followed. None when it does not exist."""
     path = parent.path / part
     if parent.fd is None:
-        if _is_link(path):
+        if is_link(path):
             raise _link_error(root, path, kind, base)
         return Folder(path, None) if path.is_dir() else None
     try:
@@ -120,25 +95,12 @@ def run_folder(root, output) -> Folder:
     folder below the git root. So a folder of the person, such as `docs/`, or a link `.ux-artifacts -> docs`,
     is refused, also when `docs` holds a `pages.json`. The caller closes the folder.
     """
-    from uxlib.ingest import ARTIFACTS, output_folder
+    from uxlib.ingest import ARTIFACTS, output_parts
 
     root = Path(root).resolve()
-    parts = _parts_below_root(root, output)
-    link = None  # the first link of the path, found before the checks that follow it
-    if parts is not None and ".." not in parts:
-        link = next((root.joinpath(*parts[:count]) for count in range(1, len(parts) + 1)
-                     if _is_link(root.joinpath(*parts[:count]))), None)
-    try:
-        output_folder(root, output)  # the usage checks of main: inside the root, not the root, a folder
-    except UsageError as error:
-        if link is None:
-            raise
-        raise UsageError(f"{error} ({_link_text(root, link)})") from None  # exit 2, as on main (STORY-343)
+    _, parts, link = output_parts(root, output, "remove the file yourself")
     if link is not None:
         raise _link_error(root, link)
-    assert parts is not None  # output_folder refused each path that does not go into the root
-    if ".." in parts:
-        raise UsageError(f"the output folder must be a path with no '..': {output!r}")
     folder = Folder(root, os.open(root, os.O_RDONLY | os.O_DIRECTORY) if HELD else None)
     try:
         for part in parts:

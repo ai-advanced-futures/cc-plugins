@@ -415,6 +415,8 @@ EOF
 The script prints `CLAUDE.md router: written <path>` or `CLAUDE.md router: unchanged <path>` for
 any file, and exits 0. Write the outcome in the receipt as `REVIEW.md: written <path>` or
 `REVIEW.md: unchanged <path>`. Any other exit code is a failure: show its stderr in the receipt.
+When `REVIEW.md` is a symbolic link, the script refuses it. Do not remove the link yourself,
+because the link is a file of the person: the report tells the person to put the file itself there.
 
 #### Check the limits
 
@@ -458,6 +460,10 @@ Do not change any branch setting, because this step only reports.
 
 ### 5e — Receipt
 
+When 1 of the lines `CLAUDE.md router:` and `REVIEW.md:` is `FAILED`, write
+`code-review setup is not complete for OWNER/REPO` in place of `code-review setup complete for OWNER/REPO` in the
+first line, because a router block is not written.
+
 ```
 code-review setup complete for OWNER/REPO (mode: fresh|update)
 
@@ -467,8 +473,8 @@ Contract:  .claude/code-review/contract.md
   Lenses:     4
   PR flow: <level> (allowed: <globs | none>; protection: <items>; route: <entries | none>)
 
-CLAUDE.md router: written <path> | unchanged <path> | skipped (declined) | FAILED exit <n>
-REVIEW.md:        written <path> | unchanged <path> | skipped (declined) | FAILED exit <n> | OVER LIMIT (bytes=<n> links=<n>)
+CLAUDE.md router: written <path> | unchanged <path> | skipped (declined) | FAILED exit <n>: <the error line of the script>
+REVIEW.md:        written <path> | unchanged <path> | skipped (declined) | FAILED exit <n>: <the error line of the script> | OVER LIMIT (bytes=<n> links=<n>)
   Branch protection: <default> protected | <default> NOT protected — ... | unknown (<reason>)
 
 Generated lenses:

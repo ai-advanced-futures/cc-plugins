@@ -49,9 +49,11 @@ Call the `knowledge:checking` skill with the graph `ux-hci-design`. Setup is don
 
 ## Step 6: report
 
+When the router line is `FAILED`, write `setup is not complete` in place of `setup complete` in the first line, because the router block is not written.
+
     ux-hci-design setup complete: <folder>
     case: new | upgraded
     git: kept by git | kept out of git
-    CLAUDE.md router: written <path> | unchanged <path> | FAILED exit <n>
+    CLAUDE.md router: written <path> | unchanged <path> | FAILED exit <n>: <the error line of the script>
     earlier results saved: <number of phases>
     checks: <each ERROR, WARN, and SKIP line, or "none">

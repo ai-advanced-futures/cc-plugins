@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from bundle_files import check_bundle, write_text
-from uxlib import UsageError
+from uxlib import DataError, UsageError
 from uxlib.page import parse
 
 GRAPH = "ux-hci-design"
@@ -31,6 +31,29 @@ def shown(root, path) -> str:
         return Path(path).relative_to(root).as_posix()
     except ValueError:
         return str(path)
+
+
+def link_text(root, link) -> str:
+    return f"{shown(root, link)} is a link to {shown(root, link.resolve())}"
+
+
+def parts_below_root(root, output, action) -> tuple[str, ...] | None:
+    """The parts of the output path below the root, as given. None when the path does not go into the root.
+
+    A link above the root is followed (for example /tmp -> /private/tmp). A link that goes into the root is refused:
+    `action` tells the person what to do.
+    """
+    given = Path(str(output))
+    if not given.is_absolute():
+        return given.parts
+    for count in range(1, len(given.parts) + 1):
+        prefix = Path(*given.parts[:count])
+        real = prefix.resolve()
+        if real == root:
+            return given.parts[count:]
+        if root in real.parents:
+            raise DataError(f"{link_text(root, prefix)}: {action}")
+    return None
 
 
 def read_registry(root) -> dict:

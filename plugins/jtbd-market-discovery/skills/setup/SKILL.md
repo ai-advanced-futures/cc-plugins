@@ -44,9 +44,11 @@ when it returns `CHECKS: PASSED`.
 
 ## Step 4: report
 
+When the router line is `FAILED`, write `setup is not complete` in place of `setup complete` in the first line, because the router block is not written.
+
     jtbd setup complete: <folder>
     case: new | upgraded
-    CLAUDE.md router: written <path> | unchanged <path> | FAILED exit <n>
+    CLAUDE.md router: written <path> | unchanged <path> | FAILED exit <n>: <the error line of the script>
     checks: <each ERROR, WARN, and SKIP line, or "none">
 
 Tell the person that git tracks the folder by default. A person who does not

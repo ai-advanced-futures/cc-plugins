@@ -108,11 +108,10 @@ def _new_mode() -> int:
     return 0o666 & ~mask
 
 
-def write_text(path, text) -> None:
-    """Write text to a temporary file with a name that no one can guess, in the folder of the page, then put
-    it at path with os.replace, so a write that fails leaves the old file. A link inside the graph root keeps
-    its place, and the write goes to its target. A page under the root that resolves to a place outside the
-    root stops with WriteRefused, a FileError (STORY-215). A path that is not under the root (the code gives it) is written."""
+def check_write(path) -> Path:
+    """The real path that a write of path goes to. A link inside the graph root is followed. A page under the
+    root that resolves to a place outside the root stops with WriteRefused, a FileError (STORY-215). A path
+    that is not under the root (the code gives it) is permitted."""
     path = Path(path)
     root = _GRAPH_ROOT.get()
     if root is None:
@@ -124,6 +123,15 @@ def write_text(path, text) -> None:
     if (absolute.is_relative_to(given) or absolute.is_relative_to(real)) and not target.is_relative_to(real):
         raise WriteRefused(path, f"the page {path} is a link to a place outside the graph root, so it is not written",
                            LINK_HINT)
+    return target
+
+
+def write_text(path, text) -> None:
+    """Write text to a temporary file with a name that no one can guess, in the folder of the page, then put
+    it at path with os.replace, so a write that fails leaves the old file. check_write gives the place of the
+    write: a link inside the graph root keeps its place, and the write goes to its target."""
+    path = Path(path)
+    target = check_write(path)
     target.parent.mkdir(parents=True, exist_ok=True)
 
     def write():

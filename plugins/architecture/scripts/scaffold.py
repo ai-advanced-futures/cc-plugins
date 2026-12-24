@@ -20,7 +20,6 @@ adr_index.py --write owns the generated block otherwise).
 import argparse
 import difflib
 import json
-import os
 import re
 import subprocess
 import sys
@@ -36,7 +35,7 @@ VERBATIM = TEMPLATES / "verbatim"
 sys.path.insert(0, str(VERBATIM / "scripts"))
 import adr_index  # noqa: E402  (the plugin copy, never a vendored one)
 import adr_lib  # noqa: E402  (the same)
-from bundle_files import LinkRefused, check_bundle, check_path, make_folder, write_bytes, write_text  # noqa: E402
+from bundle_files import LinkRefused, check_bundle, make_folder, write_bytes, write_text  # noqa: E402
 
 
 def register_needs_seed(target: Path, dir_: str, register: str) -> bool:
@@ -297,22 +296,14 @@ def refresh_manifest(register: str, gate: dict, new_config: bool) -> list:
 
 
 CLAUDE_MD = "CLAUDE.md"
-INSTRUCTION_FILES = (CLAUDE_MD, "AGENTS.md")
-
-
-def refuse_claude_link(target: Path) -> None:
-    """Refuse a link at the repo CLAUDE.md. A link to an instruction file of the project is a usual setup: follow it."""
-    real = Path(os.path.realpath(target / CLAUDE_MD))
-    if not (real.name in INSTRUCTION_FILES and real.is_relative_to(target) and real.is_file()):
-        check_path(target, target / CLAUDE_MD)
 
 
 def refuse_links(target: Path, dir_: str, rows: list) -> None:
     """Refuse a link at each file that the run can write, and in the ADR folder, before the first write."""
     folder = [target / dir_]
     if not Path(dir_).parts:
-        # The ADR folder is the project root. refuse_claude_link has the rule of the CLAUDE.md there, and the walk
-        # enters no hidden folder.
+        # The ADR folder is the project root. check_target of claude_md_router.py has the rule of the CLAUDE.md
+        # there, and the walk enters no hidden folder.
         folder = [path for path in target.iterdir()
                   if path.name != CLAUDE_MD and (path.is_symlink() or not path.name.startswith("."))]
     check_bundle(target, *folder, *(target / rel for rel in rows))
@@ -509,7 +500,7 @@ def sweep_leftover_tokens(target: Path, rendered_paths) -> list:
 def main() -> int:
     try:
         return run(build_parser().parse_args())
-    except LinkRefused as error:
+    except (LinkRefused, claude_md_router.LinkRefused) as error:
         print(f"ERROR: {error}", file=sys.stderr)
         return 1
 
@@ -520,7 +511,7 @@ def run(args) -> int:
         print(f"ERROR: --target '{target}' is not a directory", file=sys.stderr)
         return 1
     if args.router_only:
-        refuse_claude_link(target)
+        claude_md_router.check_target(target, CLAUDE_MD)
         return router_only(target, target / CONFIG)
 
     try:
@@ -589,7 +580,7 @@ def run(args) -> int:
         if new_config:
             gate["mode"] = new_mode
             gate["deterministic"] = new_mode == "plugin+repo"
-        refuse_claude_link(target)
+        claude_md_router.check_target(target, CLAUDE_MD)
         refuse_links(target, dir_, refresh_manifest(register_path, gate, new_config))
         try:
             check_root_markers(target)
@@ -646,7 +637,7 @@ def run(args) -> int:
 
     # Fresh, greenfield run.
     rows = manifest(dir_, register, gate)
-    refuse_claude_link(target)
+    claude_md_router.check_target(target, CLAUDE_MD)
     refuse_links(target, dir_, rows)
     existing = [rel for rel in rows if (target / rel).exists()]
     if existing:
