@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.12.16
+
+- A product PR of a story station gets its post in the team chat. The orchestrator gives the line `This PR gets a post.` to each story station, the station gives it to each of its reviewers, and the first `REVIEW` for the PR starts the post.
+
 ## 22.12.15
 
 - `sofa-worktree` saves who made each worktree, so the leftovers report still lists an old worktree of the team after `git gc` cuts its log.
