@@ -1,5 +1,11 @@
 # Changelog
 
+## 22.12.20
+
+- The merger now stops with `BLOCKED · team` when GitHub gives a PR head that is not a full commit id. Before, it could take a full id from git and push to the branch of the author.
+  4 steps of the merger and of the author of a PR now print their exit code, because Claude Code shows no exit code when `git diff` or `git grep -q` exits 1.
+  You change nothing.
+
 ## 22.12.19
 
 - **The guide of the generic chat adapter says when to restart the adapter script for message links.** The text of version 22.12.7 gives a short command that is not complete. The full form is `sofa-chat adapter set [--can-read] --can-link [--can-card] [--env NAME]... -- COMMAND [ARG]...`. Give again each option that the team uses, because a run turns off each option that is left out. Then run `sofa-chat adapter check`. When the adapter script runs already, run `sofa-chat adapter stop` and `sofa-chat adapter start` after that, because the running script can be an older one. Do the same stop and start when you turned on `--can-link` before this version and did not restart the script.
