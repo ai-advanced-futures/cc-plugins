@@ -20,7 +20,7 @@ Accept optional labeled facts `map_area: AREA`, `Parent spec: PATH`, and
 `Source: PATH_OR_URL`. These facts add to the decision; they do not replace it. A map area
 must be one of `quality`, `context`, `strategy`, `building-blocks`, `data`, `contracts`,
 `conventions`, or `deployment`. Omit the field when no area was supplied; do not guess one
-from `area`, `parent_spec`, or a source. Keep the existing free-text `area` unchanged.
+from `area`, `parent_spec`, or a source. `area` is a separate field: do not put the map area in it.
 
 Explorer supplies only confirmed firm choices. Preserve that confirmation when saving;
 do not ask its interview again. Rejected and deferred findings from Explorer are not
@@ -81,6 +81,8 @@ missing path when the configured file cannot be read.
 ```bash
 $ uv run --quiet --directory ${CLAUDE_PLUGIN_ROOT} ${CLAUDE_PLUGIN_ROOT}/scripts/adr.py --root ROOT new --title "<title>" --area "<area>"
 ```
+
+Write `<area>` as 1 short name with a-z, 0-9 and `-` that starts with a letter, for example `data-storage`. Use the area of an existing ADR when it fits. A `NOTE:` line about `--area` is not an error: the ADR is saved with the area that the line gives, so do not run `new` again.
 
 Add `--parent-spec <path>` only when a parent spec exists, and `--description "<line>"` when the
 active schema has a `description` property. `adr.py new` prints the path of the new file.

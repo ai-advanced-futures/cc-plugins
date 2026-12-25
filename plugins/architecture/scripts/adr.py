@@ -673,10 +673,23 @@ def cmd_upgrade(args) -> int:
     return 0
 
 
+def area_slug(value) -> str:
+    """Return the area in the form that `check` accepts, or refuse it before a write."""
+    slug = value
+    if not adr_lint.AREA_RE.fullmatch(value):
+        slug = re.sub(r"[^a-z0-9]+", "-", value.lower()).strip("-")
+    if not value.isascii() or not adr_lint.AREA_RE.fullmatch(slug):
+        raise UsageError(f"--area {value!r} gives no area name: use a-z, 0-9 and `-`, and start with a letter")
+    if slug in adr_index.RESERVED_AREA_WORDS or slug in ("true", "false", "null"):
+        raise UsageError(f"--area {value!r} gives the reserved word {slug}: use another area name")
+    return slug
+
+
 def cmd_new(args) -> int:
     if args.model_status is None and (args.model_element is not None or args.model_reason is not None):
         raise UsageError("--model-element and --model-reason require --model-status")
-    argv = ["--title", args.title, "--area", args.area, "--repo-root", str(args.root)]
+    area = area_slug(args.area)
+    argv = ["--title", args.title, "--area", area, "--repo-root", str(args.root)]
     if args.description:
         argv += ["--description", args.description]
     for key in ("lifecycle", "parent_spec", "map_area", "model_status", "model_element", "model_reason"):
@@ -693,6 +706,8 @@ def cmd_new(args) -> int:
     path = Path(args.root) / out.getvalue().strip().splitlines()[-1]
     meta, body = load(path)
     save(args.root, path, meta, body, actor(args))
+    if area != args.area:
+        print(f"NOTE: --area '{args.area}' is stored as {area}", file=sys.stderr)
     print(rel(args.root, path))
     return 0
 

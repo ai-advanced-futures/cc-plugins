@@ -130,6 +130,8 @@ Use `--model-status`, optional `--model-element` and `--model-reason`, and repea
 `--evidence` options for dated measurements. Model details require a model status.
 The complete candidate is checked before a mapped record is written.
 
+`new` writes `--area` as a name with a-z, 0-9 and `-`: `Data Storage` becomes `data-storage`.
+
 The knowledge plugin is required to load Architecture. A missing knowledge graph or failed
 save support does not stop the interview; Explorer reports setup steps and unsaved findings.
 A missing knowledge plugin prevents the host from loading Architecture.
