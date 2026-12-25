@@ -4,7 +4,7 @@ argument-hint: "[focus or market]"
 ---
 # /corporate-development:discover
 
-When run alone in an interactive session, use `AskUserQuestion` for each user question or confirmation. Pipeline phase agents ask no human questions.
+When run alone in an interactive session, use `AskUserQuestion` for each user question or confirmation. Pipeline phase helpers ask no human questions.
 
 **Phase 1: Target Discovery**
 

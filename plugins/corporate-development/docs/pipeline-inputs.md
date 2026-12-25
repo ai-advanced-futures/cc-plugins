@@ -1,6 +1,6 @@
 # Pipeline inputs
 
-This file lists the input fields of each phase of the pipeline. The command `/corporate-development:pipeline` asks for these fields. The command `pipeline` gives each phase agent its fields from `pipeline_inputs.json`.
+This file lists the input fields of each phase of the pipeline. The command `/corporate-development:pipeline` asks for these fields. The command `pipeline` gives each phase helper its fields from `pipeline_inputs.json`.
 
 ## Slug rule
 
@@ -14,13 +14,13 @@ Then remove each character that is not `a-z`, `0-9` or `-`. Join each run of `-`
 
 When the result is empty, stop with this message and ask for the name again: `the company name gives no slug: write it with the letters a-z or the digits 0-9`.
 
-Then check the slug: it must match `re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", slug)`. The first character must be a letter or a digit, so the check also refuses `.` and `..`. When the check fails, stop before you write a file or dispatch an agent, and ask for the name again, as for an empty slug.
+Then check the slug: it must match `re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", slug)`. The first character must be a letter or a digit, so the check also refuses `.` and `..`. When the check fails, stop before you write a file or start a helper, and ask for the name again, as for an empty slug.
 
 ## Files
 
 | Path | Holds |
 |---|---|
-| `.corporate-development/targets/<slug>/pipeline_inputs.json` | The inputs of all phases. The file holds 1 object for each phase: `{"phase_0": {...}, "phase_1": {...}, ...}`. The command gives a phase agent only its own object. `company_name` is in the object of each phase that needs it: the buyer in `phase_0`, the target in the other phases. |
+| `.corporate-development/targets/<slug>/pipeline_inputs.json` | The inputs of all phases. The file holds 1 object for each phase: `{"phase_0": {...}, "phase_1": {...}, ...}`. The command gives a phase helper only its own object. `company_name` is in the object of each phase that needs it: the buyer in `phase_0`, the target in the other phases. |
 | `.corporate-development/targets/<slug>/phase_<N>_<name>/` | The artifacts of phase N. |
 | `.corporate-development/targets/<slug>/handoffs/phase_<N>_handoff.json` | The handoff of phase N. |
 | `.corporate-development/targets/<slug>/handoffs/phase_<N>_questions.md` | The questions of phase N, when an input is missing. |
@@ -99,7 +99,7 @@ Required:
 Optional, and they make the result more exact:
 
 - `ownership`: the owner name and the compensation.
-- `prior_year_revenue`: for the growth rate.
+- `prior_year_revenue`: for the growth rate. Without it, the Phase 4 helper gives the growth 0 points, but the Python engine assumes a growth and gives 14 points, so the 2 scores differ, for example 67 and 81 for the same statements.
 - `customer_metrics`: CAC, LTV, churn rate, NPS.
 
 ## Phase 5: Integration Planning

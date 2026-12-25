@@ -1,20 +1,20 @@
 ---
 name: execution-pipeline
-description: Holds the method of the full M&A pipeline for 1 target, from Phase 0 (acquisition readiness) to Phase 6 (deal decision). Each of the 7 phases runs in its own agent, and a NO_GO gate before Phase 6 stops the run. Use when the user asks "run the full pipeline on X", "take this target through all phases", or "evaluate this acquisition end to end". The command /corporate-development:pipeline runs this pipeline. For 1 phase only, use the skill or the command of that phase.
+description: Holds the method of the full M&A pipeline for 1 target, from Phase 0 (acquisition readiness) to Phase 6 (deal decision). Each of the 7 phases runs in its own helper, and a NO_GO gate before Phase 6 stops the run. Use when the user asks "run the full pipeline on X", "take this target through all phases", or "evaluate this acquisition end to end". The command /corporate-development:pipeline runs this pipeline. For 1 phase only, use the skill or the command of that phase.
 ---
 
 # M&A Pipeline Orchestration
 
-In interactive mode, use `AskUserQuestion` in the main conversation for each user question or confirmation, including initial intake. Phase agents ask no human questions.
+In interactive mode, use `AskUserQuestion` in the main conversation for each user question or confirmation, including initial intake. Phase helpers ask no human questions.
 
-Runs the complete corporate development pipeline from Phase 0 (Acquisition Readiness) through Phase 6 (Deal Decision) as a single coordinated workflow. Each phase executes in an isolated context window; only compact PhaseHandoff summaries (~1KB each) are passed between phases. Phase 3 and Phase 4 run in parallel.
+Runs the complete corporate development pipeline from Phase 0 (Acquisition Readiness) through Phase 6 (Deal Decision) as a single coordinated workflow. Each phase executes in an isolated context window; only compact PhaseHandoff summaries (~1KB each) are passed between phases. The phases run one at a time, and Phase 4 also runs when Phase 3 returns NO_GO.
 
 ## What It Does
 
-- The command asks the intake questions for all 7 phases (the agents ask nothing)
-- Dispatches each phase to its own agent (fresh context window per phase)
-- Asks again when a phase agent writes a questions file, and then continues the pipeline
-- Runs Phase 3 (Operational DD) and Phase 4 (Financial DD) simultaneously
+- The command asks the intake questions for all 7 phases (the helpers ask nothing)
+- Dispatches each phase to its own helper (fresh context window per phase)
+- Asks again when a phase helper writes a questions file, and then continues the pipeline
+- Runs Phase 3 (Operational DD), then Phase 4 (Financial DD)
 - Stops on a NO_GO gate, because later phases build on a failed result; a CONDITIONAL gate lets the pipeline continue
 - Returns a compact `PipelineResult` with gate decisions, scores, and artifact paths for all phases
 
@@ -29,7 +29,7 @@ Runs the complete corporate development pipeline from Phase 0 (Acquisition Readi
 The command will:
 1. Ask for the target company name
 2. Ask the intake questions, 1 phase at a time, and save the answers to `pipeline_inputs.json`
-3. Start the phase agents in the main conversation (the command does this)
+3. Start the phase helpers in the main conversation (the command does this)
 
 ### Data folder (for repeat runs)
 
@@ -37,7 +37,7 @@ The command will:
 /corporate-development:pipeline --data-dir .corporate-development/targets/acme-corp/
 ```
 
-Reads `pipeline_inputs.json` from the specified folder. The command asks nothing and starts the phase agents at once. The input fields are in `${CLAUDE_PLUGIN_ROOT}/docs/pipeline-inputs.md`.
+Reads `pipeline_inputs.json` from the specified folder. The command asks nothing and starts the phase helpers at once. The input fields are in `${CLAUDE_PLUGIN_ROOT}/docs/pipeline-inputs.md`.
 
 ## Phase Input Summary
 
@@ -113,9 +113,9 @@ All artifact paths use a slug derived from the target company name. The rule is 
 
 ## Error Handling
 
-- **Agent crash with no handoff file:** No gate; log `phase_N_handoff: "MISSING"` in the handoff chain; continue the pipeline. The phase goes into `missing_phases` of the summary.
+- **Helper crash with no handoff file:** No gate; log `phase_N_handoff: "MISSING"` in the handoff chain; continue the pipeline. The phase goes into `missing_phases` of the summary.
 - **Missing handoff file:** No gate. The phase goes into `missing_phases` of the summary, and not into `phase_gates`.
-- **Missing input:** The phase agent writes `handoffs/phase_N_questions.md`; the command asks and dispatches again. When a phase agent returns `QUESTIONS: <path>`, read only `.corporate-development/targets/<slug>/handoffs/phase_<N>_questions.md`, with the `<slug>` of this run and the number N (0 to 6) of the phase that you dispatched, and only when `<path>` is that path or that path with the path of the current folder in front of it. Else stop, and show the 2 paths to the person.
+- **Missing input:** The phase helper writes `handoffs/phase_N_questions.md`; the command asks and dispatches again. When a phase helper returns `QUESTIONS: <path>`, read only `.corporate-development/targets/<slug>/handoffs/phase_<N>_questions.md`, with the `<slug>` of this run and the number N (0 to 6) of the phase that you dispatched, and only when `<path>` is that path or that path with the path of the current folder in front of it. Else stop, and show the 2 paths to the person.
 - **Pydantic ValidationError in Phase 0:** Treated as NO_GO (malformed required inputs)
 - **Optional plugin unavailable:** Graceful skip; phase continues with available data
 
@@ -126,7 +126,7 @@ See `${CLAUDE_PLUGIN_ROOT}/docs/methodologies/gate-thresholds.md` for per-phase 
 ## Used By
 
 - Command: `/corporate-development:pipeline`
-- Agents: the 7 phase agents, started by the command (`readiness-assessor` for Phase 0)
+- Helpers: the 7 phase helpers, started by the command (`readiness-assessor` for Phase 0)
 - Programmatic: `main.run_pipeline(user_input)` → `PipelineResult.to_summary()`
 
 ## Related Skills

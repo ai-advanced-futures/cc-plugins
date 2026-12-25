@@ -5,7 +5,7 @@ SHELL := /bin/bash
 TIER ?=
 
 # A tier is the first part of a test name: pipeline (4 live turns of /corporate-development:pipeline,
-# list price about 2.3 USD, --max-budget-usd caps 3.5 USD),
+# list price about 5.5 USD, --max-budget-usd caps 7.8 USD),
 # module (python -m corporate_development in an empty folder, no paid session).
 PYTEST := CORPORATE_DEVELOPMENT_ITEST=1 uv run --quiet --no-project --with-requirements requirements-dev.txt python -m pytest tests/integration -m integration -rs
 

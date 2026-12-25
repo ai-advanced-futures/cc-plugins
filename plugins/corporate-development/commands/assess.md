@@ -4,7 +4,7 @@ argument-hint: "[--target <id or name>]"
 ---
 # /corporate-development:assess
 
-When run alone in an interactive session, use `AskUserQuestion` for each user question or confirmation. Pipeline phase agents ask no human questions.
+When run alone in an interactive session, use `AskUserQuestion` for each user question or confirmation. Pipeline phase helpers ask no human questions.
 
 Evaluate strategic fit, identify synergies, and score target company alignment with your organization.
 

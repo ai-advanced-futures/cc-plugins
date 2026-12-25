@@ -119,5 +119,5 @@ Target Assessment is performed after Deal Sourcing has identified qualified pros
 ## Used By
 
 - Command: `/corporate-development:assess`
-- Agent: `target-assessor`
+- Helper: `target-assessor`
 

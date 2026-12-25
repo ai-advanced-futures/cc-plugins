@@ -194,5 +194,5 @@ Integration Planning is performed after the GO decision to move forward with acq
 ## Used By
 
 - Command: `/corporate-development:plan`
-- Agent: `integration-planner`
+- Helper: `integration-planner`
 

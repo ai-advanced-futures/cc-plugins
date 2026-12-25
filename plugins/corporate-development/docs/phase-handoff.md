@@ -1,6 +1,6 @@
 # Phase handoff
 
-This file holds the shape of the handoff file that each phase agent writes, and the terms that the phase agents share. The command `/corporate-development:pipeline` reads the handoff files and passes them between the phases. A phase agent reads this file to write its handoff.
+This file holds the shape of the handoff file that each phase helper writes, and the terms that the phase helpers share. The command `/corporate-development:pipeline` reads the handoff files and passes them between the phases. A phase helper reads this file to write its handoff.
 
 ## PhaseHandoff schema
 
@@ -16,7 +16,7 @@ This file holds the shape of the handoff file that each phase agent writes, and 
 }
 ```
 
-`artifact_paths` lists only a file that exists. When Claude Code refuses a Write of a report file, the phase agent leaves that file out.
+`artifact_paths` lists only a file that exists. When Claude Code refuses a Write of a report file, the phase helper leaves that file out.
 
 The `next_phase_inputs` keys for each phase:
 
@@ -33,7 +33,7 @@ Phase 1 collects information. It returns GO when its required inputs are valid.
 
 ## Engine fields and handoff keys
 
-The engine names the output fields different from the handoff keys. The phase agent maps them when it writes the handoff:
+The engine names the output fields different from the handoff keys. The phase helper maps them when it writes the handoff:
 
 | Engine output field | Phase 3 `next_phase_inputs` key |
 |---|---|

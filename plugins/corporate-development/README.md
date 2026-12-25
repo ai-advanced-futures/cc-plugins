@@ -20,7 +20,7 @@ Run all 7 phases for one target:
 /corporate-development:pipeline
 ```
 
-The command asks the intake questions, 1 phase at a time. It writes the answers to `.corporate-development/targets/<slug>/pipeline_inputs.json`. Then it starts the phase agents, in the main conversation. Each phase runs in its own agent. Phase 3 and Phase 4 run in parallel. The command shows one summary with the gates, the scores and the paths of the artifacts.
+The command asks the intake questions, 1 phase at a time. It writes the answers to `.corporate-development/targets/<slug>/pipeline_inputs.json`. Then it starts the phase helpers, in the main conversation, 1 at a time. Each phase runs in its own helper. Phase 4 starts after Phase 3. The command shows one summary with the gates, the scores and the paths of the artifacts.
 
 If the inputs are ready in a folder, run:
 
@@ -47,13 +47,13 @@ A command that runs alone runs in the main conversation and asks you the questio
 
 ## The phases and the gates
 
-| Phase | Name | Agent |
+| Phase | Name | Helper |
 |---|---|---|
 | 0 | Acquisition Readiness | `readiness-assessor` |
 | 1 | Deal Sourcing | `deal-sourcer` |
 | 2 | Target Assessment | `target-assessor` |
 | 3 | Operational Due Diligence | `operational-auditor` |
-| 4 | Financial Due Diligence | `financial-analyst` |
+| 4 | Financial Due Diligence | `financial-dd-analyst` |
 | 5 | Integration Planning | `integration-planner` |
 | 6 | Deal Decision | `deal-advisor` |
 
@@ -93,9 +93,9 @@ Phase 6 combines the scores: operational 30%, financial 25%, strategic fit 20%, 
 
 ## Questions
 
-The agents ask the person nothing. Only the commands ask.
+The helpers ask the person nothing. Only the commands ask.
 
-If a phase agent needs an answer, it writes `handoffs/phase_<N>_questions.md` and no handoff. The command `pipeline` starts no later phase. It reads the questions file of the phase that stopped (and of the other parallel phase when Phase 3 and Phase 4 both asked), asks the questions, adds the answers to `pipeline_inputs.json`, and runs the phases again. It skips each phase that has a handoff file. The command builds the path of each questions file from the slug and the phase number, and reads no path that an agent returns. When an agent returns another path, the command stops and shows the 2 paths.
+If a phase helper needs an answer, it writes `handoffs/phase_<N>_questions.md` and no handoff. The command `pipeline` starts no later phase. It reads the questions file of the phase that stopped (and of the other of these 2 phases when Phase 3 and Phase 4 both asked), asks the questions, adds the answers to `pipeline_inputs.json`, and runs the phases again. It skips each phase that has a handoff file. The command builds the path of each questions file from the slug and the phase number, and reads no path that a helper returns. When a helper returns another path, the command stops and shows the 2 paths.
 
 To run all phases again, delete the folder `.corporate-development/targets/<slug>/handoffs/` and run the command.
 
@@ -103,7 +103,7 @@ The input fields of each phase are in `docs/pipeline-inputs.md`.
 
 ## Skills
 
-The plugin has 12 skills. Each skill is in `skills/<group>-<name>/SKILL.md`.
+The plugin has 12 method skills. Each one is in `skills/<group>-<name>/SKILL.md`. The 7 phase helpers are also skills, in `skills/<helper>/SKILL.md`. Only the command `pipeline` starts them.
 
 | Group | Skills |
 |---|---|
@@ -151,8 +151,8 @@ A phase uses an optional plugin only when Claude Code has it. If the plugin is n
 
 - The engine makes no network call.
 - `WebSearch` in `deal-sourcer` and `target-assessor` can send the name of the target to a search service.
-- `Skill` in `operational-auditor` and `deal-advisor` hands deal data to an optional plugin. The limit is a rule in the text of the agent: `operational-auditor` starts only `tech-contracts:review`, and `deal-advisor` starts only `tech-contracts:review` and `tech-contracts:audit`. Claude Code gives no way to limit `Skill` to named skills in a subagent, so the rule is a prompt rule only. A document of the target could still make an agent start another skill. This risk is accepted.
-- No agent has `Bash`, `Agent` or `WebFetch`. No agent starts an agent. The command `pipeline` starts the phase agents.
+- `Skill` in `operational-auditor` and `deal-advisor` hands deal data to an optional plugin. The limit is a rule in the text of the helper: `operational-auditor` starts only `tech-contracts:review`, and `deal-advisor` starts only `tech-contracts:review` and `tech-contracts:audit`. Claude Code gives no way to limit `Skill` to named skills in a helper, so the rule is a prompt rule only. A document of the target could still make a helper start another skill. This risk is accepted.
+- No helper has `Bash`, `Agent` or `WebFetch`. No helper starts a helper. The command `pipeline` starts the phase helpers.
 - The files in `.corporate-development/` can hold financial and personal data of the target. Do not commit them to a public repository.
 
 ## Architecture
@@ -165,7 +165,7 @@ C4Context
 
     Person(practitioner, "M&A Practitioner", "Corporate development lead, private equity analyst, or CEO who evaluates acquisitions")
 
-    System(cdPlugin, "corporate-development", "7-phase M&A pipeline from CEO readiness to deal decision. Phase 3 and Phase 4 run in parallel. A gate ends each phase.")
+    System(cdPlugin, "corporate-development", "7-phase M&A pipeline from CEO readiness to deal decision. A gate ends each phase.")
 
     System_Ext(competitive, "competitive-intelligence", "Market analysis (Phase 2)")
     System_Ext(teamAssess, "team-assessment", "Team quality analysis (Phase 3)")
@@ -192,15 +192,15 @@ C4Container
     Person(practitioner, "M&A Practitioner")
 
     Container_Boundary(cdPlugin, "corporate-development") {
-        Container(commands, "Commands", "Markdown", "8 commands. They ask the questions. The command pipeline starts the phase agents, runs Phase 3 and Phase 4 in parallel, and passes handoff files of about 1 KB.")
-        Container(phaseAgents, "Phase agents", "Agents / Markdown", "7 agents, 1 for each of the phases 0 to 6.")
+        Container(commands, "Commands", "Markdown", "8 commands. They ask the questions. The command pipeline starts the phase helpers, 1 at a time, and passes handoff files of about 1 KB.")
+        Container(phaseHelpers, "Phase helpers", "Forked skills / Markdown", "7 helpers, 1 for each of the phases 0 to 6.")
         Container(engine, "Computation engine", "Python / Pydantic", "Scoring, gate logic and artifact generation. Started by scripts/run_pipeline.py.")
         Container(artifacts, "Artifacts", "JSON / Markdown / CSV", "Files in .corporate-development/targets/<slug>/.")
     }
 
     Rel(practitioner, commands, "Runs", "/corporate-development:<command>")
-    Rel(commands, phaseAgents, "Starts", "1 agent for each phase")
-    Rel(phaseAgents, artifacts, "Write the artifacts and the handoffs")
+    Rel(commands, phaseHelpers, "Starts", "1 helper for each phase")
+    Rel(phaseHelpers, artifacts, "Write the artifacts and the handoffs")
     Rel(engine, artifacts, "Writes the artifacts")
 ```
 
@@ -244,4 +244,4 @@ The tests run in a temporary folder. They write nothing to the plugin folder.
 
 ## Architecture decision
 
-`docs/adr/ADR-001-corporate-development-plugin-architecture.md` records why the plugin has 2 layers: Markdown for the agents and the commands, and Python for the computation.
+`docs/adr/ADR-001-corporate-development-plugin-architecture.md` records why the plugin has 2 layers: Markdown for the helpers and the commands, and Python for the computation.

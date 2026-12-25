@@ -5,7 +5,7 @@ description: Assesses the operational health of an acquisition target across 5 d
 
 # Operational Due Diligence
 
-When run alone in an interactive session, use `AskUserQuestion` for each user question or confirmation. Pipeline phase agents ask no human questions.
+When run alone in an interactive session, use `AskUserQuestion` for each user question or confirmation. Pipeline phase helpers ask no human questions.
 
 Assess operational health of acquisition target across 5 key dimensions.
 
@@ -158,4 +158,4 @@ These plugins can help with some dimensions. Use a plugin only when Claude Code 
 ## Used By
 
 - Command: `/corporate-development:audit`
-- Agent: `operational-auditor`
+- Helper: `operational-auditor`

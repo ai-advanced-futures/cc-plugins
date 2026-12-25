@@ -74,6 +74,8 @@ Each sub-dimension scored 0–100; overall health = weighted composite.
 | CONDITIONAL | Financial health 50–70 with clear improvement path | Proceed with conditions |
 | NO_GO | Financial health < 50, unsustainable unit economics, or > 50% single-customer concentration | Do not proceed |
 
+**Special case:** If a part of the score has no input, the Phase 4 helper gives it 0 points and the status `NOT_ASSESSED`, except that the net income takes the place of a missing operating cash flow. The highest possible score is the score plus the full points of each `NOT_ASSESSED` part (20 for the growth). When it is 50 or more → CONDITIONAL, also with a score below 50 or a score of 75 or more, and the report names each missing input as a condition. When it is below 50 → NO_GO. The gate is never GO. This case changes only a gate that comes from the score: a NO_GO for another reason of the table stays.
+
 ---
 
 ## Phase 5 — Integration Planning

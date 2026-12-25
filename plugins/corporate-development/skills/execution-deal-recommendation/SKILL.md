@@ -221,6 +221,6 @@ Identify key assumptions most sensitive to outcome:
 ## Used By
 
 - Command: `/corporate-development:recommend`
-- Agent: `deal-advisor`
+- Helper: `deal-advisor`
 - Final decision input to executive steering committee
 

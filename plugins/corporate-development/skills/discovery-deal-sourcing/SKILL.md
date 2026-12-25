@@ -105,7 +105,7 @@ This skill is invoked at the start of the acquisition investigation process. It 
 ## Used By
 
 - Command: `/corporate-development:discover`
-- Agent: `deal-sourcer`
+- Helper: `deal-sourcer`
 
 ## Pipeline Stages
 

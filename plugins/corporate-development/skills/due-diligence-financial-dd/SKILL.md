@@ -150,5 +150,5 @@ Companies scoring 40+ balance growth and profitability effectively:
 ## Used By
 
 - Command: `/corporate-development:analyze`
-- Agent: `financial-analyst`
+- Helper: `financial-dd-analyst`
 
