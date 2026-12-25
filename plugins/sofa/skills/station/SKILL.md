@@ -189,7 +189,7 @@ A station has rules for attempts and effects only when `sofa-state attempt show 
 - A restart or a stop of a session: 1 session by its name or its id (`claude stop <job id>`, then a fresh start of `dispatch.sh`), not `claude respawn --all`, because that restarts each session of the machine.
 - A stop of your own run: `kill <pid>`, with the process id that you started or read (`$!`, `pgrep -f`, `ps`), not `pkill` or `killall`, because a pattern can match the runs of another session.
 - The store: the `sofa-state` CLI, also for a read, not `sqlite3`, because a raw write goes past the checks of `sofa-state`.
-- `claude rm`: only the orchestrator runs it. Another role sends a `TASK` suggestion to the orchestrator.
+- `claude rm`: only the orchestrator runs it, and only for a stopped session. Just before the remove, `claude agents --json --all` has the row of that job id, and the row has no `pid`. The `state` is no proof, because a session with the state `done` can still run. When the read fails or has no such row, do not remove the session. Another role sends a `TASK` suggestion to the orchestrator.
 - `sofa-lifecycle request`: only the orchestrator runs it. Another role asks the orchestrator, with a `TASK` suggestion, for the lifecycle operation of the station.
 - The keys `lifecycle.executor` and `lifecycle.cancel`: a team session can write only `off`, and a person writes `on`. When you write `off` to 1 of them, send the cause to the orchestrator at once, because an open operation goes on and the orchestrator must settle it.
 
