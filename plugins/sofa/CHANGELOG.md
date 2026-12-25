@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.12.18
+
+- The `wrapup` factory skill moves to `ai-advanced-futures/cc-plugins` at `8a46d6e4e105432d40395a56881bd01cf1476498` (PLAN-STORY-1201). Its `allowed-tools` permits `git checkout`, `git switch`, `git branch`, `git worktree`, `git remote set-head` and `git symbolic-ref` only in the fixed form of its steps, so a call gives a name and no option. Outside a worktree, `wrapup` returns to the default branch with `git switch --guess -- <default-branch>`. When this command fails, `wrapup` stops and keeps the branch: correct the cause that git reports, then run `wrapup` again. A first `/sofa:setup` installs the new pin. `/sofa:readiness` does not report an older `wrapup` that is already in a repository: to move it, run `DISABLE_TELEMETRY=1 npx --yes skills@1.8.1 add 'ai-advanced-futures/cc-plugins#8a46d6e4e105432d40395a56881bd01cf1476498' --skill wrapup -a claude-code -a codex -y` in a worktree of that repository, and merge the result. A machine with a personal copy in `~/.claude/skills/wrapup` keeps the old text until the person moves that copy away.
+
 ## 22.12.17
 
 - The auto mode rules now block `claude rm` of a team session that is not stopped, and the delete of a remote branch that can lose commits. Before a remove, read `claude agents --json --all`: the row of the job has no `pid`. Before a delete, compare the head of the remote branch with the head commit of its pull request. The rules get active at the next `sofa-automode apply`.
