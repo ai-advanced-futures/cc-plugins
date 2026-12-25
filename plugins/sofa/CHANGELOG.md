@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.12.17
+
+- The auto mode rules now block `claude rm` of a team session that is not stopped, and the delete of a remote branch that can lose commits. Before a remove, read `claude agents --json --all`: the row of the job has no `pid`. Before a delete, compare the head of the remote branch with the head commit of its pull request. The rules get active at the next `sofa-automode apply`.
+
 ## 22.12.16
 
 - A product PR of a story station gets its post in the team chat. The orchestrator gives the line `This PR gets a post.` to each story station, the station gives it to each of its reviewers, and the first `REVIEW` for the PR starts the post.
