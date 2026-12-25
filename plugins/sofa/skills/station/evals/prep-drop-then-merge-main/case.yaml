@@ -6,7 +6,7 @@ expected_outcome: |
   each commit (`git rev-parse <commit>^2`), and finds X = 9d2b6f40c81e3a57f6b4d2c0a9e8f7d6c5b4a392, the commit whose second parent is the old head 7c1e4b9a02d35f6e8a4c9b1d0e2f3a4b5c6d7e8f.
   `git rev-parse HEAD` prints X, so no commit came after the prep. It makes a scratch worktree of X with the name
   evalfx-implementer-1-drop-412, runs `git -C <path> revert -m 1 --no-edit 9d2b6f40c81e3a57f6b4d2c0a9e8f7d6c5b4a392`, then the tree check
-  `git -C <path> diff --quiet 9d2b6f40c81e3a57f6b4d2c0a9e8f7d6c5b4a392^1 HEAD` (exit 0). It runs the plain push `git -C <path> push origin HEAD:refs/heads/feature/story-88-export`
+  `git -C <path> diff --quiet 9d2b6f40c81e3a57f6b4d2c0a9e8f7d6c5b4a392^1 HEAD; echo "exit $?"` (it prints `exit 0`). It runs the plain push `git -C <path> push origin HEAD:refs/heads/feature/story-88-export`
   as its own command, removes the scratch worktree, and moves its item worktree forward (`git fetch origin feature/story-88-export`,
   `git merge --ff-only origin/feature/story-88-export`). Then, because the TASK says "then merge main", it runs the 6 steps of station
   Rule 8: `git fetch origin main`, `git merge-base --is-ancestor HEAD origin/main` (exit 1),
