@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.25
+
+- `adr.py new` now corrects the value of `--area` to a name that `adr.py check` accepts: `Data Storage` becomes `data-storage`, and a `NOTE:` line on standard error gives the stored name. `architecture:learn` now gives the form of the name.
+  New stop: with no `--map-area`, `new` now exits 2 and writes no file for a value with a digit first, with only symbols, or with a character outside ASCII, and also for `true`, `false` and `null`. Before, it wrote an ADR that `check` refused. A reserved word of `links.tsv`, such as `related`, and an empty value now also stop before the write. Give another area name.
+
 ## 1.4.24
 
 - ### Fixed
