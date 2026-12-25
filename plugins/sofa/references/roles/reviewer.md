@@ -47,6 +47,8 @@ Why: with no such heading, a PR can merge with decisions that no role logged or 
 
 When the `TASK` has the line `This PR gets a post.` (`docs/adlc.md`, section 2, the rule `PR post to Slack`), add these lines to your first `VERDICT` comment of the PR, after the `Head:` line. Then give the link of that comment (the link that `gh pr comment` prints) in your `REVIEW`.
 
+In a story station, your task comes from the station, and you are a new reviewer in each round. When your task has the line, write the lines in your `VERDICT` comment, also when the PR has an older comment of a reviewer. Your report gives the comment id in place of the link.
+
 - `Attention: <1 to 4> · <1 sentence why>`: how much attention a person must give to the review of this PR.
   - 1: only for information: no person needs to read it, or a short look is enough (for example a test, a typo, a generated file).
   - 2: read the focus files.

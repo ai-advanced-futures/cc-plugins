@@ -64,6 +64,7 @@ Before each action, write 1 row with `sofa-state story step --story <story id> -
 - Start `story-specifier`, `story-architect` or `story-designer` first only when the `TASK` says that the story has no spec (`no spec`) or needs a design answer.
 - Start `story-tester` after the merge only when the `TASK` says `tester: yes`. Give it the test scenarios of the report of `story-verifier`. Its PR is a test PR: start `story-reviewer` and `story-verifier` new on it, as in the judge round below.
 - Start each role with the `Agent` tool and its type (`subagent_type: story-<role>`). Give no `name` and no `team_name`: a named subagent runs as a teammate, and the hook then sees its name, not its type, and refuses each of its calls. Use the agent id of the result. In a background session each `Agent` call runs in the background, and its result comes as a notification. Give the role 1 task: the story id, the spec path, the PR number and the head when they exist, and the step. Give `story-implementer` and `story-verifier` the `live run:` line of your start `TASK` too, and give `story-verifier` each returned entry.
+- When your start `TASK` has the line `This PR gets a post.`, write that line in the task of each `story-reviewer` that you start, in each round and for each PR of the story. A new reviewer does not know if its comment is the first one of the PR, and the Slack post reads the first one. Give the line to no other role.
 - Each judge starts new for each round, with a fresh context. Never continue a judge, because a judge with the context of an earlier round is not a fresh check.
 
 ## The start check
@@ -208,7 +209,7 @@ No message reports the end of your story, because the orchestrator does its end 
 
 ## Messages from the orchestrator
 
-- The start `TASK`: the story id, the spec path or `no spec`, the PR number when a PR exists, `tester: yes` or `tester: no`, and the line of the live runs. No such line is the same as `live run: none`. A replacement station also gets 1 line `returned: <entry>` for each criterion that came back. After a spec amendment it has the lines `Amended: <merge commit> (PR <n>)` and `Merge main: yes`, and also `Limit: go on (<decision ID>)` when a limit was open. When a decision dropped the spec amendment, it has `Amended: none (<decision ID>)` and no `Merge main: yes`.
+- The start `TASK`: the story id, the spec path or `no spec`, the PR number when a PR exists, `tester: yes` or `tester: no`, the line `This PR gets a post.` when the PRs of the story can get a Slack post, and the line of the live runs. No line of the live runs is the same as `live run: none`. A replacement station also gets 1 line `returned: <entry>` for each criterion that came back. After a spec amendment it has the lines `Amended: <merge commit> (PR <n>)` and `Merge main: yes`, and also `Limit: go on (<decision ID>)` when a limit was open. When a decision dropped the spec amendment, it has `Amended: none (<decision ID>)` and no `Merge main: yes`.
 
   ```
   live run: <criterion ID>[, <criterion ID>]
