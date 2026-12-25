@@ -18,6 +18,8 @@ sofa-chat adapter start
 - `adapter set` keeps the start command in the state store. The command holds no secret.
 - Give `--can-read` only when the script has the read operation.
 - Give `--can-link` only when the script has the link operation. `adapter check` then also asks for the link of its test post.
+  When the script runs already, run `adapter stop` and `adapter start` after `adapter set --can-link`, because the running script can be an older one.
+  That start also turns on new cards. So with a new `--can-card`, a person looks at a card first, as the next item says.
 - Give `--can-card` only when the script has cards with buttons (`references/chat-cards.md`). `adapter check` then also tests a card.
   The cards turn on at the next `adapter start`, because a script that runs already can be an older one. `card_on` of `adapter status` is `true` from that start.
   Before that start, a person must look at a card with `sofa-chat adapter try-card`. Run it directly after `adapter set`: the chat-connector starts a script that stopped or hangs, and that start also turns the cards on.
