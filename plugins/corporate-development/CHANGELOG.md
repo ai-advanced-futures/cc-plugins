@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.20.9
+
+- `/corporate-development:pipeline` starts its 7 phase helpers as forked skills, not as agents, and waits for each one. A run in the default permission mode needs no other grant.
+- The Phase 4 agent `financial-analyst` is now the helper `financial-dd-analyst`. The folder `agents/` is gone, so change a call that starts one of the 7 agents by name to `/corporate-development:pipeline`, or to the command of that phase.
+- Phase 4 starts after Phase 3, not at the same time. This adds 43 to 54 seconds to a run. Phase 4 also runs when Phase 3 returns NO_GO.
+- A message after the pipeline ends starts nothing. To answer, to change an input or to run a phase again, do the steps that the reply gives, and type the command again.
+- Phase 4 takes its points from `health_scorer.py`. A part with no input, for example the growth with no `prior_year_revenue`, gets 0 points. The gate is then CONDITIONAL, or NO_GO when full points for the missing parts could not bring the score to 50.
+
 ## 0.20.8
 
 Plugin scripts start in the plugin folder and work in the project folder.

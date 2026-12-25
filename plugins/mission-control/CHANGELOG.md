@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.35.12
+
+- The back-stop hook no longer watches the agents of `corporate-development`, because that plugin ships no agent now: its helpers are forked skills. The hook reads agent starts only, so it gives no warning or stop for these skills. With an older `corporate-development` that still has agents, the hook no longer warns about, or stops, a start of one of them outside the mission plan.
+
 ## 3.35.11
 
 - Plugin scripts start in the plugin folder and work in the project folder.
