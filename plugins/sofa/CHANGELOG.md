@@ -1,5 +1,9 @@
 # Changelog
 
+## 22.12.19
+
+- **The guide of the generic chat adapter says when to restart the adapter script for message links.** The text of version 22.12.7 gives a short command that is not complete. The full form is `sofa-chat adapter set [--can-read] --can-link [--can-card] [--env NAME]... -- COMMAND [ARG]...`. Give again each option that the team uses, because a run turns off each option that is left out. Then run `sofa-chat adapter check`. When the adapter script runs already, run `sofa-chat adapter stop` and `sofa-chat adapter start` after that, because the running script can be an older one. Do the same stop and start when you turned on `--can-link` before this version and did not restart the script.
+
 ## 22.12.18
 
 - The `wrapup` factory skill moves to `ai-advanced-futures/cc-plugins` at `8a46d6e4e105432d40395a56881bd01cf1476498` (PLAN-STORY-1201). Its `allowed-tools` permits `git checkout`, `git switch`, `git branch`, `git worktree`, `git remote set-head` and `git symbolic-ref` only in the fixed form of its steps, so a call gives a name and no option. Outside a worktree, `wrapup` returns to the default branch with `git switch --guess -- <default-branch>`. When this command fails, `wrapup` stops and keeps the branch: correct the cause that git reports, then run `wrapup` again. A first `/sofa:setup` installs the new pin. `/sofa:readiness` does not report an older `wrapup` that is already in a repository: to move it, run `DISABLE_TELEMETRY=1 npx --yes skills@1.8.1 add 'ai-advanced-futures/cc-plugins#8a46d6e4e105432d40395a56881bd01cf1476498' --skill wrapup -a claude-code -a codex -y` in a worktree of that repository, and merge the result. A machine with a personal copy in `~/.claude/skills/wrapup` keeps the old text until the person moves that copy away.
